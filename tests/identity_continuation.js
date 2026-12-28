@@ -168,7 +168,12 @@ function childMain() {
       '1. nor a session where only a grant may');
     [{ actors: [] }, { audiences: undefined }, { audiences: ['nope'] },
      { anchors: ['cookie'] }, { colour: ['red'] },
-     { attesters: [{ issuer: 'x' }] }, { attesters: undefined },
+     { attesters: [{ issuer: 'x' }] },
+     { attesters: [{ issuer: 'x', jwks: { keys: [] } }] },
+     { attesters: [{ issuer: 'x', jwks: { keys: [{ kty: 'EC', crv: 'P-256',
+       x: 'AA', y: 'AA', d: 'AA' }] } }] },
+     { attesters: [{ issuer: 'x', jwksUri: 'https://x.example/jwks',
+       jwks: { keys: [{ kty: 'EC' }] } }] }, { attesters: undefined },
      { identities: [{ client: 'a', iss: 'b' }] }].forEach(function (one) {
       const out = record(allows(one));
       note(out.ok === false && codes.codeOf(out) === 'STS-ADMIN-1160',
@@ -311,6 +316,15 @@ function childMain() {
       jwksUri: 'https://gone.example/jwks' }] }));
     refused('6. keys that cannot be fetched', 'STS-AGENT-0963',
       'temporarily_unavailable', await go(word(handle)));
+
+    record(allows({ attesters: [{ issuer: FIRST.issuer,
+      jwks: jwks[FIRST.issuer + '/jwks'] }] }));
+    note((await go(word(handle))).ok === true, '6. an attester\'s keys may ' +
+      'be in the record itself');
+    record(allows({ attesters: [{ issuer: FIRST.issuer,
+      jwks: jwks[OTHER.issuer + '/jwks'] }] }));
+    refused('6. and no others are believed', 'STS-AGENT-0955',
+      'invalid_request', await go(word(handle)));
 
     // --- 7. A second step, its line, and the limits.
     const nextIs = w.outside.issuer(NEXT);
@@ -487,6 +501,90 @@ function childMain() {
     w.load('common/admin_stats').revoke(read(token).jti, 'a test');
     refused('9. a token that was revoked', 'STS-AGENT-0964',
       'invalid_request', attest(token));
+    // --- What an administrator reads and ends.
+    const { AgentContinuationsApi } =
+      w.load('mgmt-api/agent_continuations_api');
+    const audited = [];
+    let admitted = true;
+    const api = new AgentContinuationsApi(Object.assign(
+      AgentContinuationsApi.defaultDeps(), {
+        audit: { audit: function (row) {
+          audited.push(row);
+        } },
+        door: { admit: function () {
+          return admitted ? { name: 'an-admin' } : null;
+        } },
+        parseBody: function (req) {
+          return req.body;
+        } }));
+    const answered = function (send) {
+      const res = { set: function () {
+        return res;
+      }, type: function () {
+        return res;
+      }, status: function (code) {
+        res.code = code;
+        return res;
+      }, send: function (text) {
+        res.body = JSON.parse(text);
+        return res;
+      }, locals: {} };
+      send(res);
+      return res;
+    };
+    const every = function () {
+      let all = [];
+      let next = '';
+      do {
+        const page = answered(function (res) {
+          api.list({ query: next ? { after: next } : {} }, res);
+        }).body;
+        all = all.concat(page.continuations);
+        next = page.next;
+      } while (next);
+      return all;
+    };
+    const chainsNow = every();
+    const open = chainsNow.filter(function (one) {
+      return one.state === 'live' && one.steps.some(function (step) {
+        return !step.revoked;
+      });
+    })[0];
+    note(!!open && open.username && open.startedBy.sub &&
+      open.steps[0].after === '' && open.steps[0].audience &&
+      JSON.stringify(chainsNow).indexOf(handle) < 0,
+    '10. an administrator reads the chains, and no handle',
+    JSON.stringify(open).slice(0, 400));
+    const send = function (action, id) {
+      return answered(function (res) {
+        api.act(action, { body: { id: id } }, res);
+      });
+    };
+    const step = open.steps.filter(function (one) {
+      return !one.revoked;
+    })[0].id;
+    admitted = false;
+    note(send('end', open.id).code === undefined && every().some(
+      function (one) {
+        return one.id === open.id && one.state === 'live';
+      }), '10. whom the policy refuses ends nothing');
+    admitted = true;
+    note(send('revoke', step).code === 200 && every().some(function (one) {
+      return one.steps.some(function (held) {
+        return held.id === step && held.revoked === true;
+      });
+    }), '10. a step is revoked');
+    note(send('revoke', step).code === 404 && send('end', '').code === 404 &&
+      send('end', 'nobody').code === 404, '10. once, and only one there is');
+    note(send('end', open.id).code === 200 && every().some(function (one) {
+      return one.id === open.id && one.state === 'ended';
+    }) && send('end', open.id).code === 404, '10. and so is a chain ended');
+    note(audited.map(function (one) {
+      return one.action + ' ' + one.actor;
+    }).join() === 'agent.continuation.revoked an-admin,' +
+      'agent.continuation.ended an-admin' &&
+      JSON.stringify(audited).indexOf(handle) < 0,
+    '10. each is audited', JSON.stringify(audited));
     note(crypto.sha256Base64Url('a').length === 43 &&
       Register.purge() >= 0, '9. the purge runs');
     config.clearOverride('oauth2.continuationHops');

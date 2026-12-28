@@ -1990,6 +1990,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');
+    this.build('mgmt-api/agent_continuations_api',
+               require('../mgmt-api/agent_continuations_api'),
+               'AgentContinuationsApi');
     this.build('mgmt-api/admin_api', require('../mgmt-api/admin_api'),
                'AdminApi');
     this.register(app, require('../mgmt-api/admin_api'), 'mgmt-api/admin_api');

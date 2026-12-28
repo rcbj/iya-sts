@@ -519,6 +519,14 @@
     "en": "46dabea2677465d2",
     "text": "Tar bort varje OAuth-beviljande vars sista token har gått ut, och posten för varje token som skapats under ett beviljande när den går ut (#142)."
   },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Identitetsfortsättning: utgångna kedjor"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Tar bort varje kedja av fortsatt arbete när den har gått ut, med dess steg och räknare, och varje svar som sparats för ett nytt försök (#3513)."
+  },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
     "text": "Rensning av utgångna använda intyganden"

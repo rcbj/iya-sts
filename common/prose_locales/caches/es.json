@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Hasta que cambia cualquier cosa bajo ou=applications del dominio; la siguiente lectura la vuelve a construir."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Políticas de autorización de emisores de los dominios"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Lo que el propietario de un dominio de correo publicó sobre qué proveedores de identidad pueden hablar por sus personas, y que un dominio no publicó nada."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Aplicado: 1000 dominios de correo por dominio; el más antiguo se descarta y se vuelve a consultar la próxima vez que se necesite."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "lo que permitan el DNS y el host de la política, como máximo un día; una hora más cuando no se puede consultar a ninguno."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Tokens de acceso opacos"

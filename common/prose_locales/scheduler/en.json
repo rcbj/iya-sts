@@ -129,6 +129,8 @@
   "sched.jobs.oauth2.grant-management-ended.describe": "Revokes each token still recorded as good under a revoked OAuth grant, so that the status list names it.",
   "sched.jobs.oauth2.grant-management-purge.title": "Grant Management: expired grants",
   "sched.jobs.oauth2.grant-management-purge.describe": "Removes each OAuth grant whose last token has expired, and the record of each token minted under a grant once it expires (#142).",
+  "sched.jobs.oauth2.identity-continuation-purge.title": "Identity continuation: expired chains",
+  "sched.jobs.oauth2.identity-continuation-purge.describe": "Removes each chain of continued work once it has expired, with its steps and counts, and each answer kept for a retry (#3513).",
   "sched.jobs.oauth2.used-assertion-purge.title": "Expired used-assertion sweep",
   "sched.jobs.oauth2.used-assertion-purge.describe": "Deletes the RFC 7523 and RFC 7522 assertions whose lifetime has passed from the once-ever history every node shares.",
   "sched.jobs.oidfed.collection-crawl.title": "OpenID Federation Entity Collection crawl",

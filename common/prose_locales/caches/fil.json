@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Hanggang may magbago sa ilalim ng ou=applications ng realm; pagkatapos ay muli itong bubuuin ng susunod na read."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Mga Issuer Authorization Policy ng mga domain"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Ang inilathala ng may-ari ng isang email domain tungkol sa kung aling mga identity provider ang maaaring magsalita para sa mga tao nito, at na walang inilathala ang isang domain."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Ipinapatupad: 1000 domain bawat realm, tinatanggal ang pinakaluma at hinahanap ulit kapag muling kailangan."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "kung ano ang pinahihintulutan ng DNS at ng host ng policy, isang araw lang ang pinakamatagal; mas mahaba nang isang oras kapag wala sa dalawa ang mapagtanungan."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Mga opaque na access token"

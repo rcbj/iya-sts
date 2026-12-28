@@ -519,6 +519,14 @@
     "en": "46dabea2677465d2",
     "text": "移除最后一个令牌已过期的每个 OAuth 授予，以及授予下铸造的每个令牌在其过期后的记录（#142）。"
   },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "身份接续：已过期的链"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "移除每条已过期的接续工作链及其步骤和计数，以及为重试而保留的每个应答（#3513）。"
+  },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
     "text": "过期的已用断言清理"

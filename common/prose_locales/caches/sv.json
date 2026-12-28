@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Tills något under sfärens ou=applications ändras; nästa läsning bygger det då på nytt."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Domäners policyer för behöriga utfärdare"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Vad ägaren till en e-postdomän har publicerat om vilka identitetsleverantörer som får tala för dess personer, och att en domän inte har publicerat något."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Upprätthållen: 1000 domäner per sfär, där den äldsta släpps och slås upp igen nästa gång den behövs."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "vad DNS och policyns värd tillåter, högst ett dygn; en timme längre när ingen av dem kan tillfrågas."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Ogenomskinliga åtkomsttoken"

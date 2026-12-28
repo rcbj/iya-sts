@@ -46,6 +46,7 @@ import HttpStatus = require('../common/http_status');
 import OauthOidcProperties = require('./properties');
 import AgentAssertion = require('./agent_assertion');
 import ActorProfile = require('./actor_profile');
+import AssertionIssuerTrust = require('./assertion_issuer_trust');
 import ContinuationIssuer = require('./continuation_assertion_issuer');
 import TrustedIssuers = require('./trusted_issuers');
 
@@ -210,6 +211,7 @@ class AgentPlatformGrant {
       if (valid.platform.profile === 'id-jag' && !valid.who.agentId) {
         out = { ok: true, grant: AgentPlatformGrant.continued(input, valid,
           AgentPlatformGrant.forClient(input, valid)) };
+        AgentPlatformGrant.recorded(input, valid, out.grant);
         log.debug("Leaving AgentPlatformGrant.redeem(). A client.");
         return out;
       }
@@ -220,6 +222,7 @@ class AgentPlatformGrant {
       out = { ok: true,
         grant: AgentPlatformGrant.continued(input, valid,
           await AgentPlatformGrant.approved(input, valid, grant)) };
+      AgentPlatformGrant.recorded(input, valid, out.grant);
     } catch (e) {
       const known = e instanceof PlatformRefusal;
       log.debug("Caught in AgentPlatformGrant.redeem(): " +
@@ -237,10 +240,68 @@ class AgentPlatformGrant {
     return out;
   }
 
+  // The audit row of one that was accepted. The assertion is not in it.
+  private static recorded(input: Json, valid: Json, grant: Json): void {
+    log.debug("Entering AgentPlatformGrant.recorded().");
+    const said = valid.claims;
+    require('../common/audit').record({
+      category: 'authentication', action: 'agent.identity-assertion.accepted',
+      actor: input.clientId, target: grant.user && grant.user.username,
+      outcome: 'success', summary: 'An identity assertion was accepted.',
+      detail: { jti: said.jti || '', issuer: said.iss,
+                tenant: said.tenant || '', subject: said.sub,
+                audience: [].concat(grant.audience || []).join(', '),
+                scope: grant.scope || '', agentId: valid.who.agentId || '',
+                relationshipId: grant.relationshipId || '',
+                actor: said.act ? said.act.iss + ' ' + said.act.sub : '' }
+    });
+    log.debug("Leaving AgentPlatformGrant.recorded().");
+  }
+
+  /**
+   * Whether an identity assertion of an issuer would be accepted for one
+   * client, before it has one (ID-JAG section 9.7). It says nothing of a
+   * person, a scope or a delegation, which only an assertion can be asked.
+   *
+   * @param input - `issuer`, this realm's; `resourceAs`; the `clientId`, which
+   *   authenticated; and the `from` issuer and `tenant` asked about
+   * @returns whether it would
+   */
+  static wouldAccept(input: Json): boolean {
+    log.debug("Entering AgentPlatformGrant.wouldAccept().");
+    const claims: Json = { iss: String(input.from || '') };
+    const platforms = require('../common/agent_platforms');
+    const named = platforms.list().filter(function (one: Json): boolean {
+      return one.status === 'active' && one.profile === 'id-jag' &&
+        one.issuer === claims.iss && String(one.tenantValue || '') ===
+          String(input.tenant || '');
+    });
+    const row = TrustedIssuers.row(input.resourceAs, claims.iss);
+    const trusted = !!input.resourceAs && !!row && claims.iss !==
+      input.issuer && (!input.resourceAs.trustPolicy ||
+        AssertionIssuerTrust.enabled()) && (named.length === 1 ||
+        (!input.tenant &&
+          !!AgentPlatformGrant.unlisted(input, 'id-jag', claims)));
+    const clientId = String(input.clientId || '');
+    const out = trusted && !require('../common/agents')
+      .oauthClientBlock(clientId) && (row.clients === 'any' ||
+        !!AgentPlatformGrant.agentOf(clientId));
+    log.debug("Leaving AgentPlatformGrant.wouldAccept(). " + out);
+    return out;
+  }
+
   // The hop of a continuation chain an identity assertion names goes on the
   // row of the token issued for it.
   private static continued(input: Json, valid: Json, grant: Json): Json {
     log.debug("Entering AgentPlatformGrant.continued().");
+    if (valid.platform.profile === 'id-jag') {
+      // Whose word it is, and through which relationship: when that partner
+      // says the person's session or account has ended, this ends too
+      // (`ssf/ssf_transmitters.ts`). The token does not say the relationship.
+      grant.asserted_by = Object.assign(AgentPlatformGrant.origin(
+        valid.platform.issuer, valid.claims.sub, valid.platform.tenantValue),
+      { relationship: valid.who.relationship });
+    }
     const binding = valid.platform.profile === 'id-jag'
       ? ContinuationIssuer.bound(input.resourceAs, valid.claims,
         valid.platform.tenantValue) : undefined;
@@ -261,11 +322,13 @@ class AgentPlatformGrant {
   private static async validated(input: Json): Promise<Json> {
     log.debug("Entering AgentPlatformGrant.validated().");
     const platform = AgentPlatformGrant.registered(input);
-    const claims = await AgentPlatformGrant.verified(input, platform);
-    AgentPlatformGrant.checked(input, platform, claims);
+    const read = await AgentPlatformGrant.verified(input, platform);
+    AgentPlatformGrant.checked(input, platform, read);
     AgentPlatformGrant.heldBy(Object.assign({}, input, {
       unbound: !(platform.profile === 'id-jag' &&
-        require('./identity_assertion_issue').bindingRequired()) }), claims);
+        require('./identity_assertion_issue').bindingRequired()) }), read);
+    const claims = platform.profile === 'id-jag'
+      ? await AgentPlatformGrant.trusted(input, platform, read) : read;
     const who = platform.profile === 'wag'
       ? AgentPlatformGrant.workload(input, platform, claims)
       : AgentPlatformGrant.identity(input, platform, claims);
@@ -324,6 +387,7 @@ class AgentPlatformGrant {
       audience: asked.target, resources: [asked.target],
       lifetimeCapS: Math.max(1, claims.exp - Math.floor(Date.now() / 1000)),
       act: claims.act,
+      sub_profile: AgentPlatformGrant.subjectClass(claims),
       asserted_by: AgentPlatformGrant.origin(platform.issuer, claims.sub,
                                              platform.tenantValue) };
   }
@@ -339,6 +403,73 @@ class AgentPlatformGrant {
     return new PlatformRefusal('STS-AGENT-0619', 'temporarily_unavailable',
       'The assertion could not be judged. Try again.',
       HttpStatus.SERVICE_UNAVAILABLE);
+  }
+
+  /**
+   * The claims an identity assertion's issuer is believed about, by this
+   * server's trust policy (#3513, `assertion_issuer_trust.ts`). Everything
+   * that costs nothing has been asked by now.
+   *
+   * @param input - `redeem()`'s
+   * @param platform - the registration
+   * @param claims - the claims, verified only where the platform has keys
+   * @returns a promise of the claims
+   * @throws PlatformRefusal when the policy is not met
+   */
+  private static async trusted(input: Json, platform: Json, claims: Json):
+      Promise<Json> {
+    log.debug("Entering AgentPlatformGrant.trusted().");
+    if (platform.unlisted && (input.clientAuthenticated !== true ||
+        claims.client_id !== String(input.clientId || ''))) {
+      log.debug("Leaving AgentPlatformGrant.trusted(). The client.");
+      throw new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
+        'The assertion was issued to another client than the one that ' +
+        'presents it, or that client did not authenticate.');
+    }
+    const judged = await AssertionIssuerTrust.judge({ claims: claims,
+      resourceAs: input.resourceAs, request: input.request,
+      assertion: input.assertion, verified: !platform.unlisted });
+    if (!judged.claims) {
+      log.debug("Leaving AgentPlatformGrant.trusted(). Refused.");
+      // error-code: none — the policy's own
+      throw new PlatformRefusal(String(judged.code), 'invalid_grant',
+        'This authorization server does not accept that assertion. Its ' +
+        'trust policy says what it accepts.');
+    }
+    log.debug("Leaving AgentPlatformGrant.trusted().");
+    return judged.claims;
+  }
+
+  /**
+   * What stands in for a registration where nobody registered the issuer and
+   * this server's trust policy may still accept it. An issuer somebody did
+   * register, and suspended, is not one of these.
+   *
+   * @param input - `redeem()`'s
+   * @param kind - the assertion's profile
+   * @param claims - the claims, which nothing has verified
+   * @returns the stand-in, or null
+   */
+  private static unlisted(input: Json, kind: string, claims: Json):
+      Json | null {
+    log.debug("Entering AgentPlatformGrant.unlisted().");
+    const policy = input.resourceAs && input.resourceAs.trustPolicy;
+    const may = kind === 'id-jag' && !!policy && !!policy.unlisted &&
+      AssertionIssuerTrust.enabled() &&
+      !require('../common/agent_platforms').list().some(
+        function (one: Json): boolean {
+          return one.issuer === claims.iss;
+        });
+    log.debug("Leaving AgentPlatformGrant.unlisted(). " + may);
+    return may ? { id: 'trust-policy', name: claims.iss, profile: kind,
+      issuer: claims.iss, unlisted: true,
+      // Its limits are the assertion's own, there being no others. One that
+      // says nothing of a scope limits none (`scope` is optional, ID-JAG
+      // section 3.1), and the delegation is what does.
+      scopes: String(claims.scope || input.scope || '').split(/\s+/)
+        .filter(Boolean),
+      audiences: [].concat(claims.resource || input.resources || []) }
+      : null;
   }
 
   /**
@@ -365,7 +496,8 @@ class AgentPlatformGrant {
     }
     const platform = kind && claims && typeof claims === 'object' &&
       typeof claims.iss === 'string' && claims.iss !== input.issuer
-      ? require('../common/agent_platforms').match(kind, claims) : null;
+      ? require('../common/agent_platforms').match(kind, claims) ||
+        AgentPlatformGrant.unlisted(input, kind, claims) : null;
     if (!platform) {
       log.debug("Leaving AgentPlatformGrant.registered(). None.");
       throw new PlatformRefusal('STS-AGENT-0600', 'invalid_grant',
@@ -389,9 +521,14 @@ class AgentPlatformGrant {
   private static async verified(input: Json, platform: Json): Promise<Json> {
     log.debug("Entering AgentPlatformGrant.verified().");
     const stsCrypto = require('../common/crypto');
-    const header = helpers.jsonFromB64u(String(input.assertion)
-      .split('.')[0]) || {};
+    const parts = String(input.assertion).split('.');
+    const header = helpers.jsonFromB64u(parts[0]) || {};
     const kid = typeof header.kid === 'string' ? header.kid : '';
+    if (platform.unlisted) {
+      // `trusted()` verifies it, once what costs nothing has been asked.
+      log.debug("Leaving AgentPlatformGrant.verified(). Not yet.");
+      return helpers.jsonFromB64u(parts[1]) || {};
+    }
     if (stsCrypto.JWS_ASYMMETRIC_ALGS.indexOf(header.alg) < 0) {
       log.debug("Leaving AgentPlatformGrant.verified(). The algorithm.");
       throw new PlatformRefusal('STS-AGENT-0613', 'invalid_grant',
@@ -410,6 +547,37 @@ class AgentPlatformGrant {
           HttpStatus.SERVICE_UNAVAILABLE);
       }
     }
+    const claims = await AgentPlatformGrant.signedBy(input.assertion,
+                                                     document);
+    if (!claims || typeof claims !== 'object') {
+      log.debug("Leaving AgentPlatformGrant.verified(). Not verified.");
+      throw new PlatformRefusal('STS-AGENT-0614', 'invalid_grant',
+        'None of the keys registered for this platform verifies the ' +
+        'assertion. An administrator of this service checks the ' +
+        'registration\'s keys.');
+    }
+    log.debug("Leaving AgentPlatformGrant.verified().");
+    return claims;
+  }
+
+  /**
+   * The claims of an assertion a key of a set verifies, or null.
+   *
+   * @param assertion - the assertion
+   * @param document - the JWK Set
+   * @returns a promise of the claims
+   * @throws PlatformRefusal for one that is not good now
+   */
+  static async signedBy(assertion: string, document: Json): Promise<Json> {
+    log.debug("Entering AgentPlatformGrant.signedBy().");
+    const stsCrypto = require('../common/crypto');
+    const header = helpers.jsonFromB64u(String(assertion)
+      .split('.')[0]) || {};
+    const kid = typeof header.kid === 'string' ? header.kid : '';
+    if (stsCrypto.JWS_ASYMMETRIC_ALGS.indexOf(header.alg) < 0) {
+      log.debug("Leaving AgentPlatformGrant.signedBy(). The algorithm.");
+      return null;
+    }
     const read = require('./assertion_grant').keysFrom(document);
     const keys: Json[] = (read.keys || []).filter(function (one: Json) {
       return (!kid || one.kid === kid) && one.jwk.use !== 'enc' &&
@@ -418,12 +586,12 @@ class AgentPlatformGrant {
     let claims: Json = null;
     for (let i = 0; i < keys.length && !claims; i++) {
       try {
-        claims = await stsCrypto.verifyJwsAsync(input.assertion, keys[i].key,
+        claims = await stsCrypto.verifyJwsAsync(assertion, keys[i].key,
           { algorithms: [header.alg],
             clockTolerance: AgentPlatformGrant.skew() });
       } catch (e) {
         // Another key of the set may be the one that signed it.
-        log.debug("Caught in AgentPlatformGrant.verified(): " +
+        log.debug("Caught in AgentPlatformGrant.signedBy(): " +
           ((e && (e as Error).message) || e));
         // Both are asked after the signature.
         if (['TokenExpiredError', 'NotBeforeError'].indexOf(
@@ -434,14 +602,7 @@ class AgentPlatformGrant {
         }
       }
     }
-    if (!claims || typeof claims !== 'object') {
-      log.debug("Leaving AgentPlatformGrant.verified(). Not verified.");
-      throw new PlatformRefusal('STS-AGENT-0614', 'invalid_grant',
-        'None of the keys registered for this platform verifies the ' +
-        'assertion. An administrator of this service checks the ' +
-        'registration\'s keys.');
-    }
-    log.debug("Leaving AgentPlatformGrant.verified().");
+    log.debug("Leaving AgentPlatformGrant.signedBy(). " + !!claims);
     return claims;
   }
 
@@ -683,7 +844,9 @@ class AgentPlatformGrant {
     AgentPlatformGrant.actor(platform, claims, agentId, clientId,
       ActorProfile.enabled() && !!row && row.actors === 'chained');
     const federationId = AgentPlatformGrant.federationOf(input, platform);
-    const person = TrustedIssuers.person(row, federationId, claims);
+    const person = TrustedIssuers.person(row, federationId, claims,
+      input.resourceAs && input.resourceAs.trustPolicy
+        ? String(claims.email || '') : '');
     if (!person) {
       log.debug("Leaving AgentPlatformGrant.identity(). No person.");
       throw new PlatformRefusal('STS-AGENT-0622', 'access_denied',
@@ -691,10 +854,21 @@ class AgentPlatformGrant {
         'link their account by signing in here through that identity ' +
         'provider.');
     }
+    // The partner said not to take its word about this person any more, or
+    // an administrator turned the account off.
+    if (require('../federation/federation_blocks').blockOf(federationId,
+      String(person.username)) || require('../common/account_state')
+      .isDisabled(String(person.username))) {
+      log.debug("Leaving AgentPlatformGrant.identity(). Blocked.");
+      throw new PlatformRefusal('STS-AGENT-0994', 'access_denied',
+        'That person\'s account cannot be used here through that identity ' +
+        'provider.');
+    }
     log.debug("Leaving AgentPlatformGrant.identity().");
     // The host is the one bound to the client, which the gatherer looks up.
     return { agentId: agentId, principal: String(person.dn),
-             username: String(person.username) };
+             username: String(person.username),
+             relationship: federationId };
   }
 
   /**
@@ -740,6 +914,19 @@ class AgentPlatformGrant {
       }
     }
     log.debug("Leaving AgentPlatformGrant.actor().");
+  }
+
+  // What the assertion says its subject is, for the token to say too.
+  private static subjectClass(claims: Json): string | undefined {
+    log.debug("Entering AgentPlatformGrant.subjectClass().");
+    const said = ActorProfile.subjectClass(claims);
+    if (said.problem) {
+      log.debug("Leaving AgentPlatformGrant.subjectClass(). Refused.");
+      throw new PlatformRefusal(said.problem.code, said.problem.error,
+                                said.problem.sentence);
+    }
+    log.debug("Leaving AgentPlatformGrant.subjectClass().");
+    return said.value;
   }
 
   /**
@@ -806,8 +993,19 @@ class AgentPlatformGrant {
     }
     const scopes = words(input.scope);
     const named: string[] = (input.resources || []).map(String);
-    const targets = named.length ? named
-      : (said.audiences || platform.audiences);
+    // What the server's own record says of an assertion that names none
+    // (ID-JAG section 4.4.1).
+    const server = platform.profile === 'id-jag' && !said.audiences
+      ? (input.resourceAs || {}) : {};
+    if (server.requireResource) {
+      log.debug("Leaving AgentPlatformGrant.asked(). No resource claim.");
+      throw new PlatformRefusal('STS-AGENT-1000', 'invalid_grant',
+        'This authorization server takes only an assertion that names its ' +
+        'resource.');
+    }
+    const targets = named.length ? named : (said.audiences ||
+      (server.defaultResource ? [server.defaultResource]
+        : platform.audiences));
     if (targets.length !== 1) {
       log.debug("Leaving AgentPlatformGrant.asked(). The audience.");
       throw new PlatformRefusal('STS-AGENT-0624', 'invalid_target',
@@ -1119,6 +1317,7 @@ class AgentPlatformGrant {
       situation: person ? 'agent-for-person' : 'agent-for-sponsor',
       subject: person ? who.username : who.agentId,
       actor: person ? who.agentId : '', act: act || undefined,
+      sub_profile: AgentPlatformGrant.subjectClass(claims),
       origin: AgentPlatformGrant.origin(platform.issuer, claims.sub,
                                         platform.tenantValue),
       sts_agent: who.agentId, relationshipId: relationshipId,

@@ -3279,6 +3279,102 @@
     "en": "4ad57b3cfaf91b71",
     "text": "Si el endpoint de token ejecuta grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer — una parte de confianza firma una aserción que nombra a una persona, y este servidor de autorización emite un token de acceso para ella. Está ACTIVADO, y los metadatos anuncian la concesión solo mientras lo esté: un miembro grant_types_supported es una promesa. Desactivarlo es la forma en que el autor de un cliente prueba qué hace su código contra un servidor que no la ofrece. NO afecta a la sección 2.2 de RFC 7523 — la autenticación de cliente por aserción — que es una funcionalidad distinta que comparte formato de documento."
   },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Vincular las aserciones de identidad (ID-JAG) a una clave"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Si una aserción de identidad (ID-JAG) tiene que estar vinculada a una clave que el cliente demuestra, con una prueba DPoP o un certificado de cliente. `required` se niega a emitir una sin clave y a canjear una que no nombre ninguna. `optional` acepta ambas, y aun así vincula una siempre que el cliente demuestre una clave. `auto` equivale a required en modo producto y a optional en desarrollo."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Actores en las aserciones de identidad"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Si una aserción de identidad (ID-JAG) dice qué agente actúa por la persona, según OAuth Actor Profile for Delegation. `00` es la revisión de ese borrador, y todo servidor de autorización que intercambie aserciones con este tiene que seguir la misma. Con ello activado, un agente se nombra con un actor_token cuando pide la aserción, y el token emitido para la aserción lleva los mismos actores. Un Transaction Token hecho a partir de ese token también los nombra, con el cliente que lo pidió en la posición más externa. Con ello desactivado, no se lee un actor_token enviado para una aserción de identidad."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Máximo de actores en una cadena"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Cuántos actores, cada uno actuando por el siguiente, puede nombrar una aserción de identidad mientras oauth2.actorProfile esté activado. Se rechaza una solicitud que añadiría uno más, y también una aserción que llegue con más. Una cadena nunca se acorta."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Continuar el trabajo en otro servidor de autorización"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Si un servicio al que se llamó con el token de acceso de una persona puede continuar ese trabajo en un servidor de autorización más adelante, según Identity Continuation Assertion for ID-JAG. `02` es la revisión de ese borrador, y todos los servidores de la cadena tienen que seguir la misma. Está activado para ambos lados: este servicio inicia y continúa cadenas como proveedor de identidad, y atestigua lo que aceptó como servidor de autorización de una API. Activarlo no permite nada hasta que el registro de un servidor de autorización diga quién puede continuar y hacia dónde."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Máximo de pasos en una cadena de trabajo continuado"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Cuántas aserciones de identidad (ID-JAG) pueden emitirse en una cadena, en todas sus ramas juntas e incluida la primera. Una cadena iniciada de nuevo desde el mismo inicio de sesión o token de actualización, por el mismo cliente para el mismo servidor, se cuenta con ella."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Máximo de ramas desde un paso de un trabajo continuado"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Cuántas veces puede continuarse el trabajo desde un paso de una cadena. 0 no establece un límite propio, y el límite de pasos de una cadena sigue aplicándose."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Máximo de continuaciones por minuto"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Cuántas aserciones de identidad pueden emitirse en una cadena en un minuto. 0 no establece ningún límite. Las solicitudes rechazadas no se cuentan."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Vida máxima de una cadena de trabajo continuado (segundos)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Cuánto tiempo después de su primera aserción de identidad se puede seguir continuando el trabajo. Una cadena termina antes cuando lo hace el inicio de sesión o la concesión desde la que se inició."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Repetir una respuesta de continuación perdida durante (segundos)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Cuánto tiempo la misma solicitud, enviada de nuevo con la misma Identity Continuation Assertion, recibe la misma aserción de identidad, para un cliente que perdió la primera respuesta. 0 rechaza todo segundo uso. La respuesta se guarda cifrada, y solo esa aserción la descifra."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Juzgar a los emisores de aserciones de identidad con una política"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Si un servidor de autorización que acepta aserciones de identidad (ID-JAG) de otros proveedores de identidad puede tener una política de confianza, según OAuth Trust Framework for JWT Authorization Grants. `01` es la revisión de ese borrador. Un servidor sin política acepta los emisores que enumera, como antes. Uno con política acepta solo lo que la cumple, y no acepta nada mientras esto esté desactivado."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "Resolutor DNS para las políticas de dominio"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "La dirección https de un resolutor DNS over HTTPS (RFC 8484), al que se pregunta si el propietario de un dominio de correo permite que un proveedor de identidad hable por sus personas. Tiene que validar cada respuesta con DNSSEC: una respuesta que no marque como validada se considera procedente de un dominio sin firmar. Sin ninguno, no se puede leer la política de ningún dominio, y una política de confianza que la necesite no acepta nada."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Dirección de la lista de sufijos públicos"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "De dónde se descarga la lista de sufijos públicos, que dice en el dominio de quién está una dirección de correo. Solo se descarga cuando una política de confianza pregunta por un dominio, como máximo una vez al día en cada proceso, y deja de usarse cuando tiene 30 días."
+  },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
     "text": "Exigir un emisor de aserciones registrado"

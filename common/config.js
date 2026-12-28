@@ -7905,7 +7905,9 @@ const SETTINGS = [
                  'one has to follow the same one. With it on, an agent names ' +
                  'itself with an actor_token when it asks for the assertion, ' +
                  'and the token issued for the assertion carries the same ' +
-                 'actors. With it off, an actor_token sent for an identity ' +
+                 'actors. A Transaction Token made from such a token names ' +
+                 'them too, with the client that asked for it outermost. ' +
+                 'With it off, an actor_token sent for an identity ' +
                  'assertion is not read.' },
   { key: 'oauth2.actorChainDepth', group: 'OAuth 2.0 / OIDC',
     label: 'Most actors in one chain',
@@ -7969,6 +7971,37 @@ const SETTINGS = [
                  'identity assertion, for a client that lost the first ' +
                  'answer. 0 refuses every second use. The answer is kept ' +
                  'encrypted, and only that assertion decrypts it.' },
+  { key: 'oauth2.identityAssertionTrustPolicy', group: 'OAuth 2.0 / OIDC',
+    label: 'Judge the issuers of identity assertions by a policy',
+    env: 'STS_OAUTH2_IDENTITY_ASSERTION_TRUST_POLICY', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '01'],
+    description: 'Whether an authorization server that accepts identity ' +
+                 'assertions (ID-JAGs) from other identity providers may ' +
+                 'have a trust policy, by the OAuth Trust Framework for ' +
+                 'JWT Authorization Grants. `01` is that draft\'s ' +
+                 'revision. A server with no policy accepts the issuers it ' +
+                 'lists, as before. One with a policy accepts only what ' +
+                 'satisfies it, and accepts nothing while this is off.' },
+  { key: 'oauth2.trustPolicyResolver', group: 'OAuth 2.0 / OIDC',
+    label: 'DNS resolver for domain policies',
+    env: 'STS_OAUTH2_TRUST_POLICY_RESOLVER', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The https address of a DNS over HTTPS resolver (RFC ' +
+                 '8484), asked whether the owner of an email domain lets ' +
+                 'an identity provider speak for its people. It has to ' +
+                 'validate every answer with DNSSEC: an answer it does not ' +
+                 'mark as validated is taken to be from a domain that is ' +
+                 'not signed. With none, no domain\'s policy can be read, ' +
+                 'and a trust policy that needs one accepts nothing.' },
+  { key: 'oauth2.publicSuffixListUrl', group: 'OAuth 2.0 / OIDC',
+    label: 'Public suffix list address',
+    env: 'STS_OAUTH2_PUBLIC_SUFFIX_LIST_URL', type: 'string',
+    dflt: 'https://publicsuffix.org/list/public_suffix_list.dat', runtime: true,
+    description: 'Where the public suffix list is fetched from, which says ' +
+                 'whose domain an email address is in. It is fetched only ' +
+                 'when a trust policy asks about a domain, at most once a ' +
+                 'day in each process, and is not used once it is 30 days ' +
+                 'old.' },
   { key: 'oauth2.jwtBearerRequireRegisteredIssuer', group: 'OAuth 2.0 / OIDC',
     label: 'Require a registered assertion issuer',
     env: 'STS_OAUTH2_JWT_BEARER_REQUIRE_REGISTERED_ISSUER', type: 'bool',

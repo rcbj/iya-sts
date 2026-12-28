@@ -173,6 +173,9 @@ class OauthOidcProperties {
   // assertion lives. The ID Token or refresh token it was made from may
   // shorten it.
   static readonly ID_JAG_LIFE_S = 300;
+  // The same file: the `typ` of an RFC 10092 grant. The RFC names none; it is
+  // explicit so that nothing here or elsewhere takes the grant for an ID Token.
+  static readonly JWT_GRANT_TYP = 'authorization-grant+jwt';
   // oauth-oidc/authorization_servers.ts: how many identity providers one
   // Resource Authorization Server may trust, how many scopes or resources
   // its policy may name, and how long one of those strings may be.
@@ -199,5 +202,30 @@ class OauthOidcProperties {
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
   static readonly PLATFORM_LABEL_MAX = 128;
   static readonly DAY_MS = 24 * 60 * 60 * 1000;
+  // oauth-oidc/issuer_authorization_policy.ts: what its draft makes every
+  // reader accept, and the clock difference it allows
+  static readonly POLICY_BYTES_MAX = 64 * 1024;
+  static readonly POLICY_ISSUERS_MAX = 100;
+  static readonly POLICY_DEPTH = 16;
+  static readonly POLICY_SKEW_MS = 5 * 60 * 1000;
+  // oauth-oidc/domain_authorized_issuer.ts: section 8's limits. A policy is
+  // used for an hour where nothing says how long, never under a minute, an
+  // hour longer when a lookup fails, and never a day after it was fetched
+  static readonly POLICY_DEFAULT_MS = 60 * 60 * 1000;
+  static readonly POLICY_LEAST_MS = 60 * 1000;
+  static readonly POLICY_STALE_MS = 60 * 60 * 1000;
+  static readonly POLICY_AGE_MS = 24 * 60 * 60 * 1000;
+  static readonly POLICY_INSECURE_S = 60 * 60;
+  static readonly POLICY_NONE_MS = 5 * 60 * 1000;
+  static readonly POLICY_FAILURE_MS = 60 * 1000;
+  // The same file, and federated_issuer.ts: section 9.10's limits, of one
+  // process
+  static readonly POLICIES_HELD = 1000;
+  static readonly POLICY_LOOKUPS_AT_ONCE = 16;
+  static readonly POLICY_LOOKUPS_OF_ONE = 10;
+  static readonly POLICY_LOOKUPS_A_MINUTE = 300;
+  static readonly CHAIN_LOOKUPS_A_MINUTE = 600;
+  // oauth-oidc/assertion_issuer_trust.ts: the most lookups of one request
+  static readonly TRUST_FETCHES_MAX = 20;
 }
 export = OauthOidcProperties;

@@ -1,0 +1,10 @@
+{
+  "lead": "由一個應用程式的代理程式為某人開始、並由其他代理程式繼續的工作。結束該工作或撤銷其中一步後，不再簽發下一個身分判斷提示。其他授權伺服器已簽發的權杖在到期或被該伺服器終止之前仍然有效。",
+  "page": "延續的工作",
+  "head": "{name, select, person {人員} began {起始代理程式} steps {步驟} started {開始時間} until {截止時間} status {狀態} other {變更}}",
+  "state": "{state, select, live {進行中} ended {已結束} other {已過期}}",
+  "act": "{name, select, end {結束} other {撤銷此步驟}}",
+  "revoked": "已撤銷",
+  "more": "更多",
+  "empty": "沒有代理程式在延續從此處開始的工作。"
+}

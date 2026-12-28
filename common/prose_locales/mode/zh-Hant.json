@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "開啟（pki.paranoid=auto）：common/certificate_trust.ts 要求每一張憑證 — 無論是任一方向的 TLS 交握、簽章之下、作為加密收件者，或在證明中 — 都必須具備通往本服務已知信任錨（用戶端或簽署者信任存放區、領域的 CA、某個系列自己的設定）的路徑、此刻有效、未被撤銷，並符合其使用情境所要求的 basicConstraints、keyUsage 與 extendedKeyUsage；使用情境從未執行的檢查視為拒絕。每個使用情境有一列 pki.paranoid<UseCase>，關閉時會恢復該使用情境先前的行為，並在 /admin/pki/trust 上以紅色顯示（STS-PKI-0239）。"
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "身分斷言（ID-JAG）簽發給能證明持有金鑰的用戶端，並由該用戶端兌換，且與該金鑰繫結"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "關閉（oauth2.identityAssertionBinding=auto）：不需金鑰即可簽發與兌換。能證明持有金鑰的用戶端會取得繫結該金鑰的斷言。將其設為 required 可在此驗證該規則。"
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "開啟（oauth2.identityAssertionBinding=auto）：既無 DPoP 證明也無用戶端憑證的請求會被拒絕（STS-AGENT-0940），未指名任何金鑰的斷言亦同（STS-AGENT-0948）。將其設為 optional 可兩者都接受。"
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "個人用於管理介面（主控台、admin:* 範圍）的憑證需要符合規範的已註冊裝置"

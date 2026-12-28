@@ -25,6 +25,8 @@
 //     (`IdentityAssertionIssue.prepare()`).
 //   * WHAT THE FIRST EXCHANGE ALLOWED IS A CEILING. A later change of the
 //     records can narrow it and never widen it.
+//   * WORK AN AGENT BEGAN IS UNDER THE PERSON'S DELEGATION TO THAT AGENT, at
+//     every step and whoever asks. Taking it back stops the work.
 //   * ONE ASSERTION BUYS ONE ID-JAG. It is claimed for the whole cluster
 //     after every check has passed and before anything is signed. The same
 //     request sent again inside `oauth2.continuationRetryS` is given the
@@ -158,7 +160,9 @@ class IdentityContinuation {
   static async issue(input: Json): Promise<Answer> {
     log.debug("Entering IdentityContinuation.issue().");
     let out: Answer;
-    if (!IdentityContinuation.enabled()) {
+    // RFC 10092's grant begins no chain: a continuation is for servers that
+    // trust one identity provider.
+    if (!IdentityContinuation.enabled() || input.grantKind === 'jwt') {
       out = IdentityAssertionIssue.issue(input);
     } else if (String(input.subjectTokenType || '') === TYPE) {
       out = await IdentityContinuation.next(input);
@@ -289,6 +293,9 @@ class IdentityContinuation {
       audience: audience, username: ready.person.username,
       sub: ready.person.localSub, root: root, client: ready.clientId,
       signIn: signIn, anchor: anchor,
+      agent: ready.agentId ? { agentId: String(ready.agentId),
+        relationshipId: String(ready.relationshipId || ''),
+        clientId: ready.clientId } : null,
       permits: { actors: permits.actors, audiences: permits.audiences,
                  scopes: permits.scopes || null,
                  resources: permits.resources || null },
@@ -431,8 +438,8 @@ class IdentityContinuation {
       return IdentityContinuation.unacceptable();
     }
     const kid = typeof header.kid === 'string' ? header.kid : '';
-    const fetched = await require('./client_jwks').ensure(attester.jwksUri,
-                                                          kid);
+    const fetched = attester.jwks ? { jwks: attester.jwks }
+      : await require('./client_jwks').ensure(attester.jwksUri, kid);
     if (!fetched || !fetched.jwks) {
       log.debug("Leaving IdentityContinuation.presented(). No keys.");
       return IdentityContinuation.refusal('STS-AGENT-0963',
@@ -690,6 +697,16 @@ class IdentityContinuation {
       log.debug("Leaving IdentityContinuation.permitted(). The resource.");
       return IdentityContinuation.refusal('STS-AGENT-0959', 'invalid_target',
         'That work may not be continued to that resource.');
+    }
+    // Work an agent began is under the person's delegation to it, however far
+    // it has gone: one that was narrowed or taken back narrows or stops it.
+    if (chain.agent && !IdentityAssertionIssue.coveredBy(chain.agent,
+      audience, scopes, resources)) {
+      log.debug("Leaving IdentityContinuation.permitted(). The delegation.");
+      return IdentityContinuation.refusal('STS-AGENT-1004',
+        'unauthorized_client',
+        'The person\'s delegation to the agent that began that work, or ' +
+        'this service\'s policy, does not allow what was asked for.');
     }
     const shown = lineage.slice(0, target.actorDepth || lineage.length);
     ready.payload.act = shown.reduceRight(function (inner: Json, one: Json) {
