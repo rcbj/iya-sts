@@ -1062,6 +1062,9 @@ const PERSONA_CLAIMS = ['name', 'given_name', 'family_name',
 // ---------------------------------------------------------------------------
 const DIRECTORY_PERSONA_CLAIMS = ['name', 'given_name', 'family_name', 'email'];
 
+// A subject token whose cell its ID says, and no `jti` (placeBackChannel()).
+const SAML2_TYPE = 'urn:ietf:params:oauth:token-type:saml2';
+
 // A refusal accessTokenPlan() made at the point a token was about to be
 // minted, carried out of tokenSet() to the token endpoint the way
 // IssuanceRefused carries the role gate's: every grant mints through issue(),
@@ -18372,8 +18375,11 @@ class OAuth2Server {
     // that minted it (2026-09-28, the `cells` mode's first run).
     const body = req.body && typeof req.body === 'object' &&
       !Buffer.isBuffer(req.body) ? req.body : (parseBody(req) || {});
-    const jtiOf = function (token: string): string {
+    const jtiOf = function (token: string, type?: string): string {
       let text = String(token || '');
+      if (type === SAML2_TYPE) {
+        return require('./own_saml_subject').idOf(text);
+      }
       try {
         if (text.split('.').length === 5 &&
             refreshTokenCrypto.isEncrypted(text)) {
@@ -18385,7 +18391,10 @@ class OAuth2Server {
         }
         const claims = JSON.parse(Buffer.from(parts[1], 'base64url')
           .toString('utf8'));
-        return String((claims && claims.jti) || '');
+        // A continuation assertion's `jti` is the other server's. The handle
+        // in it is this service's, stamped where the work began (#3513).
+        return String((claims && (type === IdentityContinuation.TYPE
+          ? claims.identity_continuation_handle : claims.jti)) || '');
       } catch (e) {
         log.debug("Caught in OAuth2Server.placeBackChannel(): " +
                   ((e && e.message) || e));
@@ -18416,7 +18425,8 @@ class OAuth2Server {
               : grant === 'refresh_token'
                 ? jtiOf(String(body.refresh_token || ''))
                 : grant === 'urn:ietf:params:oauth:grant-type:token-exchange'
-                  ? jtiOf(String(body.subject_token || ''))
+                  ? jtiOf(String(body.subject_token || ''),
+                          String(body.subject_token_type || ''))
                   : '';
       if (!artifact && grant === 'password' && body.username) {
         log.debug("Leaving OAuth2Server.placeBackChannel(). A password.");

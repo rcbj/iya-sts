@@ -31,6 +31,7 @@ import helpers = require('../common/helpers');
 import realms = require('../common/realms');
 import stsCrypto = require('../common/crypto');
 import counters = require('../cluster/cluster_counters');
+import cellLocator = require('../common/cell_locator');
 import OauthOidcProperties = require('./properties');
 
 type Json = any;
@@ -108,14 +109,17 @@ class ContinuationRegister {
   static readonly PURGE_JOB = 'oauth2.identity-continuation-purge';
 
   /**
-   * A new handle: 256 random bits, from which nothing can be read.
+   * A new handle: 256 random bits, from which nothing can be read. In a
+   * service of several cells it ends with this cell's tag, by which the token
+   * endpoint finds the cell that has the chain (`common/cell_locator.ts`).
    *
    * @returns the handle
    */
   static handle(): string {
     log.debug("Entering ContinuationRegister.handle().");
     log.debug("Leaving ContinuationRegister.handle().");
-    return stsCrypto.randomToken(OauthOidcProperties.CONTINUATION_BITS);
+    return cellLocator.stamp(
+      stsCrypto.randomToken(OauthOidcProperties.CONTINUATION_BITS));
   }
 
   private static key(handle: string): string {

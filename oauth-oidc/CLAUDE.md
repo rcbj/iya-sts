@@ -7150,6 +7150,16 @@ before. An access token is a subject of this grant alone, and
 has a `typ` of its own because without one `ownTokenKind()` called it an ID
 Token. `tests/protocol/sts_identity_chaining.js` holds it.
 
+**In a service of cells, a token exchange is answered where its subject's
+state is.** `placeBackChannel()` reads a `jti` from most subject tokens. A
+continuation assertion's `jti` is the other server's, so it is placed by the
+handle, and a SAML 2.0 assertion by its ID; both are stamped where they are
+minted. `tests/cell_token_subjects.js` holds it.
+
+**Work an agent began is under the person's delegation to that agent at every
+step** (`coveredBy()`, `STS-AGENT-1004`). The draft leaves the limits of later
+steps to policy, and the first ID-JAG's scope limits none of them.
+
 **Three rules hold across them.** A handle, an assertion and a continuation
 are never stored: hashes and register ids are. A policy that is stored while
 its setting is off refuses, and never falls back to the list. An actor is
