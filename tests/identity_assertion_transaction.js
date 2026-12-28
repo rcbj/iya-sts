@@ -16,7 +16,12 @@
 //    grant answers `authorization_pending` until they approve, the token
 //    then names that operation alone, carries the entry, is not renewed,
 //    and the approval is spent once. A denial refuses. An assertion whose
-//    claim is not one transaction is refused.
+//    claim is not one transaction is refused, and so is one that names no
+//    transaction on a delegation that asks for an approval (the realm's
+//    policy, STS-AGENT-0353, before the grant's own STS-AGENT-0490).
+// 3. The spend: two redemptions at once get one token, an assertion is not
+//    redeemed twice, an approval is not spent while the delegation is
+//    suspended, and an approval that expired is not spent at all.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -135,6 +140,33 @@ function childMain() {
           authorization_details: [tx()] }, claims || {}),
         { typ: w.outside.ID_JAG });
       };
+      // The realm's policy refuses either without one (STS-AGENT-0353), as
+      // an issuance on a delegation that asks for an approval, before the
+      // grant's own refusal (STS-AGENT-0490) is reached.
+      const payless = await w.ask(jag({ authorization_details: undefined }),
+        mine);
+      note(payless.ok === false && payless.code === 'STS-AGENT-0353',
+        '2. an assertion that names no transaction, for paying, is refused',
+        JSON.stringify(payless));
+      const reader = w.agent('reader');
+      w.delegate(w.alice, reader, { approval: 'ciba' });
+      await w.refusedFor('2. an assertion that names no transaction, for ' +
+        'reading on a delegation that asks for an approval,',
+      'STS-AGENT-0353', issuer.sign({ sub: 'person-1', aud: w.ISSUER,
+        client_id: reader.client, scope: w.READ }, { typ: w.outside.ID_JAG }),
+      { clientId: reader.client, clientAuthenticated: true });
+      note(approvals.waitingFor(alice).length === 0,
+        '2. and nobody is asked', JSON.stringify(approvals.waitingFor(alice)));
+      const clerk = w.agent('clerk');
+      w.delegate(w.alice, clerk);
+      const plainGot = await w.accepted('2. one that names no transaction, ' +
+        'on a delegation that asks for none, is redeemed',
+      issuer.sign({ sub: 'person-1', aud: w.ISSUER, client_id: clerk.client,
+        scope: w.READ }, { typ: w.outside.ID_JAG }),
+      { clientId: clerk.client, clientAuthenticated: true });
+      note(plainGot && plainGot.authorization_details === undefined &&
+        plainGot.asks === undefined, '2. and carries no transaction',
+      JSON.stringify(plainGot));
       const first = await w.refusedFor('2. a transaction nobody has ' +
         'approved yet', approvals.CODE_PENDING || 'STS-AGENT-0492', jag(),
       mine);
@@ -186,6 +218,70 @@ function childMain() {
         jag({ authorization_details: tx() }), mine);
       await w.refusedFor('2. authorization_details on the request',
         'STS-AGENT-0631', jag(), Object.assign({ details: [tx()] }, mine));
+
+      // --- 3. The spend.
+      // One transaction asked for and approved: the assertion that asked is
+      // pending, and the person says yes.
+      const approve = async function (id) {
+        const one = tx({ transaction_id: id });
+        const asking = await w.ask(jag({ authorization_details: [one] }),
+          mine);
+        const open = approvals.waitingFor(alice);
+        const said = open.length === 1
+          ? await approvals.answer(open[0].id, alice, true, {}) : null;
+        note(asking.error === 'authorization_pending' && said &&
+          said.ok === true, '3. fixture: ' + id + ' is approved',
+        JSON.stringify(asking) + ' ' + JSON.stringify(open).slice(0, 200));
+        return one;
+      };
+      const both = await approve('inv-both-' + w.stamp);
+      const racing = await Promise.all([
+        w.ask(jag({ authorization_details: [both] }), mine),
+        w.ask(jag({ authorization_details: [both] }), mine)]);
+      const won = racing.filter(function (one) {
+        return one.ok === true;
+      });
+      note(won.length === 1 && racing.filter(function (one) {
+        return one.ok === false && one.code === 'STS-AGENT-0495';
+      }).length === 1, '3. two redemptions at once of one approval get ' +
+        'one token, and the other is told it was spent',
+      JSON.stringify(racing).slice(0, 600));
+      const twice = await approve('inv-twice-' + w.stamp);
+      const once = jag({ authorization_details: [twice] });
+      await w.accepted('3. an approved assertion is redeemed', once, mine);
+      await w.refusedFor('3. the same assertion presented again',
+        'STS-AGENT-0618', once, mine);
+      await w.refusedFor('3. another assertion for that transaction, once ' +
+        'it was spent,', 'STS-AGENT-0495', jag({ authorization_details:
+          [twice] }), mine);
+      const held = await approve('inv-held-' + w.stamp);
+      w.must(w.delegations.suspend(row), 'the delegation is suspended');
+      const whileHeld = await w.ask(jag({ authorization_details: [held] }),
+        mine);
+      note(whileHeld.ok === false, '3. an approved transaction is not ' +
+        'redeemed while the delegation is suspended',
+      JSON.stringify(whileHeld));
+      w.must(w.delegations.resume(row), 'the delegation is resumed');
+      // Suspending ended the session the approval was given in.
+      await w.refusedFor('3. and once it is resumed, that approval is not ' +
+        'spent in another session', 'STS-AGENT-0491',
+      jag({ authorization_details: [held] }), mine);
+      const late = await approve('inv-late-' + w.stamp);
+      const lifetime = Number(w.load('common/config')
+        .value('agents.approvalLifetimeS'));
+      const realNow = Date.now;
+      Date.now = function () {
+        return realNow() + (lifetime + 60) * 1000;
+      };
+      let expired = null;
+      try {
+        expired = await w.ask(jag({ authorization_details: [late] }), mine);
+      } finally {
+        Date.now = realNow;
+      }
+      note(expired && expired.ok === false &&
+        expired.code === 'STS-AGENT-0494',
+      '3. an approval that expired is not spent', JSON.stringify(expired));
     });
 }
 

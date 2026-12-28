@@ -21459,6 +21459,11 @@ class OAuth2Server {
           // refuses after the realm has permitted.
           resourceAs: authorizationServers.resourceAuthorization(
             self.profileOf(req)),
+          // What the mint would refuse, asked before an approval is spent.
+          mayMint: function (opts: Json): void {
+            mayMint(Object.assign({ jkt: dpopJkt, client_id: client.client_id,
+              grant: assertionGrant.GRANT_TYPE }, opts));
+          },
           request: req });
         if (redeemed.ok === false) {
           errorCodes.mark(res, redeemed.code);

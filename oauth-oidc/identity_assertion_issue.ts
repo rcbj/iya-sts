@@ -389,8 +389,17 @@ class IdentityAssertionIssue {
         'that carries a transaction.');
     }
     const entry = read.transaction;
-    if (!relationshipId || !approvals.covers(relationshipId,
-        entry.actions[0], entry.identifier)) {
+    let covered = false;
+    try {
+      covered = !!relationshipId && approvals.covers(relationshipId,
+        entry.actions[0], entry.identifier);
+    } catch (e) {
+      // A delegation that could not be read covers nothing.
+      log.debug("Caught in IdentityAssertionIssue.transactionOf(): " +
+                ((e && (e as Error).message) || e));
+      covered = false;
+    }
+    if (!covered) {
       log.debug("Leaving IdentityAssertionIssue.transactionOf(). " +
                 "Outside the delegation.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0911',

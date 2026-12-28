@@ -202,11 +202,8 @@ class AgentPlatformGrant {
         valid.who = await AgentPlatformGrant.firstUse(input, valid);
       }
       const grant = AgentPlatformGrant.permitted(input, valid);
-      if (!valid.asked.transaction) {
-        delete grant.asks;
-      }
-      out = { ok: true, grant: valid.asked.transaction
-        ? await AgentPlatformGrant.approved(input, valid, grant) : grant };
+      out = { ok: true,
+        grant: await AgentPlatformGrant.approved(input, valid, grant) };
     } catch (e) {
       const known = e instanceof PlatformRefusal;
       log.debug("Caught in AgentPlatformGrant.redeem(): " +
@@ -1056,6 +1053,25 @@ class AgentPlatformGrant {
         'Nobody has delegated to that agent here. Whoever it acts for does ' +
         'that first.');
     }
+    // AN ASSERTION THAT NAMES NO TRANSACTION, on a delegation that asks for
+    // an approval, is refused as the RFC 8693 exchange refuses it: what a
+    // person would approve is not there to show them. The realm's policy
+    // refuses it first as it is written (STS-AGENT-0353); this holds when a
+    // policy an administrator wrote does not.
+    if (!valid.asked.transaction) {
+      const asks = grant.asks === true ||
+        approvals.requiresApproval(held.relationship);
+      delete grant.asks;
+      if (asks) {
+        log.debug("Leaving AgentPlatformGrant.approved(). No transaction.");
+        throw new PlatformRefusal(approvals.CODE_NO_TRANSACTION,
+          'invalid_request', 'The delegation requires an approval. The ' +
+          'assertion has to carry the transaction in one ' +
+          'authorization_details entry of type agent_transaction.');
+      }
+      log.debug("Leaving AgentPlatformGrant.approved(). Nothing to approve.");
+      return grant;
+    }
     const entry = valid.asked.transaction.transaction;
     const out = Object.assign({}, grant, {
       operations: entry.actions.slice(),
@@ -1076,6 +1092,20 @@ class AgentPlatformGrant {
       transaction: entry, door: 'platform',
       grant: require('./assertion_grant').GRANT_TYPE,
       sessionChosen: !input.agentSession,
+      // What the token endpoint can still refuse, asked before the approval
+      // is spent, so none is spent on a token nobody gets.
+      lastRefusal: function (): Json {
+        try {
+          if (input.mayMint) {
+            input.mayMint(out);
+          }
+        } catch (e) {
+          log.debug("Caught in AgentPlatformGrant.approved(): " +
+            ((e && (e as Error).message) || e));
+          return { ok: false, errors: ['The token is refused.'] };
+        }
+        return null;
+      },
       hostId: require('../common/agent_hosts').hostForClient(clientId) });
     if (settled.ok !== true) {
       log.debug("Leaving AgentPlatformGrant.approved(). " + settled.error);
