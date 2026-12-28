@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: يُصدَر ويُستبدل عند نقطة الرمز لعميل مصادَق عليه تسمح به سياسة نطاق الثقة، انطلاقًا من رمز وصول لهذا النطاق أو من Transaction Token. ويُرفض رمز التحديث وID Token وتأكيد SAML وunsigned_json بوصفها صاحب الرمز. ومجال الثقة هو جهة الإصدار لنطاق الثقة."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: يُصدر موفّر الهوية تأكيد هوية (typ oauth-id-jag+jwt) عبر تبادل الرموز مع requested_token_type id-jag، من ID Token أو رمز تحديث أصدره للعميل المُصادَق عليه، لخادم تفويض موارد واحد، لمدة خمس دقائق على الأكثر. ويستردّه خادم تفويض موارد مسمّى بوصفه منحة jwt-bearer لعميل وكيل، ولا يُصدر رمز تحديث."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: منحة منصة وكلاء مسجّلة (typ oauth-wag+jwt) تُقدَّم بوصفها تأكيدًا وفق RFC 7523 في نقطة نهاية الرمز، صالحة مرة واحدة، مربوطة بمفتاح DPoP أو مفتاح شهادة، لمورد واحد. لا رمز تحديث، ولا يعيش الرمز أطول من المنحة. إن لم تُسجَّل منصة، لا تُقبل أي منحة."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: لا تتحدث هذه الخدمة MCP بنفسها؛ بل تفعل ذلك بوابة أو أداة. إنها خادم التفويض والبيانات الوصفية للمورد المحمي اللذان يعتمد عليهما تفويض MCP ‏(RFC 8414، RFC 9728، RFC 8707)، ومخططات الطلب والاستجابة لعملية وكيل هي JSON Schema، كما هي inputSchema وoutputSchema في MCP."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: يصدّر GET /admin-api/agent-audit-trail القرارات المتعلقة بوكيل واحد أو جلسة واحدة بتنسيق السجلات في المسودة، بصيغة JSON Lines، ويذكر كل سجل ملخّص السجل الذي قبله ويُوقَّع بمفتاح من نطاق الثقة. متوقف افتراضيًا (agents.auditTrailExport)، ويسمّي الإعداد المراجعة."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: حالة الحجر وvalidFrom وautonomyLevel من الامتداد على /scim/v2/Agents، متوقفة افتراضيًا (scim.agentGovernance)، ويسمّي الإعداد المراجعة. أما في مُدخل الوكيل وفي واجهة الإدارة البرمجية فهي خاصة بهذه الخدمة."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: تُقبل المنحة في نقطة نهاية الرمز ويصبح رمز الموضوع هو الهوية في الرمز الصادر. تقرّر سياسة الإصدار من يجوز له أن يتصرف نيابة عن من وبأي صفة (#186): الدلالات بحسب الأسبقية (معامل exchange_semantics الخاص بهذه الخدمة، وافتراضيات الفاعل والموضوع، وdelegation.defaultSemantics)، والدلالات التي يسمح بها كل طرف، وسلطة الموضوع على التطبيق، وappAllowedToDelegateTo / appAllowedToActOnBehalfOf بين S وR، والموضوعون المحميون، وmay_act، وجمهور مسجّل واحد بالضبط — ويكون الجواب invalid_request أو invalid_target (القسم 2.2.2) في وضع المنتج، ويُسجَّل في وضع التطوير. يتداخل `act` (القسم 4.1)؛ ويُصدر `may_act` (القسم 4.4) من stsMayAct الخاص بالشخص نفسه ويُحترم في كل وضع؛ ويرفض وضع المنتج تبادلًا يوسّع نطاق صلاحية subject_token. ومنذ #130 تُقرأ أنواع الرموز (القسم 2.1): subject_token_type مطلوب، ولا يُطلب actor_token_type إلا عند إرسال actor_token، ويجب أن يكون كل منهما access_token أو refresh_token أو id_token أو jwt، والرمز الذي تحقق منه نطاق الثقة هذا يجب أن يكون من نوعه المصرَّح به — ويُرفض كل إخلال بـ invalid_request؛ وفاعل device-secret في OpenID Connect Native SSO ملف تعريف قائم بذاته. الغائب: يُجاب عن requested_token_type إذا لم يكن رمز وصول أو رمز تحديث برمز وصول، ولا تُتبادل تأكيدات SAML."

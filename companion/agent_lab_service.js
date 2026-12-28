@@ -13,9 +13,10 @@
 // origins the companion was started with, and always with the service's
 // certificate verified.
 //
-// EVERY CLIENT AUTHENTICATES WITH `private_key_jwt`. The key is made here
-// when `_setup` names the client, and only its public half leaves. No token,
-// key or assertion is logged.
+// EVERY CLIENT AUTHENTICATES WITH `private_key_jwt`, EXCEPT a film that
+// names an endpoint: that call sends the sign-in client's secret. The key
+// is made here when `_setup` names the client, and only its public half
+// leaves. No token, key or assertion is logged.
 //
 // It keeps no decision. Its own `authzen:evaluate` token is the one thing it
 // uses twice.
@@ -162,27 +163,40 @@ class AgentLabService extends PepAppIdentity {
    * @param {string} client - the client id
    * @param {object} form - the grant's parameters
    * @param {AgentKey} [key] - a key to bind the token to
+   * @param {string} [endpoint] - a film's token URL; the client then
+   *   authenticates with the secret `filmIdentity` stored
    * @returns {Promise<object>} `{ token, expiresIn }`, or `{ error }`: the
    *   OAuth error, `no-key`, or `no-answer`
    */
-  async token(client, form, key) {
+  async token(client, form, key, endpoint) {
     log.debug("Entering AgentLabService.token(). " + client);
-    if (!this.keys.has(client)) {
+    // An explicit endpoint is the film's sign-in client, which keeps a
+    // secret. Every other caller still authenticates with private_key_jwt.
+    // A key is proven either way: a redemption of an identity assertion
+    // has to prove the key its token is bound to.
+    const posted = endpoint ? String(endpoint) : "";
+    if (!posted && !this.keys.has(client)) {
       log.debug("Leaving AgentLabService.token(). No key.");
+      return { error: "no-key" };
+    }
+    if (posted && !this.secrets.has(client)) {
+      log.debug("Leaving AgentLabService.token(). No secret.");
       return { error: "no-key" };
     }
     let out = { error: "no-answer" };
     try {
-      const url = this.base + "/oauth2/token";
+      const url = posted || (this.base + "/oauth2/token");
+      const auth = posted ? { client_secret: this.secrets.get(client) } : {
+        client_assertion_type: ASSERTION,
+        client_assertion: this.assertion(client) };
       const r = await this.send(url, {
         method: "POST",
         headers: Object.assign({
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json" }, key ? {
           DPoP: key.proof("POST", url) } : {}),
-        body: new URLSearchParams(Object.assign({ client_id: client,
-          client_assertion_type: ASSERTION,
-          client_assertion: this.assertion(client) }, form)).toString() });
+        body: new URLSearchParams(Object.assign({ client_id: client },
+          auth, form)).toString() });
       const json = JSON.parse(r.text);
       out = r.status === HttpStatus.OK && json.access_token
         ? { token: String(json.access_token),
@@ -212,8 +226,8 @@ class AgentLabService extends PepAppIdentity {
   exchange(client, subject, wanted) {
     log.debug("Entering AgentLabService.exchange().");
     const form = { grant_type: EXCHANGE, subject_token: subject,
-      subject_token_type: ACCESS_TOKEN, resource: wanted.audience,
-      scope: wanted.scope };
+      subject_token_type: wanted.subjectTokenType || ACCESS_TOKEN,
+      resource: wanted.audience, scope: wanted.scope };
     if (wanted.type) {
       form.requested_token_type = wanted.type;
     }
@@ -320,7 +334,8 @@ class AgentLabService extends PepAppIdentity {
       why = NOT_ASKED;
     } else if (!read.verified) {
       why = "not-signed-by-the-realm";
-    } else if (read.payload.iss !== this.issuer) {
+    } else if (read.payload.iss !== this.issuer &&
+               read.payload.iss !== String(this.resourceIssuer || "")) {
       why = "another-issuer";
     } else if (read.expired || typeof read.payload.exp !== "number") {
       why = "expired";

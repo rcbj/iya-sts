@@ -48,8 +48,11 @@ and the reviews that go with it. Those are this service's own records.
 Two of the boxes are easy to mix up. A **delegation** is given ahead of time
 and covers a kind of work until a date. An **[approval](agent-approvals.md)**
 is given at the moment and covers one action. None of the four gateways can
-have a call wait for an approval, so with them an action that needs one is
-refused.
+have a call wait for an approval in the set-up above, so with it an action
+that needs one is refused. A gateway that asks by
+[external authorization](external-authorization.md#a-call-that-waits) can:
+with `authzen.extAuthzHoldCalls` on, Iya-STS asks the person, and the
+agent sends the same call again with the `requestState` it was given.
 
 ## The pages
 
@@ -131,12 +134,15 @@ These checks are made in development mode and in product mode alike.
 | Execution sessions | In place |
 | Agent hosts | In place |
 | Restriction holds | In place: a hold covers every agent of one person on one host. The host's owners and operators may place and lift it, and the person and the realm's administrators are told |
-| Approval of one transaction | In place for token exchange and GNAP |
+| Approval of one transaction | In place for token exchange and GNAP, and for a call through external authorization (`authzen.extAuthzHoldCalls`, off by default) |
 | Standing approvals | In place for token exchange, with the approval policy that allows them. Off by default |
 | Authorization through AuthZEN and XACML | In place in this service |
 | Risk facts and security events for agents | In place |
 | Agent and host-session metrics | In place |
 | Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
+| Issuing an ID-JAG, and Resource Authorization Servers that redeem one | In place. A Resource Authorization Server is a named authorization server with `resource_authorization` set |
+| An application mapped to one authorization server (`oauthResourceAuthorizationServer`) | In place. Empty is the realm's default authorization server |
+| RFC 9728 protected resource metadata | In place, for the resources an administrator configures on a Resource Authorization Server |
 | Transaction Tokens | In place |
 | Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 

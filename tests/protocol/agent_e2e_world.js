@@ -248,6 +248,11 @@ async function make(root, spec, gateway, state) {
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
   w.gatewayApi = clientOf('gateway-api');
+  // The application a token for the gateway is addressed to, which an
+  // authorization check about the gateway's requests is asked about: the
+  // API's, or, where the gateway stands in for an agent, its own client's
+  // (#3028).
+  w.gatewayApp = spec.gatewayStandsIn ? own : w.gatewayApi;
   secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
   const landing = w.front.at(lab + '/landed');
   Object.assign(w, { web: web, site: site, landing: landing });
@@ -523,7 +528,13 @@ async function make(root, spec, gateway, state) {
     w.issuers[name] = { name: name, issuer: 'https://' + name + host,
       jwks: set.issuers[name] };
   });
-  await api(receivers[0], null, w.audience);
+  // A gateway that stands in is addressed as ITSELF (#3028): the agent's
+  // token for it names its own client's audience, so the gateway's
+  // audience and permissions are on its client's application, and the
+  // API application keeps an audience of its own.
+  await api(receivers[0], null, spec.gatewayStandsIn
+    ? placeOf('gateway-api') : w.audience, spec.gatewayStandsIn
+    ? { oauthPermission: [] } : {});
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
@@ -569,11 +580,20 @@ async function make(root, spec, gateway, state) {
   // realm issued, which is also how the realm is chosen, and the rules on the
   // gateway's API say which question each request is. A tool has an act of
   // its own, and whatever only opens the connection or lists tools is `list`.
+  async function gatewayRulesOn(application) {
+    log.debug('Entering gatewayRulesOn(). ' + application);
+    for (const value of w.gatewayRules || []) {
+      await kit.admin(base, '/applications/add', { application: application,
+        attribute: 'appExtAuthzRule', value: value });
+    }
+    log.debug('Leaving gatewayRulesOn().');
+  }
+
   async function asksByEnvoy() {
     log.debug('Entering asksByEnvoy().');
     await application(pep, null, { oauthAllowedScope: [],
       oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
-      appAuthzenApplication: [w.gatewayApi] });
+      appAuthzenApplication: [w.gatewayApp] });
     const entry = await kit.call('GET', base +
       '/admin-api/applications?application=' + encodeURIComponent(pep));
     await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
@@ -606,9 +626,10 @@ async function make(root, spec, gateway, state) {
                       tool.name);
         }));
       }));
-    for (const value of w.gatewayRules) {
-      await kit.admin(base, '/applications/add', { application: w.gatewayApi,
-        attribute: 'appExtAuthzRule', value: value });
+    // The gateway client's own application is made below, with the other
+    // parties: where it is the one asked about, its rules wait for it.
+    if (!spec.gatewayStandsIn) {
+      await gatewayRulesOn(w.gatewayApi);
     }
     log.debug('Leaving asksByEnvoy().');
   }
@@ -686,8 +707,18 @@ async function make(root, spec, gateway, state) {
     }
   }
   await party('gateway', gateway.inCompanion ? set.keys[own] : null,
-              gateway.clientFields ? gateway.clientFields(w) : {});
+              Object.assign(spec.gatewayStandsIn ? {
+                oauthAudience: [w.audience],
+                oauthPermissionBaseUri: w.audience,
+                oauthPermission: declared[w.audience],
+                appAllowedToActOnBehalfOf: callers.filter(function (one) {
+                  return one !== own;
+                }) } : {},
+              gateway.clientFields ? gateway.clientFields(w) : {}));
   w.secrets['the gateway\'s client secret'] = secrets[own];
+  if (spec.gatewayStandsIn) {
+    await gatewayRulesOn(own);
+  }
   w.secrets['the model provider\'s key'] = w.model.key;
 
   /** The host an agent runs on, which the realm has to know. */
@@ -730,9 +761,25 @@ async function make(root, spec, gateway, state) {
 
   const holder = w.people[(spec.people || [])[0]] || w.people.admin;
   const called = gateway.title + ' ' + stamp;
-  Object.assign(w.agents.gateway, await kit.agent(base, holder.username, own,
-    'A gateway in front of agents.', called), { displayName: called });
-  await w.hosted('gateway');
+  if (spec.gatewayStandsIn) {
+    // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host
+    // and no delegation of its own. Each agent's application names it in
+    // `oauthAgentGateway`, and its exchange is decided on the agent's
+    // delegation. A token names it by its client's subject form.
+    Object.assign(w.agents.gateway, { id: '', displayName: called,
+      urn: 'urn:sts:client:' + own, standsIn: true });
+    for (const name of Object.keys(w.agents).filter(function (one) {
+      return one !== 'gateway';
+    })) {
+      await kit.admin(base, '/applications/add', {
+        application: w.agents[name].client,
+        attribute: 'oauthAgentGateway', value: own });
+    }
+  } else {
+    Object.assign(w.agents.gateway, await kit.agent(base, holder.username,
+      own, 'A gateway in front of agents.', called), { displayName: called });
+    await w.hosted('gateway');
+  }
 
   /**
    * The agents a tool's token names, the one that called the tool first.
@@ -802,7 +849,8 @@ async function make(root, spec, gateway, state) {
     const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
-    const delegates = (can.exchanges && !alone ? ['gateway'] : []).concat(
+    const delegates = (can.exchanges && !alone && !spec.gatewayStandsIn
+      ? ['gateway'] : []).concat(
       bridges, terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
@@ -826,7 +874,7 @@ async function make(root, spec, gateway, state) {
     const made = { id: id, onward: id, person: who, agent: to,
       depth: terms.depth || PORTAL_HOPS, scopes: terms.scopes,
       operations: operations, approval: approval, audiences: audiences };
-    if (can.exchanges && !alone) {
+    if (can.exchanges && !alone && !spec.gatewayStandsIn) {
       // What the agent lets the gateway do for it, below what it was given.
       // No person's act: an operator puts a gateway in front of an agent.
       made.onward = await below(made, w.agents[agent].urn, 'gateway',
@@ -962,8 +1010,11 @@ async function make(root, spec, gateway, state) {
     // checks it as Core 1.0 section 3.1.3.7 says before it uses anything.
     w.idToken = await w.checksIdToken(got.json.id_token, nonce);
     w.secrets[who + '\'s token ' + Object.keys(w.secrets).length] = token;
-    w.people[who].sub = JSON.parse(Buffer.from(token.split('.')[1],
-      'base64url').toString('utf8')).sub;
+    // The ID token checked above is also what a task may show as its
+    // subject token, and the film shows its nonce.
+    w.rawIdToken = got.json.id_token;
+    w.nonce = nonce;
+    w.people[who].sub = w.idToken.claims.sub;
     log.debug('Leaving signIn().');
     return token;
   };
@@ -1046,9 +1097,11 @@ async function make(root, spec, gateway, state) {
       const byToken = can.takesToken || !!asked.identity;
       const token = byToken ? await subject() : undefined;
       forGateway = forGateway || token;
-      body.tools.push({ name: name, url: route ? lab + '/outbound/' + route
+      body.tools.push({ name: name, version: asked.version,
+        url: route ? lab + '/outbound/' + route
         : at.url, access: byToken ? { audience: w.audience,
           scope: wanted.join(' '), subjectToken: token,
+          subjectTokenType: asked.subjectTokenType,
           details: (asked.details || {})[name],
           headers: can.takesToken ? at.headers : undefined,
           header: gateway.header, target: at.url,
@@ -1102,6 +1155,7 @@ async function make(root, spec, gateway, state) {
    *   shows as the actor token; `message`; `services`; `peers`; `scopes`;
    *   `details` by service; `meta` by tool; `pauseAfter`;
    *   `pauseAt: 'call'`, which waits with the model's first call to make;
+   *   `version`, the MCP version the agent speaks, or the earlier one;
    *   `known`, by service, the tools somebody told the agent of, which it
    *   tries though the gateway did not list them. For an agent of another
    *   organization: `identity`, `{ issuer, token }` from `signInAt()`;
@@ -1115,8 +1169,16 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering ask(). ' + agent);
     const body = await taskOf(agent, asked, async function () {
       log.debug('Entering subject().');
+      const token = asked.person ? await w.signIn(asked.person) : undefined;
+      const type = String(asked.subjectTokenType || '');
       log.debug('Leaving subject().');
-      return asked.person ? await w.signIn(asked.person) : undefined;
+      // The access token stays the subject unless the caller asked for the
+      // ID token. Catalog refresh never asks, and keeps today's token.
+      if (token && /id_token$/.test(type)) {
+        assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
+        return w.rawIdToken;
+      }
+      return token;
     });
     const r = await w.at('/agents/' + agent + '/task', body);
     assert.strictEqual(r.status, HttpStatus.OK, agent + '\'s task: ' +

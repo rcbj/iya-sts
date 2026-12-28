@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "透過 TLS 時，每個 Cookie 都帶 __Host- 前置詞，帶 Domain 者則帶 __Secure- 前置詞，沒有前置詞的 Cookie 會遭忽略。前置詞由持有通訊端的程序統一套用一次。"
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "標記的操作需要自己的交易識別碼"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce 預設為 warn：未攜帶 Iya-Transaction-ID 傳送的標記操作照常執行，稽核記錄記下 transaction.missing。傳送的識別碼只兌換一次，第二次使用會被拒絕。"
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce 預設為 on：未攜帶 Iya-Transaction-ID 傳送的標記操作以 400 拒絕，且不執行任何操作。管理員可以在某個領域中設定 warn 或 off；從 1.1.x 升級的儲存區保持 warn，直到有人變更。"
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "離開本服務的通訊協定重新導向會先詢問本人"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice 預設關閉：瀏覽器立即前往信賴方或聯合夥伴。"
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice 預設開啟：將離開本服務的瀏覽器會停在顯示該位址的頁面上，並提供繼續和取消，在選擇繼續之前不會傳遞任何內容。不傳送瀏覽器導覽標頭的程式會被直接送走，本服務上的位址也是如此。管理員可以在某個領域中將其關閉。"
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "無法作出的存取決定視為拒絕"
@@ -996,16 +1020,16 @@
     "text": "授權碼與重新整理授權類型；不包括用戶端認證授權類型（RFC 6749 第 4.4 節將其定義給機密用戶端；OAuth 2.1 第 4.2 節明確如此規定），也不包括資源擁有者密碼授權類型（RFC 9700 第 2.4 節：MUST NOT 使用）。機密用戶端不受影響。"
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "/oauth2/introspect 的呼叫端須進行驗證"
+    "en": "7bd02bda39273b3b",
+    "text": "/oauth2/introspect 的呼叫端須進行驗證，並且只能得知供它使用的權杖"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "RFC 7662 JSON 內省會回應任何持有權杖字串的人，無需用戶端認證資訊。RFC 9701 JWT 回應（Accept: application/token-introspection+jwt）在兩種模式下都是例外：其 aud 指名提出請求的資源伺服器，因此該呼叫端必須以已登錄認證資訊的用戶端身分進行驗證，否則以 400 invalid_client 拒絕。"
+    "en": "93d1c8c2762d136e",
+    "text": "RFC 7662 JSON 內省會回應任何持有權杖字串的人，無需用戶端認證資訊。RFC 9701 JWT 回應（Accept: application/token-introspection+jwt）在兩種模式下都是例外：其 aud 指名提出請求的資源伺服器，因此該呼叫端必須以已登錄認證資訊的用戶端身分進行驗證，否則以 400 invalid_client 拒絕。此類呼叫端受到與產品模式相同的約束：並非供它使用的權杖以 active: false 回應。"
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "每個內省請求都必須以能通過驗證的認證資訊作為用戶端進行驗證——client_secret_basic 或 post、用戶端斷言，或 RFC 8705 憑證——否則以 401 invalid_client 拒絕（JWT 請求則為 400，RFC 9701 第 5 節）。"
+    "en": "ac34af2ad23d28fb",
+    "text": "每個內省請求都必須以能通過驗證的認證資訊作為用戶端進行驗證——client_secret_basic 或 post、用戶端斷言，或 RFC 8705 憑證——否則以 401 invalid_client 拒絕（JWT 請求則為 400，RFC 9701 第 5 節）。呼叫端可得知簽發給它自己的權杖、aud 指名它的權杖，以及用於本服務自身資源的存取權杖。任何其他權杖，以及其他用戶端的重新整理權杖，均以 active: false 回應，與無效權杖相同。"
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

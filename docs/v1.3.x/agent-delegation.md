@@ -130,8 +130,9 @@ audiences in the same way when it names none.
 the person names agents the delegation may be passed on to.
 `agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
 it is changed. An agent that asks another agent, which then calls a tool through a
-gateway that exchanges tokens, is three in a row: the first agent, the second and
-the gateway. The access-control policy refuses a deeper grant in the portal, and
+gateway, is two in a row: the first agent and the second. A gateway that is an
+application named in `oauthAgentGateway` stands in for the agent and adds
+none. The access-control policy refuses a deeper grant in the portal, and
 an administrator can still make one.
 
 ## A delegator passes on what they hold
@@ -278,4 +279,8 @@ reads the delegation again.
 
 When no party is an agent, nothing on this page applies. The rules for
 applications and people are in
-[Delegation and impersonation](delegation.md).
+[Delegation and impersonation](delegation.md). A token whose `act` names an
+agent is not one of these, even when the client that presents it is no
+agent: such a client cannot exchange it (`STS-AGENT-0110`) unless the agent's
+application names it in `oauthAgentGateway` and the token is addressed to it.
+It then [stands in for the agent](agent-tokens.md) on this delegation.

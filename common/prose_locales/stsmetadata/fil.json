@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: iniisyu at pinapalitan sa token endpoint para sa isang na-authenticate na client na pinapayagan ng patakaran ng realm, mula sa access token ng realm na ito o sa isang Transaction Token. Tinatanggihan bilang subject ang refresh token, ID Token, SAML assertion at unsigned_json. Ang trust domain ay ang issuer ng realm."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: nag-iissue ang identity provider ng identity assertion (typ oauth-id-jag+jwt) sa pamamagitan ng token exchange na may requested_token_type id-jag, mula sa ID Token o refresh token na inissue nito sa authenticated na client, para sa isang Resource Authorization Server, nang hanggang limang minuto. Nire-redeem ito ng isang pinangalanang Resource Authorization Server bilang jwt-bearer grant para sa client ng isang ahente, at hindi ito nag-iissue ng refresh token."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) na ipinapakita bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, naka-bind sa DPoP o certificate key, para sa isang resource. Walang refresh token, at hindi lumalampas ang token sa grant. Kapag walang rehistradong platform, walang tinatanggap na grant."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: hindi nagsasalita ng MCP ang serbisyong ito mismo; ang gateway o tool ang gumagawa nito. Ito ang authorization server at ang protected resource metadata na pinagbabatayan ng authorization ng MCP (RFC 8414, RFC 9728, RFC 8707), at JSON Schema ang mga request at response schema ng isang agent operation, gaya ng inputSchema at outputSchema ng MCP."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: ine-export ng GET /admin-api/agent-audit-trail ang mga desisyon tungkol sa isang ahente o session sa record format ng draft, bilang JSON Lines, kung saan binabanggit ng bawat record ang digest ng nauna rito at nilalagdaan ito gamit ang key ng realm. Naka-off bilang default (agents.auditTrailExport), at pinangangalanan ng setting ang revision."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: ang quarantine state, validFrom at autonomyLevel ng extension sa /scim/v2/Agents, naka-off bilang default (scim.agentGovernance), at pinangangalanan ng setting ang revision. Sa entry ng ahente at sa management API, sarili ng serbisyong ito ang mga iyon."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: tinatanggap ang grant sa token endpoint at nagiging identity sa inissue na token ang subject token. Pinagpapasyahan ng issuance policy kung sino ang maaaring kumilos para kanino at bilang ano (#186): ang semantics ayon sa precedence (ang exchange_semantics parameter ng serbisyong ito, ang mga default ng actor at ng subject, delegation.defaultSemantics), ang semantics na pinapayagan ng bawat panig, ang authority ng subject para sa application, appAllowedToDelegateTo / appAllowedToActOnBehalfOf sa pagitan ng S at R, mga protektadong subject, may_act, at eksaktong isang nakarehistrong audience — invalid_request o invalid_target (section 2.2.2) sa product mode, itinatala sa development. Nagne-nest ang `act` (section 4.1); ini-issue ang `may_act` (section 4.4) mula sa sariling stsMayAct ng tao at kinikilala sa bawat mode; tinatanggihan ng product ang exchange na nagpapalawak sa scope ng subject_token. MULA #130 BINABASA ANG MGA TOKEN TYPE (section 2.1): kinakailangan ang subject_token_type, ang actor_token_type kapag eksaktong may ipinadalang actor_token, bawat isa ay dapat access_token, refresh_token, id_token o jwt, at ang token na vine-verify ng realm na ito ay dapat MISMONG idineklarang type nito — bawat isa ay tinatanggihan ng invalid_request; at sariling profile ang device-secret actor ng OpenID Connect Native SSO. Kulang: ang requested_token_type maliban sa mga access at refresh token ay sinasagot ng access token, at hindi ine-exchange ang mga SAML assertion."

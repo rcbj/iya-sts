@@ -48,6 +48,7 @@ const fs = require('fs');
 const path = require('path');
 
 const knexStore = require('../persistence/knex_store');
+const { dialled } = require('./tools/database_url');
 const postgres = require('../persistence/persistence_postgres');
 const replication = require('../persistence/persistence_replication');
 const gapWriters = require('../persistence/change_gap_writers');
@@ -111,7 +112,7 @@ async function insertWaiting(client, id) {
 // now.
 async function writersSeen(url) {
   log.debug("Entering writersSeen().");
-  const client = knexStore.openConnection({ connectionString: url });
+  const client = knexStore.openConnection(dialled(url));
   await client.connect();
   try {
     log.debug("Leaving writersSeen().");
@@ -160,7 +161,14 @@ function insert(engine, client, origin, from, count) {
 // A follower over a driver of its own, and what it applied.
 async function follow(url, engine) {
   log.debug("Entering follow().");
-  const driver = postgres.create({ url: url, engine: engine, log: QUIET });
+  // VERIFIED against the CA file the engine's variable names, as every
+  // connection of this test is: a server that requires TLS refuses one in
+  // the clear.
+  const caFile = process.env[engine === 'mariadb' ? 'STS_TEST_MARIADB_CA'
+    : 'STS_TEST_POSTGRES_CA'] || '';
+  const driver = postgres.create({ url: url, engine: engine, log: QUIET,
+    verifyTls: true,
+    tlsCa: caFile ? fs.readFileSync(caFile, 'utf8') : '' });
   const follower = replication.createReplication('late');
   const seen = new Map();
   const started = await follower.start(driver, {
@@ -182,7 +190,7 @@ async function follow(url, engine) {
 async function anotherAccount(t, pool, driver, adminUrl, accountUrl,
                               grant) {
   log.debug("Entering anotherAccount().");
-  const writers = knexStore.openPool({ connectionString: adminUrl },
+  const writers = knexStore.openPool(dialled(adminUrl),
                                      { max: 2 });
   const slow = await writers.connect();
   const watcher = await writers.connect();
@@ -291,7 +299,7 @@ async function beforeItsRow(t, engine, pool, driver, url, adminUrl,
     return Number(top.rows[0].top) + 1;
   };
   // The writer is another process of this service: the same account.
-  const writers = knexStore.openPool({ connectionString: url }, { max: 1 });
+  const writers = knexStore.openPool(dialled(url), { max: 1 });
   const slow = await writers.connect();
   const other = await pool.connect();
   let writing = null;
@@ -491,7 +499,7 @@ async function trimmedStart(t, engine, pool, driver, begin, end) {
 
 async function claims(t, engine, url, accountUrl, grantee) {
   log.debug("Entering claims(). " + engine);
-  const pool = knexStore.openPool({ connectionString: url }, { max: 6 });
+  const pool = knexStore.openPool(dialled(url), { max: 6 });
   const realNow = Date.now;
   const open = [];
   const follows = [];
@@ -639,7 +647,7 @@ async function onPostgres(t) {
     return;
   }
   const schema = 'change_log_late_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE SCHEMA ' + schema);
   try {
@@ -664,7 +672,7 @@ async function onMariadb(t) {
   // Rights on the tables of its database and nothing on the server, which is
   // what `mariadb/schema.sql` gives the service's account.
   const secret = require('../common/crypto').randomUuid();
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   await admin.query("CREATE USER '" + scratch + "'@'%' IDENTIFIED BY '" +

@@ -2174,6 +2174,58 @@ const SPECS: Spec[] = [
               'token, an ID Token, a SAML assertion and unsigned_json are ' +
               'refused as the subject. The trust domain is the realm\'s ' +
               'issuer.' },
+  // THE AGENTS' SPECIFICATIONS (#3028). Each is a draft, and the three of
+  // individual authors say so, because none has a working group behind it.
+  { id: 'id-jag', name: 'Identity Assertion JWT Authorization Grant ' +
+      '(draft 06)',
+    where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-ietf-oauth-identity-assertion-authz-grant/',
+    coverage: 'partial: the identity provider issues an identity assertion ' +
+              '(typ oauth-id-jag+jwt) by token exchange with ' +
+              'requested_token_type id-jag, from an ID Token or a refresh ' +
+              'token it issued to the authenticated client, for one ' +
+              'Resource Authorization Server, for at most five minutes. A ' +
+              'named Resource Authorization Server redeems one as a ' +
+              'jwt-bearer grant for an agent\'s client, and issues no ' +
+              'refresh token.' },
+  { id: 'wag', name: 'Workload Authorization Grant (draft 02)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
+      'doc/draft-carleton-workload-authz-grant/',
+    coverage: 'partial: a registered agent platform\'s grant (typ ' +
+              'oauth-wag+jwt) presented as an RFC 7523 assertion at the ' +
+              'token endpoint, good once, bound to a DPoP or certificate ' +
+              'key, for one resource. No refresh token, and the token does ' +
+              'not outlive the grant. No platform registered, no grant ' +
+              'accepted.' },
+  { id: 'mcp-authorization', name: 'Model Context Protocol (2025-11-25), ' +
+      'Authorization',
+    where: 'Model Context Protocol (Agentic AI Foundation)',
+    url: 'https://modelcontextprotocol.io/specification/2025-11-25/basic/' +
+      'authorization',
+    coverage: 'minimal: this service speaks no MCP itself; a gateway or a ' +
+              'tool does. It is the authorization server and the ' +
+              'protected resource metadata MCP\'s authorization relies on ' +
+              '(RFC 8414, RFC 9728, RFC 8707), and an agent operation\'s ' +
+              'request and response schemas are JSON Schema, as MCP\'s ' +
+              'inputSchema and outputSchema are.' },
+  { id: 'agent-audit-trail', name: 'Agent Audit Trail (draft 12)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
+      'doc/draft-sharif-agent-audit-trail/',
+    coverage: 'partial: GET /admin-api/agent-audit-trail exports the ' +
+              'decisions about one agent or session in the draft\'s record ' +
+              'format, as JSON Lines, each record naming the digest of the ' +
+              'one before it and signed with a key of the realm. Off by ' +
+              'default (agents.auditTrailExport), and the setting names the ' +
+              'revision.' },
+  { id: 'scim-agent-governance', name: 'SCIM Agent Governance Extension ' +
+      '(draft 00)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
+      'doc/draft-kushwaha-scim-agent-governance/',
+    coverage: 'minimal: the extension\'s quarantine state, validFrom and ' +
+              'autonomyLevel on /scim/v2/Agents, off by default ' +
+              '(scim.agentGovernance), and the setting names the revision. ' +
+              'On the agent\'s entry and in the management API they are ' +
+              'this service\'s own.' },
   { id: 'rfc8693', name: 'RFC 8693 — Token Exchange',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8693',
     coverage: 'partial: the grant is accepted at the token endpoint and the ' +
@@ -5428,7 +5480,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'REFUSED (400 invalidValue): a group lists only what is there, ' +
           'and a delete takes an entry out of every group.' },
   { path: '/scim/v2/Agents', group: 'SCIM', name: 'Agents: list and create',
-    specs: ['rfc7644', 'rfc7643'],
+    specs: ['rfc7644', 'rfc7643', 'scim-agent-governance'],
     effect: 'POST registers an agent, and activates it when active is true',
     what: 'Off by default (scim.agents): 501. The agent register over SCIM, ' +
           'through the same acts as /admin-api/agents. A list needs ' +
@@ -5444,7 +5496,7 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'Section 3.4.3, for agents. Off with scim.agents.' },
   { path: '/scim/v2/Agents/:id', group: 'SCIM', name: 'One agent: read, ' +
                                                       'replace, modify, delete',
-    specs: ['rfc7644', 'rfc7643'],
+    specs: ['rfc7644', 'rfc7643', 'scim-agent-governance'],
     effect: 'PUT and PATCH update the agent, and active moves its lifecycle; ' +
             'DELETE terminates it',
     what: 'For an administrator, or for whoever owns or operates that agent. ' +
@@ -8046,7 +8098,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'whether each row is still what the accountable person signed. ' +
           'Mirrors GET /admin/agent-accountability.' },
   { path: '/admin-api/agent-audit-trail', group: 'Management API',
-    name: 'Agent audit trail', specs: ['openapi'],
+    name: 'Agent audit trail', specs: ['openapi', 'agent-audit-trail'],
     effect: 'exports what is held about one agent or session',
     what: 'draft-sharif-agent-audit-trail-12, an individual Internet-Draft ' +
           '(#3028). JSON Lines: each record names the digest of the one ' +
@@ -9939,7 +9991,7 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/.well-known/oauth-protected-resource',
     group: 'OAuth 2.0 / OIDC',
     name: 'Protected Resource Metadata',
-    specs: ['rfc9728', 'rfc8414'],
+    specs: ['rfc9728', 'rfc8414', 'mcp-authorization'],
     what: 'RFC 9728 section 3, for a resource identifier with no path. ' +
           'Served only when an administrator configured that resource on a ' +
           'Resource Authorization Server in this realm. application/json, ' +
@@ -9948,7 +10000,7 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/.well-known/oauth-protected-resource/*',
     group: 'OAuth 2.0 / OIDC',
     name: 'Protected Resource Metadata (a resource path)',
-    specs: ['rfc9728', 'rfc8414'],
+    specs: ['rfc9728', 'rfc8414', 'mcp-authorization'],
     what: 'RFC 9728 section 3 inserts ' +
           '/.well-known/oauth-protected-resource before the resource path, ' +
           'including a realm prefix. The returned resource member is that ' +
@@ -10964,7 +11016,7 @@ const ENDPOINTS: EndpointEntry[] = [
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
-            'oauth-attestation', 'wss-kerberos'],
+            'oauth-attestation', 'wss-kerberos', 'id-jag', 'wag'],
     what: 'authorization_code, refresh_token, client_credentials, password, ' +
           'token-exchange, RFC 8628\'s device_code (#150), and OID4VCI\'s ' +
           'pre-authorized_code with tx_code ' +
@@ -11082,7 +11134,7 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Token endpoint (a named authorization server)',
     specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
             'mitre-token-chaining', 'rfc9396', 'rfc9449', 'rfc9700',
-            'rfc8414'],
+            'rfc8414', 'id-jag'],
     what: 'The same grants the unprefixed token endpoint performs, ' +
           'restricted to the ones THIS authorization server advertises in ' +
           'grant_types_supported — and to the client authentication methods ' +

@@ -637,6 +637,37 @@ class Lab {
     log.debug("Leaving Lab.answer(). " + (out ? out.status : "No path."));
     return out;
   }
+
+  /**
+   * The film's sign-in client and the server it redeems at. A protocol
+   * job never posts this.
+   *
+   * @param {object} asked - `client`, `secret`, `audience`, `issue`,
+   *   `redeem`, `redeems`
+   * @returns {object} the answer
+   */
+  filmIdentity(asked) {
+    log.debug("Entering Lab.filmIdentity().");
+    const body = asked && typeof asked === "object" ? asked : {};
+    const client = String(body.client || "");
+    const secret = String(body.secret || "");
+    if (!client || !secret || !body.audience || !body.redeem) {
+      log.debug("Leaving Lab.filmIdentity(). Incomplete.");
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: "incomplete" } };
+    }
+    // `redeems`: the assistant redeems the assertion at that server for
+    // the token it shows the gateway, as the draft has it.
+    this.film = { client: client, audience: String(body.audience),
+      issue: String(body.issue || ""), redeem: String(body.redeem),
+      redeems: body.redeems === true };
+    // The payroll token is issued by that server, so its issuer is not
+    // the realm's default. The service accepts that one issuer as well.
+    this.service.resourceIssuer = this.film.audience;
+    this.service.secrets.set(client, secret);
+    log.debug("Leaving Lab.filmIdentity().");
+    return { status: HttpStatus.OK, body: { ok: true } };
+  }
 }
 
 /**
@@ -774,6 +805,8 @@ class AgentLab {
     } else if (!lab) {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
+    } else if (req.method === "POST" && under === "/film-identity") {
+      out = lab.filmIdentity(given);
     } else if (about) {
       out = lab.services.metadata(
         (/^\/services\/([^/]+)\/mcp\/?$/.exec(under) || [])[1]);

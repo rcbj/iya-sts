@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial : émis et remplacés au point de terminaison de jeton pour un client authentifié que la politique du domaine autorise, à partir d’un jeton d’accès de ce domaine ou d’un Transaction Token. Un jeton de rafraîchissement, un ID Token, une assertion SAML et unsigned_json sont refusés comme sujet. Le domaine de confiance est l’émetteur du domaine."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial : le fournisseur d’identité émet une assertion d’identité (typ oauth-id-jag+jwt) par échange de jetons avec requested_token_type id-jag, à partir d’un ID Token ou d’un jeton d’actualisation qu’il a émis au client authentifié, pour un serveur d’autorisation de ressources, pour cinq minutes au plus. Un serveur d’autorisation de ressources nommé en échange une comme octroi jwt-bearer pour le client d’un agent, et n’émet aucun jeton d’actualisation."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial : l’octroi d’une plateforme d’agents enregistrée (typ oauth-wag+jwt) présenté comme assertion RFC 7523 au point de terminaison de jeton, valable une seule fois, lié à une clé DPoP ou de certificat, pour une ressource. Aucun jeton d’actualisation, et le jeton ne survit pas à l’octroi. Aucune plateforme enregistrée, aucun octroi accepté."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal : ce service ne parle pas MCP lui-même ; une passerelle ou un outil le fait. Il est le serveur d’autorisation et les métadonnées de ressource protégée sur lesquels repose l’autorisation de MCP (RFC 8414, RFC 9728, RFC 8707), et les schémas de requête et de réponse d’une opération d’agent sont du JSON Schema, comme le sont inputSchema et outputSchema de MCP."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial : GET /admin-api/agent-audit-trail exporte les décisions concernant un agent ou une session dans le format d’enregistrement du brouillon, en JSON Lines, chaque enregistrement portant le condensé de celui qui le précède et étant signé avec une clé du domaine. Désactivé par défaut (agents.auditTrailExport), et le paramètre nomme la révision."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal : l’état de quarantaine, validFrom et autonomyLevel de l’extension sur /scim/v2/Agents, désactivés par défaut (scim.agentGovernance), et le paramètre nomme la révision. Sur l’entrée de l’agent et dans l’API de gestion, ils sont propres à ce service."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial : l’octroi est accepté au point de terminaison de jeton et le jeton de sujet devient l’identité dans le jeton émis. La politique d’émission décide qui peut agir pour qui, et en tant que quoi (#186) : la sémantique par ordre de priorité (le paramètre exchange_semantics propre à ce service, les valeurs par défaut de l’acteur et du sujet, delegation.defaultSemantics), la sémantique que chaque partie autorise, l’autorité du sujet sur l’application, appAllowedToDelegateTo / appAllowedToActOnBehalfOf entre S et R, les sujets protégés, may_act, et exactement une audience enregistrée — invalid_request ou invalid_target (section 2.2.2) en mode produit, consigné en développement. `act` s’imbrique (section 4.1) ; `may_act` (section 4.4) est émis à partir du stsMayAct propre à la personne et honoré dans tous les modes ; le mode produit refuse un échange qui élargit la portée du subject_token. DEPUIS #130, LES TYPES DE JETON SONT LUS (section 2.1) : subject_token_type est requis, actor_token_type exactement lorsqu’un actor_token est envoyé, chacun doit être access_token, refresh_token, id_token ou jwt, et un jeton que ce domaine a vérifié doit ÊTRE du type déclaré — chaque manquement étant refusé avec invalid_request ; et l’acteur à secret d’appareil d’OpenID Connect Native SSO constitue son propre profil. Manquent : un requested_token_type autre que jeton d’accès ou d’actualisation reçoit un jeton d’accès, et les assertions SAML ne sont pas échangées."

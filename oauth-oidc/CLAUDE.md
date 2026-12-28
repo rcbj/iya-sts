@@ -7015,6 +7015,46 @@ The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
 that names a person asks one of the two.
 
+**A registered client that is not an agent is still that question when the
+`act` chain names one** (2026-12-28). The chain is a record and grants
+nothing (`docs/v1.3.x/agent-tokens.md`), so the projection refuses it as the
+grant (`STS-AGENT-0110`). A skip there, tried on 2026-12-28 for a film whose
+gateway was a plain client, re-issued an agent's token to any registered
+client with no delegation, hold, lifecycle or approval read, and with no
+`relationshipId` for introspection to read again.
+`tests/agent_own_client_exchange.js` case 9 holds the refusal.
+
+**A GATEWAY IN FRONT OF AN AGENT IS AN APPLICATION, NOT AN AGENT** (rcbj,
+2026-12-28): `exchangeIntermediary()`. A client that is no agent, presenting a
+token this realm issued to an agent's own client whose `act` names that agent,
+stands in for the agent when that client's application lists it in
+`oauthAgentGateway` (a protected field) and the token's `aud` names the
+presenting client itself: its client_id, `urn:sts:client:<id>`, or its
+application's identifier or an `oauthAudience` value, and never another
+gateway listed beside it. Both applications are found by client_id ONLY
+(`applications.registeredForClientId()`), and each must be the one
+registered entry: a sighting decides nothing, two entries listing one
+client_id leave it nobody's (STS-REG-0026), and an entry merely NAMED like
+the agent's client_id gives no stand-in, because a protected field guards an
+update and not a create. `oauthAgentGateway` is set by an administrator only
+in 1.3.0; an agent never names its own gateways.
+`appAllowedToDelegateTo` is not read for it: it names where the agent's
+client may get a token FOR, and a target listed there is no gateway. A fault
+while the exchange is judged, with no agent named, refuses it when the
+exchange carries an `act` chain (0110). The projection then decides the
+exchange AS THE
+AGENT'S, on the delegation the token was issued on (it must still be the live
+one between the person and the agent), with the host of the agent's client:
+nothing wider than the person delegated, and every hold, approval and
+lifecycle check the agent's own exchange has. No delegation to the gateway is
+made or read, and the issued `act` is the exchange's own nesting (the gateway
+over the token's chain), not `onRelationship()`'s, which ends at the agent.
+Any other client is still 0110. Cases 10 to 14 of
+`tests/agent_own_client_exchange.js` hold both halves. A gateway
+registered as an agent below the caller's delegation still works (the world's
+default, `tests/protocol/agent_e2e_world.js`; `gatewayStandsIn` is the
+application form, which `sts_agent_e2e_tutorial.js` uses).
+
 **An assertion reaches an agent only as the kind its header declares**
 (`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
 exchange and UMA's `claim_token` are about people: `barred()` refuses one
@@ -7047,6 +7087,25 @@ a refresh token it issued to that same client. An access token is not
 one. The answer has `token_type` `N_A` and carries no refresh token. A
 refresh token that fails its own check is recorded under that check.
 
+**An identity assertion may carry ONE transaction, and the person approves
+it when it is REDEEMED** (#3028, rcbj's decisions of 2026-12-28). The draft
+lets an assertion carry `authorization_details` (section 3.1). Issuing puts
+one `agent_transaction` entry in it, asked for by an agent's own client, and
+only where the person's delegation to that agent covers its operation on its
+resource now (`STS-AGENT-0909` to `0911` otherwise). Nobody is asked then.
+Redemption reads the claim (`STS-AGENT-0912` when it is not one transaction)
+and settles it through `agent_approvals.ts`'s `settleIssuance()`, as an
+exchange does: `authorization_pending` until the person answers, with the
+assertion given back so the client presents it again, then one token for that
+operation alone, carrying the entry, not renewed, and the approval spent once.
+**Why at redemption, not at issuance**: an approval is hashed over the token
+it is for, the execution session included, and that token and session exist
+only at the Resource Authorization Server. Asking at issuance would approve
+something weaker than what is spent. The request's own `authorization_details`
+on the redemption are still refused (`STS-AGENT-0631`): the draft's
+redemption has none, so what is approved is what was signed.
+`tests/identity_assertion_transaction.js`.
+
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same
 `resourceAs` object, still not a discovery member and still absent from
@@ -7067,6 +7126,20 @@ person, and binds the assertion to the authenticated client. A SAML subject
 and an access token as the subject stay refused. The pairwise `sub` the
 draft describes later is not computed, and there is no ID-JAG cache of its
 own: a spent `jti` is the used-assertion history.
+
+**An application mapped to an authorization server is issued an access
+token only there** (`oauthResourceAuthorizationServer`, read by
+`applications.resourceServerMismatch()`). Empty and `default` are the
+realm's default server. A stored id that is not `default` is that
+profile even when no such profile is stored. `accessTokenPlan()` asks
+it of every audience, including the client's own names, and refuses
+`invalid_target` (`STS-AGENT-0905`) when the issuing profile is another
+one. An audience that names no registered application is not asked. A
+redemption asks the same question in `asked()`, before the assertion is
+spent. An identity assertion that names resources is issued only when
+`audience` is the issuer of the one profile those resources map to; a
+request that names no resource is unchanged. The mapping is not a
+member of protected resource metadata.
 
 **An agent is made at its first use only after the policies were asked about
 it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`

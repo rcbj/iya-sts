@@ -4,9 +4,12 @@
   "description": "TypeDoc and the TypeScript it runs on, for ./run-jsdoc.sh. A package of its own because the repository's TypeScript (tests/package.json) is 7, the native compiler, which has no JavaScript API for TypeDoc to call.",
   "license": "MIT",
   "overrides": {
-    "minimatch@>=10.0.0 <12.0.0": "11.0.28"
+    "typedoc": {
+      "minimatch": "$minimatch"
+    }
   },
   "dependencies": {
+    "minimatch": "file:./minimatch-typedoc",
     "typedoc": "0.28.20",
     "typescript": "6.0.3"
   }

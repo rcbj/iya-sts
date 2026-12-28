@@ -275,6 +275,7 @@ class AgentsPage {
    * @param c - the render context
    * @param live - its live delegations
    * @param sessions - its newest sessions
+   * @param schemas - the versions of its schemas
    * @param state - the page's state after a search
    * @param places - where it runs, or null where that could not be read
    * @param schemas - the versions of its schemas
@@ -351,18 +352,53 @@ class AgentsPage {
       ['limits', WebKit.frame(GovernancePage.table(t, agent)) +
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent, state) +
-          AgentsPage.riskForm(t, agent) +
-          AgentsPage.schemaForm(t, agent, state) : '')],
+          AgentsPage.riskForm(t, agent) : '')],
+      ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
+        (c.security ? AgentsPage.schemaForm(t, agent, state) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
         forms.review + forms.drill : ''],
       ['record', WebKit.frame(AgentsPage.sessionTable(t, sessions) +
-        AgentsPage.schemaTable(t, schemas) +
         GovernancePage.trail(t, String(agent.id || '')))]];
     return '<p><a href="' + PAGE + '">' + t.html('consoleAgents.back') +
-      '</a></p>' + WebKit.subTabbedPanels(String(agent.displayName ||
+      '</a></p>' + AgentsPage.waiting(t, agent, !!c.write) +
+      WebKit.subTabbedPanels(String(agent.displayName ||
         agent.id), panels.map(([name, html]): Json => ({
         id: 'agent-' + name, html: html, docs: DocLinks.forConsolePage(PAGE),
         label: t.text('consoleAgents.tab', { name: name }) })));
+  }
+
+  /**
+   * What an agent that works still cannot use. A credential recorded for a
+   * pending agent starts inactive, and activating the agent does not activate
+   * it, nor does resuming the agent bring back one that is suspended. So the
+   * page says it above its tabs, where the reader is after pressing either,
+   * with the act beside each.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @param write - whether the reader may change it
+   * @returns the HTML, '' where there is nothing to say
+   */
+  static waiting(t: Json, agent: Json, write: boolean): string {
+    const esc = WebKit.esc;
+    const rows = (Array.isArray(agent.credentials) ? agent.credentials : [])
+      .filter((cred: Json) =>
+        ['inactive', 'suspended'].indexOf(cred.status) >= 0);
+    if (!rows.length ||
+        ['active', 'restricted'].indexOf(agent.effectiveLifecycle) < 0) {
+      return '';
+    }
+    return '<div class="warn" id="agent-credentials-waiting">' +
+      t.html('consoleAgents.credentialsWaiting') + '<ul>' +
+      rows.map((cred: Json): string => '<li>' + esc(cred.kind) + ' <code>' +
+        esc(cred.ref || cred.subject || cred.id) + '</code>: ' +
+        t.html('consoleAgents.credentialState',
+          { state: String(cred.status) }) + ' ' +
+        (write ? AgentsPage.form(String(agent.id || ''), 'activateCredential',
+          '<input type="hidden" name="credential" value="' +
+          esc(cred.id) + '">',
+          t.html('consoleAgents.activateCredential')) : '') + '</li>')
+        .join('') + '</ul></div>';
   }
 
   /**
@@ -398,13 +434,15 @@ class AgentsPage {
         {}))).join('') + (said.maxVersions ? WebKit.note(t.html(
       'consoleAgents.schemaLimit', { percent: said.fullPercent,
         versions: said.maxVersions, characters: said.maxCharacters })) : '');
-    return notes + '<table class="grid" id="agent-schemas"><caption>' +
+    return notes + '<div class="wide">' +
+      '<table class="grid" id="agent-schemas"><caption>' +
       t.html('consoleAgents.schemas') + '</caption><thead><tr>' +
       ['schemaOperation', 'schemaUseHead', 'schemaVersion',
        'schemaSourceHead', 'schemaReasonHead', 'schemaRegistered',
        'schemaDigest'].map(function (name: string): string {
         return '<th>' + t.html('consoleAgents.' + name) + '</th>';
-      }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table>';
+      }).join('') + '</tr></thead><tbody>' + rows +
+      '</tbody></table></div>';
   }
 
   /**

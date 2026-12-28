@@ -47,6 +47,12 @@
 10-saml11-browser-post.mp4:
   id: "AERc2qXNcHg"
   title: "OIDC and SAML demo 10 of 10: SAML 1.1 Browser/POST profile | iya-sts"
+agentgateway-summary.mp4:
+  id: "SzqpCpqLneQ"
+  title: "Iya-STS and agentgateway, in nine and a half minutes"
+agentgateway-tutorial.mp4:
+  id: "d9w3XXsXOqM"
+  title: "Iya-STS and agentgateway: a person's delegation to an AI agent, end to end"
 authentication-libraries.mp4:
   id: "RWgQDd3ByYA"
   title: "iya-sts authentication libraries, with the Node.js demos"

@@ -830,6 +830,34 @@ class AuthorizationServers {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.change().");
     const key = String(id || '').trim();
+    // ONE CHANGE IN THE REALM AT A TIME (2026-12-28). A protected resource
+    // is published by one profile of the realm, and that rule reads every
+    // profile: two administrators putting one identifier on two profiles at
+    // once each claimed only their own and both saved. The realm's claim is
+    // held while the store is read again and the change is saved, and given
+    // back at once, never at the commit: a request that changes two
+    // profiles would otherwise refuse itself. Should two profiles still hold
+    // one identifier, `findProtectedResource()` takes the lowest profile id,
+    // so every node answers the same server for it.
+    const realmClaim = await this.claimRealmChange();
+    if (realmClaim.refused) {
+      log.debug("Leaving AuthorizationServers.change(). The realm.");
+      return realmClaim.refused;
+    }
+    let made: Json;
+    try {
+      made = await this.changeHeld(key, act);
+    } finally {
+      await clusterClaims.release(realmClaim.handle);
+    }
+    log.debug("Leaving AuthorizationServers.change().");
+    return made;
+  }
+
+  // `change()`'s own work, under the realm's claim.
+  private async changeHeld(key: string, act: () => Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.changeHeld().");
     for (let i = 0; i < CHANGE_READS; i += 1) {
       if (i) {
         await this.catchUp();
@@ -838,7 +866,8 @@ class AuthorizationServers {
       const claimed = await clusterClaims.claim({
         scope: CHANGE_SCOPE, value: key + '|' + rev, ttlMs: CHANGE_CLAIM_MS });
       if (!claimed.ok && claimed.reason !== 'used') {
-        log.debug("Leaving AuthorizationServers.change(). No claim store.");
+        log.debug("Leaving AuthorizationServers.changeHeld(). No claim " +
+                  "store.");
         return errorCodes.mark({ ok: false,
           status: HttpStatus.SERVICE_UNAVAILABLE,
           errors: ['The change could not be recorded, so "' + key + '" is ' +
@@ -862,14 +891,60 @@ class AuthorizationServers {
           return Promise.resolve(clusterClaims.release(claimed.handle));
         });
       }
-      log.debug("Leaving AuthorizationServers.change(). Made or refused.");
+      log.debug("Leaving AuthorizationServers.changeHeld(). Made or " +
+                "refused.");
       return result;
     }
-    log.debug("Leaving AuthorizationServers.change(). Others came first.");
+    log.debug("Leaving AuthorizationServers.changeHeld(). Others came " +
+              "first.");
     return errorCodes.mark({ ok: false, status: HttpStatus.CONFLICT,
       errors: ['Somebody else is changing "' + key + '" at this moment, so ' +
                'your change was not made. Read it again and repeat the ' +
                'change if you still want it.'] }, 'STS-ADMIN-0989');
+  }
+
+  // The realm's claim on changing its profiles, and the store read again
+  // under it, or the refusal `change()` answers.
+  private async claimRealmChange(): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.claimRealmChange().");
+    for (let i = 0; i < CHANGE_READS; i += 1) {
+      if (i) {
+        await this.catchUp();
+      }
+      const claimed = await clusterClaims.claim({
+        scope: CHANGE_SCOPE + '.realm',
+        value: String(realms.current().id), ttlMs: CHANGE_CLAIM_MS });
+      if (!claimed.ok && claimed.reason !== 'used') {
+        log.debug("Leaving AuthorizationServers.claimRealmChange(). No " +
+                  "claim store.");
+        return { refused: errorCodes.mark({ ok: false,
+          status: HttpStatus.SERVICE_UNAVAILABLE,
+          errors: ['The change could not be recorded, so the ' +
+                   'authorization servers are as they were. Try again.'] },
+          'STS-ADMIN-0990') };
+      }
+      if (claimed.ok) {
+        try {
+          await this.deps.loadPersistence().syncNow();
+        } catch (e) {
+          // Not caught up: the profile's own claim, below, still refuses a
+          // change made on top of a revision this process has not read.
+          log.debug("Caught in AuthorizationServers.claimRealmChange(): " +
+                    ((e && e.message) || e));
+        }
+        log.debug("Leaving AuthorizationServers.claimRealmChange().");
+        return { handle: claimed.handle };
+      }
+    }
+    log.debug("Leaving AuthorizationServers.claimRealmChange(). Others " +
+              "came first.");
+    return { refused: errorCodes.mark({ ok: false,
+      status: HttpStatus.CONFLICT,
+      errors: ['Somebody else is changing an authorization server of this ' +
+               'realm at this moment, so your change was not made. Read it ' +
+               'again and repeat the change if you still want it.'] },
+      'STS-ADMIN-0989') };
   }
 
   // One short wait for another node's change, a step of this one answer.
@@ -1647,7 +1722,12 @@ class AuthorizationServers {
     if (row.bearerMethods !== undefined) {
       const methods = this.resourceStrings(row.bearerMethods,
         OauthOidcProperties.RESOURCE_VALUES_MAX);
-      if (!methods) {
+      // RFC 9728 section 2 names three ways a bearer token is sent (RFC
+      // 6750 section 2); anything else would publish a method no client
+      // knows.
+      if (!methods || methods.some(function (one: string): boolean {
+        return ['header', 'body', 'query'].indexOf(one) < 0;
+      })) {
         log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
                   " Bearer methods.");
         return bad;
@@ -1945,8 +2025,10 @@ class AuthorizationServers {
     log.debug("Entering AuthorizationServers.findProtectedResource().");
     const want = String(identifier || '');
     let found: Json | null = null;
+    // The lowest profile id, should two ever hold one identifier, so that
+    // every node answers the same server for it.
     this.deps.profiles.forEach(function (row: Json, profileId: string) {
-      if (found || row.deleted) {
+      if (row.deleted || (found && String(profileId) >= found.profileId)) {
         return;
       }
       const list = row.resourceAs && row.resourceAs.protectedResources;

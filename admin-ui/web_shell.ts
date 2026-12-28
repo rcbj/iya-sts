@@ -295,6 +295,14 @@ class WebShell {
             issuer: shell.wsTrustIssuer }) + '<Issuer>' +
             t.text('console.shell.brandTip.after')) +
           '">Iya-STS &middot; ' + kit.esc(shell.realm.name) + '</p>' +
+        // ABOVE THE NAV, not inside it. The nav scrolls on its own and the
+        // open section is centred in it, so a chooser that was the nav's
+        // first child sat above the visible part of the column. A realm
+        // administrator used to be drawn none at all — their token
+        // administers one realm — which left a console with no pages and
+        // no way to open another. The form is the same one; what a realm
+        // administrator's press does is the runtime's (`leaveToRealm`).
+        WebShell.realmChooser(shell, page, t) +
         WebShell.navBar(shell, page, t) +
         '</aside>';
     return html;
@@ -352,32 +360,22 @@ class WebShell {
   // section's is, and the marker on the group holding the current page is a
   // rule down the left like the section's, one level in.
   /**
-   * Draws the console's navigation: the realm chooser and every section.
+   * Draws the console's navigation: every section this reader may see.
    *
-   * A realm administrator sees only the pages of their realm and no chooser.
-   * Every section is drawn closed but `page.openSection`'s (#750).
+   * The realm chooser is drawn above the nav. A reader with no section
+   * gets no nav card. Every section is drawn closed but
+   * `page.openSection`'s (#750).
    *
    * @param shell - the console's shell answer
    * @param page - the page being drawn: `active`, `up`, `path` and, where
    *   the reader opened one, `openSection` (a section's `data-section` key)
    * @param t - the translator
-   * @returns the `<nav>` as HTML
+   * @returns the `<nav>` as HTML, or '' when there is nothing to list
    */
   static navBar(shell, page, t) {
     const active = page.active;
     const up = page.up;
-    // A REALM ADMINISTRATOR'S SIDEBAR (2026-09-14, #32) leaves out the pages
-    // that belong to the whole service, which the gate would refuse them, and
-    // the realm switcher, since their console is one realm. The service
-    // administrator's is unchanged.
-    const realmOnly = shell.navAuthority === 'realm';
-    const html = '<nav aria-label="' +
-      kit.esc(t.text('console.shell.navAria')) + '">' +
-      // FIRST, inside this card rather than above it. It does not select a page
-      // — it selects which service the pages are about — but it is the first
-      // question a reader has about the column, so it is the first thing in it.
-      (realmOnly ? '' : WebShell.realmChooser(shell, page, t)) +
-      shell.sections.map(function (section) {
+    const sections = shell.sections.map(function (section) {
         const inThisSection = WebShell.sectionPages(section)
           .filter(function (item) {
           return item.path === active;
@@ -394,8 +392,12 @@ class WebShell {
           open: page.openSection === key, what: section.what,
           title: kit.esc(WebShell.sectionTitle(t, 'section', section.title)),
           items: links });
-      }).join('') + '</nav>';
-    return html;
+      }).join('');
+    if (!sections) {
+      return '';
+    }
+    return '<nav aria-label="' +
+      kit.esc(t.text('console.shell.navAria')) + '">' + sections + '</nav>';
   }
 
   // One row of a section's list: a page, or a group holding pages.
@@ -524,7 +526,7 @@ class WebShell {
    * @returns the form as HTML; empty when no realm is defined
    */
   static realmChooser(shell, page, t) {
-    if (!shell.realms) {
+    if (!shell.realms || shell.realms.length < 2) {
       return '';
     }
     const currentId = shell.realm.id;

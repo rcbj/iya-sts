@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial：在權杖端點，為經過驗證且該領域政策允許的用戶端簽發和取代，依據是本領域的存取權杖或 Transaction Token。重新整理權杖、ID Token、SAML 宣告和 unsigned_json 不被接受為主體。信任網域是該領域的簽發者。"
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial：身分識別提供者透過 requested_token_type 為 id-jag 的權杖交換簽發身分斷言（typ oauth-id-jag+jwt），來源是它簽發給已驗證用戶端的 ID Token 或重新整理權杖，針對一個資源授權伺服器，有效期最多五分鐘。指定的資源授權伺服器將其作為代理程式用戶端的 jwt-bearer 授權予以兌換，且不簽發重新整理權杖。"
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial：已註冊代理程式平台的授權（typ oauth-wag+jwt），在權杖端點作為 RFC 7523 斷言出示，僅可使用一次，繫結至 DPoP 或憑證金鑰，針對一個資源。不簽發重新整理權杖，且權杖的有效期不超過該授權。未註冊平台時，不接受任何授權。"
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal：本服務自身不以 MCP 通訊；以 MCP 通訊的是閘道或工具。本服務是 MCP 授權所依賴的授權伺服器與受保護資源中繼資料（RFC 8414、RFC 9728、RFC 8707），而代理程式操作的要求與回應結構描述是 JSON Schema，與 MCP 的 inputSchema 和 outputSchema 相同。"
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial：GET /admin-api/agent-audit-trail 以草案的記錄格式、作為 JSON Lines 匯出關於一個代理程式或工作階段的決策，每筆記錄都載明前一筆記錄的摘要，並用該領域的金鑰簽章。預設關閉（agents.auditTrailExport），該設定指明修訂版本。"
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal：/scim/v2/Agents 上該擴充的隔離狀態、validFrom 和 autonomyLevel，預設關閉（scim.agentGovernance），該設定指明修訂版本。在代理程式的項目與管理 API 中，它們屬於本服務自身。"
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial：授權類型在權杖端點被接受，主體權杖成為所簽發權杖中的身分。簽發原則決定誰可以代表誰、以何種身分行事（#186）：依優先順序決定的語意（本服務的 exchange_semantics 參數、行為者與主體的預設值、delegation.defaultSemantics）、各方允許的語意、主體對該應用程式的權限、S 與 R 之間的 appAllowedToDelegateTo／appAllowedToActOnBehalfOf、受保護主體、may_act，以及恰好一個已註冊的對象——在產品模式下為 invalid_request 或 invalid_target（第 2.2.2 節），在開發模式下則記錄。`act` 可巢狀（第 4.1 節）；`may_act`（第 4.4 節）由該人自己的 stsMayAct 簽發，並在每種模式下遵循；產品模式會拒絕擴大 subject_token 範圍的交換。「自 #130 起會讀取權杖類型」（第 2.1 節）：subject_token_type 為必要，actor_token_type 在且僅在送出 actor_token 時必要，每一個都必須是 access_token、refresh_token、id_token 或 jwt，而此領域驗證過的權杖必須「就是」其宣告的類型——否則各自以 invalid_request 拒絕；OpenID Connect Native SSO 的裝置秘密行為者則是其自己的設定檔。尚缺：存取權杖與重新整理權杖以外的 requested_token_type 會以存取權杖回應，且不交換 SAML 斷言。"

@@ -2175,6 +2175,35 @@ class WebKit {
         '<label class="fg-radio"><input type="radio" name="' +
         WebKit.esc(name) + '" value=""' + (first === '' ? ' checked' : '') +
         '>' + WebKit.esc(defaultText || notSet) + '</label></div>';
+    } else if (row.type === 'select') {
+      // ONE VALUE FROM A CLOSED SET, as a dropdown (#3028). The empty
+      // option posts nothing, which is how the realm's default stays
+      // unstored. A value the list no longer offers is still a choice,
+      // so a save does not replace it with that empty option. `default`
+      // is that empty option too: both mean the realm's default server.
+      const options = (row.choiceOptions ||
+        (row.choices || []).map(function (value) {
+          return { value: String(value), label: WebKit.choiceLabel(value) };
+        })).slice(0);
+      if (first !== '' && first !== 'default' &&
+          !options.some(function (one) {
+            return String(one.value) === first;
+          })) {
+        options.push({ value: first, label: first, outside: true });
+      }
+      control = '<select id="' + WebKit.esc(id) + '" name="' +
+        WebKit.esc(name) + '"' + hint + '>' +
+        options.map(function (one) {
+          const value = String(one.value);
+          const chosen = first === '' || first === 'default'
+            ? value === '' : value === first;
+          const mark = one.outside
+            ? ' ' + t.text('consoleKit.grid.outside') : '';
+          return '<option value="' + WebKit.esc(value) + '"' +
+            (chosen ? ' selected' : '') + '>' +
+            WebKit.esc(String(one.label)) + WebKit.esc(mark) +
+            '</option>';
+        }).join('') + '</select>';
     } else if (row.long) {
       control = '<textarea id="' + WebKit.esc(id) + '" name="' +
         WebKit.esc(name) + '" rows="3"' + hint + ' placeholder="' +
@@ -2228,7 +2257,8 @@ class WebKit {
     // closed set, a flag or a long text.
     const searchable = row.type === 'array'
       ? !(row.choices && row.choices.length)
-      : ['boolean', 'enum', 'int'].indexOf(row.type) < 0 && !row.long;
+      : ['boolean', 'enum', 'int', 'select'].indexOf(row.type) < 0 &&
+        !row.long;
     const searchKind = searchable && opts.searches
       ? String(opts.searches[row.attribute] || '') : '';
     if (searchKind) {

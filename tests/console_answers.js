@@ -38,6 +38,9 @@
 //      `onNavToggle()` records an opening, forgets a closing and closes the
 //      others where a browser does not; and `revealActiveNav()` leaves a
 //      closed section's hidden tab alone.
+//   H. The trust-realm chooser is drawn for a realm administrator too, above
+//      the nav, and their press loads `/admin?realm=` instead of switching
+//      in place. A service administrator still switches in place.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -686,6 +689,103 @@ function checkNavSections(t) {
   log.debug("Leaving checkNavSections().");
 }
 
+// The shell's realm list, the two realms this check switches between.
+const REALMS = [
+  { id: 'default', name: 'Default', prefix: '' },
+  { id: 'lab', name: 'Lab', prefix: '/realm/lab' }
+];
+
+// A GET of the realm switcher, as the browser hands `onSubmit` one.
+function realmSwitchEvent() {
+  return {
+    preventDefault: function () {},
+    target: {
+      getAttribute: function (name) {
+        if (name === 'action') {
+          return 'https://localhost:8081/admin/realm-switch';
+        }
+        if (name === 'method') {
+          return 'get';
+        }
+        return '';
+      }
+    }
+  };
+}
+
+// `formDataOf` for that form: realm `default`, back to `/admin`.
+function realmSwitchData() {
+  return { forEach: function (fn) {
+    fn('default', 'realm');
+    fn('/admin', 'to');
+  } };
+}
+
+function checkRealmSwitcher(t) {
+  log.debug("Entering checkRealmSwitcher().");
+  t.log.info('=== H. the trust-realm chooser ===');
+  const page = { title: 'Admin console', active: '/admin', up: null,
+                 inner: '<p>x</p>', path: '/admin' };
+  const realmShell = Object.assign({}, NAV_SHELL, {
+    navAuthority: 'realm', realmRoot: 'https://localhost:8081',
+    realms: REALMS, realm: { id: 'lab', name: 'Lab' }, sections: [] });
+  const drawn = WebShell.frame(realmShell, page);
+  const aside = (/<aside class="side">[\s\S]*?<\/aside>/.exec(drawn) ||
+                 [''])[0];
+  t.check(/<form class="realmpick"/.test(aside) &&
+          /<option value="default"/.test(aside) &&
+          /<option value="lab"/.test(aside) &&
+          !/<nav[\s>]/.test(aside),
+          'H1. a realm administrator with no pages still gets the chooser, ' +
+          'and no empty nav card', aside.slice(0, 400));
+  const withPages = WebShell.frame(Object.assign({}, realmShell, {
+    sections: NAV_SHELL.sections }), page);
+  const asidePages = (/<aside class="side">[\s\S]*?<\/aside>/
+    .exec(withPages) || [''])[0];
+  t.check(asidePages.indexOf('<form class="realmpick"') >= 0 &&
+          asidePages.indexOf('<form class="realmpick"') <
+            asidePages.indexOf('<nav'),
+          'H2. the chooser sits above the nav', asidePages.slice(0, 500));
+  const assigned = [];
+  const realmRt = new ConsoleRuntime({
+    location: {
+      href: 'https://localhost:8081/realm/lab/admin',
+      pathname: '/realm/lab/admin', origin: 'https://localhost:8081',
+      assign: function (url) { assigned.push(String(url)); }
+    },
+    formDataOf: realmSwitchData
+  });
+  realmRt.shell = { navAuthority: 'realm',
+    realmRoot: 'https://localhost:8081', realms: REALMS };
+  const prefixBefore = realmRt.prefix;
+  realmRt.onSubmit(realmSwitchEvent());
+  t.check(assigned.length === 1 &&
+          assigned[0] === 'https://localhost:8081/admin?realm=default' &&
+          realmRt.prefix === prefixBefore,
+          'H3. a realm administrator\'s press loads that realm and keeps ' +
+          'the token\'s prefix', assigned.join(' ') + ' ' + realmRt.prefix);
+  const gone = [];
+  const serviceRt = new ConsoleRuntime({
+    location: {
+      href: 'https://localhost:8081/admin', pathname: '/admin',
+      origin: 'https://localhost:8081',
+      assign: function (url) { gone.push(String(url)); }
+    },
+    formDataOf: realmSwitchData
+  });
+  serviceRt.shell = { navAuthority: 'service',
+    realmRoot: 'https://localhost:8081', realms: REALMS };
+  let switched = '';
+  serviceRt.switchRealm = function (id, to) {
+    switched = id + ' ' + to;
+  };
+  serviceRt.onSubmit(realmSwitchEvent());
+  t.check(switched === 'default /admin' && gone.length === 0,
+          'H4. a service administrator still switches in place',
+          switched + ' ' + gone.join(' '));
+  log.debug("Leaving checkRealmSwitcher().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   checkRoundTrips(t);
@@ -694,6 +794,7 @@ function run(t) {
   checkShaping(t);
   checkNavReveal(t);
   checkNavSections(t);
+  checkRealmSwitcher(t);
   log.debug("Leaving run().");
 }
 

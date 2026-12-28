@@ -28357,7 +28357,7 @@ const CODES = [
       'agent is registered, and the person agents.registrationSponsor names ' +
       'still answers for it (#3309).',
     spec: '' },
-  // Identity assertions (#3028): 0900 to 0904. 0873 and 0874 already
+  // Identity assertions (#3028): 0900 to 0905. 0873 and 0874 already
   // name the back-channel request and the portal's find-people refusal.
   { code: 'STS-AGENT-0900',
     summary: 'An identity assertion was not issued because the client did ' +
@@ -28387,6 +28387,18 @@ const CODES = [
       'nothing. The identity provider\'s decision and the realm policy are ' +
       'not this server\'s allow. Nothing was issued (#3028).',
     spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0905',
+    summary: 'An access token was not issued, an identity assertion that ' +
+      'names a resource was not issued, or an identity assertion was not ' +
+      'redeemed, because the application that audience or resource names ' +
+      'is mapped to a different authorization server than the one that ' +
+      'was asked. Empty and the id default are the realm\'s default ' +
+      'authorization server. A stored id that is not default names that ' +
+      'profile even when the profile is missing. An audience or resource ' +
+      'that names no registered application is not refused for this. ' +
+      'Nothing was issued, and a redemption that is refused here does ' +
+      'not spend the assertion (#3028).',
+    spec: 'HTTP 400 invalid_target' },
   { code: 'STS-AGENT-0906',
     summary: 'No identity assertion was issued: the audience held a comma ' +
       'or white space, so it is a list and not one authorization server\'s ' +
@@ -28404,6 +28416,27 @@ const CODES = [
       'the client is not allowed one for that authorization server. ' +
       'Nothing was signed.',
     spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0909',
+    summary: 'No identity assertion was issued: the request\'s ' +
+      'authorization_details were not one entry of type agent_transaction. ' +
+      'An assertion carries one transaction or none. Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0910',
+    summary: 'No identity assertion was issued: a client that is no ' +
+      'agent\'s own asked for one that carries a transaction, or the ' +
+      'agent register could not be asked. Only an agent\'s client may. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0911',
+    summary: 'No identity assertion was issued: the person has no live ' +
+      'delegation to the client\'s agent, or it does not cover the ' +
+      'transaction\'s operation on its resource. Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0912',
+    summary: 'An identity assertion was not redeemed: its ' +
+      'authorization_details claim is not one entry of type ' +
+      'agent_transaction. The assertion is given back.',
+    spec: 'HTTP 400 invalid_grant' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
       'person, and no request of that agent, session and call waits ' +

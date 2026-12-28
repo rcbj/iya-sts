@@ -70,6 +70,24 @@ delegation is used for the other's token.
 An agent needs its delegation whether or not it sends an `actor_token`. An
 `actor_token` that names anybody else is refused.
 
+**A client that is not an agent cannot exchange a token whose `act` names an
+agent, unless the agent's application names it as a gateway.** The chain is a
+record and grants nothing, so presenting it is refused as if it were the grant
+(`STS-AGENT-0110`), and nothing is issued. A gateway in front of the agent is
+an application, not an agent: list its client in `oauthAgentGateway` on the
+application of the agent's client. It can then exchange a token this realm
+issued to that agent's client and addressed to the gateway itself: the
+token's `aud` names the gateway's client, the gateway client's application or
+one of that application's `oauthAudience` values. Both applications are found
+by client_id, and each must be the one registered application that lists it.
+A client listed only in `appAllowedToDelegateTo` is not a gateway. The
+exchange is decided as the agent's, on the
+delegation the token was issued on: the same audiences, scopes, operations,
+holds, approvals and expiry, and the agent's host. Nothing wider is issued, and
+nobody delegates to the gateway. The token it gets carries the gateway in
+`act`, above the agent (see
+[Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
+
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
 
@@ -221,7 +239,27 @@ assertion. A named Resource Authorization Server redeems one. The subject
 of that request is an ID Token or a refresh token this server issued to the
 authenticated client. An access token is not an identity assertion. A
 refresh token lets the client ask again without another sign-in. The answer
-has `token_type` `N_A` and no refresh token. That issuance is not the
+has `token_type` `N_A` and no refresh token. An assertion lives for at most
+five minutes, and no longer than the token it was made from.
+
+An ID Token used this way has to be an ID Token: an identity assertion, a
+Logout Token or a signed UserInfo response is refused. It needs an `exp`,
+is refused once revoked, needs a DPoP proof from its key when it is bound
+to one, and is refused once the sign-on session it names has ended. A
+refresh token is held to what the refresh grant would check: its client,
+revocation, its DPoP key, its sign-on session, Grant Management, a
+withdrawn consent, and an attested-instance or client certificate
+binding. Each of those refusals is the one the refresh grant gives. A
+person homed in another cell is confirmed there first, as the refresh
+grant confirms them. The request is a token exchange with
+`requested_token_type=urn:ietf:params:oauth:token-type:id-jag`, the
+subject token, and one `audience`: the Resource Authorization Server's
+issuer. A client that does not authenticate is refused with
+`invalid_client` (`STS-AGENT-0900`). An `audience` that is not exactly one
+server is `invalid_target` (`STS-AGENT-0901`), and a subject token that is
+not an ID Token or refresh token this server issued to that client is
+`invalid_request` (`STS-AGENT-0902`). A named Resource Authorization
+Server does not issue one (`STS-AGENT-0603`). That issuance is not the
 decision to allow the API. The assertion is redeemed at a **Resource
 Authorization Server**, a
 named authorization server
@@ -236,7 +274,12 @@ Configure it on **Protocols → OAuth2 / OIDC → Authorization servers** with
 the member `resource_authorization`: the identity-provider issuers it
 trusts, the federation relationship that resolves each issuer's subject,
 and the policy that narrows scopes or resources or refuses with
-`access_denied`. That configuration is not published in the discovery
+`access_denied` (`STS-AGENT-0904`). An assertion from an issuer the server
+does not trust is `invalid_grant` (`STS-AGENT-0903`), and one whose
+resources map to another authorization server is `invalid_target`
+(`STS-AGENT-0905`) and is not spent; see
+[Resource Authorization Server](applications.md#resource-authorization-server).
+That configuration is not published in the discovery
 document. The Resource Authorization Server advertises the ID-JAG grant
 profile and the JWT bearer grant. The identity provider advertises issuance
 and does not advertise redemption unless that same server is also a
@@ -308,10 +351,10 @@ Of the draft's optional claims, these are the ones this service copies:
 | `amr` | The subject token's `amr` is a non-empty array |
 | `scope` | The request asked. That value, not an entitlement |
 | `resource` | The request named one. A string, or an array |
+| `authorization_details` | An agent's client asked for one transaction its delegation covers ([below](#an-assertion-that-carries-one-transaction)) |
 
 Mail, name and `preferred_username` are not copied. Neither are `email`,
-`acr`, `authorization_details`, `act`, `tenant`, `aud_tenant`, `aud_sub`
-and `sub_id`.
+`acr`, `act`, `tenant`, `aud_tenant`, `aud_sub` and `sub_id`.
 
 ### The deployment section 4.1 assumes
 
@@ -416,6 +459,34 @@ and the tool is shown only that token. The one-time use is enforced on
 the assertion's `jti` at the authorization server that accepts it, before
 that token exists.
 
+### An assertion that carries one transaction
+
+An agent's own client may ask for an identity assertion that carries one
+transaction a person has to approve, such as a payment. The token exchange
+names it in `authorization_details`: one entry of type `agent_transaction`,
+the same entry an [approval](agent-approvals.md) names. The realm puts it in
+the assertion's `authorization_details` claim only where the person's
+delegation to that agent covers the transaction's operation on its
+resource. Nobody is asked then, and anything else is refused with
+`invalid_authorization_details`, with nothing signed:
+
+| Request | Code |
+|---|---|
+| Not exactly one `agent_transaction` entry | `STS-AGENT-0909` |
+| From a client that is no agent's own | `STS-AGENT-0910` |
+| A transaction the person's delegation does not cover | `STS-AGENT-0911` |
+
+The person is asked when the Resource Authorization Server redeems the
+assertion, because the approval is of the one token that server issues, in
+the agent's execution session. Until they answer, the redemption is refused
+with `authorization_pending` and the assertion is not spent, so the client
+presents it again. Once they approve, the token names that operation alone,
+carries the entry, has no refresh token, and the approval is spent once. A
+denial is `access_denied`. An assertion whose claim is not one transaction is
+`invalid_grant` (`STS-AGENT-0912`). The redemption itself takes no
+`authorization_details` (`STS-AGENT-0631`): what is approved is what was
+signed.
+
 ## Transaction Tokens
 
 One request to a gateway can become a dozen calls between services. A
@@ -478,9 +549,10 @@ assertion from, and `none` is none. An empty value is the default.
 3. Both have the same `sub`, and the access token was issued on the
    Transaction Token's delegation or on one made under it: `tctx.delegation`
    is the access token's `relationshipId`, or is in its
-   `relationshipAncestors`. An agent such as a gateway that exchanges the
-   token calls the tool on a delegation of its own, under the caller's. Do not
-   compare `act` instead, because two delegations can name the same agents.
+   `relationshipAncestors`. A gateway that exchanges the token calls the tool
+   on the caller's delegation. An agent that exchanges it calls on a
+   delegation of its own, under the caller's. Do not compare `act` instead,
+   because two delegations can name the same agents.
 4. The action is the one in `tctx.transaction`: its operation, resource and
    details, and a payment's payee, amount and currency.
 

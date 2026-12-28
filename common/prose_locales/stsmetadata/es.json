@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: se emiten y sustituyen en el endpoint de token para un cliente autenticado que la política del dominio permite, a partir de un token de acceso de este dominio o de un Transaction Token. Como sujeto se rechazan un token de actualización, un ID Token, una aserción SAML y unsigned_json. El dominio de confianza es el emisor del dominio."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: el proveedor de identidad emite una aserción de identidad (typ oauth-id-jag+jwt) mediante intercambio de tokens con requested_token_type id-jag, a partir de un ID Token o un token de actualización que emitió al cliente autenticado, para un servidor de autorización de recursos, durante cinco minutos como máximo. Un servidor de autorización de recursos nombrado la canjea como una concesión jwt-bearer para el cliente de un agente, y no emite token de actualización."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: la concesión de una plataforma de agentes registrada (typ oauth-wag+jwt) presentada como aserción RFC 7523 en el endpoint de token, válida una sola vez, vinculada a una clave DPoP o de certificado, para un recurso. Sin token de actualización, y el token no sobrevive a la concesión. Sin plataforma registrada, no se acepta ninguna concesión."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: este servicio no habla MCP por sí mismo; lo hace una pasarela o una herramienta. Es el servidor de autorización y los metadatos de recurso protegido en los que se apoya la autorización de MCP (RFC 8414, RFC 9728, RFC 8707), y los esquemas de solicitud y respuesta de una operación de agente son JSON Schema, como lo son inputSchema y outputSchema de MCP."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: GET /admin-api/agent-audit-trail exporta las decisiones sobre un agente o una sesión en el formato de registro del borrador, como JSON Lines, cada registro indicando el resumen del anterior y firmado con una clave del dominio. Desactivado de forma predeterminada (agents.auditTrailExport), y el ajuste indica la revisión."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: el estado de cuarentena, validFrom y autonomyLevel de la extensión en /scim/v2/Agents, desactivados de forma predeterminada (scim.agentGovernance), y el ajuste indica la revisión. En la entrada del agente y en la API de administración son propios de este servicio."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: la concesión se acepta en el endpoint de token y el token de sujeto pasa a ser la identidad del token emitido. La política de emisión decide quién puede actuar en nombre de quién y como qué (#186): la semántica por precedencia (el parámetro exchange_semantics de este servicio, los valores predeterminados del actor y del sujeto, delegation.defaultSemantics), la semántica que permite cada parte, la autoridad del sujeto para la aplicación, appAllowedToDelegateTo / appAllowedToActOnBehalfOf entre S y R, los sujetos protegidos, may_act, y exactamente una audiencia registrada — invalid_request o invalid_target (sección 2.2.2) en modo producto, registrado en desarrollo. `act` se anida (sección 4.1); `may_act` (sección 4.4) se emite a partir del propio stsMayAct de la persona y se respeta en todos los modos; el modo producto rechaza un intercambio que amplíe el ámbito del subject_token. DESDE #130 SE LEEN LOS TIPOS DE TOKEN (sección 2.1): subject_token_type es obligatorio, actor_token_type exactamente cuando se envía un actor_token, cada uno debe ser access_token, refresh_token, id_token o jwt, y un token que este dominio verificó debe SER del tipo declarado — cada caso rechazado con invalid_request; y el actor de secreto de dispositivo de OpenID Connect Native SSO es su propio perfil. Falta: un requested_token_type distinto de tokens de acceso y de actualización se responde con un token de acceso, y las aserciones SAML no se intercambian."

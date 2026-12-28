@@ -201,7 +201,9 @@ class AgentPlatformGrant {
       if (!valid.who.agentId) {
         valid.who = await AgentPlatformGrant.firstUse(input, valid);
       }
-      out = { ok: true, grant: AgentPlatformGrant.permitted(input, valid) };
+      const grant = AgentPlatformGrant.permitted(input, valid);
+      out = { ok: true,
+        grant: await AgentPlatformGrant.approved(input, valid, grant) };
     } catch (e) {
       const known = e instanceof PlatformRefusal;
       log.debug("Caught in AgentPlatformGrant.redeem(): " +
@@ -713,9 +715,82 @@ class AgentPlatformGrant {
       throw new PlatformRefusal('STS-AGENT-0624', 'invalid_target',
         'Name the one resource the token is for.');
     }
+    // Before the assertion is spent. The token endpoint's plan asks the
+    // same question again when it mints; this is the one that still holds
+    // the assertion.
+    const mismatch = AgentPlatformGrant.resourceMapping(input, targets[0]);
+    if (mismatch) {
+      log.debug("Leaving AgentPlatformGrant.asked(). The mapping.");
+      throw mismatch;
+    }
+    const transaction = AgentPlatformGrant.transactionOf(platform, claims);
     log.debug("Leaving AgentPlatformGrant.asked().");
     return { scopes: scopes.length ? scopes
-      : (said.scopes || platform.scopes), target: targets[0], said: said };
+      : (said.scopes || platform.scopes), target: targets[0], said: said,
+      transaction: transaction };
+  }
+
+  /**
+   * The one transaction an identity assertion carries, or null (#3028). The
+   * identity provider checked it against the delegation before it signed;
+   * the person approves it here, at the token it is for. The request's own
+   * authorization_details are refused above: the draft's redemption has
+   * none, so what is approved is what was signed.
+   *
+   * @param platform - the registration
+   * @param claims - the verified claims
+   * @returns the entry and its reading, or null
+   * @throws PlatformRefusal when it is not one transaction
+   */
+  private static transactionOf(platform: Json, claims: Json):
+      { entry: Json, transaction: Json } | null {
+    log.debug("Entering AgentPlatformGrant.transactionOf().");
+    if (claims.authorization_details === undefined) {
+      log.debug("Leaving AgentPlatformGrant.transactionOf(). None.");
+      return null;
+    }
+    const details = claims.authorization_details;
+    const read = platform.profile === 'id-jag' && Array.isArray(details) &&
+      details.length === 1 ? require('../common/agent_approvals')
+        .readTransaction(details[0]) : {};
+    if (!read.transaction) {
+      log.debug("Leaving AgentPlatformGrant.transactionOf(). Unreadable.");
+      throw new PlatformRefusal('STS-AGENT-0912', 'invalid_grant',
+        'The assertion\'s authorization_details are not one transaction ' +
+        'of type agent_transaction.');
+    }
+    log.debug("Leaving AgentPlatformGrant.transactionOf().");
+    return { entry: details[0], transaction: read.transaction };
+  }
+
+  /**
+   * The application that resource names, when it is mapped to another
+   * authorization server than the one this request asked.
+   *
+   * The request's mark is the server. An unmarked request, including one
+   * made in process with no request, is the realm's default server.
+   *
+   * @param input - `redeem()`'s
+   * @param target - the one resource
+   * @returns the refusal, or null when this server may issue it
+   */
+  private static resourceMapping(input: Json, target: string):
+      PlatformRefusal | null {
+    log.debug("Entering AgentPlatformGrant.resourceMapping().");
+    const applications = require('../common/applications');
+    const servers = require('./authorization_servers');
+    const marked = input.request && input.request.__asProfile;
+    const here = String(marked || servers.DEFAULT_ID);
+    const mismatch = applications.resourceServerMismatch(target, here);
+    if (!mismatch) {
+      log.debug("Leaving AgentPlatformGrant.resourceMapping(). The same.");
+      return null;
+    }
+    log.debug("Leaving AgentPlatformGrant.resourceMapping(). Refused.");
+    return new PlatformRefusal('STS-AGENT-0905', 'invalid_target',
+      'This authorization server is "' + mismatch.here + '", and "' +
+      mismatch.target + '" is mapped to "' + mismatch.mapped +
+      '". Ask that authorization server.');
   }
 
   /**
@@ -800,7 +875,14 @@ class AgentPlatformGrant {
     const { platform, who, asked } = valid;
     const clientId = String(input.clientId || '');
     log.debug("Leaving AgentPlatformGrant.wanted().");
+    // An assertion that carries a transaction is settled after the
+    // policies: its session is the one the person was asked in, if any.
+    const transaction = asked.transaction ? {
+      operation: asked.transaction.transaction.actions[0],
+      resource: asked.transaction.transaction.identifier,
+      id: asked.transaction.transaction.transaction_id } : null;
     return { sessionId: input.agentSession, audience: asked.target,
+      settles: !!transaction, transaction: transaction,
       scopes: asked.scopes, audiences: [asked.target],
       clientIds: clientId ? [clientId] : undefined, hostIds: who.hostIds,
       credentials: true, credential: who.credential, door: 'platform',
@@ -939,8 +1021,107 @@ class AgentPlatformGrant {
       origin: AgentPlatformGrant.origin(platform.issuer, claims.sub,
                                         platform.tenantValue),
       sts_agent: who.agentId, relationshipId: relationshipId,
-      sessionId: granted.sessionId
+      sessionId: granted.sessionId,
+      // Read by `approved()`, and taken off before the token is issued.
+      asks: granted.asks === true
     };
+  }
+
+  /**
+   * The person's approval of the one transaction the assertion carries
+   * (#3028, rcbj 2026-12-28): asked for, and spent once, here, because it
+   * is of this token, in this session. Until it is answered the grant is
+   * refused `authorization_pending`, and the assertion is given back, so
+   * the client presents it again. The token then names that operation
+   * alone, carries the entry, and is not renewed.
+   *
+   * @param input - `redeem()`'s
+   * @param valid - `validated()`'s answer
+   * @param grant - `permitted()`'s answer
+   * @returns a promise of what the token is issued with
+   * @throws PlatformRefusal when it is not approved
+   */
+  private static async approved(input: Json, valid: Json, grant: Json):
+      Promise<Json> {
+    log.debug("Entering AgentPlatformGrant.approved().");
+    const approvals = require('../common/agent_approvals');
+    const held = require('../common/agent_delegations').liveById(
+      String(grant.relationshipId));
+    if (!held || held.ok !== true) {
+      log.debug("Leaving AgentPlatformGrant.approved(). No delegation.");
+      throw new PlatformRefusal('STS-AGENT-0105', 'access_denied',
+        'Nobody has delegated to that agent here. Whoever it acts for does ' +
+        'that first.');
+    }
+    // AN ASSERTION THAT NAMES NO TRANSACTION, on a delegation that asks for
+    // an approval, is refused as the RFC 8693 exchange refuses it: what a
+    // person would approve is not there to show them. The realm's policy
+    // refuses it first as it is written (STS-AGENT-0353); this holds when a
+    // policy an administrator wrote does not.
+    if (!valid.asked.transaction) {
+      const asks = grant.asks === true ||
+        approvals.requiresApproval(held.relationship);
+      delete grant.asks;
+      if (asks) {
+        log.debug("Leaving AgentPlatformGrant.approved(). No transaction.");
+        throw new PlatformRefusal(approvals.CODE_NO_TRANSACTION,
+          'invalid_request', 'The delegation requires an approval. The ' +
+          'assertion has to carry the transaction in one ' +
+          'authorization_details entry of type agent_transaction.');
+      }
+      log.debug("Leaving AgentPlatformGrant.approved(). Nothing to approve.");
+      return grant;
+    }
+    const entry = valid.asked.transaction.transaction;
+    const out = Object.assign({}, grant, {
+      operations: entry.actions.slice(),
+      authorization_details: [valid.asked.transaction.entry],
+      withRefresh: false, lifetimeCapS: Math.min(grant.lifetimeCapS,
+        Number(require('../common/config').value(
+          'agents.approvedTokenLifetimeS'))) });
+    if (grant.asks !== true && !approvals.requiresApproval(held.relationship)) {
+      delete out.asks;
+      log.debug("Leaving AgentPlatformGrant.approved(). Nobody is asked.");
+      return out;
+    }
+    const clientId = String(input.clientId || '');
+    const settled = await approvals.settleIssuance({
+      agentId: grant.sts_agent, relationship: held.relationship,
+      sessionId: grant.sessionId, audiences: [grant.audience],
+      scopes: String(grant.scope || '').split(' ').filter(Boolean),
+      transaction: entry, door: 'platform',
+      grant: require('./assertion_grant').GRANT_TYPE,
+      sessionChosen: !input.agentSession,
+      // What the token endpoint can still refuse, asked before the approval
+      // is spent, so none is spent on a token nobody gets.
+      lastRefusal: function (): Json {
+        try {
+          if (input.mayMint) {
+            input.mayMint(out);
+          }
+        } catch (e) {
+          log.debug("Caught in AgentPlatformGrant.approved(): " +
+            ((e && (e as Error).message) || e));
+          // The refusal keeps its own code and error, so the record names
+          // what refused the token rather than an unconfirmed approval.
+          const why = (e || {}) as Json;
+          const refusal = { ok: false, errors: ['The token is refused.'],
+            error: String(why.error || 'invalid_request') };
+          const code = String(errorCodes.codeOf(why) || why.code || '');
+          return code ? errorCodes.mark(refusal, code) : refusal;
+        }
+        return null;
+      },
+      hostId: require('../common/agent_hosts').hostForClient(clientId) });
+    if (settled.ok !== true) {
+      log.debug("Leaving AgentPlatformGrant.approved(). " + settled.error);
+      // error-code: none — the approvals' own code
+      throw new PlatformRefusal(String(settled.code), String(settled.error),
+        String(settled.sentence));
+    }
+    delete out.asks;
+    log.debug("Leaving AgentPlatformGrant.approved().");
+    return out;
   }
 
   /**

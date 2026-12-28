@@ -431,6 +431,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: टोकन एंडपॉइंट पर उस प्रमाणित क्लाइंट के लिए जारी और प्रतिस्थापित, जिसे विश्वास क्षेत्र की नीति अनुमति देती है, इस विश्वास क्षेत्र के एक्सेस टोकन या किसी Transaction Token से। विषय के रूप में रीफ़्रेश टोकन, ID Token, SAML अभिकथन और unsigned_json अस्वीकार किए जाते हैं। विश्वास डोमेन इस विश्वास क्षेत्र का जारीकर्ता है।"
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: पहचान प्रदाता requested_token_type id-jag के साथ टोकन विनिमय द्वारा एक पहचान अभिकथन (typ oauth-id-jag+jwt) जारी करता है, किसी ID Token या refresh token से जो उसने प्रमाणित क्लाइंट को जारी किया हो, एक संसाधन प्राधिकरण सर्वर के लिए, अधिकतम पाँच मिनट के लिए। एक नामित संसाधन प्राधिकरण सर्वर उसे किसी एजेंट के क्लाइंट के लिए jwt-bearer grant के रूप में भुनाता है, और कोई refresh token जारी नहीं करता।"
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: किसी पंजीकृत एजेंट प्लेटफ़ॉर्म का grant (typ oauth-wag+jwt), जो टोकन एंडपॉइंट पर RFC 7523 अभिकथन के रूप में प्रस्तुत होता है, एक बार मान्य, किसी DPoP या प्रमाणपत्र कुंजी से बंधा, एक संसाधन के लिए। कोई refresh token नहीं, और टोकन grant से अधिक समय तक नहीं टिकता। कोई प्लेटफ़ॉर्म पंजीकृत नहीं, तो कोई grant स्वीकार नहीं।"
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: यह सेवा स्वयं कोई MCP नहीं बोलती; कोई गेटवे या टूल बोलता है। यह वह प्राधिकरण सर्वर और संरक्षित संसाधन मेटाडेटा है जिन पर MCP का प्राधिकरण निर्भर करता है (RFC 8414, RFC 9728, RFC 8707), और किसी एजेंट संक्रिया के अनुरोध और प्रतिक्रिया स्कीमा JSON Schema हैं, जैसे MCP के inputSchema और outputSchema हैं।"
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: GET /admin-api/agent-audit-trail किसी एक एजेंट या सत्र के बारे में निर्णयों को मसौदे के अभिलेख प्रारूप में, JSON Lines के रूप में, निर्यात करता है; हर अभिलेख अपने से पहले वाले का डाइजेस्ट बताता है और विश्वास क्षेत्र की एक कुंजी से हस्ताक्षरित होता है। डिफ़ॉल्ट रूप से बंद (agents.auditTrailExport), और सेटिंग संशोधन को नामित करती है।"
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: /scim/v2/Agents पर एक्सटेंशन की संगरोध स्थिति, validFrom और autonomyLevel, डिफ़ॉल्ट रूप से बंद (scim.agentGovernance), और सेटिंग संशोधन को नामित करती है। एजेंट की प्रविष्टि में और प्रबंधन API में वे इस सेवा के अपने हैं।"
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: grant टोकन एंडपॉइंट पर स्वीकार होता है और subject token जारी टोकन में पहचान बन जाता है। जारीकरण नीति तय करती है कि कौन किसके लिए और किस रूप में कार्य कर सकता है (#186): अग्रता के अनुसार अर्थ-विज्ञान (इस सेवा का exchange_semantics पैरामीटर, actor और subject के डिफ़ॉल्ट, delegation.defaultSemantics), प्रत्येक पक्ष द्वारा अनुमत अर्थ-विज्ञान, अनुप्रयोग पर subject का अधिकार, S और R के बीच appAllowedToDelegateTo / appAllowedToActOnBehalfOf, संरक्षित subject, may_act, तथा ठीक एक पंजीकृत audience — उत्पाद मोड में invalid_request या invalid_target (अनुभाग 2.2.2), विकास मोड में दर्ज। `act` नेस्ट होता है (अनुभाग 4.1); `may_act` (अनुभाग 4.4) व्यक्ति के अपने stsMayAct से जारी होता है और हर मोड में सम्मानित होता है; उत्पाद मोड ऐसे एक्सचेंज को अस्वीकार करता है जो subject_token का स्कोप चौड़ा करे। #130 से टोकन प्रकार पढ़े जाते हैं (अनुभाग 2.1): subject_token_type आवश्यक है, actor_token_type ठीक तब जब actor_token भेजा जाए, प्रत्येक access_token, refresh_token, id_token या jwt होना चाहिए, और इस विश्वास क्षेत्र द्वारा सत्यापित टोकन को अपना घोषित प्रकार होना ही चाहिए — प्रत्येक invalid_request से अस्वीकृत; तथा OpenID Connect Native SSO का device-secret actor अपनी अलग प्रोफ़ाइल है। अनुपस्थित: access और refresh टोकन के अलावा requested_token_type का उत्तर एक्सेस टोकन से दिया जाता है, और SAML अभिकथन एक्सचेंज नहीं होते।"

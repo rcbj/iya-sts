@@ -5,7 +5,9 @@ title: "Agent approvals"
 # Agent approvals
 
 > **Draft for 1.3.0.** Approval of one transaction and standing approvals are
-> in place for token exchange and for GNAP.
+> in place for token exchange and for GNAP. A call through a gateway that asks
+> by external authorization can also wait for an approval
+> ([a call that waits](external-authorization.md#a-call-that-waits)).
 > [Agent identity](agent-identity.md#status) lists the state of each part.
 
 Some actions should wait for a person. A delegation can say so with

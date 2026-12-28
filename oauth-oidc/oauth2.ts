@@ -7559,6 +7559,95 @@ class OAuth2Server {
   // token exchange grant, Native SSO's included — and not where it is a hint
   // (`id_token_hint`), which names a person who is then asked in person.
   /**
+   * The username a refresh token presented for an identity assertion
+   * names, so its home cell can be asked first; '' for anything else, which
+   * the assertion's own checks then refuse or read.
+   *
+   * @param token - the subject token
+   * @param kind - its declared type
+   * @returns the username, or ''
+   */
+  identityAssertionSubject(token: Json, kind: string): string {
+    const { log, refreshTokenCrypto } = this.deps;
+    log.debug("Entering OAuth2Server.identityAssertionSubject().");
+    let out = '';
+    if (kind === 'urn:ietf:params:oauth:token-type:refresh_token') {
+      try {
+        const claims = helpers.verifyOwnJws(refreshTokenCrypto.open(
+          String(token || '')));
+        out = String((claims && claims.username) || '');
+      } catch (e) {
+        // Not a refresh token this server can open: the assertion's own
+        // check refuses it, under its own code.
+        log.debug("Caught in OAuth2Server.identityAssertionSubject(): " +
+                  ((e && e.message) || e));
+        out = '';
+      }
+    }
+    log.debug("Leaving OAuth2Server.identityAssertionSubject().");
+    return out;
+  }
+
+  /**
+   * The refresh grant's checks of a refresh token's standing that change
+   * nothing, for a refresh token presented for an identity assertion
+   * (#3028): the grant (#142), the consent it stood on (#172), the
+   * attested instance key (#229) and the client certificate (RFC 8705). A
+   * refusal here revokes nothing; the refresh grant still does when the
+   * token is next refreshed.
+   *
+   * @param claims - the opened refresh token's claims
+   * @param req - the request
+   * @param observation - how the client authenticated on it
+   * @param clientId - the authenticated client
+   * @returns null, or `{ code, error, description }`
+   */
+  refreshStandingRefusal(claims: Json, req: Json, observation: Json,
+                         clientId: string): Json {
+    const { log, consent, mtls } = this.deps;
+    log.debug("Entering OAuth2Server.refreshStandingRefusal().");
+    const grant = this.deps.grantManagement.refreshRefusal(
+      claims.grant_id, claims.grant_gen, claims.client_id);
+    if (grant) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). Grant.");
+      return { code: grant.code, error: grant.error,
+               description: grant.description };
+    }
+    const withdrawn = consent.refreshRefusal({
+      username: String(claims.username || ''),
+      clientId: String(claims.client_id || ''),
+      scope: String(claims.scope || ''),
+      grantAt: claims.grant_at,
+      grantType: String(claims.grant_type || '')
+    });
+    if (withdrawn) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). Consent.");
+      return { code: withdrawn.errorCode, error: 'invalid_grant',
+               description: withdrawn.description };
+    }
+    const attested = this.deps.clientAttestation.bindingRefusal(req,
+      claims.attested_jkt, 'refresh token');
+    if (attested) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). " +
+                "Attestation.");
+      return { code: attested.errorCode, error: attested.error,
+               description: attested.description };
+    }
+    const certificate = mtls.refreshBindingApplies(observation, claims,
+      clientId) ? mtls.checkBinding(claims, req, true, 'refresh token')
+      : null;
+    if (certificate) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). " +
+                "Certificate.");
+      return { code: certificate.errorCode || 'STS-OAUTH-0092',
+               error: 'invalid_grant',
+               description: certificate.description };
+    }
+    log.debug("Leaving OAuth2Server.refreshStandingRefusal().");
+    return null;
+  }
+
+  /**
    * Refuses a bound ID Token presented as a credential without a DPoP proof
    * from its key (OpenID Connect Key Binding section 7).
    *
@@ -9076,6 +9165,91 @@ class OAuth2Server {
   }
 
   /**
+   * The agent an application that is no agent stands in front of, if it
+   * may (rcbj, 2026-12-28): the token was issued by this realm to the
+   * agent's own OAuth client, it is the agent's (its `act` names that
+   * agent and no other above it), that client's application lists the
+   * presenting client, or its application, in `oauthAgentGateway`, and
+   * the token is addressed to the presenting client itself: its `aud`
+   * names that client_id, `urn:sts:client:<id>`, or its application's
+   * identifier or an `oauthAudience` value. Both applications are found
+   * by client_id only, and each has to be the one registered entry that
+   * lists it. `appAllowedToDelegateTo` is not read: it names where the
+   * agent's client may get a token for.
+   *
+   * @param subject - the subject token's claims, issued by this realm
+   * @param clientId - the authenticated client, which is no agent
+   * @returns `{ agentId, client }`, or null
+   */
+  private exchangeIntermediary(subject: Json, clientId: string):
+      { agentId: string, client: string } | null {
+    const { log, applications, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeIntermediary().");
+    const issuedTo = String((subject && subject.client_id) || '');
+    const top = String(((subject && subject.act) || {}).sub || '');
+    if (!issuedTo || !top || issuedTo === clientId ||
+        !subject.relationshipId) {
+      log.debug("Leaving OAuth2Server.exchangeIntermediary(). Not one.");
+      return null;
+    }
+    const owner = this.exchangeClientAgent(issuedTo);
+    const named = this.exchangeAgentId([top], clientId);
+    if (owner.ok !== true || !owner.agentId || !named ||
+        (named !== owner.agentId && named !== 'urn:uuid:' + owner.agentId &&
+         'urn:uuid:' + named !== owner.agentId)) {
+      log.debug("Leaving OAuth2Server.exchangeIntermediary(). Not the " +
+                "agent's token.");
+      return null;
+    }
+    let allowed = false;
+    try {
+      const listOf = function (value: unknown): string[] {
+        return ([] as unknown[]).concat(value == null ? [] : value)
+          .map(function (one: unknown): string {
+            return String(one == null ? '' : one).trim();
+          }).filter(Boolean);
+      };
+      // The one registered application that lists a client_id. An entry
+      // that only turned up is no registration, and two that list one
+      // client_id leave it nobody's: an entry merely NAMED like a client
+      // decides nothing here.
+      const only = function (wanted: string): Json {
+        const found = applications.registeredForClientId(wanted);
+        if (found.length > 1) {
+          log.warn(errorCodes.tag('STS-REG-0026') + 'applications: ' +
+                   found.length + ' applications list the client_id "' +
+                   wanted + '"; none of them is taken for it.');
+        }
+        return found.length === 1 ? found[0] : null;
+      };
+      const agentApp = only(issuedTo);
+      const front = only(clientId);
+      if (agentApp && front) {
+        const names = [clientId, 'urn:sts:client:' + clientId,
+          String(front.identifier || '')].filter(Boolean);
+        const listed = listOf((agentApp.fields || {}).oauthAgentGateway)
+          .some(function (one: string): boolean {
+            return names.indexOf(one) >= 0;
+          });
+        // Addressed to the presenting client, and no other gateway.
+        const addressed = names.concat(
+          listOf((front.fields || {}).oauthAudience));
+        const forIt = listOf(subject.aud).some(function (one: string):
+            boolean {
+          return addressed.indexOf(one) >= 0;
+        });
+        allowed = listed && forIt;
+      }
+    } catch (e) {
+      // The applications could not be read: it is not shown to stand in.
+      log.debug("Caught in OAuth2Server.exchangeIntermediary(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving OAuth2Server.exchangeIntermediary(). " + allowed);
+    return allowed ? { agentId: owner.agentId, client: issuedTo } : null;
+  }
+
+  /**
    * The one agent whose own OAuth client authenticated, if any (#3028).
    *
    * Two agents storing the client, and a register that cannot be read,
@@ -9956,6 +10130,23 @@ class OAuth2Server {
     } else if (subjectAgent) {
       agentId = subjectAgent;
     }
+    // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
+    // application that is no agent, presenting a token this realm issued to
+    // an agent's own client, stands in that agent's place when that client's
+    // application names it in `oauthAgentGateway`: the exchange is then
+    // the agent's, decided on the delegation the token was issued on and
+    // nothing wider, with the agent's host, and the gateway goes on top of
+    // the chain the token already carries. No delegation to the gateway is
+    // made or read. Any other client is the chain used as the grant
+    // (STS-AGENT-0110), as before.
+    let standIn: Json = null;
+    if (!agentId && !actorClaims && input.ownSubject) {
+      standIn = this.exchangeIntermediary(subject, clientId);
+      if (standIn) {
+        agentId = standIn.agentId;
+        actorAgent = standIn.agentId;
+      }
+    }
     require('../common/agent_metrics').asked({ agentId: agentId });
     const subjectShown = this.exchangePartyText(subjectAgent,
       String(subject.sub || ''), String(subject.username || ''));
@@ -9977,7 +10168,20 @@ class OAuth2Server {
         const delegations = require('../common/agent_delegations');
         const hop = delegations.live(String(subjectLive || ''),
           String(actorLive || ''));
-        if (hop && hop.ok === true && hop.relationship) {
+        if (standIn && !(hop && hop.ok === true && hop.relationship &&
+            String(hop.relationship.id) ===
+              String(subject.relationshipId || ''))) {
+          // The token's own delegation is no longer the live one between
+          // the person and the agent: nothing to stand in on.
+          relationship = null;
+        } else if (standIn) {
+          // The gateway's exchange is a new session that goes on from the
+          // agent's, as a hop to another agent's is: the agent's own was
+          // opened for its own audience and is not this one.
+          const presented = this.agentClaimText(subject.sessionId);
+          relationship = presented ? Object.assign({}, hop.relationship,
+            { presentedSession: presented }) : hop.relationship;
+        } else if (hop && hop.ok === true && hop.relationship) {
           relationship = input.ownSubject ? require('./agent_exchange')
             .arrivedWith(hop.relationship, subject) : hop.relationship;
         } else if (actorAgent && !subjectAgent && input.ownSubject) {
@@ -10035,7 +10239,7 @@ class OAuth2Server {
       call.relationship = relationship;
       // This agent's own token, presented again: it runs in the session it
       // was issued in, and in no other.
-      if (subject.relationshipId === relationship.id) {
+      if (subject.relationshipId === relationship.id && !standIn) {
         call.priorSessionId = this.agentClaimText(subject.sessionId);
       }
     }
@@ -10050,21 +10254,42 @@ class OAuth2Server {
       // not read.
       if (agentId) {
         const hosts = require('../common/agent_hosts');
-        const found = hosts.hostForClient(clientId);
+        // A stand-in has no host: the agent's is the one its own client
+        // runs on.
+        const found = hosts.hostForClient(standIn ? standIn.client
+          : clientId);
         if (typeof found === 'string' && found) {
           evaluated = agentExchange.evaluate(call, found);
         } else {
           evaluated = agentExchange.evaluate(call);
         }
       } else {
+        // NO AGENT IS NAMED OUTSIDE THE CHAIN, AND THE PROJECTION IS STILL
+        // ASKED. An `act` chain that names an agent, presented by a client
+        // that is no agent, is the chain used as the grant (STS-AGENT-0110).
+        // A gateway the agent's application names stands in for it (above).
         evaluated = agentExchange.evaluate(call);
       }
     } catch (e) {
       // A person or a registered client is not an agent exchange.
       // A throw there must not change the token this branch already
-      // decided. An agent party fails closed: nothing is issued.
+      // decided. An agent party fails closed: nothing is issued. So does
+      // an exchange that carries an `act` chain, which could name one.
       log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
                 ((e && e.message) || e));
+      const carries = function (act: unknown): boolean {
+        if (Array.isArray(act)) {
+          return act.length > 0;
+        }
+        return !!act && (typeof act !== 'object' ||
+          Object.keys(act as Json).length > 0);
+      };
+      if (!agentId && (carries(input.act) || carries(subject.act))) {
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). Fault " +
+                  "with an act chain.");
+        return { skip: false, refused: true, code: 'STS-AGENT-0110',
+                 sentence: 'The act chain is not the grant.' };
+      }
       if (!agentId) {
         log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
                   "No agent.");
@@ -10105,18 +10330,31 @@ class OAuth2Server {
     const out = finished.refused !== true &&
       (evaluated.asks === true ||
        require('../common/agent_approvals').requiresApproval(relationship))
-      ? this.settleTokenExchangeApproval(input, relationship, finished,
-        !call.sessionId && !call.priorSessionId)
+      ? this.settleTokenExchangeApproval(standIn
+        ? Object.assign({}, input, { hostClientId: standIn.client }) : input,
+      relationship, finished, !call.sessionId && !call.priorSessionId)
       : finished;
+    // The issued `act` is the exchange's own nesting, the gateway over the
+    // chain the token carried, not the delegation's, which ends at the
+    // agent and would leave the gateway out.
+    const stoodIn = function (one: Json): Json {
+      if (standIn && one && one.refused !== true && one.skip !== true) {
+        one.standIn = clientId;
+      }
+      return one;
+    };
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
-    return out;
+    return out && typeof out.then === 'function' ? out.then(stoodIn)
+      : stoodIn(out);
   }
 
   /**
    * The one action an exchange names for a person to approve. One token, one
    * transaction: another detail beside it would be granted on an approval
-   * that never showed it. A ticket, a WAG and an ID-JAG carry no
-   * authorization_details, so what was approved would be lost.
+   * that never showed it. A ticket and a WAG carry no authorization_details,
+   * so what was approved would be lost. An ID-JAG carries its transaction in
+   * its own claim, and is settled where it is redeemed
+   * (`agent_platform_grant.ts`), not exchanged.
    *
    * @param input - `projectTokenExchange()`'s input
    * @returns the operation, the resource and the transaction's id, or null
@@ -10156,8 +10394,9 @@ class OAuth2Server {
     const approvals = require('../common/agent_approvals');
     const details = Array.isArray(input.details) ? input.details : [];
     // One token, one transaction: another detail beside it would be granted
-    // on an approval that never showed it. A ticket, a WAG and an ID-JAG
-    // carry no authorization_details, so what was approved would be lost.
+    // on an approval that never showed it. A ticket and a WAG carry no
+    // authorization_details, so what was approved would be lost. An ID-JAG
+    // is settled where it is redeemed (`agent_platform_grant.ts`).
     const named = details.length === 1 &&
       (!input.tokenType || input.tokenType ===
         'urn:ietf:params:oauth:token-type:access_token')
@@ -10185,8 +10424,9 @@ class OAuth2Server {
         return stopped ? { ok: false, errors: ['The token is refused.'] }
           : null;
       },
+      // A gateway that stands in has no host: the agent's client does.
       hostId: require('../common/agent_hosts').hostForClient(
-        String(input.clientId || ''))
+        String(input.hostClientId || input.clientId || ''))
     });
     if (stopped) {
       // It is thrown past the caller that tells the others. A fault with no
@@ -10444,7 +10684,10 @@ class OAuth2Server {
     } else if (c.typ === 'Bearer' || header.typ === 'at+jwt') {
       kind = 'access_token';
     } else if (!c.typ && !c.events && c.sub && c.aud &&
-               header.typ !== 'logout+jwt') {
+               header.typ !== 'logout+jwt' &&
+               // An identity assertion (#3028) carries its kind in the
+               // header alone, and is not an ID Token.
+               header.typ !== 'oauth-id-jag+jwt') {
       kind = 'id_token';
     }
     log.debug("Leaving OAuth2Server.ownTokenKind(). " + kind);
@@ -11615,6 +11858,81 @@ class OAuth2Server {
   }
 
   /**
+   * The authorization server this access token would be issued by.
+   *
+   * A request a named server's route marked carries that profile. With
+   * no request, as on a CIBA push, the base URL is read: the realm's own
+   * prefix is the default server, and one further segment is a profile
+   * only when that profile is stored.
+   *
+   * @param req - the request, or nothing
+   * @param base - the authorization server's base URL
+   * @returns the profile id
+   */
+  private issuingProfile(req: Json, base: Json): string {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.issuingProfile().");
+    if (req && req.__asProfile) {
+      log.debug("Leaving OAuth2Server.issuingProfile(). Marked.");
+      return String(req.__asProfile);
+    }
+    const id = self.profileIdOfBase(base);
+    log.debug("Leaving OAuth2Server.issuingProfile().");
+    return id;
+  }
+
+  /**
+   * The profile id a base URL names, or the default server.
+   *
+   * The path is the realm prefix, or that prefix plus one segment. A
+   * segment is a profile only when its shape is one this service would
+   * store and the profile is stored. A realm id is not a profile: the
+   * prefix is compared whole before any segment is read.
+   *
+   * @param base - the authorization server's base URL
+   * @returns the profile id
+   */
+  private profileIdOfBase(base: Json): string {
+    const { log, authorizationServers, realms } = this.deps;
+    log.debug("Entering OAuth2Server.profileIdOfBase().");
+    const fallback = authorizationServers.DEFAULT_ID;
+    let path = '';
+    try {
+      path = new URL(String(base || '')).pathname;
+    } catch (e) {
+      // A base that is not a URL names no profile. The caller with no
+      // request is already on the default server.
+      log.debug("Caught in OAuth2Server.profileIdOfBase(): " +
+        ((e && (e as Error).message) || e));
+      path = '';
+    }
+    path = path.replace(/\/+$/, '');
+    const prefix = String(realms.currentPrefix() || '').replace(/\/+$/, '');
+    if (!path || path === prefix) {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). The default.");
+      return fallback;
+    }
+    let rest = '';
+    if (prefix && path.indexOf(prefix + '/') === 0) {
+      rest = path.slice(prefix.length + 1);
+    } else if (!prefix && path.charAt(0) === '/') {
+      rest = path.slice(1);
+    } else {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). Not this realm.");
+      return fallback;
+    }
+    if (!rest || rest.indexOf('/') >= 0 ||
+        !authorizationServers.ID_SHAPE.test(rest) ||
+        !authorizationServers.has(rest)) {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). The default.");
+      return fallback;
+    }
+    log.debug("Leaving OAuth2Server.profileIdOfBase(). " + rest);
+    return rest;
+  }
+
+  /**
    * Plans an access token's audiences and scope from the request, through
    * `jwt_access_token.audiencePlan()`.
    *
@@ -11629,7 +11947,8 @@ class OAuth2Server {
    */
   accessTokenPlan(base: Json, scope: Json, clientId: Json, explicit: Json,
                   details: Json, req?: Json): Json {
-    const { log, jwtAccessToken, richAuthorization, errorCodes } = this.deps;
+    const { log, jwtAccessToken, richAuthorization, errorCodes,
+            applications } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.accessTokenPlan(). scope=" +
               (scope || '(none)'));
@@ -11713,6 +12032,28 @@ class OAuth2Server {
         plan.refusal = errorCodes.mark({ error: 'invalid_target',
           description: 'The access token would be addressed to ' +
             RegisteredTargets.describe(strangers) }, 'STS-OAUTH-0986');
+      }
+    }
+    // AN APPLICATION IS ISSUED ONLY BY THE SERVER IT MAPS TO (#3028).
+    // Empty and `default` are this realm's default server. A stored id
+    // that is not `default` is that profile even when the profile is
+    // gone. The client's own names are not exempt. An audience that names
+    // no registered application is not asked. The first mismatch wins.
+    // Several resources on a code are still refused only when no one of
+    // them could be issued alone: that retry calls this again per resource.
+    if (!plan.refusal) {
+      const here = self.issuingProfile(req || null, base);
+      const audiences = plan.audiences || [];
+      let mapped: Json = null;
+      for (let i = 0; i < audiences.length && !mapped; i++) {
+        mapped = applications.resourceServerMismatch(audiences[i], here);
+      }
+      if (mapped) {
+        plan.refusal = errorCodes.mark({ error: 'invalid_target',
+          description: 'This authorization server is "' + mapped.here +
+            '", and "' + mapped.target + '" is mapped to "' +
+            mapped.mapped + '". Ask that authorization server.' },
+          'STS-AGENT-0905');
       }
     }
     if (plan.stripped.length) {
@@ -21148,6 +21489,11 @@ class OAuth2Server {
           // refuses after the realm has permitted.
           resourceAs: authorizationServers.resourceAuthorization(
             self.profileOf(req)),
+          // What the mint would refuse, asked before an approval is spent.
+          mayMint: function (opts: Json): void {
+            mayMint(Object.assign({ jkt: dpopJkt, client_id: client.client_id,
+              grant: assertionGrant.GRANT_TYPE }, opts));
+          },
           request: req });
         if (redeemed.ok === false) {
           errorCodes.mark(res, redeemed.code);
@@ -21862,7 +22208,40 @@ class OAuth2Server {
                                  'This authorization server does not ' +
                                  'issue a workload authorization grant.');
         }
+        // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST, as the
+        // refresh grant confirms them: a refresh token turned into an
+        // identity assertion is one of the acts home is asked about.
+        const assertionSubject = self.identityAssertionSubject(
+          subjectToken, String(body.subject_token_type || '').trim());
+        if (assertionSubject) {
+          const homeSays = await cellSessions.confirmSubject(
+            realms.currentId(), assertionSubject, true);
+          if (!homeSays.ok && homeSays.unanswered) {
+            errorCodes.mark(res, 'STS-CELL-0056');
+            log.debug("Leaving OAuth2Server.tokenGrant(). Home did not " +
+                      "answer about the identity assertion.");
+            return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                                   'temporarily_unavailable', homeSays.why);
+          }
+          if (!homeSays.ok) {
+            errorCodes.mark(res, 'STS-CELL-0056');
+            log.debug("Leaving OAuth2Server.tokenGrant(). Home refused " +
+                      "the identity assertion.");
+            return self.oauthError(res, HttpStatus.BAD_REQUEST,
+                                   'invalid_grant', homeSays.why);
+          }
+        }
         const made = IdentityAssertionIssue.issue({
+          tokenKind: function (token: string, claims: Json): string {
+            return self.ownTokenKind(token, claims);
+          },
+          boundIdTokenRefusal: function (claims: Json): Json {
+            return self.boundIdTokenRefusal(claims, dpopJkt || '');
+          },
+          refreshStanding: function (claims: Json): Json {
+            return self.refreshStandingRefusal(claims, req,
+              clientObservation, String(client.client_id || ''));
+          },
           profileId: self.profileOf(req), issuer: self.issuerOf(base),
           permittedAudiences: applications.identityAssertionAudiencesOf(
             String(client.client_id || '')),
@@ -21874,6 +22253,7 @@ class OAuth2Server {
           clientAuthenticated: clientObservation.authenticated === true,
           audiences: bodyValues(req, body, 'audience'),
           resources: requestedResources, scope: String(body.scope || ''),
+          details: requestedDetails || null,
           subjectToken: subjectToken,
           subjectTokenType: String(body.subject_token_type || '').trim(),
           algorithm: self.accessTokenAlg(req),
@@ -23287,7 +23667,9 @@ class OAuth2Server {
         if (issuedSub) {
           const agentActChain = require('./agent_act_chain');
           const exchanger = String(client.client_id || '');
-          tokenAct = agentRelationship
+          tokenAct = agentRelationship && projected.standIn
+            ? act
+            : agentRelationship
             ? agentActChain.onRelationship(act, issuedSub, actIssuer,
                                            exchanger, agentRelationship)
             : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);
@@ -27671,15 +28053,22 @@ class OAuth2Server {
 
     // RFC 9728 section 3. Off until a Resource Authorization Server is
     // configured with the resource the path names. The inserted form is
-    // the only one registered: a realm prefix is part of the resource
-    // path and is entered in the handler, not by app.js.
+    // the one RFC 9728 derives; a realm prefix after the well-known
+    // segment is part of the resource path and is entered in the handler.
+    // `app.js` also enters a realm whose prefix comes first, and the
+    // document then names the same identifier, so that form answers too.
+    // THE PATH IS READ AS IT WAS SENT, not as express decoded it: the
+    // stored identifier keeps its percent-encoding, and `%2F` is no slash.
     app.get('/.well-known/oauth-protected-resource',
             function (req, res, next) {
       return self.protectedResourceMetadata(req, res, next, '');
     });
     app.get('/.well-known/oauth-protected-resource/*',
             function (req, res, next) {
-      return self.protectedResourceMetadata(req, res, next, req.params[0]);
+      const sent = String(req.url || '').split('?')[0];
+      const prefix = '/.well-known/oauth-protected-resource/';
+      return self.protectedResourceMetadata(req, res, next,
+        sent.indexOf(prefix) === 0 ? sent.slice(prefix.length) : '');
     });
 
     // WebFinger (#119): at the host root, answering for every realm.

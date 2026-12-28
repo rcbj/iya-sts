@@ -876,6 +876,37 @@ fetched.
 caller (`document` or `url`) and returns the proposed application in `plan`;
 the create is then `POST /admin-api/applications/create` with those values.
 
+#### Resource Authorization Server
+
+`oauthResourceAuthorizationServer` maps the application to an authorization
+server, by that profile's id. It is on the OAuth 2.0 / OpenID Connect tab, in
+the advanced view. The dropdown lists the realm's default authorization server
+and each profile configured as a Resource Authorization Server, showing the
+profile's name and storing its id.
+
+An empty value and the stored id `default` are the realm's default
+authorization server. A stored id that is not `default` names that profile
+even after the profile has been removed. Nothing else is treated as the
+default server.
+
+An access token whose audience names the application — its identifier, its
+client id, its `oauthAudience`, or its permission base — is issued only by
+that authorization server. The client's own names are included. The same
+question is asked when an identity assertion is redeemed, and the assertion
+is not spent when the answer is no. An identity assertion that names a
+resource is issued only when `audience` is the issuer of the one authorization
+server those resources map to. A request that names no resource is unchanged.
+An audience or a resource that names no registered application is not refused
+for this mapping.
+
+The refusal is `invalid_target`. The mapping is not a member of protected
+resource metadata: that document still lists the authorization servers an
+administrator configured for one resource.
+
+**Upgrade impact.** A token for an application mapped to the default
+authorization server, including this service's own APIs, is refused at a
+named authorization server. Ask the server the application maps to.
+
 #### Declared families and recorded ones
 
 **`appAllowedProtocol` and `appProtocol` must not be read as one thing.** The

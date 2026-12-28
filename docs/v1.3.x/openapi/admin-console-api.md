@@ -322,6 +322,9 @@ Scope: `admin:console`.
 | `fieldGroups[].label` | string |  |  |
 | `fields` | list |  |  |
 | `fields[].attribute` | string |  |  |
+| `fields[].choiceOptions` | list |  |  |
+| `fields[].choiceOptions[].label` | string |  |  |
+| `fields[].choiceOptions[].value` | string |  |  |
 | `fields[].choices` | list |  |  |
 | `fields[].choices[]` | string |  |  |
 | `fields[].declaration` | boolean |  |  |
@@ -389,6 +392,7 @@ Scope: `admin:console`.
 | `fields[].described.type` | string |  |  |
 | `fields[].described.value` | list |  |  |
 | `fields[].described.value[]` | string or number or boolean |  |  |
+| `fields[].dropdown` | boolean |  |  |
 | `fields[].editable` | string or boolean, or null |  |  |
 | `fields[].everyFamily` | boolean |  |  |
 | `fields[].example` | string, or null |  |  |

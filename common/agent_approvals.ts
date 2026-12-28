@@ -215,6 +215,10 @@ interface ApprovalRow extends Bound {
   standingId: string;
   /** The kind it was approved as, which is `approval` where it is absent. */
   given?: string;
+  /** The versions it was checked with (#3267), which a waiting one keeps. */
+  schemas?: Json;
+  /** The details no schema says anything of. */
+  unchecked?: string[];
   /** The call that waits for it, and the newest states its caller was given,
    *  each its time and its hash. */
   call?: string;
@@ -223,10 +227,6 @@ interface ApprovalRow extends Bound {
   ciba?: string;
   /** What the client said in its `binding_message`. */
   message?: string;
-  /** The versions it was checked with (#3267), which a waiting one keeps. */
-  schemas?: Json;
-  /** The details no schema says anything of. */
-  unchecked?: string[];
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -477,6 +477,25 @@ class AgentApprovals {
       questions: [{ operation: operation, resource: resource }] }).ok;
     helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether a delegation covers one operation on one resource now, as
+   * `settle()` asks before anybody is asked. An identity assertion that
+   * carries a transaction is checked by it before it is signed (#3028).
+   *
+   * @param relationshipId - the delegation
+   * @param operation - the transaction's operation
+   * @param resource - its resource
+   * @returns true where it does
+   */
+  covers(relationshipId: string, operation: string,
+      resource: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.covers().");
+    const out = this.deps.covers(relationshipId, operation, resource);
+    log.debug("Leaving AgentApprovals.covers(). " + out);
+    return out;
   }
 
   /**
