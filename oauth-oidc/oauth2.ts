@@ -2724,6 +2724,52 @@ class OAuth2Server {
     return String((own && own.fapi) || '');
   }
 
+  // THE ISSUERS THE REALMS ARE PINNED TO (`oauth2.issuer`), kept between
+  // requests. identityAssertionServer() asks it on every identity assertion
+  // request, and asking each realm there cost one settings read per realm per
+  // request, up to `realms.maxCount` of them. The map is rebuilt only when a
+  // realm row or an override has changed since it was made: the key is
+  // `realms.generation()` and `config.overridesGeneration()`, which move on
+  // every change, a replicated one and an undone one included. What else
+  // issuerFor() reads (`global.https`, the environment) needs a restart.
+  private pinCache: { key: string; byIssuer: Map<string, string[]>;
+    pins: string[] } | null = null;
+
+  /**
+   * Answers every realm's pinned issuer, and the realms pinned to each.
+   *
+   * @returns `{ byIssuer, pins }`: a pinned issuer without its trailing
+   *   slashes to the ids of the realms pinned to it, in `realms.list()`
+   *   order, and every pin as it is set
+   */
+  private pinnedIssuers(): { byIssuer: Map<string, string[]>;
+      pins: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.pinnedIssuers().");
+    const key = realms.generation() + ':' + config.overridesGeneration();
+    if (this.pinCache && this.pinCache.key === key) {
+      log.debug("Leaving OAuth2Server.pinnedIssuers(). Kept.");
+      return this.pinCache;
+    }
+    const byIssuer = new Map<string, string[]>();
+    const pins: string[] = [];
+    for (const one of (realms.list() || []) as Json[]) {
+      const id = String(one.id);
+      // issuerOf('') is '' for a realm that pins nothing.
+      const pin = realms.run(id, () => this.issuerOf(''));
+      if (!pin) {
+        continue;
+      }
+      pins.push(pin);
+      const at = pin.replace(/\/+$/, '');
+      byIssuer.set(at, (byIssuer.get(at) || []).concat([id]));
+    }
+    this.pinCache = { key: key, byIssuer: byIssuer, pins: pins };
+    log.debug("Leaving OAuth2Server.pinnedIssuers(). " + pins.length +
+              " pinned.");
+    return this.pinCache;
+  }
+
   /**
    * The authorization server of THIS PROCESS an identity assertion's
    * audience names, and whether it would redeem one from `issuer`
@@ -2786,9 +2832,6 @@ class OAuth2Server {
       log.debug("Leaving originOf().");
       return out;
     };
-    // The pinned issuer of a realm, or '' (issuerOf('') is '' unpinned).
-    const pinnedOf = (id: string): string => realms.run(id, () =>
-      this.issuerOf(''));
     const bare = function (value: string): string {
       log.debug("Entering bare().");
       log.debug("Leaving bare().");
@@ -2809,27 +2852,20 @@ class OAuth2Server {
             });
         });
       });
-    // This realm's pin first, then every other realm's.
+    // This realm's pin first, then the first other realm pinned to it. The
+    // pins come from a map kept between requests (pinnedIssuers()), never
+    // from a read of every realm per request.
     const current = String(realms.currentId());
-    const ids = [current].concat((realms.list() || [])
-      .map(function (one: Json): string {
-        return String(one.id);
-      }).filter(function (id: string): boolean {
-        return id !== current;
-      }));
-    const pins: string[] = [];
-    for (const id of ids) {
-      const pin = pinnedOf(id);
-      if (pin) {
-        pins.push(pin);
-      }
-      if (pin && bare(pin) === bare(audience)) {
-        const trusts = trustsIn(id, null);
-        log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
-                  "pinned issuer of " + id + ": " + trusts);
-        return { trusts: trusts };
-      }
+    const pinned = this.pinnedIssuers();
+    const holders = pinned.byIssuer.get(bare(audience)) || [];
+    if (holders.length) {
+      const id = holders.indexOf(current) >= 0 ? current : holders[0];
+      const trusts = trustsIn(id, null);
+      log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
+                "pinned issuer of " + id + ": " + trusts);
+      return { trusts: trusts };
     }
+    const pins = pinned.pins;
     const known = [originOf(baseUrlOf(req)),
       originOf(config.value('global.publicBaseUrl'))]
       .concat(listenerMap.ownOrigins(), pins.map(originOf))

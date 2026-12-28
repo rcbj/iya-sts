@@ -29206,10 +29206,30 @@ function onOverridesChanged(fn) {
   log.debug("Leaving onOverridesChanged(). " + overrideObservers.length);
 }
 
+// THE GENERATION OF THE OVERRIDES, the process's and every realm's: one more
+// whenever observers are told (a set, a clear, a clear-all, a replicated or
+// restored apply) and whenever a failed write's override is put back
+// (`restorePersistedOverride()`, which tells nobody). A reader that keeps
+// something derived from settings across realms compares it with the number
+// it kept; `realms.generation()` is the same for the realm rows.
+let overrideGeneration = 0;
+
+/**
+ * Answers the generation of the overrides: it moves whenever one changes.
+ *
+ * @returns a number that only grows
+ */
+// Hot path: read on every identity assertion request. No Entering/Leaving
+// pair.
+function overridesGeneration() {
+  return overrideGeneration;
+}
+
 // Tells every observer; a throw is logged and goes no further. (Not
 // `overridesChanged()`, which is the store's notification, above.)
 function tellOverrideObservers(keys) {
   log.debug("Entering tellOverrideObservers(). " + keys.length);
+  overrideGeneration += 1;
   overrideObservers.forEach(function (fn) {
     try {
       fn(keys);
@@ -29527,6 +29547,7 @@ function restorePersistedOverride(key, image) {
   }
   markRefusedStored(null, key, !!image.refused);
   applyLogLevel();
+  overrideGeneration += 1;
   log.debug("Leaving restorePersistedOverride().");
 }
 
@@ -30494,6 +30515,7 @@ module.exports = {
   isPerProcess: isPerProcess,
   isProcessWide: isProcessWide,
   onOverridesChanged: onOverridesChanged,
+  overridesGeneration: overridesGeneration,
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,

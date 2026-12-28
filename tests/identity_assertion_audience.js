@@ -215,6 +215,9 @@ function childMain() {
     const partnerNamed = PARTNER + '/' + world.d.other;
     list('a', [outside, partnerRealm, partnerNamed]);
     list('c', [PIN]);
+    // Realm B's pin, set only in step 5 and listed for A from the start.
+    const LATER = ORIGIN + '/iaa-later-' + stamp;
+    list('a', [LATER]);
 
     const refreshOf = async function (key) {
       const at = world[key];
@@ -339,6 +342,20 @@ function childMain() {
       '4. "' + value + '" cannot be listed', errorCodes.codeOf(written) +
         ' ' + JSON.stringify(written));
     }
+
+    // --- 5. A pin set or cleared after the token endpoint has answered is
+    // seen on the next request: the map of pins is kept between requests and
+    // rebuilt when a realm's settings move. B's `trusts` server trusts A.
+    await refused('5. before realm B is pinned to it, the value is no ' +
+      'server of this service\'s', 'a', LATER, 'STS-AGENT-0907');
+    const pinned = realms.setOverride(world.b.id, 'oauth2.issuer', LATER);
+    note(pinned && pinned.ok !== false, 'fixture: realm B is pinned',
+      JSON.stringify(pinned).slice(0, 400));
+    await issued('5. once it is, the value is realm B\'s, which trusts A',
+      'a', LATER);
+    realms.clearOverride(world.b.id, 'oauth2.issuer');
+    await refused('5. and once the pin is cleared, it is no server\'s again',
+      'a', LATER, 'STS-AGENT-0907');
 
     ['a', 'b', 'c'].forEach(function (key) {
       if (findings.every(function (one) {

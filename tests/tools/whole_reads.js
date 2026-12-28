@@ -43,8 +43,12 @@ const ARRAY_WALKS = ['forEach', 'map', 'filter', 'some', 'every', 'find',
 
 // Walks that are no register's. The Shared Signals queue holds what waits to
 // be delivered, at most `ssf.maxQueuedEvents` a stream, and with a database it
-// is asked by stream; this test runs in memory, where it is walked.
-const BOUNDED = ['SsfStreams.queuedOn'];
+// is asked by stream; this test runs in memory, where it is walked. The
+// request phases' window report sorts each route's samples, at most
+// `SAMPLES_PER_ROUTE`, when a minute's window closes: whether that falls inside
+// a measurement is the clock's doing, not the registers' (#3492's unit run).
+const BOUNDED = ['SsfStreams.queuedOn', 'request_phases.js summaryOf',
+  'request_phases.js report'];
 
 // The first line of this service's own code on the stack.
 function where() {
