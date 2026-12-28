@@ -38,6 +38,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'audit_realm_gone',
   level: process.env.LOG_LEVEL || 'info' });
@@ -285,14 +286,14 @@ async function againstMariadb(t) {
   t.check(statements.length === 7,
           'M0. mariadb/schema.sql carries the table, four triggers and two ' +
           'procedures', String(statements.length));
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   let owner = null;
   let app = null;
   try {
     await admin.query('CREATE DATABASE ' + scratch);
-    owner = knexStore.openConnection({ connectionString:
-      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1') });
+    owner = knexStore.openConnection(dialled(
+      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1')));
     await owner.connect();
     await owner.query('CREATE TABLE sts_realms (id VARCHAR(64) PRIMARY KEY, ' +
                       'retiring_at BIGINT)');
@@ -317,8 +318,8 @@ async function againstMariadb(t) {
                         ' TO ' + account);
     }
     const parsed = new URL(url.replace(/^mariadb:/, 'http:'));
-    app = knexStore.openConnection({ connectionString: 'mariadb://' + user +
-      ':gone-probe@' + parsed.host + '/' + scratch });
+    app = knexStore.openConnection(dialled('mariadb://' + user +
+      ':gone-probe@' + parsed.host + '/' + scratch));
     await app.connect();
     const left = async function () {
       const r = await app.query('SELECT body FROM sts_audit WHERE realm = ' +

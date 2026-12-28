@@ -717,11 +717,20 @@ limit, because the trim deletes from it all the time.
 
 ### `sts_change_readers`
 
-Each process that reads the log reports the highest `seq` it has applied
-(`applied`), with its `node_id` and times (`started_at`, `reported_at`),
-keyed by its `origin`. `sts_changes` is trimmed below the lowest of these
-marks by the scheduler job that holds the lease `ops.change-log-purge`.
-Every column is clear.
+Each process that reads the log reports the position below which it has
+applied every change (`applied`), with its `node_id` and the time it last
+reported (`reported_at`), keyed by its `origin`. `sts_changes` is trimmed
+below the lowest of these marks by the scheduler job that holds the lease
+`ops.change-log-purge`. Every column is clear.
+
+`started_at` holds one of two things. A row written by an earlier release
+holds the time its process started. A row written by this one holds
+`-applied - 1`, a negative number that says its process vouches for
+`applied`: it gave up a missing change-log number below it only once the
+database showed that nothing could still write it. A process that starts
+takes the lowest vouched position as the place to look for missing numbers
+from, and ignores the rest. Both kinds of row work with both releases, and
+the column's type does not change.
 
 ---
 

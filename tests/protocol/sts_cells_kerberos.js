@@ -24,7 +24,11 @@
 //      ticket's client);
 //   4. after a sign-out at cell A, the same TGT at cell B is refused
 //      KDC_ERR_TGT_REVOKED (20): the instant is the home cell's, and a cell
-//      that answered the TGS-REQ itself would never have seen it.
+//      that answered the TGS-REQ itself would never have seen it;
+//   5. and the service ticket from step 3, shown to cell B's own acceptor
+//      over SPNEGO, is taken before that sign-out and refused (20) after it:
+//      the acceptor asks the person's home cell (#3440). Whether cell B then
+//      starts a session is its directory's to say, and not asked here.
 //
 // THE CLIENT is `krb5_wire.js` beside this file, over TCP, rather than MIT's
 // or Heimdal's kinit: the runner image carries no Kerberos client, and the
@@ -118,6 +122,23 @@ async function signIn(tcp, realm, password) {
   }
 }
 
+// What cell B's acceptor says to a service ticket, over SPNEGO: null for a
+// yes, or its KRB-ERROR's code.
+async function shownToAcceptor(cell, ticket) {
+  log.debug("Entering shownToAcceptor().");
+  const built = await wire.apRequest(ticket);
+  const token = await wire.negTokenInit(built, { mic: true });
+  const r = await fetch(cell + "/authn/spnego", { redirect: "manual",
+    headers: { Authorization: "Negotiate " +
+                              Buffer.from(token).toString("base64") } });
+  await r.text();
+  const said = await wire.readNegotiate(r.headers.get("www-authenticate") || "",
+                                        ticket, built);
+  assert.ok(said, "no Negotiate answer: " + r.status);
+  log.debug("Leaving shownToAcceptor(). HTTP " + r.status);
+  return said.error ? said.error.code : null;
+}
+
 async function test() {
   log.debug("Entering test().");
   const cells = kit.cellsFromEnv();
@@ -166,6 +187,12 @@ async function test() {
     assert.ok(before.ok, before.error && before.error.toString());
   });
 
+  const taken = await shownToAcceptor(cells.b, before);
+  check("cell B's acceptor takes the ticket: the home cell says it is good",
+        function () {
+          assert.strictEqual(taken, null);
+        });
+
   const out = await kit.api(cells.a, "POST", "/logout/global",
                             { user: PERSON });
   check("a global sign-out at cell A", function () {
@@ -180,7 +207,13 @@ async function test() {
                                         : refused.error.toString());
         });
 
-  assert.ok(checks >= 6, "only " + checks + " checks ran; a section has " +
+  const after = await shownToAcceptor(cells.b, before);
+  check("and cell B's acceptor refuses the ticket from before it (20)",
+        function () {
+          assert.strictEqual(after, 20);
+        });
+
+  assert.ok(checks >= 8, "only " + checks + " checks ran; a section has " +
     "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

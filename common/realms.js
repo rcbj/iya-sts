@@ -1482,6 +1482,9 @@ function restorePersistedField(realmId, field, image) {
     }
     config.markRefusedStored(realm.id, which, !!image.refused);
   }
+  // Nothing is announced for an undo, so a reader of generation() is told
+  // here.
+  rowGeneration += 1;
   log.debug("Leaving restorePersistedField().");
 }
 
@@ -2315,6 +2318,26 @@ function refusedForKerberos(id, after, before) {
 // ---------------------------------------------------------------------------
 const watchers = [];
 
+// THE GENERATION OF THE REALM ROWS: one more after every change `changed()`
+// announces and after every field a failed operation put back
+// (`restorePersistedField()`, which announces nothing). A reader that keeps
+// something derived from every realm, such as the token endpoint's map of
+// pinned issuers, compares it with the number it kept rather than walking
+// the realms on each request. A replicated change arrives through
+// `create()`, `update()` or `remove()`, so it moves this as well.
+let rowGeneration = 0;
+
+/**
+ * Answers the generation of the realm rows: it moves whenever one changes.
+ *
+ * @returns a number that only grows
+ */
+// Hot path: read on every identity assertion request. No Entering/Leaving
+// pair.
+function generation() {
+  return rowGeneration;
+}
+
 /**
  * Subscribes to every change of a realm row.
  *
@@ -2333,6 +2356,7 @@ function onChange(fn) {
 
 function changed(id, what, info) {
   log.debug("Entering changed(). id=" + id + ", what=" + what);
+  rowGeneration += 1;
   watchers.forEach(function (watcher) {
     try {
       watcher(id, what, info || {});
@@ -6579,6 +6603,7 @@ module.exports = {
   retiringRefusal: retiringRefusal,
   retiringState: retiringState,
   onChange: onChange,
+  generation: generation,
   realmContext: realmContext,
   keyed: keyed,
   map: map,

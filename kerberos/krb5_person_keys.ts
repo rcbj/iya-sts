@@ -170,6 +170,7 @@ import keystore = require('../common/keystore');
 import credentials = require('../common/credentials');
 import applications = require('../common/applications');
 import audit = require('../common/audit');
+import LogInterval = require('../common/log_interval');
 import errorCodes = require('../common/error_codes');
 import RegistrationGate = require('../common/registration_gate');
 import mode = require('../common/mode');
@@ -1763,17 +1764,21 @@ class Krb5PersonKeys {
     // KDC_ERR_CLIENT_REVOKED. The audit row is this code, not
     // STS-SVCACCT-0012 and not a bare disabled bit.
     if (RegistrationGate.blocks(name)) {
-      log.info(errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
-               name + ' has a registration status that blocks ' +
-               'authentication; refused as a revoked client.');
-      audit.audit({
-        action: 'authentication.refused', actor: name,
-        errorCode: 'STS-SREG-0014', protocol: 'Kerberos',
-        channel: 'internal', target: name,
-        summary: 'a Kerberos request for ' + name + ' was refused: the ' +
-                 'registration status blocks authentication',
-        detail: { door: 'kerberos' }
-      });
+      // Asked for every ticket, so logged and recorded once a minute.
+      const more = LogInterval.due('STS-SREG-0014');
+      if (more !== null) {
+        log.info(errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
+                 name + ' has a registration status that blocks ' +
+                 'authentication; refused as a revoked client.' + more);
+        audit.audit({
+          action: 'authentication.refused', actor: name,
+          errorCode: 'STS-SREG-0014', protocol: 'Kerberos',
+          channel: 'internal', target: name,
+          summary: 'a Kerberos request for ' + name + ' was refused: the ' +
+                   'registration status blocks authentication',
+          detail: { door: 'kerberos' }
+        });
+      }
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Registration.');
       return true;
     }
@@ -1786,11 +1791,12 @@ class Krb5PersonKeys {
     const closed = typeof credentials.serviceAccountRefusesDoor ===
                      'function' &&
                    !!credentials.serviceAccountRefusesDoor(name, 'kerberos');
-    if (closed) {
-      log.info(this.deps.errorCodes.tag('STS-SVCACCT-0012') + 'krb5: ' + name + ' is ' +
+    const again = closed ? LogInterval.due('STS-SVCACCT-0012') : null;
+    if (again !== null) {
+      log.info(errorCodes.tag('STS-SVCACCT-0012') + 'krb5: ' + name + ' is ' +
                'a service account and this realm\'s service-account policy ' +
                'does not open the Kerberos door to it; refused as a revoked ' +
-               'client.');
+               'client.' + again);
     }
     log.debug('Leaving Krb5PersonKeys.personDisabled(). ' + closed);
     return closed;

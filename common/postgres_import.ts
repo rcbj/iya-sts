@@ -67,6 +67,17 @@ const LOOKUPS = [
     attributes: ['objectClass'] }
 ];
 
+/**
+ * Columns whose value is not what their name says, with the sentence the
+ * reading page draws for each. The TypeSpec (`models/persistence/`) says the
+ * same beside the column.
+ */
+const NOTES = [
+  { table: 'sts_change_readers', column: 'started_at',
+    note: 'A time, in a row an earlier release wrote; `-applied - 1` in a ' +
+      'row whose process vouches for `applied` (#3459).' }
+];
+
 const EXTENSIONS = ['pg_stat_statements', 'pg_trgm'];
 
 interface PgColumn {
@@ -78,6 +89,7 @@ interface PgColumn {
   primaryKey: boolean;
   clauses: string;
   attributes: string[];
+  note?: string;
 }
 
 interface PgTable {
@@ -329,7 +341,8 @@ class PostgresImport {
   }
 
   /**
-   * Writes the lookup links onto columns the script actually has.
+   * Writes the lookup links, and the notes, onto columns the script
+   * actually has.
    *
    * @param tables - parsed tables
    * @param gaps - the gap list
@@ -350,6 +363,17 @@ class PostgresImport {
         return;
       }
       column.attributes = link.attributes.slice();
+    });
+    NOTES.forEach(function (one) {
+      const table = tables.filter(function (each) {
+        return each.name === one.table;
+      })[0];
+      const column = table && table.columns.filter(function (each) {
+        return each.name === one.column;
+      })[0];
+      if (column) {
+        column.note = one.note;
+      }
     });
     log.debug("Leaving PostgresImport.attachLookups().");
   }

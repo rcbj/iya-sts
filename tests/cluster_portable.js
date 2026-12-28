@@ -30,6 +30,7 @@ delete process.env.CONFIG_FILE;
 
 const sqlDialect = require('../persistence/sql_dialect');
 const clusterPortable = require('../persistence/cluster_portable');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'cluster_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -449,11 +450,11 @@ async function againstMariadb(t) {
   const knexStore = require('../persistence/knex_store');
   const schemaMariadb = require('../persistence/schema_mariadb');
   const scratch = 'portable_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
-  const pool = knexStore.openPool({ connectionString: scoped }, { max: 8 });
+  const pool = knexStore.openPool(dialled(scoped), { max: 8 });
   try {
     const wanted = ['sts_cluster_claims', 'sts_cluster_nodes',
                     'sts_cluster_leases', 'sts_cluster_counters',

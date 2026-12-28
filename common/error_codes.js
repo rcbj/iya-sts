@@ -2077,9 +2077,9 @@ const CODES = [
       'expires.',
     spec: '' },
   { code: 'STS-STORE-0049',
-    summary: 'A change-log sequence number this process stepped past never ' +
-      'became visible within the hole lifetime, and is no longer asked for; ' +
-      'it was a transaction that rolled back.',
+    summary: 'Change-log sequence numbers this process stepped past belong ' +
+      'to no change (their transactions rolled back, or never used them), ' +
+      'and are no longer asked for. Nothing needs doing.',
     spec: '' },
   { code: 'STS-STORE-0050',
     summary: 'A conditional write of a signing-key or certificate-authority ' +
@@ -2308,10 +2308,10 @@ const CODES = [
       'realm\'s); said once per key.',
     spec: '' },
   { code: 'STS-STORE-0090',
-    summary: 'The change-log sequence jumped by more than a thousand numbers ' +
-      'between two rows a pull read (a setval, a sequence restored out of ' +
-      'step); the numbers between are asked for as one range rather than ' +
-      'one by one.',
+    summary: 'More than a thousand change-log numbers in a row are not ' +
+      'visible while later ones are: a large transaction is still ' +
+      'committing, or the sequence was moved. They are asked for until they ' +
+      'appear or the database says that none will. Nothing needs doing.',
     spec: '' },
   { code: 'STS-STORE-0091',
     summary: 'The store was refused at open: the change log\'s sequence is ' +
@@ -2745,6 +2745,25 @@ const CODES = [
       'and it is answered 503 with Retry-After (LDAP: unavailable, 52). ' +
       'Sent again, it meets the entry that is there now (#3327).',
     spec: 'none — a 503 with Retry-After' },
+  { code: 'STS-STORE-0217',
+    summary: 'The database could not say whether missing change-log numbers ' +
+      'were rolled back. This process goes on asking for them, so no change ' +
+      'is lost; if it keeps coming, look at the database.',
+    spec: '' },
+  { code: 'STS-STORE-0218',
+    summary: 'More change-log numbers are missing than a process asks for ' +
+      'one by one, so the youngest of them are read again whole by every ' +
+      'pull until they appear or the database proves them. No change is ' +
+      'lost, and the older ones are still given up as they are proven; look ' +
+      'for a transaction that stays open.',
+    spec: '' },
+  { code: 'STS-STORE-0219',
+    summary: 'A change-log number has been missing for more than ten minutes ' +
+      'and the database cannot rule out that it is still to come: a ' +
+      'transaction or a statement that may write it is open. No change is ' +
+      'lost, and the change log is not trimmed above it meanwhile. The line ' +
+      'names what may hold it; end that if nobody needs it.',
+    spec: '' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -17489,8 +17508,9 @@ const CODES = [
       'no principal for the key to belong to.',
     spec: 'HTTP 400 { ok: false, errors } / 303 with error=' },
   { code: 'STS-KRB-0129',
-    summary: 'An AS-REQ, or an S4U2Self naming a person, was refused ' +
-      'because that person\'s account is disabled.',
+    summary: 'An AS-REQ, an S4U2Self naming a person, or a ticket of a ' +
+      'person of another realm of this service was refused because that ' +
+      'person\'s account is disabled.',
     spec: 'KDC_ERR_CLIENT_REVOKED (18)' },
   // A person's keytab (#59, 2026-09-22), kerberos/krb5_person_keys.ts.
   { code: 'STS-KRB-0130',
@@ -17886,9 +17906,11 @@ const CODES = [
   { code: 'STS-KRB-0207',
     summary: 'A Kerberos message on TCP or UDP 88 whose client is homed in ' +
       'another cell could not be answered there (the cell unreachable, or ' +
-      'no reply); the client is told the KDC is unavailable, fail-closed ' +
-      '(#588, 2026-10-12).',
-    spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9; #98 D6' },
+      'no reply), or that cell could not be asked about a ticket shown here ' +
+      '(#3440), as while it runs an earlier version; the client is told the ' +
+      'KDC is unavailable, fail-closed (#588, 2026-10-12).',
+    spec: 'KDC_ERR_SVC_UNAVAILABLE (29), KRB_ERR_GENERIC (60) from the ' +
+      'acceptor; RFC 4120 7.5.9; #98 D6' },
   { code: 'STS-KRB-0208',
     summary: 'Another cell relayed a Kerberos message here with no message ' +
       'in it; the inter-cell operation kdc-message failed (#588, ' +
@@ -17992,7 +18014,8 @@ const CODES = [
     spec: 'KDC_ERR_PATH_NOT_ACCEPTED (28); RFC 4120 sections 2.7, 3.3.3.2' },
   { code: 'STS-KRB-0229',
     summary: 'A cross-realm ticket-granting ticket was refused: the trust ' +
-      'it came through is disabled, or holds no incoming key.',
+      'it came through is disabled, holds no incoming key, or is recorded ' +
+      'as an external partner\'s with the name of a realm served here.',
     spec: 'KDC_ERR_S_PRINCIPAL_UNKNOWN (7)' },
   // #430 Phases 2 and 3: delegation across a Kerberos trust.
   { code: 'STS-KRB-0230',
@@ -18222,8 +18245,9 @@ const CODES = [
     spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-KRB-0272',
     summary: 'Whether a client principal\'s account is disabled could not ' +
-      'be read from the directory, or whose name a ticket\'s client is, so ' +
-      'the KDC refused the request until the directory answers (#2865).',
+      'be read from the directory, or whose name a ticket\'s client is, or ' +
+      'the client\'s realm is one of this service and is not served now, so ' +
+      'the request is refused until that can be asked (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0273',
     summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
@@ -18282,6 +18306,26 @@ const CODES = [
       'cannot be a Kerberos name here: it holds a space, "/", "\\", "=", ' +
       '"," or a control character, or is longer than 255 characters (#3349).',
     spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0284',
+    summary: 'A Kerberos ticket from a partner of another service was ' +
+      'refused, or no ticket was minted: its PAC does not name the ticket\'s ' +
+      'client, is of another sign-in, or names a realm this service serves.',
+    spec: 'KDC_ERR_POLICY (12); [MS-PAC] 2.7, 2.10; [MS-SFU] 3.2.5.1.1' },
+  { code: 'STS-KRB-0285',
+    summary: 'A Kerberos ticket from a partner of another service was ' +
+      'refused: its delegation list names a service of a realm this service ' +
+      'serves, or it was delegated to another service than the one asked for.',
+    spec: 'KDC_ERR_POLICY (12); [MS-PAC] 2.9; [MS-SFU] 3.2.5.2.4' },
+  { code: 'STS-KRB-0286',
+    summary: 'A cross-realm Kerberos ticket was refused: the trust record ' +
+      'names a realm of this service, and that realm does not hold the key ' +
+      'the ticket was sealed with.',
+    spec: 'KDC_ERR_PATH_NOT_ACCEPTED (28)' },
+  { code: 'STS-KRB-0287',
+    summary: 'Pair was refused for a Kerberos trust with another trust ' +
+      'realm of this service: it was given a password or another key ' +
+      'source, and Pair gives both realms new generated keys.',
+    spec: 'none — the console and /admin-api (#3440)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -28193,6 +28237,23 @@ const CODES = [
       'Nothing was issued, and a redemption that is refused here does ' +
       'not spend the assertion (#3028).',
     spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0906',
+    summary: 'No identity assertion was issued: the audience held a comma ' +
+      'or white space, so it is a list and not one authorization server\'s ' +
+      'issuer identifier. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0907',
+    summary: 'No identity assertion was issued: the audience is an ' +
+      'authorization server of this service, of this realm or another, ' +
+      'that is not a Resource Authorization Server trusting the issuing ' +
+      'server, so it would not redeem it. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0908',
+    summary: 'No identity assertion was issued: the client\'s application ' +
+      'does not list the audience in oauthIdentityAssertionAudience, so ' +
+      'the client is not allowed one for that authorization server. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
       'person, and no request of that agent, session and call waits ' +
@@ -37614,6 +37675,12 @@ const CODES = [
       'addresses and settings are not used. Remove the realm from all but ' +
       'one.',
     spec: 'none — a log line' },
+  { code: 'STS-REG-0384',
+    summary: 'A value for oauthIdentityAssertionAudience was refused: it is ' +
+      'not one authorization server\'s issuer identifier (an absolute ' +
+      'http(s) URL with no query, no fragment, no user information, no ' +
+      'comma and no white space, written in its canonical spelling).',
+    spec: 'HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

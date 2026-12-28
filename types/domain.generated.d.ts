@@ -664,6 +664,7 @@ declare namespace IyaDomain {
     responseTypeObserved?: string[];
     scope?: string[];
     allowedScope?: string[];
+    identityAssertionAudience?: string[];
     permissionBaseUri?: string;
     permission?: string[];
     roleGatedPermission?: string[];

@@ -124,10 +124,13 @@ class CellRouting {
    * @param realmId - the realm
    * @param kind - 'name' (a login name) or 'uuid' (an entryUUID)
    * @param value - the name or the UUID
+   * @param strict - true for a caller that must tell "nobody knows them" from
+   *   "the index could not be read", which then rejects
    * @returns a promise of the cell id: this cell's when the person is
    *   resident here, another's from the index, or '' when nobody knows them
    */
-  homeOf(realmId: string, kind: string, value: string): Promise<string> {
+  homeOf(realmId: string, kind: string, value: string,
+         strict?: boolean): Promise<string> {
     log.debug("Entering CellRouting.homeOf().");
     if (!cells.isMulti()) {
       log.debug("Leaving CellRouting.homeOf(). Single-cell.");
@@ -145,12 +148,19 @@ class CellRouting {
     const digest = CellRouting.digest(realmId, kind, value);
     if (!d || !digest) {
       log.debug("Leaving CellRouting.homeOf(). No index to ask.");
-      return Promise.resolve('');
+      return strict ? Promise.reject(new Error('there is no routing index ' +
+        'to ask')) : Promise.resolve('');
     }
     log.debug("Leaving CellRouting.homeOf(). Asking the index.");
     return d.routeLookup(realmId, kind, digest).then(function (cell: string) {
       return String(cell || '');
     }, function (err: any) {
+      if (strict) {
+        log.debug("Caught in CellRouting.homeOf(): " +
+                  ((err && err.message) || err));
+        throw new Error('the routing index could not be read (' +
+                        ((err && err.message) || err) + ')');
+      }
       log.warn(errorCodes.tag('STS-CELL-0040') + 'cells: the routing index ' +
                'could not be read (' + ((err && err.message) || err) + '); ' +
                'the request is served here as if the person were unknown.');
@@ -268,8 +278,9 @@ export = {
   digest: CellRouting.digest,
   homesOf: (realmId: string, asked: { kind: string, value: string }[]):
     Promise<string[]> => routing.homesOf(realmId, asked),
-  homeOf: (realmId: string, kind: string, value: string): Promise<string> =>
-    routing.homeOf(realmId, kind, value),
+  homeOf: (realmId: string, kind: string, value: string,
+           strict?: boolean): Promise<string> =>
+    routing.homeOf(realmId, kind, value, strict),
   claimName: (realmId: string, name: string, cellId: string) =>
     routing.claimName(realmId, name, cellId),
   releaseName: (realmId: string, name: string, cellId: string) =>

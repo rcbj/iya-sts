@@ -364,22 +364,38 @@ async function tenants() {
 }
 
 // This realm issues an identity assertion from an ID Token or a refresh
-// token. An access token is not one.
+// token. An access token is not one. It is issued only for an
+// authorization server the client's application lists.
 async function fromHere() {
   log.debug('Entering fromHere().');
   const web = state.world.web;
   await kit.admin(BASE, '/applications/add', { application: web,
     attribute: 'oauthGrantType', value: exchanges.EXCHANGE });
   const signed = await state.world.signIn({ whole: true, scope: 'openid' });
+  // An outside authorization server, declared by the client's application
+  // listing it. One it does not list is refused, and signs nothing.
   const audience = 'https://resource-' + STAMP + '.example.com';
-  const ask = function (token, type) {
+  await kit.admin(BASE, '/applications/add', { application: web,
+    attribute: 'oauthIdentityAssertionAudience', value: audience });
+  const ask = function (token, type, to) {
     log.debug('Entering ask(). ' + type);
     log.debug('Leaving ask().');
     return state.world.token(web, { grant_type: exchanges.EXCHANGE,
       requested_token_type: exchanges.TYPE + 'id-jag',
       subject_token: token, subject_token_type: exchanges.TYPE + type,
-      audience: audience });
+      audience: to || audience });
   };
+  await kit.refusedAs(BASE, 'STS-AGENT-0908', function () {
+    return ask(signed.refresh_token, 'refresh_token',
+      'https://other-' + STAMP + '.example.com');
+  }, refused('invalid_target'));
+  job.check('8. an authorization server the client\'s application does ' +
+    'not list is not issued an identity assertion', function () {});
+  await kit.refusedAs(BASE, 'STS-AGENT-0906', function () {
+    return ask(signed.refresh_token, 'refresh_token',
+      audience + ',https://other-' + STAMP + '.example.com');
+  }, refused('invalid_target'));
+  job.check('8. nor is a list in one audience value', function () {});
   const fromRefresh = await ask(signed.refresh_token, 'refresh_token');
   job.check('8. a refresh token is issued an identity assertion',
     function () {

@@ -42,6 +42,7 @@
 // ===========================================================================
 
 const crypto = require('../common/crypto');
+const { dialled } = require('./tools/database_url');
 const log = require('bunyan').createLogger({
   name: 'transaction_registry_sql',
   level: process.env.LOG_LEVEL || 'info' });
@@ -304,7 +305,7 @@ async function against(t, url, engine) {
              ' ===');
   const layer = require('../persistence/knex_store');
   const dialect = require('../persistence/sql_dialect').create(engine);
-  const pool = layer.openPool({ connectionString: url, engine: engine },
+  const pool = layer.openPool(Object.assign(dialled(url), { engine: engine }),
                               { max: RACERS });
   const store = portable.forDriver({ dialect: dialect, pool: pool });
   const realm = 'txn-sql-' + crypto.randomBytes(4).toString('hex');

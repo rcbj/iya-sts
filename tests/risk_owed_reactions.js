@@ -38,6 +38,7 @@ const fs = require('fs');
 const path = require('path');
 
 const riskOwed = require('../persistence/risk_owed');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'risk_owed_reactions',
   level: process.env.LOG_LEVEL || 'info' });
@@ -239,10 +240,10 @@ async function onDatabase(t, at, engine) {
   const RiskStore = require('../risk/risk_store').RiskStore;
   const scratch = 'risk_owed_' + process.pid;
   const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const setUp = knexStore.openConnection({ connectionString: scoped });
+  const setUp = knexStore.openConnection(dialled(scoped));
   const drivers = [];
   try {
     await setUp.connect();

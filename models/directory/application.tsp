@@ -599,6 +599,24 @@ model Application {
     what: "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**The scopes of /admin-api, /account-api and /report-api** — admin:read, admin:write, report:use, report:admin and the rest — are the exception: a client holds them ONLY through a delegated permission grant on that API's object (oauthDelegatedPermission), IN BOTH MODES, and listing one here no longer counts.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set oauth2.undeclaredClientScopes chooses: openid alone by default since 1.2.0 (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI credential scopes too. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for."
   })
   oauthAllowedScope?: string[];
+  // THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY
+  // ASSERTION FOR (2026-12-28). An ID-JAG is this realm's signed statement
+  // about a person, for one authorization server named in `audience`, and
+  // the draft leaves the choice of server to the identity provider's
+  // policy. This is that policy, per client: an administrator's word that
+  // nothing a request sends can add to. A server of this realm must also be
+  // a Resource Authorization Server that trusts the issuing server
+  // (`oauth-oidc/identity_assertion_issue.ts`).
+  @protectedField(#{why: "It says which authorization servers the client may be issued a signed statement about a person for."})
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    families: #["oauth2", "oidc"],
+    familyWhy: "Only /oauth2/token issues an identity assertion, to an OAuth client.",
+    from: "the console, the management API, or by hand",
+    what: "THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY ASSERTION FOR (draft-ietf-oauth-identity-assertion-authz-grant): one issuer identifier per value, an absolute http(s) URL with no query, no fragment and no user information, in its canonical spelling (a lower-case host, no default port, no dot segment, no slash alone at the root; STS-REG-0384 otherwise), compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:id-jag. An audience not listed here is refused invalid_target (STS-AGENT-0908), and a value holding a comma or white space is refused as a list (STS-AGENT-0906). A server of this realm (its issuer, or a path below it) must also be a Resource Authorization Server that trusts the issuing server's issuer (STS-AGENT-0907). An outside server is declared by being listed. Empty, the client is issued none."
+  })
+  oauthIdentityAssertionAudience?: string[];
   // --- delegated permissions: the RESOURCE half, then the CLIENT half -----
   //
   // THREE ATTRIBUTES THAT ARE ONE FEATURE, AND THEY ARE THE FIRST THING IN

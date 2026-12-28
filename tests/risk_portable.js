@@ -37,6 +37,7 @@ delete process.env.CONFIG_FILE;
 
 const sqlDialect = require('../persistence/sql_dialect');
 const riskPortable = require('../persistence/risk_portable');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'risk_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -422,11 +423,11 @@ async function scratchDatabase(url, prefix) {
   const knexStore = require('../persistence/knex_store');
   const schemaMariadb = require('../persistence/schema_mariadb');
   const scratch = prefix + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
-  const pool = knexStore.openPool({ connectionString: scoped }, { max: 12 });
+  const pool = knexStore.openPool(dialled(scoped), { max: 12 });
   for (const object of schemaMariadb.SCHEMA_OBJECTS) {
     const table = (/(sts_[a-z_]+)/.exec(object.name) || [])[1];
     if (TABLES.indexOf(object.name) >= 0 ||

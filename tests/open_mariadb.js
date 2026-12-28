@@ -25,6 +25,7 @@ delete process.env.CONFIG_FILE;
 
 const openMariadb = require('../persistence/open_mariadb');
 const schemaMariadb = require('../persistence/schema_mariadb');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'open_mariadb',
   level: process.env.LOG_LEVEL || 'info' });
@@ -97,11 +98,11 @@ async function againstMariadb(t) {
   const knexStore = require('../persistence/knex_store');
   const scratch = 'open_' + process.pid;
   const user = 'open_app_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const owner = knexStore.openPool({ connectionString:
-    url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1') }, { max: 2 });
+  const owner = knexStore.openPool(dialled(
+    url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1')), { max: 2 });
   let app = null;
   try {
     const first = await openMariadb.open(owner, log);
@@ -129,7 +130,7 @@ async function againstMariadb(t) {
     const parsed = new URL(url.replace(/^mariadb:/, 'http:'));
     const appUrl = 'mariadb://' + user + ':probe-app@' + parsed.host + '/' +
       scratch;
-    app = knexStore.openPool({ connectionString: appUrl }, { max: 2 });
+    app = knexStore.openPool(dialled(appUrl), { max: 2 });
     const asApp = await openMariadb.open(app, log);
     t.check(asApp.length === 0,
             'B4. the least-privilege role opens a built store and creates ' +

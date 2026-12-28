@@ -302,6 +302,34 @@ identity provider issued the assertion and the assertion asked for more.
 It does not inherit the identity provider's allow because both live in the
 same realm.
 
+An identity assertion is issued only for an authorization server the realm
+knows, and only to a client allowed to ask for it. The client's application
+lists, in `oauthIdentityAssertionAudience`, the issuer identifier of each
+authorization server it may be issued an assertion for. `audience` must be
+exactly one of them. A server of this service, in this realm or another,
+must also be a Resource Authorization Server that trusts the issuing
+server's issuer, by its own realm's configuration. A value is this
+service's only at an origin it is known by: the request's own,
+`global.publicBaseUrl`, a listener's advertised base, or a realm's pinned
+`oauth2.issuer`, which is that realm's whatever its path. There, the path
+says which realm a server is of. Set `global.publicBaseUrl` so that the
+host name a request arrives by changes none of this. An outside server is
+declared by being listed. Any other audience is refused
+with `invalid_target`, and nothing is signed:
+
+| Audience | Code |
+|---|---|
+| A value holding a comma or white space (a list, not one issuer) | `STS-AGENT-0906` |
+| A server of this service that does not trust this issuer | `STS-AGENT-0907` |
+| Anything the client's application does not list, a client id or this realm's own issuer included | `STS-AGENT-0908` |
+
+A client with nothing listed is issued no identity assertion. A value is
+listed in its one canonical spelling: an http(s) URL with no query, no
+fragment and no user information, a lower-case host, no default port, no
+dot segment and no slash alone at the root. Any other is refused when it
+is written (`STS-REG-0384`). Changing the list needs Admin Write, in every
+mode.
+
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it, or with one that lists no
