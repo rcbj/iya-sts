@@ -48,7 +48,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | Step | What happens | If it fails |
 |---|---|---|
 | 1 | An administrator registers the agent, with Alice as owner and sponsor, and [activates it](agents.md#lifecycle) | A pending agent gets nothing |
-| 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
+| 2 | The agent's OAuth client is recorded as its credential, and the host it runs on as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
 | 5 | The agent asks to pay. The gateway is told that [a person has to approve it](agents.md#why-it-was-decided), and asks for that. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
@@ -134,7 +134,7 @@ With all four:
   questions;
 - the tool receives a token with itself as the only audience, never the
   person's token, the gateway's, or a key;
-- a hold on the gateway's host, or a revoked delegation, stops the next call;
+- a hold on the agent's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
 **With this set-up, none of the four can have a call wait for a person's approval.** The
