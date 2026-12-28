@@ -21864,14 +21864,19 @@ class OAuth2Server {
         if (assertionSubject) {
           const homeSays = await cellSessions.confirmSubject(
             realms.currentId(), assertionSubject, true);
+          if (!homeSays.ok && homeSays.unanswered) {
+            errorCodes.mark(res, 'STS-CELL-0056');
+            log.debug("Leaving OAuth2Server.tokenGrant(). Home did not " +
+                      "answer about the identity assertion.");
+            return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                                   'temporarily_unavailable', homeSays.why);
+          }
           if (!homeSays.ok) {
             errorCodes.mark(res, 'STS-CELL-0056');
             log.debug("Leaving OAuth2Server.tokenGrant(). Home refused " +
                       "the identity assertion.");
-            return homeSays.unanswered
-              ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
-                                'temporarily_unavailable', homeSays.why)
-              : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+            return self.oauthError(res, HttpStatus.BAD_REQUEST,
+                                   'invalid_grant', homeSays.why);
           }
         }
         const made = IdentityAssertionIssue.issue({

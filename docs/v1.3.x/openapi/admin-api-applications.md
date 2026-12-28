@@ -877,6 +877,9 @@ Scope: `admin:read`.
 | `page.config.fieldWarnings.{key}[].value` | string |  |  |
 | `page.config.fields` | list |  |  |
 | `page.config.fields[].attribute` | string |  |  |
+| `page.config.fields[].choiceOptions` | list |  |  |
+| `page.config.fields[].choiceOptions[].label` | string |  |  |
+| `page.config.fields[].choiceOptions[].value` | string |  |  |
 | `page.config.fields[].choices` | list |  |  |
 | `page.config.fields[].choices[]` | string |  |  |
 | `page.config.fields[].declaration` | boolean |  |  |
@@ -933,6 +936,7 @@ Scope: `admin:read`.
 | `page.config.fields[].described.type` | string |  |  |
 | `page.config.fields[].described.value` | list, or string, or number, or boolean, or null |  |  |
 | `page.config.fields[].described.value[]` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].dropdown` | boolean |  |  |
 | `page.config.fields[].editable` | string, or boolean |  |  |
 | `page.config.fields[].everyFamily` | boolean |  |  |
 | `page.config.fields[].example` | string, or null |  |  |
@@ -6090,6 +6094,9 @@ Scope: `admin:read`.
 | `fieldGroups[].label` | string |  |  |
 | `fields` | list |  |  |
 | `fields[].attribute` | string |  |  |
+| `fields[].choiceOptions` | list |  |  |
+| `fields[].choiceOptions[].label` | string |  |  |
+| `fields[].choiceOptions[].value` | string |  |  |
 | `fields[].choices` | list |  |  |
 | `fields[].choices[]` | string |  |  |
 | `fields[].declaration` | boolean |  |  |
@@ -6156,6 +6163,7 @@ Scope: `admin:read`.
 | `fields[].described.type` | string |  |  |
 | `fields[].described.value` | list, or string, or number, or boolean, or null |  |  |
 | `fields[].described.value[]` | string |  |  |
+| `fields[].dropdown` | boolean |  |  |
 | `fields[].editable` | string, or boolean |  |  |
 | `fields[].everyFamily` | boolean |  |  |
 | `fields[].example` | string, or null |  |  |

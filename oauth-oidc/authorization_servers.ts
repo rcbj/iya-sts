@@ -833,40 +833,23 @@ class AuthorizationServers {
     // ONE CHANGE IN THE REALM AT A TIME (2026-12-28). A protected resource
     // is published by one profile of the realm, and that rule reads every
     // profile: two administrators putting one identifier on two profiles at
-    // once each claimed only their own and both saved, so nodes could answer
-    // different `authorization_servers` for it. The realm's claim is held
-    // until the change commits, and the store is read again under it.
+    // once each claimed only their own and both saved. The realm's claim is
+    // held while the store is read again and the change is saved, and given
+    // back at once, never at the commit: a request that changes two
+    // profiles would otherwise refuse itself. Should two profiles still hold
+    // one identifier, `findProtectedResource()` takes the lowest profile id,
+    // so every node answers the same server for it.
     const realmClaim = await this.claimRealmChange();
     if (realmClaim.refused) {
       log.debug("Leaving AuthorizationServers.change(). The realm.");
       return realmClaim.refused;
     }
-    const handle = realmClaim.handle;
-    let releasedRealm = false;
-    const releaseRealm = function releaseRealm(): Promise<Json> {
-      log.debug("Entering releaseRealm().");
-      if (releasedRealm) {
-        log.debug("Leaving releaseRealm(). Already.");
-        return Promise.resolve(null);
-      }
-      releasedRealm = true;
-      log.debug("Leaving releaseRealm().");
-      return Promise.resolve(clusterClaims.release(handle));
-    };
     let made: Json;
     try {
       made = await this.changeHeld(key, act);
-    } catch (e) {
-      log.debug("Caught in AuthorizationServers.change(): " +
-                ((e && e.message) || e));
-      await releaseRealm();
-      log.debug("Leaving AuthorizationServers.change(). Threw.");
-      throw e;
+    } finally {
+      await clusterClaims.release(realmClaim.handle);
     }
-    // Released once the change has committed, or when it is undone; with
-    // no unit around it, at once, the change having been made.
-    writeScope.compensate(releaseRealm);
-    writeScope.afterCommit(releaseRealm);
     log.debug("Leaving AuthorizationServers.change().");
     return made;
   }
