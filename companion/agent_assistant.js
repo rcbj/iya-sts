@@ -128,6 +128,79 @@ function argumentsOf(text) {
   return out;
 }
 
+// The body a gateway handed on when a person has to approve the call.
+// The published gateway returns the authorization server's JSON as the
+// HTTP body. The lab's own gateway names its reason beside that body.
+function approvalOf(error) {
+  log.debug("Entering approvalOf().");
+  const texts = [];
+  if (error && error.message) {
+    texts.push(String(error.message));
+  }
+  if (error && error.data) {
+    texts.push(typeof error.data === "string" ? error.data
+      : JSON.stringify(error.data));
+  }
+  let found = null;
+  texts.forEach(function (text) {
+    if (found || text.indexOf("approval_required") < 0) {
+      return;
+    }
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    const slice = start >= 0 && end > start ? text.slice(start, end + 1)
+      : text;
+    try {
+      const value = JSON.parse(slice);
+      const body = value && value.error === "approval_required" ? value
+        : (value && value.data &&
+           value.data.error === "approval_required" ? value.data : null);
+      if (body && body.approval) {
+        found = body;
+      }
+    } catch (e) {
+      // Cut off, or not JSON. The call stays a refusal.
+      log.debug("Caught in approvalOf(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving approvalOf(). " + !!found);
+  return found;
+}
+
+// One agent_transaction. The operation and the resource are what the
+// authorization server named. A payment's three members stand beside
+// details, and every other argument is shown inside details.
+function transactionOf(id, approval, args) {
+  log.debug("Entering transactionOf().");
+  const actions = approval && approval.actions;
+  const identifier = approval && String(approval.identifier || "");
+  let out = null;
+  if (Array.isArray(actions) && actions.length === 1 && identifier) {
+    out = { type: "agent_transaction", transaction_id: id,
+      actions: [String(actions[0])], identifier: identifier };
+    const extra = {};
+    const paying = { payee: true, amount: true, currency: true };
+    Object.keys(args || {}).forEach(function (name) {
+      const value = args[name];
+      const text = typeof value === "string" ? value
+        : JSON.stringify(value);
+      if (!text) {
+        return;
+      }
+      if (paying[name]) {
+        out[name] = text;
+      } else {
+        extra[name] = text;
+      }
+    });
+    if (Object.keys(extra).length) {
+      out.details = extra;
+    }
+  }
+  log.debug("Leaving transactionOf(). " + !!out);
+  return out;
+}
+
 /**
  * The agents of one lab that work with a model.
  */
@@ -294,8 +367,8 @@ class AgentAssistant {
         assertion: this.lab.issuers.sign(run.asked.assertion) }), run.key);
     }
     // The film asks with the ID token. The sign-in application, which the
-    // token names, is issued an identity assertion and redeems it. The
-    // access token that comes back is what the gateway is shown.
+    // token names, is issued an identity assertion. The access token that
+    // comes back is what the gateway is shown, and this server issues it.
     if (this.lab.film &&
         (/id_token$/.test(String(access.subjectTokenType || "")) ||
          issuedTo(subject, this.lab.film.client))) {
@@ -307,9 +380,11 @@ class AgentAssistant {
   }
 
   /**
-   * An identity assertion from this realm's ID token, redeemed at the
-   * Resource Authorization Server the film named. The subject is the ID
-   * token. An access token is not sent.
+   * An identity assertion from this realm's ID token, and the access
+   * token the gateway is shown. The assertion is issued here for the
+   * resource authorization server. The access token is also issued here,
+   * for the audience the caller named. An access token is not the
+   * assertion's subject.
    *
    * @param {object} run - the run
    * @param {object} access - `{ audience, scope }`
@@ -332,12 +407,15 @@ class AgentAssistant {
                 (issued.error || "refused"));
       return { error: issued.error || "no-assertion" };
     }
-    const redeemed = await this.lab.service.token(film.client, {
-      grant_type: JWT_BEARER, assertion: assertion,
-      resource: access.audience, scope: access.scope || "" }, null,
-    film.redeem);
+    // What the gateway is shown is a token this authorization server
+    // issued, for the gateway. The assertion's audience is the resource
+    // authorization server, and that server refuses an audience mapped
+    // here. The payroll exchange is the gateway's own, at that server.
     log.debug("Leaving AgentAssistant.identityAssertion().");
-    return redeemed;
+    return this.lab.service.token(film.client, {
+      grant_type: EXCHANGE, subject_token: subject,
+      subject_token_type: ID_TOKEN, resource: access.audience,
+      scope: access.scope || "" }, null, film.issue);
   }
 
   /**
@@ -357,6 +435,9 @@ class AgentAssistant {
       } else {
         const client = new McpClient(entered.send, place.url,
                                      entered.headers);
+        // A call that has to be approved asks for a second token for this
+        // same place, from the access the first token was asked with.
+        client.access = place.access || {};
         const opened = await client.open();
         const listed = opened.result ? await client.request("tools/list", {})
           : opened;
@@ -436,6 +517,99 @@ class AgentAssistant {
   }
 
   /**
+   * The same transaction, for as long as this run retries one call.
+   *
+   * @param {object} run - the run
+   * @param {string} name - the tool
+   * @param {object} args - the call's arguments
+   * @returns {string} the transaction id
+   */
+  approvalId(run, name, args) {
+    log.debug("Entering AgentAssistant.approvalId().");
+    if (!run.approvals) {
+      run.approvals = new Map();
+    }
+    const key = name + "\n" + JSON.stringify(args || {});
+    let id = run.approvals.get(key);
+    if (!id) {
+      id = "tx-" + crypto.randomBytes(8).toString("hex");
+      run.approvals.set(key, id);
+    }
+    log.debug("Leaving AgentAssistant.approvalId().");
+    return id;
+  }
+
+  /**
+   * Puts a token a person approved onto the client that sends the call.
+   *
+   * @param {object} tool - the offered tool
+   * @param {string} token - the access token
+   */
+  present(tool, token) {
+    log.debug("Entering AgentAssistant.present().");
+    const headers = (tool.client && tool.client.headers) || {};
+    const scheme = String(headers.Authorization || "").split(" ")[0] ||
+      "Bearer";
+    headers.Authorization = scheme + " " + token;
+    tool.client.headers = headers;
+    log.debug("Leaving AgentAssistant.present().");
+  }
+
+  /**
+   * Asks for the one token a call that has to be approved is sent with.
+   * The identity assertion is not this exchange: that assertion carries
+   * no authorization details, and a second one would be a second record.
+   *
+   * @param {object} run - the run
+   * @param {object} tool - the offered tool
+   * @param {object} args - the call's arguments
+   * @param {object} response - what `tools/call` answered
+   * @returns {Promise<object|null>} `{ pending }` or `{ token }`, or null
+   *   when the answer was not a demand for an approval
+   */
+  async askApproval(run, tool, args, response) {
+    log.debug("Entering AgentAssistant.askApproval().");
+    const body = approvalOf((response || {}).error);
+    if (!body) {
+      log.debug("Leaving AgentAssistant.askApproval(). Not one.");
+      return null;
+    }
+    const detail = transactionOf(this.approvalId(run, tool.name, args),
+      body.approval, args);
+    if (!detail) {
+      log.debug("Leaving AgentAssistant.askApproval(). Unreadable.");
+      return null;
+    }
+    const access = (tool.client && tool.client.access) || {};
+    const subject = access.subjectToken || run.asked.subjectToken;
+    const film = this.lab.film;
+    let got;
+    if (film && film.client && film.issue) {
+      got = await this.lab.service.token(film.client, {
+        grant_type: EXCHANGE, subject_token: subject,
+        subject_token_type: ID_TOKEN,
+        resource: String(access.audience || ""),
+        scope: String(access.scope || ""),
+        authorization_details: JSON.stringify([detail]) }, null,
+      film.issue);
+    } else {
+      got = await this.token(run, Object.assign({}, access, {
+        details: [detail], subjectToken: subject }));
+    }
+    const recorded = { step: "token", place: "approval", ok: !!got.token,
+      error: got.error || "", audience: String(access.audience || ""),
+      tool: tool.name };
+    if (got.error === "authorization_pending") {
+      recorded.reason = PENDING;
+    }
+    run.steps.push(recorded);
+    log.debug("Leaving AgentAssistant.askApproval(). " +
+              (got.token ? "Issued." : (got.error || "refused")));
+    return got.error === "authorization_pending" ? { pending: true }
+      : (got.token ? { token: got.token } : { error: got.error || "" });
+  }
+
+  /**
    * Does what the model said to.
    *
    * @param {object} run - the run
@@ -462,17 +636,41 @@ class AgentAssistant {
       Object.assign(step, { ok: !said.error, status: said.status,
         error: said.error || "", result: said.text || null });
     } else {
-      const r = await tool.client.request("tools/call", Object.assign({
-        name: name, arguments: args }, tool.meta ? { _meta: tool.meta }
-        : {}));
-      const result = r.result;
-      step.status = r.status;
-      step.ok = !!result && result.isError !== true;
-      step.error = r.error ? String(r.error.message || "refused")
-        : (step.ok ? "" : JSON.stringify(result).slice(0, 300));
-      step.reason = String(((r.error || {}).data || {}).reason || "");
-      step.result = step.ok ? result.structuredContent || result.content
-        : null;
+      const callFor = function () {
+        log.debug("Entering callFor().");
+        log.debug("Leaving callFor().");
+        return Object.assign({ name: name, arguments: args },
+          tool.meta ? { _meta: tool.meta } : {});
+      };
+      let r = await tool.client.request("tools/call", callFor());
+      const read = function (answered) {
+        log.debug("Entering read().");
+        const result = answered.result;
+        step.status = answered.status;
+        step.ok = !!result && result.isError !== true;
+        step.error = answered.error
+          ? String(answered.error.message || "refused")
+          : (step.ok ? "" : JSON.stringify(result).slice(0, 300));
+        step.reason = String(((answered.error || {}).data || {}).reason ||
+                             "");
+        step.result = step.ok ? result.structuredContent || result.content
+          : null;
+        log.debug("Leaving read(). " + step.ok);
+      };
+      read(r);
+      // A hard refusal is left as it is. A demand for an approval is a
+      // token asked for here, and the same call is sent once that token
+      // has been issued. Until then the run waits.
+      if (!step.ok && step.reason !== PENDING) {
+        const asked = await this.askApproval(run, tool, args, r);
+        if (asked && asked.pending) {
+          step.reason = PENDING;
+        } else if (asked && asked.token) {
+          this.present(tool, asked.token);
+          r = await tool.client.request("tools/call", callFor());
+          read(r);
+        }
+      }
     }
     log.debug("Leaving AgentAssistant.act(). " + step.ok);
     return step.ok ? (typeof step.result === "string" ? step.result

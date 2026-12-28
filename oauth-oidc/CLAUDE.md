@@ -7015,6 +7015,16 @@ The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
 that names a person asks one of the two.
 
+**A registered client that is not an agent, on a call that names no
+session, is not that question.** The `act` chain is the one an earlier
+grant already nested (RFC 8693 section 4.1). Asking the projection
+refuses that chain as the grant (`STS-AGENT-0110`) and issues nothing,
+which is what a gateway's exchange of a person's token did.
+`projectTokenExchange()` returns `{ skip: true }` before `evaluate()`
+in that case. A named session is still asked, and so is an agent party.
+`evaluate()` and `chainRefusal()` are unchanged, so a chain presented
+as the grant with no agent outside it is still that refusal.
+
 **An assertion reaches an agent only as the kind its header declares**
 (`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
 exchange and UMA's `claim_token` are about people: `barred()` refuses one

@@ -214,9 +214,12 @@ class McpClient {
                           this.session);
     const said = messageIn(r.text, message.id);
     log.debug("Leaving McpClient.request(). " + r.status);
+    // An approval demand is a short JSON object that has to stay whole.
+    // Anything else is still cut, so a refusal cannot carry a token.
+    const keep = r.text.indexOf("approval_required") >= 0 ? 1200 : 300;
     return { status: r.status, result: said.result || null,
       error: said.error || (said.result || !params ? null
-        : { message: r.text.slice(0, 300) }) };
+        : { message: r.text.slice(0, keep) }) };
   }
 
   /**

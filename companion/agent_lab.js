@@ -658,6 +658,9 @@ class Lab {
     }
     this.film = { client: client, audience: String(body.audience),
       issue: String(body.issue || ""), redeem: String(body.redeem) };
+    // The payroll token is issued by that server, so its issuer is not
+    // the realm's default. The service accepts that one issuer as well.
+    this.service.resourceIssuer = this.film.audience;
     this.service.secrets.set(client, secret);
     log.debug("Leaving Lab.filmIdentity().");
     return { status: HttpStatus.OK, body: { ok: true } };

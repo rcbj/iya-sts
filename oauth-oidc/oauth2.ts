@@ -9865,8 +9865,17 @@ class OAuth2Server {
         } else {
           evaluated = agentExchange.evaluate(call);
         }
-      } else {
+      } else if (call.sessionId) {
         evaluated = agentExchange.evaluate(call);
+      } else {
+        // A registered client, and no agent as a party, is today's
+        // delegation. The act chain is the record the exchange already
+        // nested (RFC 8693 section 4.1). Asking the projection would
+        // refuse that chain as the grant (STS-AGENT-0110) and issue
+        // nothing. A named session is still the projection's question.
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                  "No agent.");
+        return { skip: true };
       }
     } catch (e) {
       // A person or a registered client is not an agent exchange.
