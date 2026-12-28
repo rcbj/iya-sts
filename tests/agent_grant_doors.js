@@ -490,7 +490,9 @@ function childMain() {
       return one && one.ok !== false;
     }), 'fixture: two Resource Authorization Servers, and the client ' +
       'allowed to ask for both and for an outside one',
-    JSON.stringify(servers0.concat(listed)).slice(0, 600));
+    JSON.stringify(servers0.concat(listed).filter(function (one) {
+      return !one || one.ok === false;
+    })).slice(0, 600));
     const assertionFor = function (client, refreshToken, audience) {
       return as(client, { grant_type: EXCHANGE,
         requested_token_type: TYPE + 'id-jag',

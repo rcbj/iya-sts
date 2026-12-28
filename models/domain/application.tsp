@@ -78,6 +78,9 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthAllowedScope"})
   `allowedScope`?: string[];
 
+  @fromAttr(#{attr: "oauthIdentityAssertionAudience"})
+  `identityAssertionAudience`?: string[];
+
   @fromAttr(#{attr: "oauthPermissionBaseUri"})
   `permissionBaseUri`?: string;
 

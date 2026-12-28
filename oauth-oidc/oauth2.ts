@@ -2724,6 +2724,43 @@ class OAuth2Server {
     return String((own && own.fapi) || '');
   }
 
+  /**
+   * What an identity assertion's audience is checked against
+   * (`identity_assertion_issue.ts`'s header): the servers the client's
+   * application allows it to ask for, this realm's issuer, and the issuers
+   * of this realm's Resource Authorization Servers that trust `issuer`.
+   *
+   * @param req - the token request
+   * @param issuer - the issuing server's issuer identifier
+   * @param clientId - the authenticated client
+   * @returns `{ permitted, ownIssuer, redeemers }`
+   */
+  private identityAssertionTargets(req: Req, issuer: string,
+      clientId: string): { permitted: string[], ownIssuer: string,
+        redeemers: string[] } {
+    const { log, authorizationServers, baseUrlOf } = this.deps;
+    log.debug("Entering OAuth2Server.identityAssertionTargets().");
+    const root = baseUrlOf(req);
+    const redeemers: string[] = [];
+    (authorizationServers.list() || []).forEach((view: Json) => {
+      const id = String((view && view.id) || '');
+      const role = id ? authorizationServers.resourceAuthorization(id) : null;
+      const trusts = !!role && ([] as Json[]).concat(role.issuers || [])
+        .some(function (one: Json): boolean {
+          return !!one && String(one.issuer || '') === issuer;
+        });
+      if (trusts) {
+        redeemers.push(this.issuerOf(root +
+          (id !== authorizationServers.DEFAULT_ID ? '/' + id : '')));
+      }
+    });
+    const out = { permitted: applications.identityAssertionAudiencesOf(
+      clientId), ownIssuer: this.issuerOf(root), redeemers: redeemers };
+    log.debug("Leaving OAuth2Server.identityAssertionTargets(). " +
+              out.permitted.length + ' ' + redeemers.length);
+    return out;
+  }
+
   private profileOf(req: Req): string {
     const { log, authorizationServers } = this.deps;
     log.debug("Entering OAuth2Server.profileOf().");
@@ -21659,8 +21696,12 @@ class OAuth2Server {
                                  'This authorization server does not ' +
                                  'issue a workload authorization grant.');
         }
+        const targets = self.identityAssertionTargets(req,
+          self.issuerOf(base), String(client.client_id || ''));
         const made = IdentityAssertionIssue.issue({
           profileId: self.profileOf(req), issuer: self.issuerOf(base),
+          permittedAudiences: targets.permitted,
+          ownIssuer: targets.ownIssuer, redeemers: targets.redeemers,
           clientId: String(client.client_id || ''),
           clientAuthenticated: clientObservation.authenticated === true,
           audiences: bodyValues(req, body, 'audience'),

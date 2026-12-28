@@ -259,6 +259,25 @@ identity provider issued the assertion and the assertion asked for more.
 It does not inherit the identity provider's allow because both live in the
 same realm.
 
+An identity assertion is issued only for an authorization server the realm
+knows, and only to a client allowed to ask for it. The client's application
+lists, in `oauthIdentityAssertionAudience`, the issuer identifier of each
+authorization server it may be issued an assertion for. `audience` must be
+exactly one of them. A server of this realm (its issuer, or a path below it)
+must also be a Resource Authorization Server that trusts the issuing
+server's issuer. An outside server is declared by being listed. Any other
+audience is refused with `invalid_target`, and nothing is signed:
+
+| Audience | Code |
+|---|---|
+| A value holding a comma or white space (a list, not one issuer) | `STS-AGENT-0906` |
+| A server of this realm that does not trust this issuer | `STS-AGENT-0907` |
+| Anything the client's application does not list, a client id or this realm's own issuer included | `STS-AGENT-0908` |
+
+A client with nothing listed is issued no identity assertion. A value that
+is not an http(s) URL without a query or a fragment cannot be listed
+(`STS-REG-0384`).
+
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it, or with one that lists no
