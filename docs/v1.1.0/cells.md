@@ -233,3 +233,14 @@ A Kerberos request is answered in the client's home cell, over HTTPS
 answers `KDC_ERR_SVC_UNAVAILABLE`, so list more than one KDC. A reply relayed
 from home is held to the UDP size limit like any other, so a large one sends
 the client to TCP.
+
+A ticket that is shown to a service here, or by a service on a person's
+behalf, is checked with the person's home cell too. The ticket is taken when
+that cell says so, and answered with "try again"
+(`KDC_ERR_SVC_UNAVAILABLE`, or `KRB_ERR_GENERIC` from a service of this one)
+when it cannot be asked.
+
+**Upgrading.** A cell of an earlier version cannot answer that check, so until
+a person's home cell is upgraded, their Kerberos tickets are not taken at
+those doors in the cells that are. Upgrade the cells close together. Signing
+in with a password goes on meanwhile.

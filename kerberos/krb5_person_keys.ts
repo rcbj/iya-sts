@@ -170,6 +170,7 @@ import keystore = require('../common/keystore');
 import credentials = require('../common/credentials');
 import applications = require('../common/applications');
 import audit = require('../common/audit');
+import LogInterval = require('../common/log_interval');
 import errorCodes = require('../common/error_codes');
 import mode = require('../common/mode');
 import kcrypto = require('./krb5_crypto');
@@ -1129,11 +1130,12 @@ class Krb5PersonKeys {
     const closed = typeof credentials.serviceAccountRefusesDoor ===
                      'function' &&
                    !!credentials.serviceAccountRefusesDoor(name, 'kerberos');
-    if (closed) {
-      log.info(this.deps.errorCodes.tag('STS-SVCACCT-0012') + 'krb5: ' + name + ' is ' +
+    const again = closed ? LogInterval.due('STS-SVCACCT-0012') : null;
+    if (again !== null) {
+      log.info(errorCodes.tag('STS-SVCACCT-0012') + 'krb5: ' + name + ' is ' +
                'a service account and this realm\'s service-account policy ' +
                'does not open the Kerberos door to it; refused as a revoked ' +
-               'client.');
+               'client.' + again);
     }
     log.debug('Leaving Krb5PersonKeys.personDisabled(). ' + closed);
     return closed;

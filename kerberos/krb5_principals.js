@@ -2642,9 +2642,106 @@ function effectiveSignOut(principal) {
   return at;
 }
 
+// EACH REALM OF THIS SERVICE ANSWERS FOR ITS OWN PEOPLE (#3440). This is the
+// realm a ticket's client is of, where it is not the ambient one; null for the
+// ambient one, and for one that is not served here, which cannot be asked. It
+// is asked in its own context, once: there the client is of the ambient realm.
+function clientsRealm(crealm) {
+  log.debug("Entering clientsRealm().");
+  const home = crealm && crealm !== current().REALM ? trustRealmFor(crealm)
+    : null;
+  log.debug("Leaving clientsRealm().");
+  return home && contextOf(home.id).REALM === crealm ? home : null;
+}
+
+// A NAME clientsRealm() DOES NOT RESOLVE IS NOT ALWAYS A STRANGER'S. A realm
+// of this service whose Kerberos is off or has another name now, or that this
+// process has not built yet, says "not now" (29); one that was removed, or a
+// name in another spelling than the realm's own, says no (12). Told by the
+// realms this process holds and by the trust records, which say whether a
+// partner is a realm of this service: the record for the name, or the one
+// that routes it and then that partner's own. Null for a realm of another
+// service, which answers for its people itself.
+function unservedRefusal(crealm) {
+  log.debug("Entering unservedRefusal().");
+  const refused = function (code, errorCode, eText) {
+    log.debug("Entering refused(). " + code);
+    log.debug("Leaving refused().");
+    return { code: code, errorCode: errorCode, eText: eText };
+  };
+  const later = function (why) {
+    log.debug("Entering later().");
+    const more = logInterval.due('STS-KRB-0272');
+    if (more !== null) {
+      log.warn(errorCodes.tag('STS-KRB-0272') + 'krb5: a ticket of the ' +
+               'realm ' + crealm + ' is refused for now: ' + why + '.' + more);
+    }
+    log.debug("Leaving later().");
+    return refused(29, 'STS-KRB-0272', 'the client\'s realm cannot be ' +
+                                       'asked; try again');
+  };
+  const named = realms.list().filter(function (realm) {
+    return nameOf(realm.id).toUpperCase() === crealm.toUpperCase();
+  });
+  const off = named.filter(function (realm) {
+    return nameOf(realm.id) === crealm;
+  })[0];
+  if (off) {
+    log.debug("Leaving unservedRefusal(). By name.");
+    return later('the trust realm "' + off.id + '" does not serve it now');
+  }
+  const recordNow = function () {
+    log.debug("Entering recordNow().");
+    const register = trustRegister();
+    log.debug("Leaving recordNow().");
+    return register ? register.recordFor(crealm) ||
+      register.recordFor(register.nextHopForRealm(crealm)) : null;
+  };
+  const seen = new Set();
+  let asking = realms.current();
+  while (asking && !seen.has(asking.id)) {
+    seen.add(asking.id);
+    let record = null;
+    try {
+      record = realms.run(asking, recordNow);
+    } catch (e) {
+      log.debug("Caught in unservedRefusal(): " + ((e && e.message) || e));
+      log.debug("Leaving unservedRefusal(). Unreadable.");
+      return later('the trust records cannot be read (' +
+                   ((e && e.message) || e) + ')');
+    }
+    if (record && record.type !== 'trust-realm') {
+      log.debug("Leaving unservedRefusal(). Another service's.");
+      return null;
+    }
+    const partnerId = String((record && record.partnerTrustRealm) || '');
+    if (record && record.partnerRealm === crealm) {
+      log.debug("Leaving unservedRefusal(). A realm of this service.");
+      return realms.acceptsRows(partnerId)
+        ? later('the trust realm "' + partnerId + '" does not serve it now')
+        : refused(12, 'STS-CORE-0121', 'the client\'s realm was removed');
+    }
+    asking = record ? realms.get(partnerId) : null;
+  }
+  log.debug("Leaving unservedRefusal(). By its spelling.");
+  return named.length ? refused(12, 'STS-KRB-0228', 'the client\'s realm is ' +
+    'not spelled as it is served') : null;
+}
+function withRecordOf(nameComponents, realm, fn) {
+  log.debug("Entering withRecordOf().");
+  const read = function () {
+    log.debug("Entering read().");
+    log.debug("Leaving read().");
+    return fn(find(nameComponents, realm));
+  };
+  const home = clientsRealm(realm);
+  log.debug("Leaving withRecordOf().");
+  return home ? realms.run(home, read) : read();
+}
+
 /**
- * Returns the sign-out instant in force for a principal: none when it was
- * cleared or its horizon has passed.
+ * Returns the sign-out instant in force for a principal, asked of the realm
+ * it is of: none when it was cleared or its horizon has passed.
  *
  * @param nameComponents - the principal's name components
  * @param realm - the Kerberos realm; the ambient KDC's own by default
@@ -2652,9 +2749,8 @@ function effectiveSignOut(principal) {
  */
 function signedOutAt(nameComponents, realm) {
   log.debug("Entering signedOutAt().");
-  const principal = find(nameComponents, realm);
   log.debug("Leaving signedOutAt().");
-  return effectiveSignOut(principal);
+  return withRecordOf(nameComponents, realm, effectiveSignOut);
 }
 
 // Until when the stamp in force matters, or null when none is in force.
@@ -2667,10 +2763,11 @@ function signedOutAt(nameComponents, realm) {
  */
 function signOutHorizon(nameComponents, realm) {
   log.debug("Entering signOutHorizon().");
-  const principal = find(nameComponents, realm);
-  const inForce = effectiveSignOut(principal);
   log.debug("Leaving signOutHorizon().");
-  return inForce ? asDate(principal.signOutHorizon) : null;
+  return withRecordOf(nameComponents, realm, function (principal) {
+    return effectiveSignOut(principal) ? asDate(principal.signOutHorizon)
+      : null;
+  });
 }
 
 // WAS A SERVICE TICKET ISSUED BEFORE ITS CLIENT SIGNED OUT? Asked by the two
@@ -2707,7 +2804,8 @@ function signedOutSinceIssue(ticketPart) {
 // person's names. A realm that is served here is asked in its own context.
 /**
  * Says why a ticket's client is refused: its name is no person's username,
- * or the ticket is not of the person whose username it is.
+ * or the ticket is not of the person whose username it is, or their own
+ * realm, another one of this service, issues them nothing.
  *
  * @param ticketPart - the decrypted EncTicketPart
  * @returns `{ code, errorCode, eText }`, or null when it is not refused
@@ -2716,15 +2814,158 @@ function ticketNameRefusal(ticketPart) {
   log.debug("Entering ticketNameRefusal().");
   const crealm = String(ticketPart.crealm || '');
   if (crealm && crealm !== current().REALM) {
-    const home = trustRealmFor(crealm);
+    const home = clientsRealm(crealm);
     const refusal = home ? realms.run(home, function () {
-      return crealm === current().REALM ? ownNameRefusal(ticketPart) : null;
-    }) : null;
+      return ownNameRefusal(ticketPart) || ownIssuanceRefusal(ticketPart);
+    }) : unservedRefusal(crealm);
     log.debug("Leaving ticketNameRefusal(). Another realm's.");
     return refusal;
   }
   log.debug("Leaving ticketNameRefusal().");
   return ownNameRefusal(ticketPart);
+}
+
+/**
+ * Says why a person a service names may have no ticket: asked, as
+ * ticketNameRefusal() is, in the person's own realm where it is served here.
+ *
+ * @param nameComponents - the person's name components
+ * @param realm - the person's Kerberos realm
+ * @returns null, or `{ code, errorCode, eText }`
+ */
+function namedPersonRefusal(nameComponents, realm) {
+  log.debug("Entering namedPersonRefusal().");
+  const home = clientsRealm(realm);
+  const asked = function () {
+    log.debug("Entering asked().");
+    log.debug("Leaving asked().");
+    return ownIssuanceRefusal({ cname: { name: nameComponents } });
+  };
+  const own = realm === current().REALM;
+  log.debug("Leaving namedPersonRefusal().");
+  return own ? asked() : home ? realms.run(home, asked)
+    : unservedRefusal(realm);
+}
+
+/**
+ * Says why an acceptor takes no ticket of this client: ticketNameRefusal()'s
+ * reasons, and a disabled account of the acceptor's own realm.
+ *
+ * @param ticketPart - the ticket's EncTicketPart
+ * @returns null, or `{ code, errorCode, eText }`
+ */
+function acceptedClientRefusal(ticketPart) {
+  log.debug("Entering acceptedClientRefusal().");
+  log.debug("Leaving acceptedClientRefusal().");
+  return ticketNameRefusal(ticketPart) ||
+    accountRefusal(ticketPart.cname && ticketPart.cname.name,
+                   ticketPart.crealm);
+}
+
+// ---------------------------------------------------------------------------
+// A TICKET OF A PERSON WHOSE HOME IS ANOTHER CELL (#3440). What the four
+// questions above are answered from is in that cell, so it is asked them, with
+// `homeAsker()`, which `krb5_home.ts` installs: this module knows nothing of
+// cells. It answers null where the question is this process's own to answer.
+// ---------------------------------------------------------------------------
+let homeAsker = null;
+
+/**
+ * Installs what asks another cell.
+ *
+ * @param fn - `async (question)`, answering null or `{ refusal }`
+ * @throws when it is not a function
+ */
+function setHomeAsker(fn) {
+  log.debug("Entering setHomeAsker().");
+  if (fn !== null && typeof fn !== 'function') {
+    log.debug("Leaving setHomeAsker(). Not a function.");
+    throw new Error('krb5_principals: setHomeAsker() takes a function.');
+  }
+  homeAsker = fn;
+  log.debug("Leaving setHomeAsker().");
+}
+
+/**
+ * Asks a ticket's client's home cell about them.
+ *
+ * @param ticketPart - the ticket's EncTicketPart; for a person who is only
+ *   named, its `crealm` and `cname`
+ * @param opts - `issued`, the instant a sign-out is compared with, none being
+ *   asked about without it; `signedOut`, the error code of that refusal;
+ *   `account`, to ask whether the account is disabled in the realm's own; and
+ *   `named`, for a person who is only named
+ * @returns a promise of null where this process answers, else `{ refusal }`,
+ *   null or `{ code, errorCode, eText }`
+ */
+async function refusalAtHome(ticketPart, opts) {
+  log.debug("Entering refusalAtHome().");
+  const o = opts || {};
+  const name = (ticketPart.cname && ticketPart.cname.name) || [];
+  if (!homeAsker || name.length !== 1 || !name[0]) {
+    log.debug("Leaving refusalAtHome(). Answered here.");
+    return null;
+  }
+  const at = function (when) {
+    log.debug("Entering at().");
+    log.debug("Leaving at().");
+    return when ? asDate(when).toISOString() : '';
+  };
+  const answer = await homeAsker({
+    crealm: String(ticketPart.crealm || ''), name: String(name[0]),
+    authtime: at(ticketPart.authtime), issued: at(o.issued),
+    rid: o.named ? null : ridOfTicket(ticketPart),
+    account: !!o.account, named: !!o.named });
+  const refusal = answer && answer.refusal;
+  if (refusal && refusal.code === 20) {
+    log.debug("Leaving refusalAtHome(). Signed out.");
+    return { refusal: { code: 20, errorCode: o.signedOut,
+      eText: 'the client signed out after this ticket was issued; ' +
+             'authenticate again to get a new one' } };
+  }
+  log.debug("Leaving refusalAtHome().");
+  return answer;
+}
+
+/**
+ * Answers refusalAtHome()'s question in the person's home cell, in the realm
+ * that asks.
+ *
+ * @param question - what the other cell asked
+ * @returns null, or `{ code, errorCode, eText }`; 20 is a sign-out
+ */
+function answerAtHome(question) {
+  log.debug("Entering answerAtHome().");
+  const part = { crealm: question.crealm, cname: { name: [question.name] },
+                 authtime: asDate(question.authtime), rid: question.rid };
+  if (question.named) {
+    log.debug("Leaving answerAtHome(). A person named.");
+    return namedPersonRefusal(part.cname.name, part.crealm);
+  }
+  const refusal = question.account ? acceptedClientRefusal(part)
+    : ticketNameRefusal(part);
+  part.starttime = asDate(question.issued);
+  if (!refusal && part.starttime && signedOutSinceIssue(part)) {
+    log.debug("Leaving answerAtHome(). Signed out.");
+    return { code: 20, errorCode: '', eText: '' };
+  }
+  log.debug("Leaving answerAtHome().");
+  return refusal;
+}
+
+// What the issuance gate (`common/issuance_gate.js`) asks before any policy,
+// asked in the client's own realm for a ticket shown to another: whether the
+// realm is being removed, and whether the account is disabled. Two facts of
+// that realm, read by key.
+function ownIssuanceRefusal(ticketPart) {
+  log.debug("Entering ownIssuanceRefusal().");
+  const retiring = realms.retiringRefusal();
+  if (retiring) {
+    log.debug("Leaving ownIssuanceRefusal(). Being removed.");
+    return { code: 12, errorCode: 'STS-CORE-0121', eText: retiring.why };
+  }
+  log.debug("Leaving ownIssuanceRefusal().");
+  return accountRefusal(ticketPart.cname && ticketPart.cname.name);
 }
 
 // ticketNameRefusal() in the client's own realm.
@@ -2824,6 +3065,11 @@ function createdAt(value) {
 // about somebody the ticket does not name (an S4U2Self referral).
 function ridOfTicket(ticketPart) {
   log.debug("Entering ridOfTicket().");
+  if (ticketPart.rid !== undefined) {
+    // What another cell read (refusalAtHome()).
+    log.debug("Leaving ridOfTicket(). As told.");
+    return ticketPart.rid;
+  }
   let rid = null;
   try {
     const pacs = kpac.findPacs(ticketPart.authorizationData || []);
@@ -4914,6 +5160,12 @@ module.exports = {
   signOutHorizon: signOutHorizon,
   signedOutSinceIssue: signedOutSinceIssue,
   ticketNameRefusal: ticketNameRefusal,
+  clientsRealm: clientsRealm,
+  namedPersonRefusal: namedPersonRefusal,
+  acceptedClientRefusal: acceptedClientRefusal,
+  setHomeAsker: setHomeAsker,
+  refusalAtHome: refusalAtHome,
+  answerAtHome: answerAtHome,
   isOtherSpelling: isOtherSpelling,
   mergeRecords: mergeRecords,
   signOutBoundary: signOutBoundary,

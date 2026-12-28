@@ -591,7 +591,11 @@ async function acceptInRealm(tokenBytes, opts) {
   // this, a ticket fetched before a sign-out signed its person straight back
   // in until it expired. Before the replay cache, so a refused ticket takes no
   // place in it. signedOutSinceIssue() argues what the stamp is held against.
-  const signedOut = principals.signedOutSinceIssue(ticketPart);
+  // Asked of the client's home cell where that is not this one.
+  const away = await principals.refusalAtHome(ticketPart, {
+    issued: ticketPart.starttime || ticketPart.authtime,
+    signedOut: 'STS-KRB-0280', account: true });
+  const signedOut = away ? null : principals.signedOutSinceIssue(ticketPart);
   if (signedOut) {
     check('the client has not signed out since', false, 'the ticket was ' +
           'issued before the sign-out at ' + signedOut.toISOString());
@@ -602,14 +606,19 @@ async function acceptInRealm(tokenBytes, opts) {
                                    'new one'),
              checks: checks, ok: false };
   }
-  check('the client has not signed out since', true);
+  if (!away) {
+    check('the client has not signed out since', true);
+  }
 
-  // Nor a ticket whose client is not a person's own username (#3419).
-  const misnamed = principals.ticketNameRefusal(ticketPart);
+  // Nor a ticket whose client is not a person's own username (#3419), or
+  // whose account is disabled.
+  const misnamed = away ? away.refusal
+    : principals.acceptedClientRefusal(ticketPart);
   if (misnamed) {
-    check('the client is a person\'s own username', false, misnamed.eText);
+    check(away ? 'the client\'s home cell accepts the ticket'
+      : 'the client is a person\'s own username', false, misnamed.eText);
     log.debug("Leaving acceptInRealm(). The client's name.");
-    // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+    // error-code: none — the refusal's own: STS-KRB-0103, 0129, 0207, 0228, 0272, 0280, CORE-0121, CELL-0183
     return { errorCode: misnamed.errorCode,
              // An acceptor is not the KDC: KRB_ERR_GENERIC for its (29).
              reply: errorReply(misnamed.code === 29 ? 60 : misnamed.code,

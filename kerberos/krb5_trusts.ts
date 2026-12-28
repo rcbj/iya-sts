@@ -63,7 +63,7 @@
 // line, compiled; nothing is owed since #1280.)
 //
 // THE DIRECTORY SLOT (rule 3e). `setDirectory()` is filled by
-// `ldap/ldap_server.js` with three functions over `ou=kerberosTrusts`. A
+// `ldap/ldap_server.js` with four functions over `ou=kerberosTrusts`. A
 // require from here to the directory would drag every `/admin/ldap/*` page
 // ahead of the KDC's routes (the directory is a JavaScript route module at
 // 21, the KDC at 15), and the directory's own require of this file closes
@@ -83,6 +83,7 @@ import mode = require('../common/mode');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import cacheRegistry = require('../common/cache_registry');
+import logInterval = require('../common/log_interval');
 import InstanceSlot = require('../common/instance_slot');
 import Classes = require('../common/domain_classes');
 import kcrypto = require('./krb5_crypto');
@@ -95,9 +96,10 @@ type Json = any;
 
 const log = helpers.log;
 
-// The three functions `ldap/ldap_server.js` installs through setDirectory().
+// The four functions `ldap/ldap_server.js` installs through setDirectory().
 interface DirectoryHooks {
   listKerberosTrustEntries(): Json[];
+  kerberosTrustsHeld(): boolean;
   writeKerberosTrustEntry(cn: string, attributes: Json): boolean;
   deleteKerberosTrustEntry(cn: string): boolean;
 }
@@ -359,8 +361,8 @@ class Krb5Trusts {
       log.debug('Leaving Krb5Trusts.setDirectory(). Removed.');
       return true;
     }
-    const needed = ['listKerberosTrustEntries', 'writeKerberosTrustEntry',
-                    'deleteKerberosTrustEntry'];
+    const needed = ['listKerberosTrustEntries', 'kerberosTrustsHeld',
+                    'writeKerberosTrustEntry', 'deleteKerberosTrustEntry'];
     const missing = needed.filter(function (name: string): boolean {
       return typeof (hooks as Json)[name] !== 'function';
     });
@@ -760,6 +762,82 @@ class Krb5Trusts {
     return name;
   }
 
+  // THE NAMES THIS SERVICE ANSWERS TO (#3440): each realm's Kerberos realm,
+  // whether or not its Kerberos is on now, in lower case, since nothing but
+  // the spelling would tell the two apart.
+  private servedNames(): Set<string> {
+    const { log, realms } = this.deps;
+    log.debug("Entering Krb5Trusts.servedNames().");
+    const p = this.deps.principals();
+    const out = new Set<string>();
+    realms.list().forEach(function (realm: Json): void {
+      const name = String(p.nameOf(realm.id) || '').toLowerCase();
+      if (name) {
+        out.add(name);
+      }
+    });
+    log.debug("Leaving Krb5Trusts.servedNames(). " + out.size);
+    return out;
+  }
+
+  // Those names and each realm's DNS domain: what a UPN's suffix, a PAC's
+  // DNS domain name or a service's host may not say from outside.
+  private servedDomains(): Set<string> {
+    const { log, realms } = this.deps;
+    log.debug("Entering Krb5Trusts.servedDomains().");
+    const out = this.servedNames();
+    realms.list().forEach(function (realm: Json): void {
+      const domain = String(realms.domainOf(realm.id) || '').toLowerCase();
+      if (domain) {
+        out.add(domain);
+      }
+    });
+    log.debug("Leaving Krb5Trusts.servedDomains(). " + out.size);
+    return out;
+  }
+
+  // The domain SID of every realm of this service, its Kerberos on or off.
+  private servedSids(): Set<string> {
+    const { log, realms, config } = this.deps;
+    log.debug("Entering Krb5Trusts.servedSids().");
+    const out = new Set<string>();
+    realms.list().forEach(function (realm: Json): void {
+      const sid = String(realms.run(realms.get(realm.id) || realm,
+        function (): unknown {
+          return config.value('krb5.domainSid');
+        }) || '').trim();
+      if (sid) {
+        out.add(sid);
+      }
+    });
+    log.debug("Leaving Krb5Trusts.servedSids(). " + out.size);
+    return out;
+  }
+
+  // Whether a record's partner is a realm of this service: a trust-realm
+  // record whose trust realm still has the name the record was written for.
+  private isOurs(record: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.isOurs().");
+    const out = !!record && record.type === 'trust-realm' &&
+      !!record.partnerTrustRealm && String(this.deps.principals()
+        .nameOf(record.partnerTrustRealm) || '') === record.partnerRealm;
+    log.debug("Leaving Krb5Trusts.isOurs(). " + out);
+    return out;
+  }
+
+  // A record that calls a realm of this service somebody else's: written
+  // before the realm had the name, or before validate() refused it.
+  private misnamesOurs(record: Json, served: Set<string>): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.misnamesOurs().");
+    const out = !!record &&
+      served.has(String(record.partnerRealm || '').toLowerCase()) &&
+      !this.isOurs(record);
+    log.debug("Leaving Krb5Trusts.misnamesOurs(). " + out);
+    return out;
+  }
+
   private ourKerberosRealm(): string {
     this.deps.log.debug("Entering Krb5Trusts.ourKerberosRealm().");
     const name = this.kerberosNameOf(this.deps.realms.currentId());
@@ -902,6 +980,27 @@ class Krb5Trusts {
       errors.push({ code: 'STS-KRB-0214', message: 'partnerRealm ' +
         partnerRealm + ' is this realm\'s own Kerberos realm; a realm ' +
         'needs no trust with itself' });
+    } else if (String(pick('type') || 'external') !== 'trust-realm' &&
+               this.servedNames().has(partnerRealm.toLowerCase()) &&
+               !(existing && String(pick('enabled')) === 'false')) {
+      // Any realm of this service, its Kerberos on or off, in any spelling:
+      // it answers for its own people. One held already may be disabled.
+      errors.push({ code: 'STS-KRB-0214', message: 'partnerRealm ' +
+        partnerRealm + ' is a Kerberos realm this service serves itself, ' +
+        'so it is no external partner: a trust with it is a trust-realm ' +
+        'one, which pair writes' });
+    }
+    // ONE RECORD PER NAME IGNORING CASE (#3440): the directory names an
+    // entry by it, so a second spelling would replace the first's record.
+    const lower = partnerRealm.toLowerCase();
+    const spelled = !existing && partnerRealm ? String((this.allRead()
+      .filter(function (one: Json): boolean {
+        return String(one.record.partnerRealm).toLowerCase() === lower;
+      })[0] || { record: {} }).record.partnerRealm || '') : '';
+    if (spelled && spelled !== partnerRealm) {
+      errors.push({ code: 'STS-KRB-0215', message: 'this realm already ' +
+        'holds a trust with ' + spelled + ', which differs from ' +
+        partnerRealm + ' only in case' });
     }
     if (!ourRealm) {
       errors.push({ code: 'STS-KRB-0214', message: 'realm "' +
@@ -1127,6 +1226,20 @@ class Krb5Trusts {
       return { ok: false, errors: errors };
     }
     const now = new Date().toISOString();
+    // AND THE PREVIOUS OUTGOING ONE (#3440), which any write that replaces
+    // the key leaves behind: partnerHolds() asks it of this realm for a
+    // ticket that was under way.
+    const outgoingBefore = before && before.outgoing &&
+      before2.secrets.outgoing;
+    const outgoingChanged = !!outgoingBefore &&
+      JSON.stringify(outgoing.secret) !==
+        JSON.stringify(before2.secrets.outgoing);
+    const previousOutgoing = !outgoing.side || !before ? null
+      : (outgoingChanged ? { side: Object.assign({}, before.outgoing,
+                                                 { retiredAt: now }),
+                             secret: before2.secrets.outgoing }
+        : { side: before.previousOutgoing || null,
+            secret: before2.secrets.previousOutgoing || null });
     // THE PREVIOUS INCOMING KEY a rotation keeps for its grace (#430 Phase
     // 4): carried through any other write while this realm still holds an
     // incoming key, and dropped with it. rotateKey() is what sets it.
@@ -1156,6 +1269,7 @@ class Krb5Trusts {
       forestTrustInfo: forestTrustInfo,
       claimsTransformation: claimsTransformation,
       previousIncoming: keepPrevious ? before.previousIncoming : null,
+      previousOutgoing: previousOutgoing && previousOutgoing.side,
       enabled: enabled,
       createdAt: before && before.createdAt ? before.createdAt : now,
       updatedAt: now
@@ -1171,7 +1285,9 @@ class Krb5Trusts {
     return { ok: true, record: record,
              secrets: { incoming: incoming.secret, outgoing: outgoing.secret,
                         previousIncoming: keepPrevious ?
-                          before2.secrets.previousIncoming : null },
+                          before2.secrets.previousIncoming : null,
+                        previousOutgoing: previousOutgoing &&
+                          previousOutgoing.secret },
              shown: Object.keys(shown).length ? shown : null };
   }
 
@@ -1614,18 +1730,212 @@ class Krb5Trusts {
   }
 
   /**
-   * Writes the matching record of a trust with another trust realm of this
-   * service ON THAT REALM, in one act: the partner's record for this realm,
-   * its incoming key this realm's outgoing and the other way round, the
-   * same attributes and enctypes. Where the partner already holds a record
-   * for this realm, its KEYS are made to match and nothing else is changed.
+   * WHETHER A TICKET IS THE PARTNER REALM'S (#3440). A trust-realm ticket
+   * is accepted on the key the partner realm holds: a ticket a record of
+   * type trust-realm opens is that realm's where the key that opened it is
+   * one that realm's own record holds for referring to this one, its
+   * outgoing key, or the one before it for as long as that realm keeps a
+   * retired key (`graceSeconds()`, read there). Whether that record is
+   * enabled is not asked: it says who is referred from now on.
+   *
+   * Asked by the KDC only of a ticket that has opened under that key
+   * (`partnerRefusal()` in kerberos/krb5_kdc.js). Both records are read by
+   * key and neither is locked. The comparison takes the same time wherever
+   * the two differ. A partner realm that is no longer there is "try again",
+   * as one whose record cannot be read.
+   *
+   * @param principal - the inter-realm principal the ticket was opened as
+   * @param etype - the ticket's enctype
+   * @param kvno - the key version used
+   * @param key - the key that opened it
+   * @returns null when it is, or the partner is no realm of this service;
+   *   else `{ kdc, code, message }`, 29 where the record cannot be read
+   */
+  async partnerHolds(principal: Json, etype: number, kvno: number,
+                     key: Uint8Array): Promise<Json | null> {
+    const { log, realms, errorCodes } = this.deps;
+    log.debug("Entering Krb5Trusts.partnerHolds().");
+    const which = principal && principal.trustKey;
+    const mine = which && which.direction === 'incoming' ?
+      this.readOne(which.partner) : null;
+    if (!mine || !this.isOurs(mine.record)) {
+      log.debug("Leaving Krb5Trusts.partnerHolds(). Not asked.");
+      return null;
+    }
+    const partner = String(which.partner);
+    const hereId = realms.currentId();
+    const ours = this.ourKerberosRealm();
+    const self = this;
+    let held: Json = null;
+    const there = realms.get(String(mine.record.partnerTrustRealm));
+    try {
+      // Never the ambient realm's answer for a realm that is gone.
+      held = there ? realms.run(there, function (): Json {
+        return self.outgoingSecrets(ours);
+      }) : { unreadable: 'that realm is not held here' };
+    } catch (e: any) {
+      log.debug("Caught in Krb5Trusts.partnerHolds(): " +
+                ((e && e.message) || e));
+      held = { unreadable: (e && e.message) || String(e) };
+    }
+    if (held.unreadable) {
+      const more = logInterval.due('STS-KRB-0272');
+      if (more !== null) {
+        log.warn(errorCodes.tag('STS-KRB-0272') + 'krb5: a ticket of ' +
+                 partner + ' is refused for now in realm "' + hereId +
+                 '": that realm\'s trust record for ' + ours + ' cannot be ' +
+                 'read (' + held.unreadable + ').' + more);
+      }
+      log.debug("Leaving Krb5Trusts.partnerHolds(). Unreadable.");
+      return { kdc: 29, code: 'STS-KRB-0272', message: 'the trust with ' +
+        partner + ' cannot be asked about; try again' };
+    }
+    const secrets = mine.secrets || {};
+    const used = (Number(kvno) === Number(principal.kvno) ?
+      secrets.incoming : secrets.previousIncoming) || {};
+    let same = false;
+    for (const secret of held.secrets) {
+      same = (await this.sameKey(secret, used, etype, principal, key)) ||
+        same;
+    }
+    if (!same) {
+      const more = logInterval.due('STS-KRB-0286|' + hereId + '|' + partner);
+      if (more !== null) {
+        log.warn(errorCodes.tag('STS-KRB-0286') + 'krb5: the trust record ' +
+                 'for ' + partner + ' in realm "' + hereId + '" opened a ' +
+                 'ticket with a key realm "' + mine.record.partnerTrustRealm +
+                 '" does not hold for it, and the ticket is refused: pair ' +
+                 'the two realms, or give both sides the same key.' + more);
+      }
+    }
+    log.debug("Leaving Krb5Trusts.partnerHolds(). " + same);
+    return same ? null : { kdc: 28, code: 'STS-KRB-0286', message: partner +
+      ' is a realm of this service and holds no such key for this realm' };
+  }
+
+  // Whether two sides hold one key, as far as it can be told without
+  // deriving one: a password on one side and keys on the other are taken for
+  // the same here, and partnerHolds() decides.
+  private sameSource(theirs: Json, mine: Json): boolean {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering Krb5Trusts.sameSource().");
+    const a = theirs || {};
+    const b = mine || {};
+    const mixed = !!theirs && !!mine &&
+      (typeof a.password === 'string') !== (typeof b.password === 'string');
+    const text = function (one: Json): string {
+      return typeof one.password === 'string' ? one.password
+        : Object.keys(one.keys || {}).sort().map(function (etype: string):
+          string {
+          return etype + ':' + one.keys[etype];
+        }).join(',');
+    };
+    const same = mixed || (!!theirs && stsCrypto.constantTimeEquals(text(a),
+                                                                   text(b)));
+    log.debug("Leaving Krb5Trusts.sameSource().");
+    return same;
+  }
+
+  // The secrets the ambient realm refers to a partner with: its outgoing
+  // key's, and the previous one's in its grace. `{ secrets, unreadable }`;
+  // a record that is there and does not open is unreadable, and so is a
+  // directory that is not held here, never "no such record".
+  private outgoingSecrets(partner: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.outgoingSecrets().");
+    const read = this.readOne(partner);
+    if (!read) {
+      // The name exactly, as readOne() asks it: a realm name is compared
+      // exactly here, and no two records differ only in case (validate()).
+      const cn = String(partner);
+      const there = this.rawEntries().some(function (stored: Json): boolean {
+        const names = ([] as unknown[]).concat(
+          (stored.attributes || {}).cn || []);
+        return names.some(function (name: unknown): boolean {
+          return String(name) === cn;
+        });
+      });
+      const away = !!this.directory && !this.directory.kerberosTrustsHeld();
+      log.debug("Leaving Krb5Trusts.outgoingSecrets(). None.");
+      return { secrets: [], unreadable: there ? 'it does not open'
+        : (away ? 'its directory is not held here' : '') };
+    }
+    const prev = read.record.previousOutgoing;
+    const out = [read.record.outgoing && read.secrets.outgoing,
+      prev && this.graceEnds(prev) > Date.now() &&
+        read.secrets.previousOutgoing].filter(Boolean);
+    log.debug("Leaving Krb5Trusts.outgoingSecrets(). " + out.length);
+    return { secrets: out, unreadable: '' };
+  }
+
+  // Whether a partner's secret is the key that opened a ticket. Two records
+  // that hold a password hold one key when it is one password, the salt
+  // being the principal's; else the key itself is compared.
+  private async sameKey(theirs: Json, used: Json, etype: number,
+                        principal: Json, key: Uint8Array): Promise<boolean> {
+    const { log, stsCrypto, kcrypto } = this.deps;
+    log.debug("Entering Krb5Trusts.sameKey().");
+    let same = false;
+    if (typeof theirs.password === 'string' &&
+        typeof used.password === 'string') {
+      same = stsCrypto.constantTimeEquals(theirs.password, used.password);
+    } else {
+      const bytes = typeof theirs.password === 'string'
+        ? await kcrypto.etypeById(etype).stringToKey(theirs.password,
+          new Uint8Array(Buffer.from(String(principal.salt), 'utf8')), null)
+        : Buffer.from(String((theirs.keys || {})[String(etype)] || ''),
+                      'base64');
+      same = bytes.length > 0 && stsCrypto.constantTimeEquals(
+        Buffer.from(bytes).toString('base64'),
+        Buffer.from(key).toString('base64'));
+    }
+    log.debug("Leaving Krb5Trusts.sameKey().");
+    return same;
+  }
+
+  /**
+   * PAIR for a record held here (#430 Phase 4, #3440): writes the matching
+   * record of a trust with another trust realm of this service ON THAT
+   * REALM, in one act, and gives BOTH records new generated keys — its
+   * incoming key this realm's outgoing and the other way round, at a kvno
+   * above either record's. Where the partner holds no record for this realm
+   * one is written with this record's attributes and enctypes; where it
+   * holds one, only its keys change. A password is refused
+   * (STS-KRB-0287). The keys are not answered: both records are written
+   * here, so they never need to leave the service.
+   *
+   * A ticket under way is still taken for the grace (`graceSeconds()`):
+   * each side's replaced incoming key is kept as its previous one and each
+   * replaced outgoing key as its previous outgoing one, which is what
+   * `partnerHolds()` asks of the other realm.
+   *
+   * Both writes are checked before either is made; this side is written
+   * first and is put back if the partner's write fails. Nothing between the
+   * first read and the last write waits, so in one process two Pairs, or a
+   * Pair and a rotation, run one after the other and the last leaves both
+   * records with its keys. Across processes the trust records carry no
+   * revision a write could be conditioned on; a write that lands between
+   * the two of another process's leaves keys that differ, which is refused
+   * rather than accepted (`partnerHolds()`), is reported by `health()`
+   * (`keysDiffer`), and is repaired by pressing Pair again.
    *
    * @param partner - the partner Kerberos realm of a `trust-realm` record
-   * @returns `{ ok, here, there, created, errors }`
+   * @param input - `keySource` and `password`, which may only be absent or
+   *   `generate`
+   * @returns `{ ok, here, there, created, otherRealm, errors }`
    */
-  mirror(partner: string): Json {
+  mirror(partner: string, input?: Json): Json {
     const { log, realms } = this.deps;
     log.debug("Entering Krb5Trusts.mirror(). partner=" + partner);
+    const given = input || {};
+    if (typeof given.password === 'string' ||
+        (given.keySource !== undefined &&
+         String(given.keySource) !== 'generate')) {
+      log.debug("Leaving Krb5Trusts.mirror(). A key source was given.");
+      return { ok: false, errors: [{ code: 'STS-KRB-0287', message: 'Pair ' +
+        'gives both realms new generated keys and takes no password or ' +
+        'other source; to set a password, rotate the keys instead' }] };
+    }
     const existing = this.readOne(partner);
     if (!existing) {
       log.debug("Leaving Krb5Trusts.mirror(). Not held.");
@@ -1644,46 +1954,85 @@ class Krb5Trusts {
     }
     const hereId = realms.currentId();
     const hereName = this.ourKerberosRealm();
-    const asGiven = function (side: Json, secret: Json): Json {
-      if (!side || !secret) {
+    const self = this;
+    const enctypes = (r.enctypes || []).slice();
+    const theirs = realms.run(other, function (): Json {
+      return self.readOne(hereName);
+    });
+    // A NEW KEY FOR A SIDE THIS RECORD HOLDS, at a kvno above both records'
+    // versions of it, so neither side's kept previous version is reused.
+    const fresh = function (mine: Json, mirrored: Json): Json {
+      log.debug("Entering fresh().");
+      if (!mine) {
+        log.debug("Leaving fresh(). Not held.");
         return null;
       }
-      return typeof secret.password === 'string'
-        ? { password: secret.password, kvno: side.kvno }
-        : { keys: secret.keys, kvno: side.kvno };
+      const made = self.keySide({ generate: true }, 'paired', enctypes, null,
+                                null);
+      const kvno = Math.max(Number(mine.kvno) || 0,
+                            Number(mirrored && mirrored.kvno) || 0) + 1;
+      log.debug("Leaving fresh().");
+      return { keys: made.secret.keys, kvno: kvno };
     };
-    const theirIncoming = asGiven(r.outgoing, existing.secrets.outgoing);
-    const theirOutgoing = asGiven(r.incoming, existing.secrets.incoming);
-    const self = this;
-    const there = realms.run(other, function (): Json {
-      const theirs = self.readOne(hereName);
+    const outKey = fresh(r.outgoing, theirs && theirs.record.incoming);
+    const inKey = fresh(r.incoming, theirs && theirs.record.outgoing);
+    const checkedHere = this.validate({ incoming: inKey, outgoing: outKey },
+                                      existing);
+    if (!checkedHere.ok) {
+      log.debug("Leaving Krb5Trusts.mirror(). Refused here.");
+      return checkedHere;
+    }
+    if (inKey) {
+      this.retire(checkedHere, r.incoming, existing.secrets.incoming);
+    }
+    const checkedThere = realms.run(other, function (): Json {
+      const sides = { incoming: outKey, outgoing: inKey };
       if (theirs) {
-        const checked = self.validate({ incoming: theirIncoming,
-                                        outgoing: theirOutgoing }, theirs);
-        return checked.ok ? Object.assign(self.store(checked),
-                                          { created: false }) : checked;
+        const out = self.validate(sides, theirs);
+        if (out.ok && outKey) {
+          self.retire(out, theirs.record.incoming, theirs.secrets.incoming);
+        }
+        return Object.assign(out, { created: false });
       }
-      const checked = self.validate({
+      return Object.assign(self.validate(Object.assign({
         partnerRealm: hereName, type: 'trust-realm',
         partnerTrustRealm: hereId,
         attributes: (r.attributes || []).slice(),
-        enctypes: (r.enctypes || []).slice(),
+        enctypes: enctypes.slice(),
         claimsTransformation: r.claimsTransformation,
-        incoming: theirIncoming, outgoing: theirOutgoing,
         enabled: r.enabled !== false
-      }, null);
-      return checked.ok ? Object.assign(self.store(checked),
-                                        { created: true }) : checked;
+      }, sides), null), { created: true });
     });
-    if (!there.ok) {
+    if (!checkedThere.ok) {
       log.debug("Leaving Krb5Trusts.mirror(). Refused there.");
-      return there;
+      return checkedThere;
     }
-    log.debug("Leaving Krb5Trusts.mirror(). " + (there.created ? 'Created' :
-                                                'Matched') + " in " +
-              other.id);
-    return { ok: true, here: this.viewOf(existing), there: there.trust,
-             created: !!there.created, otherRealm: other.id };
+    const wroteHere = this.store(checkedHere);
+    if (!wroteHere.ok) {
+      log.debug("Leaving Krb5Trusts.mirror(). This side was not written.");
+      return wroteHere;
+    }
+    const wroteThere = realms.run(other, function (): Json {
+      return self.store(checkedThere);
+    });
+    if (!wroteThere.ok) {
+      // Put back, so the two realms are not left with different keys.
+      const back = this.entryFor(r, existing.secrets);
+      const restored = !!back && this.writeEntry(String(r.partnerRealm),
+                                                 back);
+      log.debug("Leaving Krb5Trusts.mirror(). The other side was not " +
+                "written; this side " + (restored ? 'put back.' :
+                                         'not put back.'));
+      return restored ? wroteThere : { ok: false, errors: [{
+        code: 'STS-KRB-0241', message: 'realm "' + other.id + '"\'s ' +
+        'record was not written and this realm\'s could not be put back: ' +
+        'press Pair again' }] };
+    }
+    log.debug("Leaving Krb5Trusts.mirror(). " + (checkedThere.created ?
+                                                'Created' : 'Re-keyed') +
+              " in " + other.id);
+    return { ok: true, here: wroteHere.trust, there: wroteThere.trust,
+             created: !!checkedThere.created, otherRealm: other.id };
   }
 
   /**
@@ -1702,6 +2051,12 @@ class Krb5Trusts {
     if (v.enabled === false) {
       out.push({ kind: 'disabled', level: 'bad', text: 'Disabled: it ' +
         'refers nobody and accepts nothing; its keys are kept.' });
+    }
+    if (this.misnamesOurs(v, this.servedNames())) {
+      out.push({ kind: 'partnerServed', level: 'bad',
+        params: { realm: String(v.partnerRealm) }, text: 'Not used: ' +
+        v.partnerRealm + ' is a realm of this service, which answers for ' +
+        'its own people. Remove this record and pair the two realms.' });
     }
     const quarantined = (v.attributes || []).indexOf('quarantined') !== -1;
     if (!quarantined) {
@@ -1743,6 +2098,16 @@ class Krb5Trusts {
       const theirs = other ? realms.run(other, function (): Json {
         return self.readOne(ours);
       }) : null;
+      const mine = this.readOne(String(v.partnerRealm));
+      const differ = !!theirs && !!mine && !!mine.record.incoming &&
+        !this.sameSource(theirs.secrets.outgoing, mine.secrets.incoming);
+      if (differ) {
+        out.push({ kind: 'keysDiffer', level: 'bad',
+          params: { realm: String(v.partnerTrustRealm) },
+          text: 'Trust realm "' + v.partnerTrustRealm + '" holds another ' +
+            'key for this realm: tickets under this one are not accepted ' +
+            'for its people. Pair gives both realms new keys.' });
+      }
       out.push(theirs
         ? { kind: 'paired', level: 'ok',
             params: { realm: String(v.partnerTrustRealm) },
@@ -1751,8 +2116,9 @@ class Krb5Trusts {
         : { kind: 'unpaired', level: 'warn',
             params: { realm: String(v.partnerTrustRealm) },
             text: 'Trust realm "' +
-            v.partnerTrustRealm + '" holds no record for this realm: ' +
-            'Pair writes it.' });
+            v.partnerTrustRealm + '" holds no record for this realm, so ' +
+            'tickets under this one are not accepted for its people: Pair ' +
+            'writes it and gives both realms new keys.' });
     }
     log.debug("Leaving Krb5Trusts.health(). " + out.length);
     return out;
@@ -1974,11 +2340,30 @@ class Krb5Trusts {
     return out;
   }
 
-  // A record that may be used at all: enabled and honoured.
-  private usable(record: Json): boolean {
-    this.deps.log.debug("Entering Krb5Trusts.usable().");
-    this.deps.log.debug("Leaving Krb5Trusts.usable().");
-    return !!record && record.enabled !== false && this.honoured(record);
+  // A record that may be used at all: enabled, honoured, and not calling a
+  // realm of this service somebody else's. A loop over the records gives the
+  // names it read once.
+  private usable(record: Json, names?: Set<string>): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Krb5Trusts.usable().");
+    if (!record || record.enabled === false || !this.honoured(record)) {
+      log.debug("Leaving Krb5Trusts.usable(). No.");
+      return false;
+    }
+    if (this.misnamesOurs(record, names || this.servedNames())) {
+      const more = logInterval.due('STS-KRB-0229');
+      if (more !== null) {
+        log.warn(errorCodes.tag('STS-KRB-0229') + 'krb5: the trust with ' +
+                 record.partnerRealm + ' in realm "' +
+                 this.deps.realms.currentId() + '" is not used: that is a ' +
+                 'realm of this service, and the record is not a pairing ' +
+                 'with it.' + more);
+      }
+      log.debug("Leaving Krb5Trusts.usable(). A realm of ours.");
+      return false;
+    }
+    log.debug("Leaving Krb5Trusts.usable().");
+    return true;
   }
 
   /**
@@ -1995,9 +2380,10 @@ class Krb5Trusts {
     log.debug("Entering Krb5Trusts.acceptsRealm(). " + realmName);
     const self = this;
     const name = String(realmName || '');
+    const served = this.servedNames();
     const out = !!name && this.allRead().some(function (read: Json): boolean {
       const r = read.record;
-      if (!self.usable(r) || !r.incoming) {
+      if (!self.usable(r, served) || !r.incoming) {
         return false;
       }
       return r.partnerRealm === name ||
@@ -2025,9 +2411,10 @@ class Krb5Trusts {
     const domain = name.toLowerCase();
     let best = '';
     let bestLength = -1;
+    const served = this.servedNames();
     this.allRead().forEach(function (read: Json): void {
       const r = read.record;
-      if (!self.usable(r) || !r.outgoing) {
+      if (!self.usable(r, served) || !r.outgoing) {
         return;
       }
       if (r.partnerRealm === name) {
@@ -2215,6 +2602,8 @@ class Krb5Trusts {
    * @param localSid - this realm's own domain SID
    * @param principal - who the ticket is for, `name@REALM`, for the audit
    *   row; the PAC's own logon name and domain when not given
+   * @param evidence - whether the ticket is S4U2Proxy evidence, whose
+   *   delegation list is carried on
    * @returns `{ bytes, removed, refused, boundary, sids }` — `refused` a
    *   sentence when the PAC may not cross at all (R8, R17), else ''; `sids`
    *   every SID the PAC carries once filtered (the user's, its groups', its
@@ -2222,7 +2611,8 @@ class Krb5Trusts {
    *   across a trust (`common/roles.js`)
    */
   sidFilter(pacBytes: Uint8Array, partner: string,
-            localSid: string, principal?: string): Json {
+            localSid: string, principal?: string,
+            evidence?: boolean): Json {
     const { log, kpac } = this.deps;
     log.debug("Entering Krb5Trusts.sidFilter(). " + partner);
     const self = this;
@@ -2230,6 +2620,10 @@ class Krb5Trusts {
     const record = read ? read.record : { attributes: ['quarantined'] };
     const boundary = this.boundaryOf(record);
     const partnerSid = String(record.partnerSid || '');
+    // R25: the domains of this service's realms, at every boundary to a
+    // partner that is not one of them.
+    const outside = !(read && this.isOurs(record));
+    const served = outside ? this.servedSids() : new Set<string>();
     // THIS REALM'S FOREST (R9): its own domain and the domains it trusts
     // WITHIN the forest.
     const localForest = [String(localSid || '')].concat(this.allRead()
@@ -2266,6 +2660,11 @@ class Krb5Trusts {
           claimsPolicy !== 'allow-all') {
         droppedBuffers.push(b.type);
       }
+      // R26: S4U_DELEGATION_INFO of a ticket that is not evidence says
+      // nothing this realm verified, and its services read it as if it did.
+      if (outside && !evidence && b.type === kpac.TYPE.DELEGATION_INFO) {
+        droppedBuffers.push(b.type);
+      }
     });
     // The PAC without what is dropped, its logon information replaced.
     const without = function (logon: Uint8Array | null): Uint8Array {
@@ -2276,6 +2675,21 @@ class Krb5Trusts {
           b.type === kpac.TYPE.LOGON_INFO ? logon : b.bytes };
       })).bytes;
     };
+    // R25, the person's own SID where another buffer repeats it: REFUSED.
+    const repeated = [kpac.TYPE.UPN_DNS_INFO, kpac.TYPE.REQUESTOR_SID]
+      .map(function (type: number): string {
+        const b = outside ? kpac.bufferOfType(pac, type) : null;
+        const sid = b && b.parsed ? b.parsed.sid : null;
+        return sid ? String(sid.text || sid) : '';
+      }).filter(function (text: string): boolean {
+        return served.has(text.split('-').slice(0, -1).join('-'));
+      });
+    if (repeated.length) {
+      log.debug("Leaving Krb5Trusts.sidFilter(). R25, a person's SID.");
+      return { bytes: pacBytes, removed: [], boundary: boundary,
+               refused: 'R25: the PAC names ' + repeated[0] + ', of a realm ' +
+                 'this service serves, and ' + partner + ' is not one' };
+    }
     if (buffer && !info) {
       // Logon information nobody here can read cannot be filtered, and what
       // reads it next may be able to.
@@ -2341,6 +2755,21 @@ class Krb5Trusts {
                  boundary + ' trust with ' + partner +
                  ' ([MS-PAC] 4.1.2.2, DomainSpecific)' };
     }
+    // R25: the logon domain is the person's and every group's of theirs, so
+    // it cannot be taken out: a domain of this service's realms, or one that
+    // is no domain's at all (S-1-5-32's groups are this machine's own
+    // administrators), is REFUSED. Extra SIDs and resource groups of ours are
+    // DROPPED, as R9 drops this realm's (keeps(), below).
+    if (outside && (served.has(logonDomain) ||
+                    !DOMAIN_SID_PATTERN.test(logonDomain) ||
+                    logonDomain === 'S-1-5-21-0-0-0')) {
+      log.debug("Leaving Krb5Trusts.sidFilter(). R25.");
+      return { bytes: pacBytes, removed: [], boundary: boundary,
+               refused: 'R25: the PAC\'s logon domain ' + (logonDomain ||
+                 '(none)') + (served.has(logonDomain) ? ' is of a realm ' +
+                 'this service serves, and ' + partner + ' is not one'
+                 : ' is no domain\'s') };
+    }
     // R17: a quarantined boundary passes only its trusted domain's
     // principals; a USER of another domain cannot have their own SID
     // filtered without the PAC naming nobody, so the PAC does not cross.
@@ -2375,6 +2804,9 @@ class Krb5Trusts {
       if (c.kind === 'edc') {                                 // R3, R11, R14
         return boundary === 'WithinForest' ||
                boundary === 'QuarantinedWithinForest';
+      }
+      if (served.has(c.domain)) {
+        return false;                                         // R25
       }
       if (c.domain === localSid && c.kind === 'forest') {
         return false;                                         // R6
@@ -2608,6 +3040,11 @@ class Krb5Trusts {
              '(quarantined is not set), which product mode does not honour ' +
              'while krb5.requireSidFilteringInProduct is on';
     }
+    if (this.misnamesOurs(read.record, this.servedNames())) {
+      log.debug("Leaving Krb5Trusts.unavailableReason(). A realm of ours.");
+      return 'the trust with ' + which.partner + ' is a record of an ' +
+             'external partner, and this service serves that realm itself';
+    }
     if (!read.record[which.direction]) {
       log.debug("Leaving Krb5Trusts.unavailableReason(). No such key.");
       return 'the trust with ' + which.partner + ' holds no ' +
@@ -2781,6 +3218,8 @@ class Krb5Trusts {
    *   * a transitive one accepts every realm on the path that is inside the
    *     record's namespace (the partner, or under one of its routed
    *     suffixes), and none that is this realm (a loop);
+   *   * a partner that is no realm of this service speaks for no realm that
+   *     is one (`outsideVoucher()`), whatever its suffixes cover;
    *   * an elided-hierarchy entry (`,,`) is refused: a record names
    *     partners, not a hierarchy;
    *   * referring ONWARD needs a transitive record too — a non-transitive
@@ -2855,8 +3294,288 @@ class Krb5Trusts {
         ')' + (outside.indexOf(ourRealm) !== -1 ? ', and a path back ' +
           'through this realm is a loop' : '') };
     }
+    const spoken = this.outsideVoucher(issuer, [crealm].concat(listed));
+    if (spoken) {
+      log.debug("Leaving Krb5Trusts.pathProblem(). Not its realm.");
+      return spoken;
+    }
     log.debug("Leaving Krb5Trusts.pathProblem(). Acceptable.");
     return null;
+  }
+
+  /**
+   * Whether a partner is a realm of this service, by this realm's record.
+   *
+   * @param partner - the partner Kerberos realm
+   * @returns true for a trust-realm record that is one
+   */
+  trustsOurs(partner: string): boolean {
+    this.deps.log.debug("Entering Krb5Trusts.trustsOurs(). " + partner);
+    const read = this.readOne(partner);
+    const out = !!read && this.isOurs(read.record);
+    this.deps.log.debug("Leaving Krb5Trusts.trustsOurs(). " + out);
+    return out;
+  }
+
+  /**
+   * Says why a ticket another realm issued is not taken for the realms it
+   * names (#3440): one of them is a realm of this service, which answers for
+   * its own people, and the issuer is not one. A record's suffixes are a rule
+   * about names, and may cover such a realm by chance. Without regard to
+   * case, since nothing but the spelling would tell the two apart, and
+   * whether or not that realm's Kerberos is on. The issuer's own name is no
+   * exception.
+   *
+   * @param issuer - the realm that issued the ticket, whose record is asked
+   * @param names - the client's realm, and the realms the ticket transited
+   * @returns null when it may, or `{ code, message }`
+   */
+  outsideVoucher(issuer: string, names: string[]): Problem | null {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.outsideVoucher().");
+    const read = this.readOne(issuer);
+    if (read && this.isOurs(read.record)) {
+      log.debug("Leaving Krb5Trusts.outsideVoucher(). A realm of ours.");
+      return null;
+    }
+    const served = this.servedNames();
+    const ours = names.filter(function (name: string): boolean {
+      return !!name && served.has(String(name).toLowerCase());
+    });
+    log.debug("Leaving Krb5Trusts.outsideVoucher(). " + ours.length);
+    return ours.length ? { code: 'STS-KRB-0228', message: issuer +
+      ' does not answer for ' + ours.join(', ') + ', which this service ' +
+      'serves itself' } : null;
+  }
+
+  // =========================================================================
+  // WHOM THE PAC OF A PARTNER'S TICKET NAMES (#3440).
+  //
+  // Asked where a ticket issued by a realm that is not one of this service's
+  // arrives, before anything reads its PAC. A trust-realm partner is not
+  // asked: that realm's KDC is this one, and it built or checked the PAC.
+  // =========================================================================
+  /**
+   * Says whether a PAC client name is a principal's, and in which form:
+   *
+   *   * `whole`: `name@REALM`, [MS-SFU] 3.2.5.1.1's "username@userRealm", the
+   *     single-string form of RFC 1964 section 2.1.1, whose separators inside
+   *     a component are escaped with a backslash; the realm without case;
+   *   * `name`: the name alone, [MS-PAC] 2.7's "client's account name", the
+   *     components joined with "/" as RFC 1964 writes them;
+   *   * `first`: the first of several components, which this service writes
+   *     for a service (a difference from [MS-PAC] 2.7).
+   *
+   * @param text - PAC_CLIENT_INFO's Name
+   * @param components - the principal's name components
+   * @param realm - its realm
+   * @returns the form, or '' when it names somebody else
+   */
+  static nameForm(text: string, components: string[], realm: string): string {
+    log.debug("Entering Krb5Trusts.nameForm().");
+    const parts = (components || []).map(String);
+    const plain = parts.join('/');
+    const escaped = parts.map(function (one: string): string {
+      return one.replace(/[\\/@]/g, '\\$&');
+    }).join('/');
+    const names = plain ? [plain, escaped] : [];
+    const at = text.lastIndexOf('@');
+    let out = '';
+    if (names.indexOf(text) !== -1) {
+      out = 'name';
+    } else if (at > 0 && names.indexOf(text.slice(0, at)) !== -1 &&
+               text.slice(at + 1).toLowerCase() ===
+                 String(realm || '').toLowerCase()) {
+      out = 'whole';
+    } else if (parts.length > 1 && text === parts[0]) {
+      out = 'first';
+    }
+    log.debug("Leaving Krb5Trusts.nameForm(). " + (out || 'another'));
+    return out;
+  }
+
+  /**
+   * Says why the PAC of a ticket from a partner of another service is not
+   * taken: it does not name the ticket's client, or it speaks of a realm of
+   * this service.
+   *
+   *   * PAC_CLIENT_INFO is there, its ClientId is the ticket's authtime and
+   *     its name the client's ([MS-PAC] 2.7: it "is used to verify that the
+   *     PAC corresponds to the client of the ticket"); in S4U2Self's referral
+   *     back it is the person the request names ([MS-SFU] 3.2.5.1.1). The
+   *     logon information's own name may differ, where a name was
+   *     canonicalized, and is no reason alone: its SIDs are sidFilter()'s.
+   *   * UPN_DNS_INFO's DNS domain is the client's realm where it is given
+   *     ([MS-PAC] 2.10), and neither it nor the UPN's suffix a realm's of
+   *     this service.
+   *   * S4U_DELEGATION_INFO ([MS-PAC] 2.9) lists no service of this one's
+   *     realms among those that delegated: a partner knows only its own. Its
+   *     S4U2proxyTarget is "the name of Service 2" ([MS-SFU] 3.2.5.2.4),
+   *     which may be the service asked for here, and may be an earlier one of
+   *     the partner's, since that section copies a structure that exists;
+   *     any other service of ours refuses. What is left is the partner's
+   *     word about its own services and proves nothing of who asks here.
+   *
+   * TWO OLDER FORMS are taken, from releases of Iya-STS and from MIT: a
+   * person's bare name in S4U2Self, and the first component alone of a
+   * service's own name. Each is read as a name of the issuer's own realm and
+   * of no other, and its use is logged.
+   *
+   * What this service itself writes differs from [MS-SFU] in three places:
+   * those two forms, and S4U2Proxy evidence, whose cname is the user here
+   * and Service 1 in 3.2.5.2.3. Evidence of that form is refused.
+   *
+   * @param facts - `issuer`; the ticket's `cname` (components), `crealm` and
+   *   `authtime`; `pacBytes`; `person`, `{ name, realm }`, for a ticket that
+   *   carries S4U2Self's person; `asked`, the service asked for, its
+   *   components, and `askedRealm`, its realm
+   * @returns null, or `{ code, message }`
+   */
+  arrivalProblem(facts: Json): Problem | null {
+    const { log, kpac } = this.deps;
+    const issuer = String(facts.issuer || '');
+    log.debug("Entering Krb5Trusts.arrivalProblem(). from " + issuer);
+    const read = this.readOne(issuer);
+    if (!facts.pacBytes || (read && this.isOurs(read.record))) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). Not asked.");
+      return null;
+    }
+    const lower = function (value: unknown): string {
+      return String(value || '').toLowerCase();
+    };
+    const parsed: Json = {};
+    try {
+      const pac = kpac.parsePac(facts.pacBytes);
+      ['CLIENT_INFO', 'UPN_DNS_INFO', 'DELEGATION_INFO'].forEach(
+        function (kind: string): void {
+          const buffer = kpac.bufferOfType(pac, kpac.TYPE[kind]);
+          if (buffer && !buffer.parsed) {
+            throw new Error('its ' + kind + ' does not decode');
+          }
+          parsed[kind] = buffer ? buffer.parsed : null;
+        });
+    } catch (e: any) {
+      log.debug("Caught in Krb5Trusts.arrivalProblem(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). Unreadable.");
+      return { code: 'STS-KRB-0284', message: 'the PAC cannot be read: ' +
+        ((e && e.message) || e) };
+    }
+    // 1. THE CLIENT.
+    const client = parsed.CLIENT_INFO;
+    const person = facts.person || null;
+    const who: string[] = person ? person.name : facts.cname;
+    const realm = String(person ? person.realm : facts.crealm);
+    const whole = (who || []).join('/') + '@' + realm;
+    if (!client) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). No client.");
+      return { code: 'STS-KRB-0284', message: 'the PAC does not say whom ' +
+        'it is of (PAC_CLIENT_INFO)' };
+    }
+    // KerberosTime has whole seconds (RFC 4120 section 5.2.3), FILETIME more.
+    const seconds = function (value: unknown): number {
+      return value instanceof Date ? Math.floor(value.getTime() / 1000) : NaN;
+    };
+    if (seconds((client.clientId || {}).date) !== seconds(facts.authtime)) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). Another sign-in.");
+      return { code: 'STS-KRB-0284', message: 'the PAC is not of the ' +
+        'sign-in the ticket is of (its ClientId is not the authtime)' };
+    }
+    const form = Krb5Trusts.nameForm(String(client.name || ''), who, realm);
+    const older = form === 'first' || (!!person && form === 'name');
+    if (!form || (person && form === 'first') ||
+        (older && lower(realm) !== lower(issuer))) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). Another client.");
+      return { code: 'STS-KRB-0284', message: 'the PAC does not name ' +
+        whole + ' as its client' };
+    }
+    const upn = parsed.UPN_DNS_INFO || {};
+    const domains = this.servedDomains();
+    const suffix = String(upn.upn || '').split('@').slice(1).pop() || '';
+    const foreign = [upn.dnsDomainName, suffix].filter(function (one:
+      string): boolean {
+      return !!one && domains.has(lower(one));
+    });
+    if (foreign.length || (upn.dnsDomainName &&
+                           lower(upn.dnsDomainName) !== lower(realm))) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). Another realm.");
+      return { code: 'STS-KRB-0284', message: 'the PAC names the domain ' +
+        String(foreign[0] || upn.dnsDomainName) + ', which is not its ' +
+        'client\'s' };
+    }
+    // 2. WHO DELEGATED.
+    const info = parsed.DELEGATION_INFO;
+    const spoken = info ? this.delegationProblem(info, issuer, read, domains,
+                                                 facts) : '';
+    if (spoken) {
+      log.debug("Leaving Krb5Trusts.arrivalProblem(). The delegation list.");
+      return { code: 'STS-KRB-0285', message: spoken };
+    }
+    if (older) {
+      const more = logInterval.due('krb5.older-pac-name');
+      if (more !== null) {
+        log.info('krb5: the partner ' + issuer + ' writes the client name ' +
+                 'of a PAC in an older form, which is taken as a name of ' +
+                 'its own realm.' + more);
+      }
+    }
+    log.debug("Leaving Krb5Trusts.arrivalProblem(). Its client's.");
+    return null;
+  }
+
+  // The delegation list's half of arrivalProblem(): a sentence, or ''. A
+  // name without a realm is one of the issuer's, unless its host is in the
+  // domain of a realm of this service and not in a deeper one of the
+  // issuer's; a routed suffix inside a domain of ours is not the issuer's.
+  private delegationProblem(info: Json, issuer: string, read: Json,
+                            domains: Set<string>, facts: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.delegationProblem().");
+    const depth = function (host: string, list: string[]): number {
+      return list.reduce(function (best: number, one: string): number {
+        return host === one || host.endsWith('.' + one)
+          ? Math.max(best, one.length) : best;
+      }, 0);
+    };
+    const served = Array.from(domains);
+    const own = issuer.toLowerCase();
+    const theirs = [own].concat(((read && read.record.suffixes) || [])
+      .map(String).filter(function (one: string): boolean {
+        return !depth(one, served);
+      }));
+    const split = function (name: string): Json {
+      const at = name.lastIndexOf('@');
+      const spn = (at > 0 ? name.slice(0, at) : name).toLowerCase();
+      const host = (spn.split('/')[1] || '').replace(/:\d+$/, '');
+      return { spn: spn, realm: at > 0 ? name.slice(at + 1).toLowerCase()
+        : '', ours: depth(host, served), theirs: depth(host, theirs) };
+    };
+    const listed = (info.transitedServices || []).map(String)
+      .filter(function (name: string): boolean {
+        const one = split(name);
+        return one.realm ? domains.has(one.realm)
+          : one.ours > 0 && one.ours >= one.theirs;
+      });
+    if (listed.length) {
+      log.debug("Leaving Krb5Trusts.delegationProblem(). Listed.");
+      return 'its delegation list names ' + listed.join(', ') + ', of a ' +
+        'realm this service serves, and ' + issuer + ' lists its own ' +
+        'services only';
+    }
+    const name = String(info.s4u2proxyTarget || '');
+    const target = split(name);
+    const asked = (facts.asked || []).join('/').toLowerCase();
+    const same = target.spn === asked && (!target.realm ||
+      target.realm === String(facts.askedRealm || '').toLowerCase());
+    const harmless = target.realm ? !domains.has(target.realm)
+      : target.theirs > target.ours;
+    if (name && !same && !harmless) {
+      log.debug("Leaving Krb5Trusts.delegationProblem(). The target.");
+      return 'it was delegated to ' + name + ', and ' + asked + ' is asked ' +
+        'for';
+    }
+    log.debug("Leaving Krb5Trusts.delegationProblem().");
+    return '';
   }
 
   // =========================================================================
@@ -3003,7 +3722,12 @@ export = {
   unavailableReason: slot.forward('unavailableReason'),
   trustPrincipal: slot.forward('trustPrincipal'),
   recordFor: slot.forward('recordFor'),
+  partnerHolds: slot.forward('partnerHolds'),
   pathProblem: slot.forward('pathProblem'),
+  outsideVoucher: slot.forward('outsideVoucher'),
+  trustsOurs: slot.forward('trustsOurs'),
+  nameForm: Krb5Trusts.nameForm,
+  arrivalProblem: slot.forward('arrivalProblem'),
   honoured: slot.forward('honoured'),
   acceptsRealm: slot.forward('acceptsRealm'),
   nextHopForRealm: slot.forward('nextHopForRealm'),
