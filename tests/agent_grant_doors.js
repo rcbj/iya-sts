@@ -548,7 +548,7 @@ function childMain() {
       alice.json.refresh_token, resourceAs + ' ' + outsideAs,
       'STS-AGENT-0906');
     await refusedFor('an issuer nobody declared', plain,
-      alice.json.refresh_token, 'https://attacker-' + stamp + '.example.net',
+      alice.json.refresh_token, 'https://undeclared-' + stamp + '.example.net',
       'STS-AGENT-0908');
     await refusedFor('a client id as the audience', plain,
       alice.json.refresh_token, plain, 'STS-AGENT-0908');
