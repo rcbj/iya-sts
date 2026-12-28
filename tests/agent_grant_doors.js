@@ -472,6 +472,24 @@ function childMain() {
       typeof jagClaims.sub === 'string' && !!jagClaims.sub,
     '2. a refresh token is issued an identity assertion',
     brief(fromRefresh));
+    // AN IDENTITY ASSERTION IS NOT AN ID TOKEN (2026-12-28). One whose
+    // audience is the client's own id carries iss, sub and an aud that hears
+    // the client, and was renewed as an ID Token without end.
+    const toSelf = await as(plain, { grant_type: EXCHANGE,
+      requested_token_type: TYPE + 'id-jag',
+      subject_token: alice.json.refresh_token,
+      subject_token_type: TYPE + 'refresh_token',
+      audience: plain });
+    const renewed = toSelf.json.access_token ? await as(plain, {
+      grant_type: EXCHANGE, requested_token_type: TYPE + 'id-jag',
+      subject_token: toSelf.json.access_token,
+      subject_token_type: TYPE + 'id_token',
+      audience: resourceAs }) : null;
+    note(toSelf.status === HttpStatus.OK && !!renewed &&
+      refusedAs(renewed, HttpStatus.BAD_REQUEST, 'invalid_request') &&
+      coded('STS-AGENT-0902') === 3,
+    '2. an identity assertion presented as an ID Token is refused',
+    brief(toSelf) + ' / ' + (renewed ? brief(renewed) : 'none'));
     // The exchange's projection settles the execution session.
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });

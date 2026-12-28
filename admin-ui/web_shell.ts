@@ -526,7 +526,7 @@ class WebShell {
    * @returns the form as HTML; empty when no realm is defined
    */
   static realmChooser(shell, page, t) {
-    if (!shell.realms) {
+    if (!shell.realms || shell.realms.length < 2) {
       return '';
     }
     const currentId = shell.realm.id;

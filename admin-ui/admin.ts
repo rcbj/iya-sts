@@ -5218,8 +5218,15 @@ class AdminConsole {
       realm: { id: realms.currentId(), name: realms.current().name },
       // #523: the realm's one issuer, in every protocol.
       wsTrustIssuer: IssuerNames.issuer(),
+      // A REALM ADMINISTRATOR IS CONFINED TO THEIR REALM (#32), and the
+      // chooser drawn above the nav since 2026-12-27 named every realm of
+      // the service to them. They are given their own, as `/realms` gives
+      // them their own row; a service administrator is given every realm.
       realms: realms.active()
-        ? realms.list().map(function (one) {
+        ? realms.list().filter(function (one) {
+          return !navState || navState.authority !== 'realm' ||
+            one.id === (navState.identityRealm || realms.currentId());
+        }).map(function (one) {
           // `prefix` for the static console's switcher, which moves between
           // realms in the browser rather than through `/admin/realm-switch`.
           return { id: one.id, name: one.name, prefix: realms.prefixOf(one) };

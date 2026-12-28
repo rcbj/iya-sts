@@ -53732,19 +53732,6 @@ op `getAgentOperations`(
 op `getNewAgentForm`(`responses/200/content/application~1json/schema`: `NewAgentForm`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
-@hoisted model AgentRegisterSchemaBody {
-  @js(#{`description`:"The agent.",`maxLength`:128})
-  `id`: string;
-  @js(#{`description`:"An operation one of the agent's delegations names. `*`, with no schema, makes every consequential operation require a reason.",`maxLength`:128})
-  `operation`: string;
-  @js(#{`description`:"`request`, the default, is checked. `result` describes what a tool answers and is only kept."})
-  `use`?: "request" | "result";
-  @js(#{`description`:"`mcp` for a tool's `inputSchema` or `outputSchema`, or `administrator`, the default."})
-  `source`?: "administrator" | "mcp";
-  @js(#{`description`:"A JSON Schema of the transaction's `details`, as JSON text: an object whose members are texts, numbers or booleans. Without one the next version is this service's own, which requires a reason where the operation is consequential.",`maxLength`:16384})
-  `schema`?: string
-}
-
 @endpoint("/admin-api/agents",
   "get",
   #{

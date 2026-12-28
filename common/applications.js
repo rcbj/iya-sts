@@ -3266,6 +3266,11 @@ function applicationFields() {
       })[0] || FIELD_GROUPS[0];
     // Read before the row is built. The Resource Authorization Server's
     // option names are filled as its choices are read (#3028).
+    // Cleared first: the cache is this module's, and a read that failed
+    // would otherwise leave another realm's servers in the dropdown.
+    if (row.name === 'oauthResourceAuthorizationServer') {
+      resourceAuthorizationServerOptionsCache = null;
+    }
     const choices = attributeChoices(row.name);
     const field = {
       attribute: row.name,

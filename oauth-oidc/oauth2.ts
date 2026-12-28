@@ -7375,6 +7375,95 @@ class OAuth2Server {
   // token exchange grant, Native SSO's included — and not where it is a hint
   // (`id_token_hint`), which names a person who is then asked in person.
   /**
+   * The username a refresh token presented for an identity assertion
+   * names, so its home cell can be asked first; '' for anything else, which
+   * the assertion's own checks then refuse or read.
+   *
+   * @param token - the subject token
+   * @param kind - its declared type
+   * @returns the username, or ''
+   */
+  identityAssertionSubject(token: Json, kind: string): string {
+    const { log, refreshTokenCrypto } = this.deps;
+    log.debug("Entering OAuth2Server.identityAssertionSubject().");
+    let out = '';
+    if (kind === 'urn:ietf:params:oauth:token-type:refresh_token') {
+      try {
+        const claims = helpers.verifyOwnJws(refreshTokenCrypto.open(
+          String(token || '')));
+        out = String((claims && claims.username) || '');
+      } catch (e) {
+        // Not a refresh token this server can open: the assertion's own
+        // check refuses it, under its own code.
+        log.debug("Caught in OAuth2Server.identityAssertionSubject(): " +
+                  ((e && e.message) || e));
+        out = '';
+      }
+    }
+    log.debug("Leaving OAuth2Server.identityAssertionSubject().");
+    return out;
+  }
+
+  /**
+   * The refresh grant's checks of a refresh token's standing that change
+   * nothing, for a refresh token presented for an identity assertion
+   * (#3028): the grant (#142), the consent it stood on (#172), the
+   * attested instance key (#229) and the client certificate (RFC 8705). A
+   * refusal here revokes nothing; the refresh grant still does when the
+   * token is next refreshed.
+   *
+   * @param claims - the opened refresh token's claims
+   * @param req - the request
+   * @param observation - how the client authenticated on it
+   * @param clientId - the authenticated client
+   * @returns null, or `{ code, error, description }`
+   */
+  refreshStandingRefusal(claims: Json, req: Json, observation: Json,
+                         clientId: string): Json {
+    const { log, consent, mtls } = this.deps;
+    log.debug("Entering OAuth2Server.refreshStandingRefusal().");
+    const grant = this.deps.grantManagement.refreshRefusal(
+      claims.grant_id, claims.grant_gen, claims.client_id);
+    if (grant) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). Grant.");
+      return { code: grant.code, error: grant.error,
+               description: grant.description };
+    }
+    const withdrawn = consent.refreshRefusal({
+      username: String(claims.username || ''),
+      clientId: String(claims.client_id || ''),
+      scope: String(claims.scope || ''),
+      grantAt: claims.grant_at,
+      grantType: String(claims.grant_type || '')
+    });
+    if (withdrawn) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). Consent.");
+      return { code: withdrawn.errorCode, error: 'invalid_grant',
+               description: withdrawn.description };
+    }
+    const attested = this.deps.clientAttestation.bindingRefusal(req,
+      claims.attested_jkt, 'refresh token');
+    if (attested) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). " +
+                "Attestation.");
+      return { code: attested.errorCode, error: attested.error,
+               description: attested.description };
+    }
+    const certificate = mtls.refreshBindingApplies(observation, claims,
+      clientId) ? mtls.checkBinding(claims, req, true, 'refresh token')
+      : null;
+    if (certificate) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). " +
+                "Certificate.");
+      return { code: certificate.errorCode || 'STS-OAUTH-0092',
+               error: 'invalid_grant',
+               description: certificate.description };
+    }
+    log.debug("Leaving OAuth2Server.refreshStandingRefusal().");
+    return null;
+  }
+
+  /**
    * Refuses a bound ID Token presented as a credential without a DPoP proof
    * from its key (OpenID Connect Key Binding section 7).
    *
@@ -10267,7 +10356,10 @@ class OAuth2Server {
     } else if (c.typ === 'Bearer' || header.typ === 'at+jwt') {
       kind = 'access_token';
     } else if (!c.typ && !c.events && c.sub && c.aud &&
-               header.typ !== 'logout+jwt') {
+               header.typ !== 'logout+jwt' &&
+               // An identity assertion (#3028) carries its kind in the
+               // header alone, and is not an ID Token.
+               header.typ !== 'oauth-id-jag+jwt') {
       kind = 'id_token';
     }
     log.debug("Leaving OAuth2Server.ownTokenKind(). " + kind);
@@ -21764,7 +21856,35 @@ class OAuth2Server {
                                  'This authorization server does not ' +
                                  'issue a workload authorization grant.');
         }
+        // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST, as the
+        // refresh grant confirms them: a refresh token turned into an
+        // identity assertion is one of the acts home is asked about.
+        const assertionSubject = self.identityAssertionSubject(
+          subjectToken, String(body.subject_token_type || '').trim());
+        if (assertionSubject) {
+          const homeSays = await cellSessions.confirmSubject(
+            realms.currentId(), assertionSubject, true);
+          if (!homeSays.ok) {
+            errorCodes.mark(res, 'STS-CELL-0056');
+            log.debug("Leaving OAuth2Server.tokenGrant(). Home refused " +
+                      "the identity assertion.");
+            return homeSays.unanswered
+              ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                                'temporarily_unavailable', homeSays.why)
+              : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+          }
+        }
         const made = IdentityAssertionIssue.issue({
+          tokenKind: function (token: string, claims: Json): string {
+            return self.ownTokenKind(token, claims);
+          },
+          boundIdTokenRefusal: function (claims: Json): Json {
+            return self.boundIdTokenRefusal(claims, dpopJkt || '');
+          },
+          refreshStanding: function (claims: Json): Json {
+            return self.refreshStandingRefusal(claims, req,
+              clientObservation, String(client.client_id || ''));
+          },
           profileId: self.profileOf(req), issuer: self.issuerOf(base),
           clientId: String(client.client_id || ''),
           clientAuthenticated: clientObservation.authenticated === true,
@@ -27406,15 +27526,22 @@ class OAuth2Server {
 
     // RFC 9728 section 3. Off until a Resource Authorization Server is
     // configured with the resource the path names. The inserted form is
-    // the only one registered: a realm prefix is part of the resource
-    // path and is entered in the handler, not by app.js.
+    // the one RFC 9728 derives; a realm prefix after the well-known
+    // segment is part of the resource path and is entered in the handler.
+    // `app.js` also enters a realm whose prefix comes first, and the
+    // document then names the same identifier, so that form answers too.
+    // THE PATH IS READ AS IT WAS SENT, not as express decoded it: the
+    // stored identifier keeps its percent-encoding, and `%2F` is no slash.
     app.get('/.well-known/oauth-protected-resource',
             function (req, res, next) {
       return self.protectedResourceMetadata(req, res, next, '');
     });
     app.get('/.well-known/oauth-protected-resource/*',
             function (req, res, next) {
-      return self.protectedResourceMetadata(req, res, next, req.params[0]);
+      const sent = String(req.url || '').split('?')[0];
+      const prefix = '/.well-known/oauth-protected-resource/';
+      return self.protectedResourceMetadata(req, res, next,
+        sent.indexOf(prefix) === 0 ? sent.slice(prefix.length) : '');
     });
 
     // WebFinger (#119): at the host root, answering for every realm.

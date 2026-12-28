@@ -66,9 +66,6 @@ const ID_JAG_TYPE = 'urn:ietf:params:oauth:token-type:id-jag';
 const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 const REFRESH_TYPE = 'urn:ietf:params:oauth:token-type:refresh_token';
 const ID_JAG_TYP = 'oauth-id-jag+jwt';
-// An ID Token from this server carries no typ. These name something else.
-const OTHER_TYPS = ['Refresh', 'Bearer', 'at+jwt', 'application/at+jwt',
-  'oauth-id-jag+jwt'];
 
 /**
  * Issues an identity assertion authorization grant at the identity
@@ -353,16 +350,46 @@ class IdentityAssertionIssue {
         ((e && (e as Error).message) || e));
       claims = null;
     }
-    const typ = String((claims && claims.typ) || '');
+    // AN ID TOKEN IS NAMED BY WHAT IT IS, NOT BY WHAT IT IS NOT (2026-12-28).
+    // The token endpoint's `ownTokenKind()` is asked: no `typ` claim, no
+    // `events`, a header that is no Logout Token's and no identity
+    // assertion's. A list of other kinds let an identity assertion, a Logout
+    // Token or a signed UserInfo answer through, and an assertion whose
+    // audience was the client's own id renewed itself without end.
+    const kind = claims && typeof input.tokenKind === 'function'
+      ? String(input.tokenKind(String(input.subjectToken || ''), claims))
+      : '';
     if (!claims || claims.iss !== input.issuer ||
         typeof claims.sub !== 'string' || !claims.sub ||
+        typeof claims.exp !== 'number' ||
         !IdentityAssertionIssue.hears(claims, clientId) ||
-        OTHER_TYPS.indexOf(typ) >= 0) {
+        kind !== 'id_token' ||
+        (claims.jti && IdentityAssertionIssue.spent(String(claims.jti)))) {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims().");
       return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The ID Token could not be verified as one this authorization ' +
-        'server issued for the client that asks.');
+        'server issued for the client that asks, and still stands by.');
+    }
+    // Native SSO's two other questions of the same token: a key-bound ID
+    // Token is used only with a proof from its key, and one that names a
+    // sign-on session lasts only as long as that session.
+    const keyBound = typeof input.boundIdTokenRefusal === 'function'
+      ? input.boundIdTokenRefusal(claims) : null;
+    if (keyBound) {
+      log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Key " +
+                "Binding.");
+      return IdentityAssertionIssue.refusal(String(keyBound.code),
+        String(keyBound.error), String(keyBound.description));
+    }
+    if (claims.sid &&
+        !IdentityAssertionIssue.liveSession(String(claims.sid), input)) {
+      log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). The " +
+                "session.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0568',
+        'invalid_grant',
+        'This ID Token came from a sign-on session that has ended, so no ' +
+        'identity assertion is issued from it.');
     }
     log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Open.");
     return { ok: true, claims: claims };
@@ -440,6 +467,21 @@ class IdentityAssertionIssue {
         'invalid_grant',
         'This refresh token lasts only as long as the sign-on session ' +
         'it came from, and that session has ended.');
+    }
+    // THE REST OF WHAT THE REFRESH GRANT ASKS (2026-12-28): the grant is
+    // not revoked or superseded, the consent it stood on is not withdrawn,
+    // and a token bound to an attested instance or to a certificate is used
+    // with it. The token endpoint answers, from the refresh grant's own
+    // checks; nothing here can say yes without it.
+    const standing = typeof input.refreshStanding === 'function'
+      ? input.refreshStanding(claims)
+      : { code: 'STS-OAUTH-0213', error: 'invalid_grant',
+          description: 'The refresh token\'s grant could not be read.' };
+    if (standing) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Its grant.");
+      return IdentityAssertionIssue.refusal(String(standing.code),
+        String(standing.error), String(standing.description));
     }
     const limited = IdentityAssertionIssue.limited(claims, input, audience);
     if (limited) {
