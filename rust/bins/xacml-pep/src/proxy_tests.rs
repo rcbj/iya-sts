@@ -3735,7 +3735,7 @@ async fn the_pages_incident_id_finds_the_log_line() {
 
 /// The lines `Sync::note_waiting()` writes when the state is first met.
 fn waiting_announced(h: &Harness) -> usize {
-    usize::from(h.sync.waiting_announced())
+    h.sync.waiting_lines()
 }
 
 /// NOT CONFIGURED YET IS NOT "PAGE NOT FOUND" (rcbj, 2026-11-15). After a
