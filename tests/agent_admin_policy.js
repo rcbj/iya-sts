@@ -49,7 +49,8 @@ const TABLES = [
   require('../mgmt-api/agent_risk_api'),
   require('../mgmt-api/agent_platforms_api'),
   require('../mgmt-api/agent_sessions_api'),
-  require('../mgmt-api/agent_standing_api')
+  require('../mgmt-api/agent_standing_api'),
+  require('../mgmt-api/agent_continuations_api')
 ];
 const PAGES = [
   require('../portal/portal_agent_approvals'),

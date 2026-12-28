@@ -156,6 +156,9 @@ var config = {
     continuationRate: 0,                           // Most continuations a minute
     continuationLifetimeS: 28800,                  // Longest life of a chain of continued work (seconds)
     continuationRetryS: 60,                        // Repeat a lost continuation answer for (seconds)
+    identityAssertionTrustPolicy: "off",            // Judge the issuers of identity assertions by a policy
+    trustPolicyResolver: "",                        // DNS resolver for domain policies
+    publicSuffixListUrl: "https://publicsuffix.org/list/public_suffix_list.dat", // Public suffix list address
     identityAssertionBinding: "auto",              // Bind identity assertions (ID-JAG) to a key
     jwtBearerRequireRegisteredIssuer: true,        // Require a registered assertion issuer
     jwtBearerMaxLifetimeS: 300,                    // Longest assertion lifetime accepted (s)

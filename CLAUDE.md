@@ -845,6 +845,30 @@ every such branch when it is written: its release note's `backport` names the
 branches, and each one gets its own pull request, one commit, with its entry
 in that branch's release notes. `docs/v1.2.x/branching.md` is the process.
 
+## A security finding is handled in private (rcbj, 2026-12-28)
+
+**Every security finding goes first into a DRAFT GitHub security advisory on
+this repository**, before any ticket, branch or commit. A draft is seen only by
+the owner and the collaborators it names, and it is the one place the detail
+lives: the fault, how it was shown, the lines and versions it affects, its
+severity, the plan, every review and every decision, added as dated
+paragraphs. **This repository is public, and GitHub keeps every edit of an
+issue, a pull request body and a commit**, so text written once in public
+cannot be taken back.
+
+* **Nothing public describes it.** A commit message, a pull request, a ticket
+  and a release note say what the service now does, never what it used to
+  allow, and never name the advisory. A public ticket, where one is needed for
+  a branch or a release note, is opened only when the pull requests go up.
+* **It is fixed locally, on every line it affects**, in a worktree per line,
+  and nothing is pushed until an independent review has passed on every one.
+  Then every line is pushed together, one commit each, and merged as close
+  together as the queue allows.
+* **The advisory is published after the releases that carry the fix**, by
+  the owner. Anything that leaked before then is recorded on the advisory, so
+  the owner can ask GitHub to purge it.
+* **An outside reporter** follows `SECURITY.md`.
+
 ## Who merges, and how agents share this repository (2026-11-23)
 
 **One session is THE MERGER, and only it merges into `develop`** (rcbj,
@@ -926,7 +950,7 @@ the file the row names.
 | Poll a partner about a person while the session lasts; ~~consume a federated sign-out~~ reversed 2026-09-23 (#167); ~~decrypt a partner's encrypted assertion~~ reversed 2026-09-23 (#168) | `federation/CLAUDE.md` |
 | ~~Keep a partner's refresh token, register itself at a partner, find one by WebFinger or send it request objects~~ — reversed 2026-11-03 (#930) behind `fedRefreshTokens`, `fedRegister`, `fedWebFinger` and `fedRequestObject`, each off by default | `federation/CLAUDE.md`, *THE OPENID CONNECT RELYING PARTY PLANS* |
 | Act as a CIBA client (#931); ~~authenticate to a partner with a client certificate~~ — reversed 2026-11-13 (#931, rcbj's decision) for FAPI 1.0 Advanced (`fedFapi` 1-advanced) only: mutual TLS, `tls_client_auth` and certificate-bound tokens | `federation/CLAUDE.md`, *THIS SERVICE AS A FAPI CLIENT* |
-| Dial a URL a CALLER supplied to fetch something FROM (`wreqptr`) — thirty-one argued exceptions | `federation/CLAUDE.md`, *The URLs this service dials that a caller's kind of URL could name* |
+| Dial a URL a CALLER supplied to fetch something FROM (`wreqptr`) — thirty-three argued exceptions | `federation/CLAUDE.md`, *The URLs this service dials that a caller's kind of URL could name* |
 | ~~Ask anybody's permission before it issues something~~ — reversed 2026-09-01 (`/oauth2/consent`) | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
 | Let a page on another origin read an answer, unless it is this service's own or listed in `appCorsOrigin` | `common/CLAUDE.md` (`cors.js`) |
 | Check an end user's password, **in development mode** | `authn/CLAUDE.md`, `kerberos/CLAUDE.md`, `common/CLAUDE.md` |

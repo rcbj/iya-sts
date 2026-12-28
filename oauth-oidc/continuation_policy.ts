@@ -18,9 +18,11 @@
 //   audiences   the servers they may continue to
 //   scopes      the most a later ID-JAG may ask for; left out, any
 //   resources   the same for `resource`
-//   attesters   [{ issuer, jwksUri, actorIssuers }]: who may say that the
-//               server accepted an ID-JAG. The server itself is one only
-//               where it is named here, with its keys. `actorIssuers` are
+//   attesters   [{ issuer, jwksUri, jwks, actorIssuers }]: who may say that
+//               the server accepted an ID-JAG. The server itself is one only
+//               where it is named here, with its keys: their address, or the
+//               key set itself, as a platform's registration takes either.
+//               `actorIssuers` are
 //               the namespaces it may name an actor in, this issuer when
 //               left out (section 9.4)
 //   clients     the clients whose first ID-JAG may begin a chain; left out,
@@ -72,6 +74,23 @@ class ContinuationPolicy {
   }
 
   // An object of only those members.
+  // An attester's keys: where they are, or the set itself, and not both.
+  private static keys(one: Json): boolean {
+    log.debug("Entering ContinuationPolicy.keys().");
+    let ok = false;
+    if (one.jwks === undefined) {
+      ok = /^https?:\/\/\S+$/i.test(String(one.jwksUri || '')) &&
+        ContinuationPolicy.text(one.jwksUri);
+    } else if (one.jwksUri === undefined && one.jwks &&
+        typeof one.jwks === 'object' && Array.isArray(one.jwks.keys) &&
+        one.jwks.keys.length) {
+      ok = !require('../common/truststores').Truststores.keySetProblem(
+        { jwks: JSON.stringify(one.jwks), jwksUri: '' }, false);
+    }
+    log.debug("Leaving ContinuationPolicy.keys(). " + ok);
+    return ok;
+  }
+
   private static only(value: Json, members: string[]): boolean {
     log.debug("Entering ContinuationPolicy.only().");
     const ok = !!value && typeof value === 'object' &&
@@ -128,16 +147,16 @@ class ContinuationPolicy {
       why = 'continuation.identities is a list of { client, iss, sub }, ' +
         'naming each client once.';
     } else if (!ContinuationPolicy.list(P.attesters, function (one: Json) {
-      return ContinuationPolicy.only(one, ['issuer', 'jwksUri',
+      return ContinuationPolicy.only(one, ['issuer', 'jwksUri', 'jwks',
         'actorIssuers']) && ContinuationPolicy.text(one.issuer) &&
-        /^https?:\/\/\S+$/i.test(String(one.jwksUri || '')) &&
-        ContinuationPolicy.text(one.jwksUri) &&
+        ContinuationPolicy.keys(one) &&
         (one.actorIssuers === undefined || ContinuationPolicy.list(
           one.actorIssuers, ContinuationPolicy.text));
     }) || new Set(P.attesters.map((one: Json) => one.issuer)).size !==
       P.attesters.length) {
-      why = 'continuation.attesters is a list of { issuer, jwksUri } with ' +
-        'an optional actorIssuers, naming each issuer once.';
+      why = 'continuation.attesters is a list of { issuer, jwksUri }, or ' +
+        '{ issuer, jwks } with the public keys themselves, with an ' +
+        'optional actorIssuers, naming each issuer once.';
     }
     log.debug("Leaving ContinuationPolicy.issuerProblem(). " + why);
     return why;

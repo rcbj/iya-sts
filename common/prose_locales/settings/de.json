@@ -3279,6 +3279,102 @@
     "en": "4ad57b3cfaf91b71",
     "text": "Ob der Token-Endpunkt grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer ausführt — eine vertrauenswürdige Partei signiert eine Assertion, die eine Person nennt, und dieser Autorisierungsserver stellt ein Access-Token für sie aus. Es ist EIN, und die Metadaten kündigen den Grant nur an, solange es das ist: Ein Member grant_types_supported ist ein Versprechen. Das Ausschalten ist, wie ein Autor eines Clients prüft, was sein Code gegen einen Server tut, der ihn nicht anbietet. Es berührt NICHT RFC 7523 Abschnitt 2.2 — Client-Authentifizierung per Assertion —, das ein anderes Merkmal ist und ein Dokumentformat teilt."
   },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Identitäts-Assertions (ID-JAG) an einen Schlüssel binden"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Ob eine Identitäts-Assertion (ID-JAG) an einen Schlüssel gebunden sein muss, den der Client nachweist, mit einem DPoP-Proof oder einem Client-Zertifikat. `required` verweigert es, eine ohne Schlüssel auszustellen und eine einzulösen, die keinen nennt. `optional` nimmt beides an und bindet dennoch eine, wann immer der Client einen Schlüssel nachweist. `auto` bedeutet required im Produktmodus und optional in der Entwicklung."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Akteure in Identitäts-Assertions"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Ob eine Identitäts-Assertion (ID-JAG) sagt, welcher Agent für die Person handelt, gemäß OAuth Actor Profile for Delegation. `00` ist die Revision dieses Entwurfs, und jeder Autorisierungsserver, der mit diesem Assertions austauscht, muss derselben folgen. Ist dies an, benennt sich ein Agent mit einem actor_token, wenn er die Assertion anfordert, und das für die Assertion ausgestellte Token trägt dieselben Akteure. Ein aus einem solchen Token erstelltes Transaction Token nennt sie ebenfalls, mit dem anfordernden Client ganz außen. Ist es aus, wird ein für eine Identitäts-Assertion gesendetes actor_token nicht gelesen."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Akteure in einer Kette, höchstens"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Wie viele Akteure, von denen jeder für den nächsten handelt, eine Identitäts-Assertion nennen darf, solange oauth2.actorProfile an ist. Eine Anfrage, die einen weiteren hinzufügen würde, wird abgelehnt, ebenso eine Assertion, die mit mehr ankommt. Eine Kette wird nie gekürzt."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Arbeit bei einem weiteren Autorisierungsserver fortführen"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Ob ein Dienst, der mit dem Zugriffstoken einer Person aufgerufen wurde, diese Arbeit bei einem weiter entfernten Autorisierungsserver fortführen darf, gemäß Identity Continuation Assertion for ID-JAG. `02` ist die Revision dieses Entwurfs, und jeder Server in der Kette muss derselben folgen. Es ist für beide Seiten an: Dieser Dienst beginnt und führt Ketten als Identitätsanbieter fort und bescheinigt als Autorisierungsserver einer API, was er angenommen hat. Das Einschalten erlaubt nichts, bis der Eintrag eines Autorisierungsservers sagt, wer fortführen darf und wohin."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Schritte in einer Kette fortgeführter Arbeit, höchstens"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Wie viele Identitäts-Assertions (ID-JAGs) in einer Kette ausgestellt werden dürfen, auf allen ihren Zweigen zusammen und die erste eingeschlossen. Eine Kette, die aus derselben Anmeldung oder demselben Refresh-Token, vom selben Client für denselben Server, neu begonnen wird, wird mit ihr gezählt."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Zweige aus einem Schritt fortgeführter Arbeit, höchstens"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Wie oft Arbeit von einem Schritt einer Kette aus fortgeführt werden darf. 0 setzt keine eigene Grenze, und die Grenze für die Schritte einer Kette gilt weiterhin."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Fortführungen pro Minute, höchstens"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Wie viele Identitäts-Assertions in einer Kette in einer Minute ausgestellt werden dürfen. 0 setzt keine Grenze. Abgelehnte Anfragen werden nicht gezählt."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Längste Lebensdauer einer Kette fortgeführter Arbeit (Sekunden)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Wie lange nach ihrer ersten Identitäts-Assertion die Arbeit noch fortgeführt werden darf. Eine Kette endet früher, wenn die Anmeldung oder der Grant endet, aus dem sie begonnen wurde."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Eine verlorene Fortführungsantwort wiederholen für (Sekunden)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Wie lange dieselbe Anfrage, erneut mit derselben Identity Continuation Assertion gesendet, dieselbe Identitäts-Assertion erhält, für einen Client, der die erste Antwort verloren hat. 0 lehnt jede zweite Verwendung ab. Die Antwort wird verschlüsselt aufbewahrt, und nur diese Assertion entschlüsselt sie."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Die Aussteller von Identitäts-Assertions nach einer Richtlinie beurteilen"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Ob ein Autorisierungsserver, der Identitäts-Assertions (ID-JAGs) von anderen Identitätsanbietern annimmt, eine Vertrauensrichtlinie haben darf, gemäß OAuth Trust Framework for JWT Authorization Grants. `01` ist die Revision dieses Entwurfs. Ein Server ohne Richtlinie nimmt wie bisher die Aussteller an, die er aufführt. Einer mit Richtlinie nimmt nur an, was sie erfüllt, und nimmt nichts an, solange dies aus ist."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "DNS-Resolver für Domain-Richtlinien"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "Die https-Adresse eines DNS-over-HTTPS-Resolvers (RFC 8484), der gefragt wird, ob der Inhaber einer E-Mail-Domain einen Identitätsanbieter für seine Personen sprechen lässt. Er muss jede Antwort mit DNSSEC validieren: Eine Antwort, die er nicht als validiert markiert, gilt als von einer nicht signierten Domain stammend. Ohne einen kann keine Richtlinie einer Domain gelesen werden, und eine Vertrauensrichtlinie, die eine benötigt, nimmt nichts an."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Adresse der Public-Suffix-Liste"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "Von wo die Public-Suffix-Liste abgerufen wird, die angibt, in wessen Domain eine E-Mail-Adresse liegt. Sie wird nur abgerufen, wenn eine Vertrauensrichtlinie nach einer Domain fragt, höchstens einmal am Tag in jedem Prozess, und wird nicht mehr verwendet, sobald sie 30 Tage alt ist."
+  },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
     "text": "Einen registrierten Assertion-Aussteller verlangen"

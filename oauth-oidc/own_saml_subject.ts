@@ -90,6 +90,19 @@ class OwnSamlSubject {
   }
 
   /**
+   * The ID an assertion says it has, which decides only where it is verified.
+   *
+   * @param token - the base64url assertion, unverified
+   * @returns the ID, or ''
+   */
+  static idOf(token: string): string {
+    log.debug("Entering OwnSamlSubject.idOf().");
+    const read = OwnSamlSubject.parsed(token);
+    log.debug("Leaving OwnSamlSubject.idOf().");
+    return read ? String(read.root.getAttribute('ID') || '') : '';
+  }
+
+  /**
    * The person an assertion of this realm's was issued about.
    *
    * @param token - the base64url assertion

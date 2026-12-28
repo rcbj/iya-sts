@@ -59,6 +59,7 @@ import TransactionTokenContext = require('./transaction_token_context');
 import ContinuationIssuer = require('./continuation_assertion_issuer');
 import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
+import ActorProfile = require('./actor_profile');
 
 type Json = any;
 
@@ -341,6 +342,11 @@ class TransactionToken {
       log.debug("Leaving TransactionToken.issue(). The originator.");
       return { refused: origin.refused };
     }
+    const acting = this.actors(asked, subject.act);
+    if (acting.refused) {
+      log.debug("Leaving TransactionToken.issue(). The actors.");
+      return { refused: acting.refused };
+    }
     let session = '';
     let continuation: Json;
     try {
@@ -387,6 +393,7 @@ class TransactionToken {
       replacements: 0,
       // Undefined, and so absent, for work that began here.
       sts_origin: subject.sts_origin,
+      act: acting.act,
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),
       tctx: TransactionToken.known({
@@ -400,6 +407,17 @@ class TransactionToken {
     };
     log.debug("Leaving TransactionToken.issue().");
     return { response: await this.sign(asked, payload, 'issued') };
+  }
+
+  // Who acts, where the Actor Profile is on and the subject token says.
+  private actors(asked: Asked, inbound: Json):
+      { act?: Json, refused?: Refusal } {
+    log.debug("Entering TransactionToken.actors().");
+    const made = ActorProfile.forTransaction(asked.issuer, asked.clientId,
+                                             inbound);
+    log.debug("Leaving TransactionToken.actors(). " + !!made.act);
+    return made.problem ? { refused: this.refuse(made.problem.code,
+      made.problem.error, made.problem.sentence) } : { act: made.act };
   }
 
   // Which other issuer the work began at, off the claims of a token this
@@ -788,7 +806,8 @@ class TransactionToken {
         'neither request_details nor request_context.');
     }
     const origin = refused ? null : this.originOf(held);
-    refused = refused || origin!.refused;
+    const acting = refused ? {} : this.actors(asked, held.act);
+    refused = refused || origin!.refused || acting.refused || null;
     if (refused) {
       log.debug("Leaving TransactionToken.replace(). Refused.");
       return { refused: refused };
@@ -826,7 +845,8 @@ class TransactionToken {
       scope: this.carried(asked.body.scope, rests.audiences).join(' '),
       req_wl: asked.clientId,
       req_wl_chain: held.req_wl_chain.concat([asked.clientId]),
-      replacements: slot.number
+      replacements: slot.number,
+      act: acting.act
     });
     log.debug("Leaving TransactionToken.replace().");
     return { response: await this.sign(asked, payload, 'replaced') };

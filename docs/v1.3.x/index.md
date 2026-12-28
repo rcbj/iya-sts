@@ -241,6 +241,7 @@ agent, and how a person passes it a limited authority.
 [Agent delegation](agent-delegation.md) ·
 [Agent sessions and tokens](agent-tokens.md) ·
 [Agent approvals](agent-approvals.md) ·
+[Cross-Domain Agent Delegation](cross-domain-agents.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
 [Agent gateways](agent-gateways.md) ·
 [Governance of agents](agent-governance.md) ·

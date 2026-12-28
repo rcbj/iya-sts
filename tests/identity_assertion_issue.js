@@ -217,6 +217,13 @@ function childMain() {
       'the agent is suspended');
     note(ask(desk.client).ok === false, '4. a suspended agent gets none');
     w.revive(desk, row);
+    // What removing an agent over SCIM does (`sts_agent_scim_resource.js`).
+    const leaver = w.agent('leaver');
+    w.delegate(w.alice, leaver);
+    note(ask(leaver.client).ok === true, '4. fixture: another agent');
+    w.must(w.agents.act('terminate', { id: leaver.id, reason: 'test' },
+      'agk'), 'the agent is terminated');
+    note(ask(leaver.client).ok === false, '4. a removed agent gets none');
     let asked = null;
     ask(plain, { mayIssue: function (facts) {
       asked = facts;
@@ -254,6 +261,65 @@ function childMain() {
         'key: ' + (one[3] || 'goes on'), 'got ' + out);
     });
 
+    const mark = function (typ) {
+      return Buffer.from(JSON.stringify({ typ: typ })).toString('base64url') +
+        '.' + bound.split('.').slice(1).join('.');
+    };
+    note(grant(BEARER, mark('oauth-wag+jwt'), w.JKT) === '' &&
+      grant(BEARER, mark('JWT'), w.JKT).indexOf('STS-AGENT-0947') === 0,
+    '5. a platform\'s workload grant is the one bound grant that jwt-bearer ' +
+      'takes');
+
+    // --- 5b. RFC 10092's grant, from an access token.
+    const held = function (claims) {
+      const now = Math.floor(Date.now() / 1000);
+      return helpers.signJwt(Object.assign({ iss: w.ISSUER, sub: aliceSub,
+        username: alice, typ: 'Bearer', client_id: 'somebody-else',
+        aud: [plain], scope: w.READ, iat: now, exp: now + 600,
+        jti: 't-' + require('crypto').randomBytes(8).toString('hex') },
+      claims || {}), { grant: 'test', client_id: plain });
+    };
+    const chain = function (claims, extra) {
+      return ask(plain, Object.assign({ grantKind: 'jwt',
+        subjectToken: held(claims), subjectTokenType: T + 'access_token',
+        tokenKind: function (raw, read) {
+          return read.typ === 'Bearer' ? 'access_token' : 'jwt';
+        },
+        // A Resource Authorization Server's trust is not this grant's.
+        serverOf: function () {
+          return { trusts: false };
+        } }, extra || {}));
+    };
+    const link = chain();
+    note(link.ok === true && link.response.issued_token_type === T + 'jwt' &&
+      said(link).aud === RAS && said(link).scope === w.READ,
+    '5b. an access token sent to the client is exchanged for one',
+    JSON.stringify(link).slice(0, 300));
+    note(JSON.parse(Buffer.from(link.response.access_token.split('.')[0],
+      'base64url')).typ === 'authorization-grant+jwt',
+    '5b. with a type of its own');
+    refused('5b. a scope the token lacks', 'STS-AGENT-1003', 'invalid_scope',
+      chain({}, { scope: w.READ + ' ' + w.WRITE }));
+    [['another client\'s token', { aud: ['another'] }],
+     ['another issuer\'s', { iss: 'https://another.example' }],
+     ['one that is no access token', { typ: 'Refresh' }],
+     ['one about nobody', { username: '', sub: 'urn:sts:client:x' }],
+     ['one bound to a key nobody proved', { client_id: plain,
+       cnf: { jkt: X5T } }],
+     ['one whose delegation has gone', { relationshipId: 'none' }],
+     ['one of a session that is over', { sid: 'over' },
+       { sessionLive: function () {
+         return false;
+       } }]].forEach(function (one) {
+      refused('5b. ' + one[0], 'STS-AGENT-1002', 'invalid_request',
+        chain(one[1], one[2]));
+    });
+    note(chain({ client_id: plain, cnf: { jkt: w.JKT } }).ok === true,
+      '5b. and one bound to the key it proved is good');
+    refused('5b. nor is an access token the subject of an ID-JAG',
+      'STS-AGENT-0902', 'invalid_request',
+      chain({}, { grantKind: 'id-jag' }));
+
     // --- 6. The actor profile.
     const Actor = w.load('oauth-oidc/actor_profile');
     const me = { iss: w.ISSUER, sub: desk.client };
@@ -261,7 +327,25 @@ function childMain() {
     note(got.act === undefined && got.sub_profile === undefined &&
       Actor.metadata(true).entity_profiles_supported === undefined,
     '6. off, nothing about an actor is said', JSON.stringify(got));
+    note(JSON.stringify(Actor.introspected({ act: me })) === '{}',
+      '6. nor does introspection say that a chain is whole');
     config.setOverride('oauth2.actorProfile', '00');
+    const told = Actor.metadata(true).actor_profile_token_exchange;
+    const bare = Actor.metadata(false).actor_profile_token_exchange;
+    note(told.requested_token_types_supported.join() ===
+        [T + 'id-jag', T + 'txn_token'].join() &&
+      bare.requested_token_types_supported.join() === T + 'txn_token' &&
+      bare.actor_token_types_supported === undefined,
+    '6. the metadata lists what names its actors', JSON.stringify(told));
+    note(JSON.stringify([{ act: me, sub_profile: 'user' }, {},
+      { act: { sub: 'x' } }].map(Actor.introspected)) ===
+      '[{"sub_profile":"user","chain_complete":true},{},{}]',
+    '6. introspection says that a conforming chain is whole');
+    note(Actor.subjectClass({ sub_profile: 'user x-new' }).value ===
+        'user x-new' && Actor.subjectClass({}).value === undefined &&
+      Actor.subjectClass({ sub_profile: ['user'] }).problem.code ===
+        'STS-AGENT-0951',
+    '6. a subject\'s class is kept as said, or refused where it is none');
     const own = {
       actorTokenType: T + 'jwt', clientId: desk.client, issuer: w.ISSUER,
       audiences: [w.ISSUER], clientAssertion: '', dpopJkt: w.JKT, x5t: '',

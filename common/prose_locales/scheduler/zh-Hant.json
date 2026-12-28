@@ -519,6 +519,14 @@
     "en": "46dabea2677465d2",
     "text": "移除最後一個權杖已到期的每個 OAuth 授與，以及在某授與下產生之每個權杖到期後的記錄（#142）。"
   },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "身分接續：已過期的鏈"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "移除每條已過期的接續工作鏈及其步驟與計數，以及為重試而保留的每個回應（#3513）。"
+  },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
     "text": "過期已使用斷言清理"

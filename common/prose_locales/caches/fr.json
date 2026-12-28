@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Jusqu’à ce que quoi que ce soit change sous ou=applications du domaine ; la lecture suivante la reconstruit alors."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Politiques d’autorisation d’émetteurs des domaines"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Ce que le propriétaire d’un domaine de messagerie a publié sur les fournisseurs d’identité qui peuvent parler au nom de ses personnes, et le fait qu’un domaine n’a rien publié."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Appliquée : 1000 domaines par domaine de confiance, le plus ancien étant supprimé puis recherché de nouveau lorsqu’il est de nouveau nécessaire."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "ce que le DNS et l’hôte de la politique autorisent, au plus un jour ; une heure de plus lorsqu’aucun des deux ne peut être interrogé."
+  },
   "caches.store.oauth2.issuer-metadata.title": {
     "en": "79c2e852ce79d71f",
     "text": "Métadonnées d’émetteur récupérées"

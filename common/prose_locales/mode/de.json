@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "AN (pki.paranoid=auto): common/certificate_trust.ts unterzieht jedes Zertifikat — bei einem TLS-Handshake in beiden Richtungen, unter einer Signatur, als Empfänger einer Verschlüsselung, in einer Attestierung — einem Pfad zu einem Anker, den dieser Dienst genannt bekommen hat (der Client- oder der Signierer-Truststore, die CA des Vertrauensbereichs, die eigene Einstellung einer Familie), der Gültigkeit zum jetzigen Zeitpunkt, dem Widerruf sowie basicConstraints, keyUsage und extendedKeyUsage, wie sein Anwendungsfall sie verlangt; eine Prüfung, die der Anwendungsfall nie ausgeführt hat, ist eine Ablehnung. Eine Zeile pki.paranoid<UseCase> je Anwendungsfall stellt, wenn sie aus ist, das frühere Verhalten dieses Anwendungsfalls wieder her und wird unter /admin/pki/trust rot dargestellt (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "Eine Identitäts-Assertion (ID-JAG) wird an einen Client ausgestellt und von ihm eingelöst, der einen Schlüssel nachweist, und ist an diesen gebunden"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "AUS (oauth2.identityAssertionBinding=auto): Eine Assertion wird ohne Schlüssel ausgestellt und eingelöst. Ein Client, der einen Schlüssel nachweist, erhält sie daran gebunden. Setzen Sie es auf required, um die Regel hier auszuprobieren."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "AN (oauth2.identityAssertionBinding=auto): Eine Anfrage ohne DPoP-Proof und ohne Client-Zertifikat wird abgelehnt (STS-AGENT-0940), ebenso eine Assertion, die keinen Schlüssel nennt (STS-AGENT-0948). Setzen Sie es auf optional, um beides anzunehmen."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "Die Berechtigung einer Person für die Administrationsoberfläche (die Konsole, ein admin:*-Scope) braucht ein konformes registriertes Gerät"

@@ -468,6 +468,15 @@ const JOBS = [
   { file: 'sts_agent_resource_as.js',    browser: false, local: true },
   // The same between two realms, one of which trusts the other's keys.
   { file: 'sts_agent_federation.js',     browser: false, local: true },
+  // An agent's work across three realms as three trust domains (#3513).
+  // `local: true`: the profiles are ours.
+  { file: 'sts_cross_domain_agents.js',  browser: false, local: true },
+  // A SAML sign-in becomes a refresh token and an ID-JAG (#3513).
+  // `local: true`.
+  { file: 'sts_identity_assertion_saml.js', browser: false, local: true },
+  // RFC 10092's grant between two realms that share no identity provider
+  // (#3513). `local: true`.
+  { file: 'sts_identity_chaining.js', browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.

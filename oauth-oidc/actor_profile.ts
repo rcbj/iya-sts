@@ -55,6 +55,10 @@ interface Problem {
 
 const { log } = helpers;
 
+/** A list of entity profiles, by that specification's syntax. */
+const PROFILES =
+  /^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/;
+
 const JWT_TYPE = 'urn:ietf:params:oauth:token-type:jwt';
 const ACCESS_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 
@@ -126,14 +130,53 @@ class ActorProfile {
         why = 'An actor carries no client_profile.';
       } else if (at.sub_profile !== undefined &&
           !(typeof at.sub_profile === 'string' &&
-            /^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/
-              .test(at.sub_profile))) {
+            PROFILES.test(at.sub_profile))) {
         why = 'An actor\'s sub_profile is not a list of entity profiles.';
       }
       at = at && at.act;
     }
     log.debug("Leaving ActorProfile.chainProblem(). " + (why || depth));
     return why;
+  }
+
+  /**
+   * Whether a resource says that a delegated token for it has to name its
+   * actors as this profile does (section 10.2): its own metadata, published
+   * here or loaded onto its application.
+   *
+   * @param targets - the audiences of the token
+   * @returns whether one of them does
+   */
+  static requiredBy(targets: unknown): boolean {
+    log.debug("Entering ActorProfile.requiredBy().");
+    // Required here: both are above this library in the require order.
+    const authorizationServers: Json = require('./authorization_servers');
+    const applications: Json = require('../common/applications');
+    const list: unknown[] = Array.isArray(targets) ? targets : [];
+    const out = list.some(function (target: unknown): boolean {
+      const found = authorizationServers.findProtectedResource(target);
+      if (found && found.entry && found.entry.actorProfileRequired === true) {
+        return true;
+      }
+      const entry: Json = applications.applicationForTarget(target);
+      const held = entry && ((entry.fields || {}).oauthResourceMetadata ||
+        entry.oauthResourceMetadata);
+      if (!held) {
+        return false;
+      }
+      try {
+        return JSON.parse(String([].concat(held)[0]))
+          .actor_profile_required === true;
+      } catch (e: any) {
+        // The attribute is validated when it is written, so this is a value
+        // written another way; it states no requirement.
+        log.debug("Caught in ActorProfile.requiredBy(): " +
+                  ((e && e.message) || e));
+        return false;
+      }
+    });
+    log.debug("Leaving ActorProfile.requiredBy(). " + out);
+    return out;
   }
 
   /**
@@ -165,6 +208,27 @@ class ActorProfile {
         'invalid_request', long) } : { act: act };
     }
     log.debug("Leaving ActorProfile.chained().");
+    return out;
+  }
+
+  /**
+   * The chain of a Transaction Token (section 7.2). A workload that asks for
+   * one is its new presenter, so it goes outside the chain its subject token
+   * carried. Work nobody was named in stays so: that the subject and the
+   * workload differ is not a delegation.
+   *
+   * @param issuer - this server, where the workload's client is registered
+   * @param clientId - the authenticated client
+   * @param inbound - the subject token's `act`, or nothing
+   * @returns the chain, undefined for none, or the problem
+   */
+  static forTransaction(issuer: string, clientId: string, inbound: Json):
+      { act?: Actor, problem?: Problem } {
+    log.debug("Entering ActorProfile.forTransaction().");
+    const out = inbound && ActorProfile.enabled() ? ActorProfile.chained(
+      ActorProfile.actorOf({ agentId: ActorProfile.agentOf(clientId) },
+                           issuer, clientId), inbound) : {};
+    log.debug("Leaving ActorProfile.forTransaction(). " + !!out.act);
     return out;
   }
 
@@ -351,6 +415,42 @@ class ActorProfile {
   }
 
   /**
+   * What the subject of a token is, as the assertion it was issued for said
+   * (section 6.1): values this server does not know are kept.
+   *
+   * @param claims - the validated assertion's claims
+   * @returns the `sub_profile`, undefined where the profile is off or the
+   *   assertion has none, or the problem with one that is not a list
+   */
+  static subjectClass(claims: Json): { value?: string, problem?: Problem } {
+    log.debug("Entering ActorProfile.subjectClass().");
+    const said = ActorProfile.enabled() ? claims && claims.sub_profile
+      : undefined;
+    const bad = said !== undefined &&
+      !(typeof said === 'string' && PROFILES.test(said));
+    log.debug("Leaving ActorProfile.subjectClass(). " + bad);
+    return bad ? { problem: ActorProfile.problem('STS-AGENT-0951',
+      'invalid_grant', 'The assertion\'s sub_profile is not a list of ' +
+      'entity profiles.') } : { value: said };
+  }
+
+  /**
+   * What introspection adds for a delegated token (section 8.3). This server
+   * leaves no actor out, so a chain that conforms is a whole one.
+   *
+   * @param claims - the active token's claims
+   * @returns the members, each undefined where it does not apply
+   */
+  static introspected(claims: Json): Json {
+    log.debug("Entering ActorProfile.introspected().");
+    const whole = ActorProfile.enabled() && !!claims.act &&
+      !ActorProfile.chainProblem(claims.act);
+    log.debug("Leaving ActorProfile.introspected(). " + whole);
+    return { sub_profile: claims.sub_profile,
+             chain_complete: whole ? true : undefined };
+  }
+
+  /**
    * What the authorization server metadata says of the profile (section
    * 10.1).
    *
@@ -363,10 +463,16 @@ class ActorProfile {
     const T = 'urn:ietf:params:oauth:token-type:';
     log.debug("Leaving ActorProfile.metadata(). " + on);
     return {
-      actor_profile_token_exchange: on && issues ? {
-        subject_token_types_supported: [T + 'id_token', T + 'refresh_token'],
-        actor_token_types_supported: [JWT_TYPE, ACCESS_TYPE],
-        requested_token_types_supported: [T + 'id-jag']
+      // A Transaction Token names its actors whether or not this server
+      // issues identity assertions, and the profile says it MUST be listed.
+      actor_profile_token_exchange: on ? {
+        subject_token_types_supported: (issues
+          ? [T + 'id_token', T + 'refresh_token'] : [])
+          .concat([ACCESS_TYPE, T + 'txn_token']),
+        actor_token_types_supported: issues ? [JWT_TYPE, ACCESS_TYPE]
+          : undefined,
+        requested_token_types_supported: (issues ? [T + 'id-jag'] : [])
+          .concat([T + 'txn_token'])
       } : undefined,
       entity_profiles_supported: on ? ENTITY_PROFILES : undefined
     };

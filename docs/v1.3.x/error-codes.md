@@ -5916,6 +5916,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0964` | A client asked for an Identity Continuation Assertion with a token that is not one it can continue from: not an access token or Transaction Token of this server's for an API that client operates, no longer standing, or not issued for an identity assertion this server lets work go on from; or the request held a parameter it may not. Nothing was signed. | HTTP 400 invalid_request |
 | `STS-AGENT-0965` | A client asked for an Identity Continuation Assertion at an authorization server that is not configured to accept identity assertions. Nothing was signed. | HTTP 400 unauthorized_client |
 | `STS-AGENT-0966` | A client asked for an Identity Continuation Assertion with no DPoP proof. Nothing was signed. | HTTP 400 invalid_dpop_proof |
+| `STS-AGENT-0967` | An identity assertion was refused because the authorization server it was presented to has a trust policy, and trust policies are turned off. | HTTP 400 invalid_grant |
+| `STS-AGENT-0968` | An identity assertion did not meet a trust policy: it carries an identifier in a format the policy does not accept, or no email address that is verified and in a registered domain where the policy needs one. | HTTP 400 invalid_grant |
+| `STS-AGENT-0969` | An identity assertion was refused because the owner of its email address's domain does not let that issuer speak for its people, or publishes no policy. | HTTP 400 invalid_grant |
 | `STS-AGENT-0970` | A workload authorization grant was not issued: the client that asked for it did not authenticate (#3517). | HTTP 401 invalid_client |
 | `STS-AGENT-0971` | A workload authorization grant was not issued: the request names no audience, several, or a value that holds a list (#3517). | HTTP 400 invalid_target |
 | `STS-AGENT-0972` | A workload authorization grant was not issued: the client's application does not list the audience in oauthWorkloadGrantAudience, or the audience is this authorization server itself (#3517). | HTTP 400 invalid_target |
@@ -5928,6 +5931,21 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0979` | A platform's assertion was refused: its registration requires assertions that name a key, and this one has no cnf (#3517). | HTTP 400 invalid_grant |
 | `STS-AGENT-0980` | A platform's assertion could not be verified: the metadata its issuer publishes, which says where its keys are, could not be used. STS-AGENT-0981 says why (#3517). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0981` | The metadata of a registered agent platform's issuer could not be fetched, names another issuer, or has no https jwks_uri (#3517). | none — a log line |
+| `STS-AGENT-0990` | An identity assertion was refused because nobody could say whether the owner of its email address's domain lets that issuer speak for its people: the resolver, the policy's host or the public suffix list could not be read, a policy was malformed, or a limit on lookups was reached. | HTTP 400 invalid_grant |
+| `STS-AGENT-0991` | An identity assertion was refused because its issuer has no role in the federation the trust policy lists, lacks a Trust Mark the policy requires, or did not sign it with a key its federation vouches for. | HTTP 400 invalid_grant |
+| `STS-AGENT-0992` | An identity assertion was refused because its issuer's place in a federation the trust policy lists could not be established: no Trust Chain was resolved, a key set or a status could not be read, or a limit on lookups was reached. | HTTP 400 invalid_grant |
+| `STS-AGENT-0993` | An identity assertion was refused because it names a tenant, and its issuer is one nobody listed. | HTTP 400 invalid_grant |
+| `STS-AGENT-0994` | An identity assertion was not redeemed because the account of the person it names is disabled, or its identity provider had signalled that the person may no longer sign in through it. | HTTP 400 access_denied |
+| `STS-AGENT-0995` | An identity assertion was not issued because the account of the person it would name is disabled. Nothing was signed. | HTTP 400 access_denied |
+| `STS-AGENT-0996` | A client asked whether an identity assertion of some issuer would be accepted from it, and did not authenticate. | HTTP 401 invalid_client |
+| `STS-AGENT-0997` | A client asked whether an identity assertion would be accepted from it, and named no issuer or more than one. | HTTP 400 invalid_request |
+| `STS-AGENT-0998` | A client exchanged a SAML assertion for a refresh token, and is one that is given none. | HTTP 400 unauthorized_client |
+| `STS-AGENT-0999` | An administrator ended or revoked a step of work that agents carry on, and there is none by that id that is still open. | HTTP 404 |
+| `STS-AGENT-1000` | An identity assertion that names no resource was presented to an authorization server whose resource_authorization requires one that does. | HTTP 400 invalid_grant |
+| `STS-AGENT-1001` | A delegated access token was asked for, for a resource whose metadata requires the OAuth Actor Profile, and the chain of actors it would carry does not conform. | HTTP 400 invalid_target |
+| `STS-AGENT-1002` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token that is not a person's, not this server's, not issued to or for the client, not proved, revoked, or of a session or delegation that has ended. | HTTP 400 invalid_request |
+| `STS-AGENT-1003` | A JWT authorization grant for another trust domain was asked for with a scope that the access token presented does not have. | HTTP 400 invalid_scope |
+| `STS-AGENT-1004` | A client asked to continue work that an agent began, for something the person's delegation to that agent, or the agent policies, do not allow, or the delegation has ended. Nothing was signed. | HTTP 400 unauthorized_client |
 
 ## STS-HWTOKEN
 

@@ -673,6 +673,7 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
 import OauthOidcProperties = require('./properties');
 import IdentityAssertionTargets = require('./identity_assertion_targets');
 import TrustedIssuers = require('./trusted_issuers');
+import AssertionIssuerTrust = require('./assertion_issuer_trust');
 const MAX_PROFILES = OauthOidcProperties.MAX_PROFILES;
 // The reserved name of a Resource Authorization Server's configuration.
 // It is not a discovery member. See the file header.
@@ -1521,7 +1522,10 @@ class AuthorizationServers {
       'configuration, not a discovery member. It is an object whose ' +
       'issuers are ' + TrustedIssuers.SHAPE + ', with an optional policy of ' +
       'deny, scopes and resources, an optional protectedResources ' +
-      'list, or null to clear it.';
+      'list, an optional defaultResource (what an assertion that names no ' +
+      'resource is for) or requireResource (true refuses one), an optional ' +
+      'trustPolicy of ' + AssertionIssuerTrust.SHAPE +
+      ', or null to clear it.';
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       log.debug("Leaving AuthorizationServers." +
                 "resourceAuthorizationProblem(). Not an object.");
@@ -1531,7 +1535,8 @@ class AuthorizationServers {
     const names = Object.keys(row);
     if (!names.every(function (one: string): boolean {
       return one === 'issuers' || one === 'policy' ||
-        one === 'protectedResources';
+        one === 'protectedResources' || one === 'trustPolicy' ||
+        one === 'defaultResource' || one === 'requireResource';
     }) || !Array.isArray(row.issuers)) {
       log.debug("Leaving AuthorizationServers." +
                 "resourceAuthorizationProblem(). The shape.");
@@ -1570,8 +1575,32 @@ class AuthorizationServers {
         return bad;
       }
     }
+    if ((row.defaultResource !== undefined && !this.resourceStrings(
+      [row.defaultResource], 1)) || (row.requireResource !== undefined &&
+        typeof row.requireResource !== 'boolean') ||
+        (row.requireResource === true && row.defaultResource !== undefined)) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). The resource.");
+      return bad;
+    }
+    if (row.trustPolicy !== undefined && !this.trustPolicy(row.trustPolicy)) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). The trust policy.");
+      return bad;
+    }
     log.debug("Leaving AuthorizationServers.resourceAuthorizationProblem().");
     return null;
+  }
+
+  // A trust policy as it is stored, or null for one that cannot be.
+  private trustPolicy(value: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.trustPolicy().");
+    const text = this.resourceText.bind(this);
+    log.debug("Leaving AuthorizationServers.trustPolicy().");
+    return AssertionIssuerTrust.stored(value, function (one): Json | null {
+      return TrustedIssuers.stored(one, text);
+    });
   }
 
   // The stored copy. `null` and `false` clear the role.
@@ -1606,6 +1635,16 @@ class AuthorizationServers {
     const read = this.readProtectedResources(value, String(id || ''));
     if (read.entries.length) {
       stored.protectedResources = read.entries;
+    }
+    if (row.defaultResource) {
+      stored.defaultResource = this.resourceStrings([row.defaultResource],
+                                                    1)?.[0];
+    }
+    if (row.requireResource) {
+      stored.requireResource = true;
+    }
+    if (row.trustPolicy) {
+      stored.trustPolicy = this.trustPolicy(row.trustPolicy);
     }
     log.debug("Leaving AuthorizationServers.resourceAuthorizationStored(). " +
               issuers.length);
@@ -1679,7 +1718,8 @@ class AuthorizationServers {
     const allowed = ['resource', 'scopes', 'bearerMethods', 'resourceName',
                      'authorizationDetailsTypes',
                      'tlsClientCertificateBoundAccessTokens',
-                     'dpopBoundAccessTokensRequired'];
+                     'dpopBoundAccessTokensRequired',
+                     'actorProfileRequired'];
     if (!Object.keys(row).every(function (key: string): boolean {
       return allowed.indexOf(key) >= 0;
     })) {
@@ -1777,6 +1817,14 @@ class AuthorizationServers {
     if (typeof row.dpopBoundAccessTokensRequired === 'boolean') {
       stored.dpopBoundAccessTokensRequired =
         row.dpopBoundAccessTokensRequired;
+    }
+    if (row.actorProfileRequired !== undefined &&
+        typeof row.actorProfileRequired !== 'boolean') {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource(). Actor.");
+      return bad;
+    }
+    if (typeof row.actorProfileRequired === 'boolean') {
+      stored.actorProfileRequired = row.actorProfileRequired;
     }
     seen[resource] = true;
     log.debug("Leaving AuthorizationServers.oneProtectedResource().");
@@ -2149,6 +2197,9 @@ class AuthorizationServers {
     if (entry && typeof entry.dpopBoundAccessTokensRequired === 'boolean') {
       doc.dpop_bound_access_tokens_required =
         entry.dpopBoundAccessTokensRequired;
+    }
+    if (entry && typeof entry.actorProfileRequired === 'boolean') {
+      doc.actor_profile_required = entry.actorProfileRequired;
     }
     log.debug("Leaving AuthorizationServers.protectedResourceDocument().");
     return doc;

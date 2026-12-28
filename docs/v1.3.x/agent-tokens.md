@@ -283,6 +283,10 @@ DPoP proof from the same key where the grant names one.
 
 ## A person from an outside identity provider
 
+What is on this page is one assertion for one other authorization server. For
+who acts, work that goes on to a third server, and which issuers to believe,
+see [Cross-Domain Agent Delegation](cross-domain-agents.md).
+
 With the
 [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
 (ID-JAG), a person signs in at their company, and their assistant reaches a
@@ -298,6 +302,14 @@ authenticated client. An access token is not an identity assertion. A
 refresh token lets the client ask again without another sign-in. The answer
 has `token_type` `N_A` and no refresh token. An assertion lives for at most
 five minutes, and no longer than the token it was made from.
+
+The client proves a key when it asks, with a DPoP proof or a client
+certificate, and the assertion names that key in `cnf`. Only that key redeems
+it. An assertion bound to a DPoP key is redeemed with
+`grant_type=urn:ietf:params:oauth:grant-type:jwt-dpop` and a proof, and any
+other with `urn:ietf:params:oauth:grant-type:jwt-bearer`; each is refused
+under the other's name. The client's application lists the ones it uses. Product mode refuses a request with no key; development mode
+issues an unbound assertion. `oauth2.identityAssertionBinding` chooses.
 
 An ID Token used this way has to be an ID Token: an identity assertion, a
 Logout Token or a signed UserInfo response is refused. It needs an `exp`,
@@ -396,8 +408,10 @@ operations, is refused with `access_denied`. Identity is not authority.
 
 An identity assertion this service issues always carries `iss`, `sub`,
 `aud`, `client_id`, `iat`, `exp` and `jti`. `sub` is copied from the
-subject token. A pairwise subject is not computed. `client_id` is the
-client that authenticated for the request. `jti` is a new identifier.
+subject token, unless the record of that authorization server
+([Who may be asked for](cross-domain-agents.md#who-may-be-asked-for)) names
+the application whose pairwise identifiers it knows people by. `client_id` is
+the client that authenticated, or what the record says that server calls it. `jti` is a new identifier.
 The header's `typ` is `oauth-id-jag+jwt`.
 
 Of the draft's optional claims, these are the ones this service copies:
@@ -410,8 +424,15 @@ Of the draft's optional claims, these are the ones this service copies:
 | `resource` | The request named one. A string, or an array |
 | `authorization_details` | An agent's client asked for one transaction its delegation covers ([below](#an-assertion-that-carries-one-transaction)) |
 
-Mail, name and `preferred_username` are not copied. Neither are `email`,
-`acr`, `act`, `tenant`, `aud_tenant`, `aud_sub` and `sub_id`.
+`acr` is copied as `auth_time` is, and `cnf` names the key the client proved.
+Everything else is told only where it was turned on:
+
+| Claim | Present when |
+|---|---|
+| `act` | `oauth2.actorProfile` is on and the request named an actor |
+| `tenant`, `aud_tenant`, `aud_sub`, `email` | The record of that authorization server says so |
+| `sub_id` | The record names a SAML service provider, whose name for the person it is |
+| Mail, name and any other attribute | The record lists it in `claims` |
 
 ### The deployment section 4.1 assumes
 
@@ -422,8 +443,8 @@ for it.
 
 The client is a relying party of the identity provider: it authenticates,
 and the subject token is an ID Token or a refresh token this server
-issued to that same client. An access token is not a subject. A SAML
-assertion is not accepted as one.
+issued to that same client, or a SAML 2.0 assertion it issued to that
+client's application. An access token is not a subject.
 
 For each identity provider a Resource Authorization Server trusts, that
 server recognizes the issuer, resolves the assertion's `sub` to the one
@@ -476,21 +497,24 @@ of the same draft is what this service acts on here.
 The client can read the assertion. This service copies `sub`, copies
 `auth_time` and `amr` when the subject token has them, and copies
 `scope` and `resource` when the request asked. It does not copy mail,
-name, `preferred_username` or `email`. It does not compute a pairwise
-`sub`, and it does not set `aud_sub` or `sub_id`.
+name, `preferred_username` or `email`, unless the record of that
+authorization server asks for them.
 
 Redeeming an assertion does not provision an account. The person is the
 one already linked. A name or a mail address in the assertion links
 nobody.
 
 Which identity providers a Resource Authorization Server trusts is not
-published in its discovery document.
+published in its discovery document. A client that authenticates may ask
+about itself, with `POST /oauth2/identity-assertion-issuer`.
 
 A refusal is `invalid_grant`, `invalid_request`, `invalid_target` or
 `access_denied`. The sentence does not add a mail address, a name, or
 whether someone holds a license.
 
-Issuance is an audit record. The used-assertion history keeps the spent
+Issuing and accepting one are audit records
+(`agent.identity-assertion.issued` and `agent.identity-assertion.accepted`),
+which join on the `jti`. The used-assertion history keeps the spent
 `jti` until the assertion expires and does not keep the assertion.
 Cross-app access is the delegation that already has to exist. Retiring
 that delegation is how the access ends.
@@ -597,6 +621,11 @@ sets or changes it, and a self-signed subject token that has one is refused.
 The policy's `outsideIssuers` names the issuers whose work may have a
 Transaction Token. `any`, the default, is every issuer the realm accepted an
 assertion from, and `none` is none. An empty value is the default.
+
+**With `oauth2.actorProfile` on, it names the actors.** A Transaction Token
+made from an access token with `act` carries that chain with the service that
+asked for it outermost, and a replacement adds the next. One made from a token
+that names no actor names none.
 
 ### What a tool checks
 

@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693) : un jeton échangé contre un autre, pour la délégation ou l’usurpation d’identité.",
   "grant.preAuthorizedCode": "L’octroi par code pré-autorisé d’OpenID4VCI : un portefeuille échange le code qu’une offre d’attestation transportait.",
   "grant.jwtBearer": "Un JWT comme octroi d’autorisation (RFC 7523, section 2.1). Désactivé là où oauth2.jwtBearerGrant l’est.",
+  "grant.jwtDpop": "La même assertion, présentée avec une preuve DPoP de la clé à laquelle elle est liée (draft-parecki-oauth-jwt-dpop-grant). Désactivé là où oauth2.jwtBearerGrant l’est.",
   "grant.saml2Bearer": "Une assertion SAML 2.0 comme octroi d’autorisation (RFC 7522, section 2.1). Désactivé là où oauth2.saml2BearerGrant l’est.",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA) : la personne approuve sur un autre appareil. Désactivé sauf si oauth2.ciba est activé.",
   "grant.deviceCode": "L’octroi par autorisation d’appareil (RFC 8628) : un appareil sans navigateur affiche un code que la personne saisit ailleurs. Désactivé sauf si oauth2.deviceAuthorization est activé.",

@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "开启（pki.paranoid=auto）：common/certificate_trust.ts 对每一份证书——无论是任一方向的 TLS 握手、签名之下、作为加密接收方，还是在证明中——都要求：存在通往本服务已知锚点（客户端或签名者信任库、领域的 CA、某个协议族自己的设置）的路径、当前时间有效、未被吊销，以及其用例所要求的 basicConstraints、keyUsage 和 extendedKeyUsage；用例从未运行的检查视为拒绝。每个用例有一行 pki.paranoid<UseCase>，关闭时恢复该用例此前的行为，并在 /admin/pki/trust 上以红色显示（STS-PKI-0239）。"
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "身份断言（ID-JAG）签发给能证明持有密钥的客户端，并由该客户端兑换，且与该密钥绑定"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "关闭（oauth2.identityAssertionBinding=auto）：无需密钥即可签发和兑换。能证明持有密钥的客户端会得到绑定了该密钥的断言。将其设为 required 可在此验证该规则。"
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "开启（oauth2.identityAssertionBinding=auto）：既无 DPoP 证明也无客户端证书的请求会被拒绝（STS-AGENT-0940），未指明任何密钥的断言同样会被拒绝（STS-AGENT-0948）。将其设为 optional 可同时接受两者。"
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "个人用于管理界面（控制台、admin:* 范围）的凭据需要合规的已注册设备"

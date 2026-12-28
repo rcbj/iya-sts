@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "直到该领域 ou=applications 下的任何内容发生变化；之后的下一次读取会重新构建它。"
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "域的颁发者授权策略"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "电子邮件域的所有者就哪些身份提供方可以代表其人员发言所发布的内容，以及某个域未发布任何内容这一情况。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "强制：每个领域 1000 个域，丢弃最旧的，下次需要时重新查找。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "按 DNS 和策略主机允许的时长，最多一天；当两者都无法询问时延长一小时。"
+  },
   "caches.store.oauth2.issuer-metadata.title": {
     "en": "79c2e852ce79d71f",
     "text": "已获取的颁发者元数据"

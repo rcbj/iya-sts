@@ -24,16 +24,22 @@
 //   audienceSubject  'sub', 'username' or 'mail': what `aud_sub`, this
 //                    server's own identifier of the person as the issuer
 //                    states it, is compared with (section 5.2)
+//   email            true finds a person by the assertion's address, and only
+//                    where `assertion_issuer_trust.ts` says it is the
+//                    issuer's to state
+//   domains          the registrable domains this issuer is believed about,
+//                    where no trust method asks their owner
 //   provision        true creates a person nobody here is, where the
 //                    federation relationship itself creates people
 //
 // `sub` DECIDES WHERE IT IS LINKED. The other two are read only where it is
 // linked to nobody, and where both are read they have to agree. More than one
-// person is nobody. `email` is never read: a mail address is not an
-// identifier an issuer can be trusted with by default, and the draft says so.
+// person is nobody. A mail address is not an identifier an issuer can be
+// trusted with by default, so without a trust policy `email` finds nobody.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import OauthOidcProperties = require('./properties');
 import ContinuationPolicy = require('./continuation_policy');
 
 type Json = any;
@@ -52,9 +58,11 @@ const CHOICES: Record<string, unknown[]> = {
   actors: ['direct', 'chained'],
   clients: ['agents', 'any'],
   audienceSubject: [null, 'sub', 'username', 'mail'],
-  provision: [false, true]
+  provision: [false, true],
+  email: [false, true]
 };
-const MEMBERS = ['issuer', 'federation', 'saml', 'continuation']
+const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+const MEMBERS = ['issuer', 'federation', 'saml', 'continuation', 'domains']
   .concat(Object.keys(CHOICES));
 
 /**
@@ -66,7 +74,8 @@ class TrustedIssuers {
   static readonly SHAPE = '{ issuer, federation }, and optionally actors ' +
     '(direct or chained), clients (agents or any), saml ({ issuer, ' +
     'federation }), audienceSubject (sub, username or mail), provision ' +
-    '(true or false) and continuation ({ identities, lifetime })';
+    'and email (true or false), domains (registrable domains) and ' +
+    'continuation ({ identities, lifetime })';
 
   /**
    * One row as it is stored, or null where it cannot be.
@@ -100,6 +109,12 @@ class TrustedIssuers {
         Object.keys(one.saml).length !== 2)) ||
         (one.continuation !== undefined &&
           !ContinuationPolicy.serverAccepts(one.continuation)) ||
+        (one.domains !== undefined && !(Array.isArray(one.domains) &&
+          one.domains.length > 0 && one.domains.length <=
+            OauthOidcProperties.RESOURCE_VALUES_MAX &&
+          one.domains.every(function (name: unknown): boolean {
+            return typeof name === 'string' && DOMAIN.test(name);
+          }))) ||
         !chosen.every(function (key): boolean {
           return CHOICES[key].indexOf(one[key]) >= 0;
         })) {
@@ -114,6 +129,9 @@ class TrustedIssuers {
     if (saml) {
       out.saml = saml;
     }
+    if (one.domains) {
+      out.domains = one.domains.slice();
+    }
     if (one.continuation) {
       out.continuation = JSON.parse(JSON.stringify(one.continuation));
     }
@@ -122,7 +140,9 @@ class TrustedIssuers {
   }
 
   /**
-   * The row of one issuer.
+   * The row of one issuer, or the one for issuers nobody listed where the
+   * server's trust policy has it. `assertion_issuer_trust.ts` has judged the
+   * issuer by then.
    *
    * @param resourceAs - the server's configuration, or null
    * @param issuer - the issuer
@@ -134,8 +154,10 @@ class TrustedIssuers {
       .filter(function (one: Json): boolean {
         return !!one && one.issuer === issuer && !!one.federation;
       })[0];
-    log.debug("Leaving TrustedIssuers.row(). " + !!found);
-    return found || null;
+    const any = !found && resourceAs && resourceAs.trustPolicy &&
+      resourceAs.trustPolicy.unlisted;
+    log.debug("Leaving TrustedIssuers.row(). " + !!(found || any));
+    return found || (any ? Object.assign({ issuer: issuer }, any) : null);
   }
 
   // The one person with that link, null for nobody, and undefined for more
@@ -188,10 +210,12 @@ class TrustedIssuers {
    *   platform is all there is
    * @param federationId - the relationship that identifies its people
    * @param claims - the verified claims
+   * @param address - the mail address the issuer was found to be believed
+   *   about, or ''
    * @returns the person, or null for nobody, and for more than one
    */
-  static person(row: Json, federationId: string, claims: Json):
-      Person | null {
+  static person(row: Json, federationId: string, claims: Json,
+      address: string): Person | null {
     log.debug("Entering TrustedIssuers.person().");
     const bySub = TrustedIssuers.linked(federationId, claims.iss, claims.sub);
     if (bySub !== null || !row) {
@@ -214,6 +238,10 @@ class TrustedIssuers {
         claims.aud_sub) {
       found.push(TrustedIssuers.ownSubject(row.audienceSubject,
         claims.aud_sub));
+    }
+    if (row.email && address) {
+      found.push(TrustedIssuers.only((require('../federation/federation')
+        .peopleByMail(address) || []) as Person[]));
     }
     const some = found.filter(function (one): boolean {
       return one !== null;
