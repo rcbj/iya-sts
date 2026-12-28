@@ -3175,7 +3175,7 @@ Scope: `admin:write`.
 
 **Write the matching record on the partner trust realm**
 
-For a record whose partner is another trust realm of this service (`partnerRealm`), writes that realm's record for this one in the same act — its incoming key this realm's outgoing and the other way round, the same attributes and enctypes — or, where it already holds one, makes its keys match. With `otherRealm` (a trust realm's id) instead, writes BOTH records from nothing, from one password or one generated key set. Either way it writes another realm's directory, so it is a service administrator's act.
+For a record whose partner is another trust realm of this service (`partnerRealm`), writes that realm's record for this one in the same act — its incoming key this realm's outgoing and the other way round, the same attributes and enctypes — or, where it already holds one, changes only its keys; either way both records get new generated keys, which are not in the answer since both records are written here, and a password is refused. With `otherRealm` (a trust realm's id) instead, writes BOTH records from nothing, from one password or one generated key set, a generated key in `shown` once. Either way it writes another realm's directory, so it is a service administrator's act.
 
 **Mirrors** `POST /admin/kerberos#kerberos-tab-trusts, POST /admin/kerberos/trusts` on the admin console.
 
@@ -3206,7 +3206,7 @@ Scope: `admin:write`.
 | `suffixes` | list |  | With `otherRealm`: what this realm routes to the other. |
 | `suffixes[]` | string |  |  |
 
-**200**: Both records' views, whether the other was created or matched, and a generated key once in `shown`.
+**200**: Both records' views, and whether the other was created or given new keys; with `otherRealm`, a generated key once in `shown`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

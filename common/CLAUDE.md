@@ -16963,8 +16963,9 @@ SCIM client across cells*):
 **WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
 rests on what the cell stored is registered with `reads` (`cell_channel.ts`).
 The read is one page of the change log, on its index, and usually an empty
-one; `upToDate()` bounds it. `reads: 'unless-current'` is for the two a sign-in
-waits for, `ldap-bind` and `federation-link-home`: on a node that is alone in
+one; `upToDate()` bounds it. `reads: 'unless-current'` is for the three a
+sign-in waits for, `ldap-bind`, `federation-link-home` and
+`kerberos-client-standing`: on a node that is alone in
 its cell they make no read unless a worker announced a write since the last
 one (`request_pool.writesHeard()`). **A node of a cluster cannot know that
 without asking**, so there each of them costs the read, which is what a bind

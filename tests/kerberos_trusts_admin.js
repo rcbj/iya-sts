@@ -21,7 +21,8 @@
 //      no key.
 //   B. PAIRING: a trust-realm record with no partner record says so in its
 //      health; Pair writes the other realm's record in one act, and a
-//      ticket crosses; Pair again makes the keys match and creates nothing.
+//      ticket crosses; Pair again gives both records new keys and creates
+//      nothing (#3440).
 //   C. ROTATION WITH GRACE: a mirrored rotation moves both realms to the
 //      next kvno; a referral under the new kvno is accepted, one issued
 //      under the old kvno before the rotation is accepted inside
@@ -55,6 +56,7 @@ const WebKit = require('../admin-ui/web_kit');
 const KerberosTrustsPage = require('../kerberos/web_kerberos_trusts');
 const wire = require('./protocol/krb5_wire.js');
 const grants = require('./tools/cross_realm_grants');
+const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({
   name: 'kerberos_trusts_admin',
@@ -282,11 +284,14 @@ async function pairSection(t) {
   const there = view(BETA, { trust: ALPHA }).trust;
   t.check(r.ok && r.created === true && !!there &&
           there.direction === 'bidirectional' &&
-          there.incoming.kvno === 1 && there.outgoing.kvno === 1 &&
+          there.incoming.kvno === 2 && there.outgoing.kvno === 2 &&
+          there.incoming.source === 'generated' && !r.shown &&
           kinds(view(ALPHA, { trust: BETA }).trust).indexOf('paired') >= 0,
           'B2. Pair writes the matching record on ' + IDS[BETA] + ' in one ' +
-          'act, its keys the other way round; ALPHA\'s health now says ' +
-          'paired', JSON.stringify(r.errors || there));
+          'act, with new generated keys both ways at the next kvno, none ' +
+          'of them in the answer (#3440); ' +
+          'ALPHA\'s health now says paired', JSON.stringify(r.errors ||
+                                                           there));
   const ref = await referral(t);
   const svc = ref && ref.ok ? await across(ref) : null;
   t.check(!!svc && svc.ok && svc.client.name.join('/') === 'alice',
@@ -294,9 +299,16 @@ async function pairSection(t) {
           'to alice@' + ALPHA + ' on ' + ALPHA + '\'s referral',
           JSON.stringify(errorOf(svc) || errorOf(ref)));
   r = act(ALPHA, { action: 'pair', partnerRealm: BETA });
-  t.check(r.ok && r.created === false,
-          'B4. Pair again makes the keys match and creates nothing',
+  t.check(r.ok && r.created === false && !r.shown &&
+          view(BETA, { trust: ALPHA }).trust.incoming.kvno === 3,
+          'B4. Pair again gives both records new keys and creates nothing',
           JSON.stringify(r.errors || r.created));
+  r = act(ALPHA, { action: 'pair', partnerRealm: BETA,
+                   keySource: 'password', password: SHARED });
+  t.check(!r.ok && errorCodes.codeOf(r) === 'STS-KRB-0287' &&
+          view(BETA, { trust: ALPHA }).trust.incoming.kvno === 3,
+          'B5. and refuses a password, changing nothing (STS-KRB-0287)',
+          JSON.stringify(r));
   log.debug("Leaving pairSection().");
 }
 
@@ -307,58 +319,61 @@ async function rotationSection(t) {
   log.debug("Entering rotationSection().");
   t.log.info('=== C. rotation with grace ===');
   const before = await referral(t);
-  t.check(!!before && before.ok,
-          'precondition: a referral issued under kvno 1',
+  // The kvno Pair left (B4): K, and a rotation moves to K + 1.
+  const K = view(ALPHA, { trust: BETA }).trust.outgoing.kvno;
+  t.check(!!before && before.ok && before.ticket.encPart.kvno === K,
+          'precondition: a referral issued under kvno ' + K,
           JSON.stringify(errorOf(before)));
   const r = act(ALPHA, { action: 'rotate-key', partnerRealm: BETA,
                          keySource: 'generate', mirror: true });
   const here = view(ALPHA, { trust: BETA }).trust;
   const there = view(BETA, { trust: ALPHA }).trust;
   t.check(r.ok && !!r.there && !!r.shown &&
-          here.incoming.kvno === 2 && here.outgoing.kvno === 2 &&
-          there.incoming.kvno === 2 && there.outgoing.kvno === 2 &&
-          there.incoming.previous && there.incoming.previous.kvno === 1 &&
+          here.incoming.kvno === K + 1 && here.outgoing.kvno === K + 1 &&
+          there.incoming.kvno === K + 1 && there.outgoing.kvno === K + 1 &&
+          there.incoming.previous && there.incoming.previous.kvno === K &&
           !!there.incoming.previous.acceptedUntil &&
           here.incoming.source === 'generated',
-          'C1. a mirrored rotation moves BOTH realms to kvno 2, generated ' +
-          'keys shown once, and each keeps incoming kvno 1 for its grace',
+          'C1. a mirrored rotation moves BOTH realms to kvno K + 1, ' +
+          'generated keys shown once, and each keeps incoming kvno K for ' +
+          'its grace',
           JSON.stringify(r.errors || { here: here.incoming,
                                       there: there.incoming }));
   const after = await referral(t);
   let svc = after && after.ok ? await across(after) : null;
-  t.check(!!after && after.ok && after.ticket.encPart.kvno === 2 &&
+  t.check(!!after && after.ok && after.ticket.encPart.kvno === K + 1 &&
           !!svc && svc.ok,
-          'C2. a referral issued now is under kvno 2, and ' + BETA +
+          'C2. a referral issued now is under kvno K + 1, and ' + BETA +
           ' accepts it', JSON.stringify(errorOf(svc) || errorOf(after)));
   svc = await across(before);
   t.check(!!svc && svc.ok,
-          'C3. the referral issued under kvno 1 BEFORE the rotation is ' +
+          'C3. the referral issued under kvno K BEFORE the rotation is ' +
           'still accepted inside the grace (by default the ticket lifetime ' +
           'plus the clock skew)', JSON.stringify(errorOf(svc)));
   realms.setOverride(IDS[BETA], 'krb5.trustKeyGraceSeconds', '1');
   await sleep(1600);
   svc = await across(before);
   t.check(!!errorOf(svc) && errorOf(svc).code === 44,
-          'C4. past krb5.trustKeyGraceSeconds the kvno-1 referral is ' +
+          'C4. past krb5.trustKeyGraceSeconds the kvno-K referral is ' +
           'refused KRB_AP_ERR_BADKEYVER', JSON.stringify(errorOf(svc) ||
                                                         'accepted'));
   t.check(!view(BETA, { trust: ALPHA }).trust.incoming.previous,
           'C5. and the view no longer lists a previous version', '');
   svc = await across(after);
-  t.check(!!svc && svc.ok, 'C6. while the kvno-2 referral is still ' +
+  t.check(!!svc && svc.ok, 'C6. while the kvno-K+1 referral is still ' +
           'accepted', JSON.stringify(errorOf(svc)));
   realms.clearOverride(IDS[BETA], 'krb5.trustKeyGraceSeconds');
   const one = act(BETA, { action: 'rotate-key', partnerRealm: ALPHA,
                           side: 'incoming', keySource: 'password',
                           password: 'another shared trust password' });
   t.check(one.ok && !one.there &&
-          view(BETA, { trust: ALPHA }).trust.incoming.kvno === 3 &&
-          view(ALPHA, { trust: BETA }).trust.outgoing.kvno === 2,
+          view(BETA, { trust: ALPHA }).trust.incoming.kvno === K + 2 &&
+          view(ALPHA, { trust: BETA }).trust.outgoing.kvno === K + 1,
           'C7. without mirror only this realm\'s side moves: ' + BETA +
-          '\'s incoming key is kvno 3 and ' + ALPHA + '\'s outgoing is ' +
-          'still kvno 2', JSON.stringify(one.errors || []));
+          '\'s incoming key is kvno K + 2 and ' + ALPHA + '\'s outgoing ' +
+          'is still kvno K + 1', JSON.stringify(one.errors || []));
   svc = await across(after);
-  t.check(!!svc && svc.ok, 'C8. and ' + ALPHA + '\'s kvno-2 referral ' +
+  t.check(!!svc && svc.ok, 'C8. and ' + ALPHA + '\'s kvno-K+1 referral ' +
           'is still accepted, inside the grace of the version it replaced',
           JSON.stringify(errorOf(svc)));
   // #2618: a rotation with no key source takes a generated key; it was

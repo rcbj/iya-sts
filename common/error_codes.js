@@ -17374,8 +17374,9 @@ const CODES = [
       'no principal for the key to belong to.',
     spec: 'HTTP 400 { ok: false, errors } / 303 with error=' },
   { code: 'STS-KRB-0129',
-    summary: 'An AS-REQ, or an S4U2Self naming a person, was refused ' +
-      'because that person\'s account is disabled.',
+    summary: 'An AS-REQ, an S4U2Self naming a person, or a ticket of a ' +
+      'person of another realm of this service was refused because that ' +
+      'person\'s account is disabled.',
     spec: 'KDC_ERR_CLIENT_REVOKED (18)' },
   // A person's keytab (#59, 2026-09-22), kerberos/krb5_person_keys.ts.
   { code: 'STS-KRB-0130',
@@ -17771,9 +17772,11 @@ const CODES = [
   { code: 'STS-KRB-0207',
     summary: 'A Kerberos message on TCP or UDP 88 whose client is homed in ' +
       'another cell could not be answered there (the cell unreachable, or ' +
-      'no reply); the client is told the KDC is unavailable, fail-closed ' +
-      '(#588, 2026-10-12).',
-    spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9; #98 D6' },
+      'no reply), or that cell could not be asked about a ticket shown here ' +
+      '(#3440), as while it runs an earlier version; the client is told the ' +
+      'KDC is unavailable, fail-closed (#588, 2026-10-12).',
+    spec: 'KDC_ERR_SVC_UNAVAILABLE (29), KRB_ERR_GENERIC (60) from the ' +
+      'acceptor; RFC 4120 7.5.9; #98 D6' },
   { code: 'STS-KRB-0208',
     summary: 'Another cell relayed a Kerberos message here with no message ' +
       'in it; the inter-cell operation kdc-message failed (#588, ' +
@@ -17877,7 +17880,8 @@ const CODES = [
     spec: 'KDC_ERR_PATH_NOT_ACCEPTED (28); RFC 4120 sections 2.7, 3.3.3.2' },
   { code: 'STS-KRB-0229',
     summary: 'A cross-realm ticket-granting ticket was refused: the trust ' +
-      'it came through is disabled, or holds no incoming key.',
+      'it came through is disabled, holds no incoming key, or is recorded ' +
+      'as an external partner\'s with the name of a realm served here.',
     spec: 'KDC_ERR_S_PRINCIPAL_UNKNOWN (7)' },
   // #430 Phases 2 and 3: delegation across a Kerberos trust.
   { code: 'STS-KRB-0230',
@@ -18107,8 +18111,9 @@ const CODES = [
     spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-KRB-0272',
     summary: 'Whether a client principal\'s account is disabled could not ' +
-      'be read from the directory, or whose name a ticket\'s client is, so ' +
-      'the KDC refused the request until the directory answers (#2865).',
+      'be read from the directory, or whose name a ticket\'s client is, or ' +
+      'the client\'s realm is one of this service and is not served now, so ' +
+      'the request is refused until that can be asked (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0273',
     summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
@@ -18154,6 +18159,26 @@ const CODES = [
     summary: 'An S4U2Proxy request was refused: the user its evidence ' +
       'ticket names signed out after that ticket was issued.',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
+  { code: 'STS-KRB-0284',
+    summary: 'A Kerberos ticket from a partner of another service was ' +
+      'refused, or no ticket was minted: its PAC does not name the ticket\'s ' +
+      'client, is of another sign-in, or names a realm this service serves.',
+    spec: 'KDC_ERR_POLICY (12); [MS-PAC] 2.7, 2.10; [MS-SFU] 3.2.5.1.1' },
+  { code: 'STS-KRB-0285',
+    summary: 'A Kerberos ticket from a partner of another service was ' +
+      'refused: its delegation list names a service of a realm this service ' +
+      'serves, or it was delegated to another service than the one asked for.',
+    spec: 'KDC_ERR_POLICY (12); [MS-PAC] 2.9; [MS-SFU] 3.2.5.2.4' },
+  { code: 'STS-KRB-0286',
+    summary: 'A cross-realm Kerberos ticket was refused: the trust record ' +
+      'names a realm of this service, and that realm does not hold the key ' +
+      'the ticket was sealed with.',
+    spec: 'KDC_ERR_PATH_NOT_ACCEPTED (28)' },
+  { code: 'STS-KRB-0287',
+    summary: 'Pair was refused for a Kerberos trust with another trust ' +
+      'realm of this service: it was given a password or another key ' +
+      'source, and Pair gives both realms new generated keys.',
+    spec: 'none — the console and /admin-api (#3440)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
