@@ -28,6 +28,9 @@
   "meta.consentingFor": "同意的對象：<code>{protocol}</code>",
   "client.policy": "隱私權政策",
   "client.tos": "服務條款",
+  "client.host": "此應用程式位於 {host}。",
+  "client.unchecked": "其名稱和連結來自該位址，此處無人核實過。僅當這是您預期的位址時才繼續。",
+  "client.development": "此應用程式仍在開發中。僅當您知道開發者是誰時才繼續。",
   "resources": "將用於：",
   "duration": "此授權在您從帳戶中撤銷之前持續有效。",
   "lifetime": "每次最多可保留存取權 {hours} 小時。"

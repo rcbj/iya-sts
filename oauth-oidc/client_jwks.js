@@ -134,9 +134,12 @@ function hasKid(jwks, kid) {
  *
  * @param uri - the `jwks_uri`
  * @param kid - the key id needed, or ''
+ * @param fromDocument - true where a Client ID Metadata Document names the
+ *   URI (#3516): it may then only be at a public address, unless
+ *   `oauth2.clientIdMetadataInternalAddresses` is on
  * @returns a promise of `{ ok, jwks, why }`
  */
-function ensure(uri, kid) {
+function ensure(uri, kid, fromDocument) {
   log.debug("Entering ensure(). " + uri);
   const key = String(uri || '');
   const now = Date.now();
@@ -151,7 +154,9 @@ function ensure(uri, kid) {
   const federationHttp = require('../federation/federation_http');
   log.debug("Leaving ensure(). Fetching.");
   return federationHttp.fetchPublished(key, {
-    accept: 'application/jwk-set+json, application/json'
+    accept: 'application/jwk-set+json, application/json',
+    publicOnly: fromDocument === true &&
+      config.value('oauth2.clientIdMetadataInternalAddresses') !== true
   }).then(function (answer) {
     log.debug("Entering the jwks_uri fetch's answer.");
     let jwks = null;
@@ -249,7 +254,8 @@ function ensureFor(clientId, kid) {
     return Promise.resolve(null);
   }
   log.debug("Leaving ensureFor(). Fetching.");
-  return ensure(registered.jwks_uri, kid).then(function (answer) {
+  return ensure(registered.jwks_uri, kid,
+                registered.metadata_document === true).then(function (answer) {
     return answer;
   }, function (e) {
     log.debug("Caught in ensureFor(): " + ((e && e.message) || e));

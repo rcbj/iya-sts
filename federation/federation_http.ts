@@ -1362,14 +1362,23 @@ class FederationHttp {
    * only for a verdict its caller asked to admit them (the FIDO MDS3
    * import). A host name, never an IP literal; the rest still applies.
    *
+   * `options.publicOnly` (#3516) is stricter than the realm's list, and
+   * never looser: every address the host resolves to must be a public one,
+   * whatever `security.outboundAllowedHosts` admits, in either mode, and
+   * the connection is pinned. A Client ID Metadata Document's host is
+   * vetted so, because the draft forbids a special-use address there.
+   *
    * @param hostname - the host name or IP literal
-   * @param options - `{ implicitSuffixes, ownDownload, chainNamed }`
+   * @param options - `{ implicitSuffixes, ownDownload, chainNamed,
+   *   publicOnly }`
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
-   *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
+   *   why }` with `kind` `internal`, `public-ip`, `metadata`, `unresolved`
+   *   or, under `publicOnly`, `special-use`
    */
   vetHost(hostname: unknown,
           options?: { implicitSuffixes?: readonly string[];
-                      ownDownload?: string; chainNamed?: boolean }):
+                      ownDownload?: string; chainNamed?: boolean;
+                      publicOnly?: boolean }):
       Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
@@ -1434,7 +1443,8 @@ class FederationHttp {
         kind: permit.kind === 'public-ip' ? 'public-ip' : 'internal',
         why: permit.why });
     }
-    if (allowPrivate && !blockPublic) {
+    const publicOnly = !!options && options.publicOnly === true;
+    if (allowPrivate && !blockPublic && !publicOnly) {
       log.debug("Leaving FederationHttp.vetHost(). Not pinned.");
       return Promise.resolve({ ok: true, address: '', family: 0 });
     }
@@ -1465,6 +1475,20 @@ class FederationHttp {
                       'address. This service is running as a product ' +
                       '(global.mode=product), so an outbound request may ' +
                       'not reach it.' };
+      }
+      const special = publicOnly ? addresses.filter(function (one) {
+        return self.internalAddressProblem(one.address) !== '' ||
+          self.metadataHost(one.address);
+      }).map(function (one) {
+        return String(one.address);
+      }) : [];
+      if (special.length) {
+        log.debug("Leaving judge(). A special-use address.");
+        return { ok: false, address: '', family: 0, kind: 'special-use',
+                 why: '"' + host + '" is, or resolves to, a loopback, ' +
+                      'private, link-local or reserved address (' +
+                      special.join(', ') + '), and only a public one may ' +
+                      'be used here.' };
       }
       if (listJudges) {
         // EVERY ADDRESS, not the first (#2587): a name that resolves to an
@@ -2250,8 +2274,8 @@ class FederationHttp {
    * @param raw - the URL
    * @param options - `accept`, `timeoutMs`, `maxBytes`, for a request with
    *   a body `method`, `headers`, `body` and `contentType`, `exchange`
-   *   (`writeInsideUnit()`), and for one of
-   *   the three risk downloads only `ownDownload`, its URL setting
+   *   (`writeInsideUnit()`), `publicOnly` (`vetHost()`, #3516), and for one
+   *   of the three risk downloads only `ownDownload`, its URL setting
    *   (`vetHost()`, #2619)
    * @returns a promise of `{ ok, status, body, contentType, kind, why, url }`
    */
@@ -2263,7 +2287,8 @@ class FederationHttp {
                                           body?: string;
                                           contentType?: string;
                                           exchange?: string;
-                                          ownDownload?: string }):
+                                          ownDownload?: string;
+                                          publicOnly?: boolean }):
       Promise<{ ok: boolean; status: number; body: Buffer;
                 contentType: string; kind: string; why: string;
                 url: string }> {
@@ -2315,7 +2340,9 @@ class FederationHttp {
     const transport = secure ? this.deps.https : this.deps.http;
     log.debug("Leaving FederationHttp.fetchPublished(). Vetting the host.");
     return this.vetHost(target.hostname,
-      opts.ownDownload ? { ownDownload: opts.ownDownload } : undefined)
+      opts.ownDownload || opts.publicOnly
+        ? { ownDownload: opts.ownDownload, publicOnly: opts.publicOnly }
+        : undefined)
       .then(function (vetted) {
       if (!vetted.ok) {
         return { ok: false, status: 0, body: empty, contentType: '',

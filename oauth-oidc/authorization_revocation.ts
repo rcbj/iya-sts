@@ -804,6 +804,42 @@ class AuthorizationRevocation {
   }
 
   /**
+   * A client's Client ID Metadata Document no longer vouches for what it
+   * holds (#3516): it names another client, or its key was replaced. Every
+   * live access and refresh token of the client is revoked, whatever
+   * `oauth2.authorizationChangeRevocation` says, because it is the CLIENT
+   * that changed and not what it was granted.
+   *
+   * @param clientId - the client
+   * @param why - what changed, for the audit row
+   * @returns true when none of its tokens is left live
+   */
+  clientDocumentChanged(clientId: string, why: string): boolean {
+    const { log, errorCodes: codes, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.clientDocumentChanged().");
+    let failed = '';
+    let count = 0;
+    try {
+      const held = AuthorizationRevocation.heldBy([clientId]);
+      count = register.revokeFiledUnder(held.keys, held.picks, why,
+                                        { initiatingEntity: 'system' }, true);
+    } catch (e: any) {
+      failed = String((e && e.message) || e);
+      count = Number(e && e.revoked) || 0;
+      log.debug("Caught in AuthorizationRevocation.clientDocumentChanged()" +
+                ": " + failed);
+      log.error(codes.tag('STS-OAUTH-1117') + 'oauth2: not every token of ' +
+                'client "' + clientId + '" could be revoked after ' + why +
+                ': ' + failed);
+    }
+    this.record('client-document-changed', clientId, '', why, 1, count,
+                failed ? 'STS-OAUTH-1117' : '');
+    log.debug("Leaving AuthorizationRevocation.clientDocumentChanged(). " +
+              count);
+    return !failed;
+  }
+
+  /**
    * A change that names nothing a token carries — a policy, or an attribute
    * a policy reads — handed over by `token_redecision.ts`: its units
    * (`redecide`) pick the tokens the policy now refuses. A policy write
@@ -2130,6 +2166,7 @@ export = {
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
   clientBound: slot.forward('clientBound'),
+  clientDocumentChanged: slot.forward('clientDocumentChanged'),
   clientHolds: slot.forward('clientHolds'),
   redecisionStarted: slot.forward('redecisionStarted'),
   scanStarted: slot.forward('scanStarted'),

@@ -28,6 +28,9 @@
   "meta.consentingFor": "同意的对象：<code>{protocol}</code>",
   "client.policy": "隐私政策",
   "client.tos": "服务条款",
+  "client.host": "此应用程序位于 {host}。",
+  "client.unchecked": "其名称和链接来自该地址，此处无人核实过。仅当这是您预期的地址时才继续。",
+  "client.development": "此应用程序仍在开发中。仅当您知道开发者是谁时才继续。",
   "resources": "将用于：",
   "duration": "此授权在您从账户中撤销之前一直有效。",
   "lifetime": "每次最多可保留访问权限 {hours} 小时。"

@@ -221,6 +221,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
+const ClientIdUrl = require('../oauth-oidc/client_id_url');
 const ProtectedFields = require('./protected_fields');
 
 // ---------------------------------------------------------------------------
@@ -3805,7 +3806,14 @@ function clientDisplayOf(clientId) {
   const tos = usable('oauthTosUri');
   const lists = LocalizedText.metadataLists(
     fields.oauthLocalizedClientMetadata);
-  if (!logo && !policy && !tos && !lists.names.length &&
+  // A CLIENT FROM ITS OWN DOCUMENT IS ALWAYS SHOWN (#3516), and its logo is
+  // never loaded from its own address: the browser would tell a stranger's
+  // server who is signing in here (section 10.9).
+  const fromDocument = ClientIdUrl.isDocumentClient(fields);
+  if (fromDocument) {
+    lists.logos = [];
+  }
+  if (!fromDocument && !logo && !policy && !tos && !lists.names.length &&
       !lists.logos.length && !lists.policies.length && !lists.terms.length) {
     log.debug("Leaving clientDisplayOf(). Nothing to show.");
     return null;
@@ -3815,6 +3823,14 @@ function clientDisplayOf(clientId) {
     logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
     policy: policy, tos: tos
   };
+  if (fromDocument) {
+    // The host is what the client_id proves; the name is what the client
+    // says of itself (draft-ietf-oauth-client-id-metadata-document-03,
+    // sections 10.6 and 10.10).
+    shown.logo = '';
+    shown.logoOrigin = '';
+    shown.document = require('../oauth-oidc/client_id_metadata').displayOf(id);
+  }
   if (lists.names.length) {
     shown.names = lists.names;
   }
@@ -10981,6 +10997,95 @@ function applyRegistrationFields(record, registration, statement, options) {
   log.debug("Leaving applyRegistrationFields().");
 }
 
+// ---------------------------------------------------------------------------
+// WHAT THE LAST DOCUMENT SAID IS TAKEN OFF BEFORE THE NEXT IS WRITTEN (#3516).
+// `setField()` ADDS to an attribute that holds several values and leaves one
+// it is given nothing for, so without this a redirect URI or a key the client
+// REMOVED from its document would stay registered for good.
+//
+// WHAT AN ADMINISTRATOR NARROWED STAYS NARROWED. The scopes, the grant and
+// response types and the authorization details types are what the client MAY
+// use, and somebody may have edited them on the application's page. One that
+// no longer says what the last document said was edited, and is answered here
+// to be put back once the new document is written.
+// ---------------------------------------------------------------------------
+function clearForDocument(record) {
+  log.debug("Entering clearForDocument().");
+  const fields = record.fields;
+  const kept = {};
+  let last = null;
+  if (ClientIdUrl.isDocumentClient(fields) && fields.appRegistrationJson) {
+    try {
+      last = JSON.parse(String(fields.appRegistrationJson));
+    } catch (e) {
+      log.debug("Caught in clearForDocument(): " + ((e && e.message) || e));
+      // Edited by hand and unreadable: nothing to compare with, so nothing
+      // is taken for an administrator's.
+      last = null;
+    }
+  }
+  if (last) {
+    const joined = function (values) {
+      return valuesOf(values).map(String).sort().join('\n');
+    };
+    [['oauthAllowedScope', String(last.scope || '').split(/\s+/)
+        .filter(Boolean)],
+     ['oauthGrantType', last.grant_types],
+     ['oauthResponseType', last.response_types],
+     ['oauthAuthorizationDetailsTypes', last.authorization_details_types]
+    ].forEach(function (row) {
+      const attribute = String(row[0]);
+      if (fields[attribute] !== undefined &&
+          joined(fields[attribute]) !== joined(row[1])) {
+        kept[attribute] = fields[attribute];
+      }
+    });
+  }
+  ['appRegisteredBy', 'appFederationRegistration', 'appFederationExpiresAt',
+   'appFederationTrustAnchor', 'oauthJwks', 'oauthJwksUri',
+   'oauthRedirectUri', 'oauthPostLogoutRedirectUri',
+   'oauthFrontchannelLogoutUri', 'oauthFrontchannelLogoutSessionRequired',
+   'oauthBackchannelLogoutUri', 'oauthBackchannelLogoutSessionRequired',
+   'appHomePageUrl', 'oauthClientSecret', 'appRegistrationAccessToken'
+  ].forEach(function (name) {
+    delete fields[name];
+  });
+  log.debug("Leaving clearForDocument(). " + Object.keys(kept).length +
+            " kept.");
+  return kept;
+}
+
+/**
+ * Says how a client_id that may be a document's URL stands in the register
+ * (#3516), exactly as it is written.
+ *
+ * @param clientId - the client_id
+ * @returns `none` (no entry, or one only a sighting or an ended federation
+ *   registration made), `document` (registered from its document), `spelling`
+ *   (another spelling of a document client's URL), or `other` (registered in
+ *   another way, and never fetched)
+ */
+function clientDocumentStateOf(clientId) {
+  log.debug("Entering clientDocumentStateOf().");
+  const loaded = load(clientId);
+  const fields = loaded.known ? loaded.record.fields : {};
+  let state = 'other';
+  if (!loaded.known) {
+    state = 'none';
+  } else if (ClientIdUrl.isDocumentClient(fields)) {
+    // Another spelling of a document client's URL, which the directory files
+    // under the same name, is not that client.
+    state = String(loaded.record.identifier) === String(clientId)
+      ? 'document' : 'spelling';
+  } else if (federationExpired(fields) ||
+             (!loaded.record.registered &&
+              !valuesOf(fields.appRegisteredBy).length)) {
+    state = 'none';
+  }
+  log.debug("Leaving clientDocumentStateOf(). " + state);
+  return state;
+}
+
 // `options.softwareStatement` is `software_statement.resolve()`'s account of a
 // statement the registration carried — see applyRegistrationFields().
 /**
@@ -10992,7 +11097,10 @@ function applyRegistrationFields(record, registration, statement, options) {
  * @param clientId - the client id
  * @param registration - the registration document
  * @param options - `softwareStatement` (`software_statement.resolve()`'s
- *   account of it) and `federation` (an OpenID Federation registration)
+ *   account of it), `federation` (an OpenID Federation registration) and
+ *   `document` (true for a Client ID Metadata Document, #3516, whose
+ *   members replace every one the last document wrote; `preRegistered` with
+ *   it for an administrator's own act, and `actor` for who that was)
  * @returns the record, or null when it was refused or not stored
  */
 function register(clientId, registration, options) {
@@ -11035,7 +11143,15 @@ function register(clientId, registration, options) {
   // whatever an earlier one of the same client said (12.2.2: an existing
   // registration is invalidated by a new one).
   const federated = (options || {}).federation;
-  if (federated) {
+  // FROM A CLIENT ID METADATA DOCUMENT (#3516): the document replaces what
+  // the last one said, a federation registration included.
+  const fromDocument = !!(options || {}).document;
+  const kept = fromDocument ? clearForDocument(record) : null;
+  if (fromDocument) {
+    setField(record, 'appRegisteredBy',
+             (options || {}).preRegistered ? 'administrator'
+                                           : ClientIdUrl.REGISTERED_BY);
+  } else if (federated) {
     setField(record, 'appRegisteredBy', 'oidfed-' + federated.type);
     setField(record, 'appFederationRegistration', String(federated.type));
     setField(record, 'appFederationExpiresAt', String(federated.expiresAt));
@@ -11048,7 +11164,9 @@ function register(clientId, registration, options) {
   record.lastAt = now;
   addTo(record.kinds, 'oauth2-client');
   addTo(record.protocols, 'OAuth 2.0');
-  noteDescription(record, federated
+  noteDescription(record, fromDocument
+    ? 'registered from its OAuth Client ID Metadata Document'
+    : federated
     ? 'registered through an OpenID Federation Trust Chain (' +
       federated.type + ')'
     : 'registered through RFC 7591 dynamic client registration');
@@ -11056,6 +11174,18 @@ function register(clientId, registration, options) {
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
+  if (kept) {
+    // Several methods where the document lists several (section 5).
+    const methods = valuesOf(registration.token_endpoint_auth_methods);
+    if (methods.length) {
+      delete record.fields.oauthTokenEndpointAuthMethod;
+      setField(record, 'oauthTokenEndpointAuthMethod', methods);
+      recordOauthConfidential(record);
+    }
+    Object.keys(kept).forEach(function (name) {
+      record.fields[name] = kept[name];
+    });
+  }
   const how = {};
   if (!save(record, how)) {
     if (how.refused) {
@@ -11076,11 +11206,13 @@ function register(clientId, registration, options) {
   }
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
-    actor: '', protocol: 'OAuth 2.0', channel: 'internal',
+    actor: String((options || {}).actor || ''), protocol: 'OAuth 2.0',
+    channel: 'internal',
     target: String(clientId),
     summary: 'Client "' + clientId + '" registered through ' +
-             (federated ? 'OpenID Federation (' + federated.type + ')'
-                        : 'RFC 7591'),
+             (fromDocument ? 'its Client ID Metadata Document'
+              : federated ? 'OpenID Federation (' + federated.type + ')'
+                          : 'RFC 7591'),
     detail: { identifier: String(clientId), registered: true,
               redirectUris: (registration.redirect_uris || []).length,
               storedInDirectory: true }
@@ -11329,7 +11461,8 @@ function registrationOf(clientId) {
   log.debug("Entering registrationOf().");
   const loaded = load(clientId);
   if (!loaded.known || !loaded.record.registered ||
-      federationExpired(loaded.record.fields)) {
+      federationExpired(loaded.record.fields) ||
+      ClientIdUrl.withdrawn(loaded.record.fields, clientId)) {
     log.debug("Leaving registrationOf().");
     return null;
   }
@@ -11566,9 +11699,12 @@ function clientConfigOf(identifier) {
   const loaded = load(identifier);
   // A FEDERATION REGISTRATION PAST ITS CHAIN (#134, 12.3) is no registration:
   // the client is answered as unknown everywhere until it registers again.
-  if (!loaded.known || federationExpired(loaded.record.fields)) {
-    log.debug("Leaving clientConfigOf(). Never seen, or a federation " +
-              "registration that has ended.");
+  // Nor is one from a Client ID Metadata Document this realm has stopped
+  // accepting (#3516).
+  if (!loaded.known || federationExpired(loaded.record.fields) ||
+      ClientIdUrl.withdrawn(loaded.record.fields, identifier)) {
+    log.debug("Leaving clientConfigOf(). Never seen, or a registration " +
+              "that has ended.");
     return { known: false, registered: false, declared: false,
              redirect_uris: [],
              post_logout_redirect_uris: [], token_endpoint_auth_method: '',
@@ -11610,6 +11746,10 @@ function clientConfigOf(identifier) {
   const config = {
     known: true,
     registered: loaded.record.registered,
+    // Registered from a Client ID Metadata Document (#3516): held to its
+    // redirect URIs and its authentication method in every mode. Not an
+    // RFC 7591 member; nothing serialises this object to a client.
+    metadata_document: ClientIdUrl.isDocumentClient(fields),
     // WHETHER ANYTHING ON THE ENTRY WAS DECLARED rather than SIGHTED
     // (2026-09-13). OAuth 2.1 mode refuses a token request from a client that
     // declares nothing, and "has an entry" cannot be the test: every client_id
@@ -21488,6 +21628,7 @@ module.exports = {
   SCHEMA: SCHEMA,
   seen: seen,
   register: register,
+  clientDocumentStateOf: clientDocumentStateOf,
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,
   forgetRegistration: forgetRegistration,

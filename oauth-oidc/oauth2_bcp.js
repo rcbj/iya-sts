@@ -1866,6 +1866,15 @@ function checkRedirectUri(opts) {
     // -----------------------------------------------------------------------
     const own = (opts.client && Array.isArray(opts.client.redirect_uris))
       ? opts.client.redirect_uris.map(String) : [];
+    // A CLIENT FROM A CLIENT ID METADATA DOCUMENT (#3516) is held to its
+    // document in every mode: section 4.2 of the draft, "MUST be registered".
+    if (!own.length && opts.client && opts.client.metadata_document) {
+      log.debug("Leaving checkRedirectUri(). A document with none.");
+      return { ok: false, errorCode: 'STS-OAUTH-1124',
+               error: 'invalid_request', requirement: 'redirect-exact-match',
+               description: 'The document at this client_id registers no ' +
+                            'redirect URI.' };
+    }
     if (!own.length) {
       log.debug("Leaving checkRedirectUri(). RFC 9700 mode is off and the " +
                 "client registered no redirect URI.");
@@ -2959,6 +2968,7 @@ async function observeClientAuthentication(opts) {
     // Every method the entry declares, for a refusal that has to say what
     // to send (2026-10-02).
     declaredMethods: clientAuth.declaredMethodsOf(registered),
+    metadataDocument: !!registered.metadata_document,
     assertion: opts.assertion,
     assertionType: opts.assertionType,
     clientSecret: registered.client_secret,
@@ -3036,7 +3046,12 @@ async function checkClientAuthentication(opts) {
              description: 'A Transaction Token is not a client assertion.' };
   }
   const registered = opts.registered;
-  if (!enabled() || !registered || !registered.known) {
+  // A CLIENT FROM A CLIENT ID METADATA DOCUMENT AUTHENTICATES AS ITS DOCUMENT
+  // SAYS IN EVERY MODE (draft-ietf-oauth-client-id-metadata-document-03
+  // section 5, #3516): its key is the only thing that tells it from anybody
+  // who can read its public URL.
+  const fromDocument = !!registered && !!registered.metadata_document;
+  if ((!enabled() && !fromDocument) || !registered || !registered.known) {
     log.debug("Leaving checkClientAuthentication(). " +
               (enabled() ? "This client has no entry here." : "RFC 9700 mode " +
                   "is off."));
@@ -3059,6 +3074,16 @@ async function checkClientAuthentication(opts) {
   // method but no credential, which is a half-configured client rather than a
   // wrong one, and the log line says which.
   const haveCredential = credentialOnFile(registered, method);
+  if (!haveCredential && fromDocument) {
+    log.debug("Leaving checkClientAuthentication(). A document client with " +
+              "nothing to verify it by.");
+    return { ok: false, errorCode: 'STS-OAUTH-1125', error: 'invalid_client',
+             status: HttpStatus.UNAUTHORIZED,
+             requirement: 'client-authentication',
+             description: 'This client declares ' +
+                          declaredText(registered, method) + ' and there is ' +
+                          'nothing here to verify that with.' };
+  }
   if (!haveCredential) {
     log.warn('RFC 9700 section 2.5: client "' + (opts.clientId || '(unnamed)') +
              '" ' +
@@ -3092,6 +3117,7 @@ async function checkClientAuthentication(opts) {
     // Every method the entry declares, for a refusal that has to say what
     // to send (2026-10-02).
     declaredMethods: clientAuth.declaredMethodsOf(registered),
+    metadataDocument: !!registered.metadata_document,
     assertion: opts.assertion,
     assertionType: opts.assertionType,
     clientSecret: registered.client_secret,

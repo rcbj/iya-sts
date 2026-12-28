@@ -28,6 +28,9 @@
   "meta.consentingFor": "Godkänner för: <code>{protocol}</code>",
   "client.policy": "Integritetspolicy",
   "client.tos": "Användarvillkor",
+  "client.host": "Det här programmet finns på {host}.",
+  "client.unchecked": "Namnet och länkarna kommer från den adressen och ingen här har kontrollerat dem. Fortsätt bara om du väntade dig den här adressen.",
+  "client.development": "Det här programmet är fortfarande under utveckling. Fortsätt bara om du vet vem som utvecklar det.",
   "resources": "Det kommer att användas på:",
   "duration": "Detta gäller tills du återkallar det från ditt konto.",
   "lifetime": "Varje gång kan den behålla åtkomsten i upp till {hours} timmar."

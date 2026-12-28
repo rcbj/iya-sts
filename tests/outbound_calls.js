@@ -201,6 +201,8 @@ const FUNNELS = {
     'instance\'s own documents'],
   'oauth-oidc/claims_providers.ts': [{ requestConfigured: 5 }, 'read: ' +
     'metadata, keys, a token and claims'],
+  'oauth-oidc/client_id_metadata.ts': [{ fetchPublished: 2 }, 'read: a ' +
+    'client\'s metadata document and its logo'],
   'oauth-oidc/client_jwks.js': [{ fetchPublished: 1 }, 'read: a client\'s ' +
     'keys'],
   'oauth-oidc/outbound_delivery.ts': [{ deliverJson: 1, deliverForm: 1 },
