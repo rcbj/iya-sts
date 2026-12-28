@@ -603,6 +603,10 @@
     "en": "0e8c5a19327706e7",
     "text": "WOHER DAS DOKUMENT PROTECTED RESOURCE METADATA GEHOLT WURDE, wenn es geholt und nicht eingefügt oder hochgeladen wurde. Festgehalten und nie wieder angewählt: das Holen ist der Akt eines Administrators auf /admin/applications/new oder POST /admin-api/applications/load-resource-metadata, und nichts aktualisiert es."
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "DER RESSOURCEN-AUTORISIERUNGSSERVER, DEM DIESE ANWENDUNG ZUGEORDNET IST, anhand der ID des Profils dieses Autorisierungsservers. Ein leerer Wert bedeutet den Standard-Autorisierungsserver des Vertrauensbereichs, dessen ID `default` ist. Die Konsole listet diesen Server und jedes als Ressourcen-Autorisierungsserver konfigurierte Profil auf, zeigt den Namen des Profils an und speichert seine ID."
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "EINE BERECHTIGUNG, DIE DIESER ANWENDUNG AUF EINER ANDEREN GEWÄHRT WURDE — die ganze Berechtigungskennung, Basis-URI und Name zusammen: `https://example.com/write`. Es ist die DELEGATIONSBEZIEHUNG, und sie liegt auf dem CLIENT statt auf der Ressource, aus Entras Grund und einem weiteren: der Client ist die Partei, die sie in einem `scope` nennen wird, daher ist der Eintrag, der die Frage beantwortet, ob diese Anfrage erfüllt werden darf, der Eintrag, den die Anfrage bezeichnet.\n\n**ES WIRD GELESEN, und es wird an der einen Stelle gelesen, die entscheidet, was ein Token sagt.** Ein `scope`-Wert, der zu einer definierten Berechtigung passt, wird zum `aud` des Access Tokens (die Basis-URI) und zu seinem `scope` (der Name) — siehe audienceScopes() in oauth2.js. Im PRODUCT-MODUS wird eine nicht gewährte Berechtigung an den Autorisierungs- und Token-Endpunkten immer mit `invalid_scope` abgelehnt. In der Entwicklung wird sie gemeldet und LEHNT NICHTS AB, es sei denn, `oauth2.delegatedPermissionsEnforced` ist an, was standardmäßig aus ist: ein Client im Test wird mit beiden Antworten geprüft.\n\nEIN WERT, DER SICH AUF KEINE DEFINIERTE BERECHTIGUNG AUFLÖST, IST KEIN FEHLER UND WIRD NICHT VERBORGEN. Der Eintrag der Ressource kann gelöscht oder die Berechtigung darunter entfernt worden sein; `/admin/delegation` zeigt eine solche Gewährung als HÄNGEND, und das ist dieselbe Ehrlichkeit dreier Zustände, die der Rest dieser Konsole auf einen Namen anwendet, den sie nicht auflösen kann."
@@ -1138,6 +1142,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "DIE ZIELE, FÜR DIE DIESE ANWENDUNG IM NAMEN EINES ANDEREN EIN TOKEN ERHALTEN DARF, wenn sie der VERMITTLER einer WS-Trust-Anfrage OnBehalfOf / ActAs oder eines Token-Exchange nach RFC 8693 ist — das Analogon zu msDS-AllowedToDelegateTo von Kerberos, auf der Vorderseite. Ein Anwendungsbezeichner (oder das Literal audience / AppliesTo) je Wert. Erzwungen im Produktmodus; der Entwicklungsmodus zeichnet unter /admin/delegation auf, was abgelehnt worden wäre. appAllowedToActOnBehalfOf am ZIEL ist der andere Weg, dasselbe Paar zuzulassen."
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "DIE GATEWAYS, DIE FÜR DEN AGENTEN EINTRETEN DÜRFEN, ZU DEM DIESER CLIENT GEHÖRT, an der Anwendung des eigenen OAuth-Clients eines Agenten: eine client_id eines Gateways oder eine Anwendungskennung je Wert. Ein aufgeführtes Gateway, das ein Token vorlegt, das dieser Vertrauensbereich diesem Client für den Agenten ausgestellt hat und das an das Gateway adressiert ist (sein `aud` nennt die client_id des Gateways, seine Anwendung oder einen seiner oauthAudience-Werte), darf es an Stelle des Agenten tauschen, entschieden anhand der eigenen Delegierung des Agenten. appAllowedToDelegateTo wird dafür nicht gelesen. Ist es leer, darf kein Gateway eintreten."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

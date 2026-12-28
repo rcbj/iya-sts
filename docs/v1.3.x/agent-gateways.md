@@ -22,8 +22,11 @@ addressed to somebody else has to refuse it.
 
 The gateway is an application in the realm, and not an agent. It acts for
 the agent that called it, which the person delegated to. The application of
-that agent's client names the gateway's client in `appAllowedToDelegateTo`.
-The gateway may then exchange the agent's token, and the exchange is decided
+that agent's client names the gateway's client in `oauthAgentGateway`, and
+the application the gateway is addressed under where that is another one. The
+gateway may then exchange the agent's token, when the token is addressed to a
+gateway listed there (its `aud` names its client, its application or one of
+its `oauthAudience` values), and the exchange is decided
 as the agent's, on the person's delegation, with the agent's
 [host](agents.md#agent-hosts). The token it gets names the person in `sub`
 and, in `act`, the gateway acting for the agent. A client the agent's
@@ -252,8 +255,11 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
 
 1. An [application](applications.md) for the gateway with a client secret and
    the token-exchange grant. **Do not give it the `refresh_token` grant.**
-2. The gateway's client in `appAllowedToDelegateTo` on the application of each
-   agent's client that calls through it.
+2. The gateway's client in `oauthAgentGateway` on the application of each
+   agent's client that calls through it, and, where the agent's tokens for the
+   gateway are addressed to an application of its own, that application too. A client listed only in
+   `appAllowedToDelegateTo`, where the agent's client may get a token for, is
+   no gateway because of it.
 3. An application for each tool server, with its own `oauthAudience`.
 4. The person's [delegation](agent-delegation.md) to the agent lists the tool
    servers' audiences, the resources and the operations, one of which is the
@@ -289,7 +295,7 @@ split. The tested gateways use the same three. They do not add another.
 | Record | What it is |
 |---|---|
 | The gateway's audience | The application the inbound token is addressed to |
-| The gateway's client | Named in `appAllowedToDelegateTo` on the agent's client. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
+| The gateway's client | Named in `oauthAgentGateway` on the agent's client. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
 | The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
 
 The tool server is a further application, with its own audience. A

@@ -427,6 +427,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: utfärdas och ersätts vid tokenslutpunkten för en autentiserad klient som sfärens policy tillåter, från en åtkomsttoken i den här sfären eller en Transaction Token. En uppdateringstoken, en ID Token, en SAML-försäkran och unsigned_json avvisas som subjekt. Förtroendedomänen är sfärens utfärdare."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: identitetsleverantören utfärdar en identitetsassertion (typ oauth-id-jag+jwt) genom tokenutbyte med requested_token_type id-jag, från en ID Token eller en uppdateringstoken som den har utfärdat till den autentiserade klienten, för en resursauktoriseringsserver, i högst fem minuter. En namngiven resursauktoriseringsserver löser in en sådan som ett jwt-bearer-beviljande för en agents klient, och utfärdar ingen uppdateringstoken."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: en registrerad agentplattforms beviljande (typ oauth-wag+jwt) som visas upp som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, bundet till en DPoP- eller certifikatnyckel, för en resurs. Ingen uppdateringstoken, och token lever inte längre än beviljandet. Ingen plattform registrerad, inget beviljande accepteras."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: den här tjänsten talar inte MCP själv; det gör en gateway eller ett verktyg. Den är den auktoriseringsserver och den metadata för skyddade resurser som MCP:s auktorisering bygger på (RFC 8414, RFC 9728, RFC 8707), och en agentoperations förfrågnings- och svarsscheman är JSON Schema, liksom MCP:s inputSchema och outputSchema."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: GET /admin-api/agent-audit-trail exporterar besluten om en agent eller session i utkastets postformat, som JSON Lines, där varje post anger hashsumman för den föregående och är signerad med en av sfärens nycklar. Av som standard (agents.auditTrailExport), och inställningen anger revisionen."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: tilläggets karantäntillstånd, validFrom och autonomyLevel på /scim/v2/Agents, av som standard (scim.agentGovernance), och inställningen anger revisionen. På agentens post och i hanterings-API:t är de den här tjänstens egna."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: grant-typen accepteras vid tokenslutpunkten och subject token blir identiteten i den utfärdade token. Utfärdandepolicyn avgör vem som får agera för vem och som vad (#186): semantiken efter företräde (den här tjänstens parameter exchange_semantics, aktörens och subjektets standardvärden, delegation.defaultSemantics), semantiken som varje part tillåter, subjektets befogenhet för applikationen, appAllowedToDelegateTo / appAllowedToActOnBehalfOf mellan S och R, skyddade subjekt, may_act, och exakt en registrerad målgrupp — invalid_request eller invalid_target (avsnitt 2.2.2) i produktläge, registrerat i utvecklingsläge. `act` nästlas (avsnitt 4.1); `may_act` (avsnitt 4.4) utfärdas från personens egen stsMayAct och respekteras i varje läge; produktläge nekar ett utbyte som vidgar subject_token:s scope. SEDAN #130 LÄSES TOKENTYPERNA (avsnitt 2.1): subject_token_type krävs, actor_token_type exakt när en actor_token skickas, var och en måste vara access_token, refresh_token, id_token eller jwt, och en token som den här sfären verifierat måste VARA sin deklarerade typ — var och en nekad med invalid_request; och OpenID Connect Native SSO:s aktör med enhetshemlighet är en egen profil. Saknas: requested_token_type annan än åtkomst- och uppdateringstoken besvaras med en åtkomsttoken, och SAML-intyg byts inte ut."
@@ -3483,6 +3503,14 @@
     "en": "82c37841fbeea72b",
     "text": "Samma dokument i formen från avsnitt 3.1, där utfärdaridentifieraren har en sökväg. Sökvägen läses som [realm/<id>][/<server>] och besvaras INUTI den sfären (#119), så en sfärs dokument namnger sfärens utfärdare och nycklar; allt annat ger 404 och skapar ingen server."
   },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+  },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
     "text": "OpenID Connect Discovery avsnitt 2 (#119): utfärdaren för en acct:-URI, en e-postadress eller en värd, upplöst av den sfär vars DNS-domän det är, och för en https-URL på den här tjänsten genom dess /realm/<id>-sökväg. Personen slås aldrig upp, så inget konto kan räknas upp; en okänd domän ger 404. En JRD med länken http://openid.net/specs/connect/1.0/issuer, rel-filtrering och Access-Control-Allow-Origin: * (RFC 7033 avsnitt 5)."
@@ -4826,13 +4854,5 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "en parameter"
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
-    "en": "1677e65be8c041ab",
-    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

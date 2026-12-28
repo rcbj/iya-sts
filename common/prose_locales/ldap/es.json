@@ -603,6 +603,10 @@
     "en": "0e8c5a19327706e7",
     "text": "DE DÓNDE SE OBTUVO EL DOCUMENTO DE METADATOS DE RECURSO PROTEGIDO, cuando se obtuvo en lugar de pegarse o cargarse. Se registra y nunca se vuelve a llamar: la obtención es un acto de un administrador en /admin/applications/new o POST /admin-api/applications/load-resource-metadata, y nada la actualiza."
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "EL SERVIDOR DE AUTORIZACIÓN DE RECURSOS AL QUE ESTÁ ASIGNADA ESTA APLICACIÓN, por el id del perfil de ese servidor de autorización. Un valor vacío significa el servidor de autorización predeterminado del dominio, cuyo id es `default`. La consola enumera ese servidor y cada perfil configurado como servidor de autorización de recursos, mostrando el nombre del perfil y guardando su id."
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "UN PERMISO QUE SE HA CONCEDIDO A ESTA APLICACIÓN SOBRE OTRA — el identificador completo del permiso, URI base y nombre juntos: `https://example.com/write`. Es la RELACIÓN DE DELEGACIÓN, y se guarda en el CLIENTE y no en el recurso por la razón de Entra y una más: el cliente es la parte que lo nombrará en un `scope`, así que la entrada que responde \"¿puede atenderse esta solicitud?\" es la entrada que identifica la solicitud.\n\n**SE LEE, y se lee en el único lugar que decide lo que dice un token.** Un valor de `scope` que coincide con un permiso definido se convierte en el `aud` del token de acceso (el URI base) y en su `scope` (el nombre) — vea audienceScopes() de oauth2.js. En MODO PRODUCTO un permiso no concedido se rechaza con `invalid_scope` en los endpoints de autorización y de token, siempre. En desarrollo se informa y NO RECHAZA nada salvo que `oauth2.delegatedPermissionsEnforced` esté activado, y está desactivado de forma predeterminada: un cliente en pruebas se ejercita con ambas respuestas.\n\nUN VALOR QUE NO SE RESUELVE EN NINGÚN PERMISO DEFINIDO NO ES UN ERROR Y NO SE OCULTA. Puede que la entrada del recurso se haya eliminado, o que el permiso se haya quitado; `/admin/delegation` muestra una concesión así como HUÉRFANA, que es la misma honestidad de tres estados que el resto de esta consola aplica a un nombre que no puede resolver."
@@ -1138,6 +1142,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "LOS DESTINOS PARA LOS QUE ESTA APLICACIÓN PUEDE OBTENER UN TOKEN EN NOMBRE DE OTRA PERSONA, cuando es el INTERMEDIARIO de una solicitud OnBehalfOf / ActAs de WS-Trust o de un intercambio de tokens RFC 8693 — el análogo del msDS-AllowedToDelegateTo de Kerberos, en el lado frontal. Un identificador de aplicación (o la audiencia / AppliesTo literal) por valor. Se hace cumplir en modo producto; el modo desarrollo registra en /admin/delegation lo que se habría rechazado. appAllowedToActOnBehalfOf en el DESTINO es la otra forma de permitir el mismo par."
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "LAS PASARELAS QUE PUEDEN ACTUAR EN LUGAR DEL AGENTE AL QUE PERTENECE ESTE CLIENTE, en la aplicación del propio cliente OAuth de un agente: un client_id de pasarela o un identificador de aplicación por valor. Una pasarela de la lista que presente un token que este dominio emitió a este cliente para el agente y dirigido a la pasarela (su `aud` nombra el client_id de la pasarela, su aplicación o uno de sus valores de oauthAudience) puede intercambiarlo en lugar del agente, decidido según la propia delegación del agente. appAllowedToDelegateTo no se lee para esto. Vacío, ninguna pasarela puede actuar en su lugar."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

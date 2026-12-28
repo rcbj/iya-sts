@@ -2786,6 +2786,8 @@ const CHOICE_IDS = PROTOCOL_IDS.concat(COMBINED_CHOICES.map(function (one) {
 const FIELD_EXAMPLES = {
   appRequiredRole: 'claims-readers',
   appAllowedToDelegateTo: 'api-backend',
+  // A gateway's client_id, on the application of an agent's own client.
+  oauthAgentGateway: 'mcp-gateway',
   appAllowedToActOnBehalfOf: 'web-frontend',
   appDelegationSubjectGroup: 'cn=delegable,ou=groups,dc=example,dc=com',
   appDelegationSemantics: 'delegation',
@@ -10511,7 +10513,6 @@ function seen(detail) {
         String(listed.identifier) !== identifier) {
       log.debug("Leaving seen(). It is a client_id of " +
                 listed.identifier + ".");
-      log.debug("Leaving seen().");
       return seen(Object.assign({}, info, {
         identifier: String(listed.identifier) }));
     }

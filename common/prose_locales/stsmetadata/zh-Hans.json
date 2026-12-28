@@ -427,6 +427,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial：在令牌端点，为经过身份验证且该领域策略允许的客户端签发和替换，依据是本领域的访问令牌或 Transaction Token。刷新令牌、ID Token、SAML 断言和 unsigned_json 不被接受为主体。信任域是该领域的颁发者。"
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial：身份提供方通过 requested_token_type 为 id-jag 的令牌交换签发身份断言（typ oauth-id-jag+jwt），来源是它签发给已认证客户端的 ID Token 或刷新令牌，针对一个资源授权服务器，有效期最多五分钟。指定的资源授权服务器将其作为代理客户端的 jwt-bearer 授权予以兑换，且不签发刷新令牌。"
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial：已注册代理平台的授权（typ oauth-wag+jwt），在令牌端点作为 RFC 7523 断言出示，仅可使用一次，绑定到 DPoP 或证书密钥，针对一个资源。不签发刷新令牌，且令牌的有效期不超过该授权。未注册平台时，不接受任何授权。"
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal：本服务自身不以 MCP 通信；以 MCP 通信的是网关或工具。本服务是 MCP 授权所依赖的授权服务器和受保护资源元数据（RFC 8414、RFC 9728、RFC 8707），代理操作的请求和响应架构是 JSON Schema，与 MCP 的 inputSchema 和 outputSchema 一样。"
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial：GET /admin-api/agent-audit-trail 以草案的记录格式、作为 JSON Lines 导出关于一个代理或会话的决策，每条记录都载明前一条记录的摘要，并用该领域的密钥签名。默认关闭（agents.auditTrailExport），该设置指明修订版本。"
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal：/scim/v2/Agents 上该扩展的隔离状态、validFrom 和 autonomyLevel，默认关闭（scim.agentGovernance），该设置指明修订版本。在代理的条目和管理 API 中，它们属于本服务自身。"
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial：令牌端点接受该授权，主体令牌成为所签发令牌中的身份。签发策略决定谁可以代表谁以及以何种身份行事（#186）：按优先级确定的语义（本服务的 exchange_semantics 参数、行为方和主体的默认值、delegation.defaultSemantics）、各方允许的语义、主体对该应用的授权、S 与 R 之间的 appAllowedToDelegateTo / appAllowedToActOnBehalfOf、受保护的主体、may_act，以及恰好一个已注册的受众——在产品模式下为 invalid_request 或 invalid_target（第 2.2.2 节），在开发模式下记录。`act` 可嵌套（第 4.1 节）；`may_act`（第 4.4 节）根据此人自己的 stsMayAct 签发，并在每种模式下得到认可；产品模式拒绝扩大 subject_token 范围的交换。自 #130 起会读取令牌类型（第 2.1 节）：subject_token_type 是必需的，actor_token_type 恰在发送 actor_token 时必需，每个都必须是 access_token、refresh_token、id_token 或 jwt，并且本领域已验证的令牌必须确实是其声明的类型——否则各自以 invalid_request 拒绝；OpenID Connect Native SSO 的设备秘密行为方是其自己的配置文件。缺失：访问令牌和刷新令牌以外的 requested_token_type 会以访问令牌应答，SAML 断言不进行交换。"
@@ -3483,6 +3503,14 @@
     "en": "82c37841fbeea72b",
     "text": "颁发者标识符带路径时，采用 section 3.1 形式的同一文档。路径按 [realm/<id>][/<server>] 解读，并在该领域内应答（#119），因此领域的文档列出的是该领域的颁发者和密钥；其他任何路径都返回 404，且不会创建任何服务器。"
   },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+  },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
     "text": "OpenID Connect Discovery section 2（#119）：为 acct: URI、电子邮件地址或主机返回颁发者，由 DNS 域与之匹配的领域解析；对于本服务上的 https URL，则按其 /realm/<id> 路径解析。从不查找具体的人，因此无法枚举任何账户；未知的域返回 404。一个 JRD，带有 http://openid.net/specs/connect/1.0/issuer 链接、rel 过滤以及 Access-Control-Allow-Origin: *（RFC 7033 section 5）。"
@@ -4826,13 +4854,5 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "一个参数"
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
-    "en": "1677e65be8c041ab",
-    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

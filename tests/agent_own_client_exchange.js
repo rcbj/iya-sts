@@ -246,8 +246,9 @@ function exchangeOf(spec) {
   }
   if (spec.issued) {
     // A token this realm issued to the agent's client, on a delegation.
+    // `foreign` is the same claims in a token another realm issued.
     Object.assign(subject, spec.issued);
-    body.ownSubject = true;
+    body.ownSubject = spec.foreign !== true;
   }
   log.debug('Leaving exchangeOf().');
   return body;
@@ -399,29 +400,45 @@ function chainFromAnotherClient(t, ctx) {
 
 // A GATEWAY IN FRONT OF THE AGENT IS AN APPLICATION (rcbj, 2026-12-28):
 // presenting the agent's own token, it stands in for the agent only when the
-// agent's application names it in `appAllowedToDelegateTo`, and then gets
-// the agent's delegation and nothing wider. A token from another
-// delegation, and one not issued to the agent's client, are refused.
+// agent's application names it in `oauthAgentGateway` and the token is
+// addressed to it, and then gets the agent's delegation and nothing wider.
+// A target the agent's application lists in `appAllowedToDelegateTo` is no
+// gateway because of it. A token from another delegation, one not issued to
+// the agent's client, and one another realm issued are refused.
 function standsIn(t, ctx) {
   log.debug('Entering standsIn().');
   const hop = delegations.live(ctx.personDn, ctx.urn);
   const id = hop && hop.ok === true ? String(hop.relationship.id) : '';
   const issued = { client_id: CLIENT, relationshipId: id,
-    act: { sub: ctx.urn } };
+    act: { sub: ctx.urn }, aud: [AUDIENCE, CLIENT_GW] };
   const ask = function (extra) {
     return project(ctx.server, Object.assign({ clientId: CLIENT_GW,
       personDn: ctx.personDn, actorClaims: null, sid: SID,
       act: { sub: ctx.urn }, issued: issued }, extra || {}));
   };
+  const refusedAsChain = function (watched) {
+    return !watched.thrown && watched.result &&
+      watched.result.refused === true && watched.result.code === BAD_ACT &&
+      watched.result.standIn !== CLIENT_GW;
+  };
   const gw = applications.createApplication({ identifier: CLIENT_GW });
   const before = ask();
-  t.check(!!id && gw && gw.ok === true && !before.thrown && before.result &&
-    before.result.refused === true && before.result.code === BAD_ACT,
+  t.check(!!id && gw && gw.ok === true && refusedAsChain(before),
     '10. a gateway the agent\'s application does not name is refused ' +
       '(the chain is not the grant)', detail(before));
-  const named = applications.updateApplication(CLIENT, { attribute:
+  const target = applications.updateApplication(CLIENT, { attribute:
     'appAllowedToDelegateTo', mode: 'add', value: CLIENT_GW,
     actor: ACTOR });
+  const asTarget = ask();
+  t.check(target && target.ok === true && refusedAsChain(asTarget),
+    '10. a client the agent\'s application lists only as a target it may ' +
+      'get a token for does not stand in for the agent',
+    detail({ target: target, asTarget: asTarget }));
+  applications.updateApplication(CLIENT, { attribute:
+    'appAllowedToDelegateTo', mode: 'remove', value: CLIENT_GW,
+    actor: ACTOR });
+  const named = applications.updateApplication(CLIENT, { attribute:
+    'oauthAgentGateway', mode: 'add', value: CLIENT_GW, actor: ACTOR });
   const after = ask();
   const got = after.result || {};
   t.check(named && named.ok === true && !after.thrown &&
@@ -433,6 +450,14 @@ function standsIn(t, ctx) {
     '11. a gateway the agent\'s application names stands in for the agent ' +
       'on the person\'s delegation, and is issued no more than it',
     detail({ named: named, after: after }));
+  const elsewhere = ask({ issued: Object.assign({}, issued,
+    { aud: [AUDIENCE] }) });
+  t.check(refusedAsChain(elsewhere),
+    '11. a named gateway does not stand in on a token not addressed to it',
+    detail(elsewhere));
+  const foreign = ask({ foreign: true });
+  t.check(refusedAsChain(foreign),
+    '11. nor on a token another realm issued', detail(foreign));
   const otherRel = ask({ issued: Object.assign({}, issued,
     { relationshipId: '00000000-0000-4000-8000-000000000000' }) });
   t.check(!otherRel.thrown && otherRel.result &&
@@ -441,15 +466,44 @@ function standsIn(t, ctx) {
     detail(otherRel));
   const notAgents = ask({ issued: Object.assign({}, issued,
     { client_id: CLIENT_NONE }) });
-  t.check(!notAgents.thrown && notAgents.result &&
-    notAgents.result.refused === true &&
-    notAgents.result.code === BAD_ACT,
+  t.check(refusedAsChain(notAgents),
     '13. a token not issued to the agent\'s own client is refused',
     detail(notAgents));
   applications.updateApplication(CLIENT, { attribute:
-    'appAllowedToDelegateTo', mode: 'remove', value: CLIENT_GW,
-    actor: ACTOR });
+    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW, actor: ACTOR });
   log.debug('Leaving standsIn().');
+}
+
+// A FAULT WHILE AN EXCHANGE IS JUDGED (#3028): with no agent named, an
+// exchange carrying an `act` chain is refused as the chain used as the
+// grant, and one carrying none is left to the token endpoint as before.
+function faultWithChain(t, ctx) {
+  log.debug('Entering faultWithChain().');
+  const judge = require('../oauth-oidc/agent_exchange');
+  const real = judge.evaluate;
+  judge.evaluate = function () {
+    throw new Error('fixture: the store could not be read');
+  };
+  let withChain = null;
+  let without = null;
+  try {
+    withChain = project(ctx.server, { clientId: CLIENT_NONE,
+      personDn: ctx.personDn, actorClaims: null,
+      act: { sub: ctx.urn } });
+    without = project(ctx.server, { clientId: CLIENT_NONE,
+      personDn: ctx.personDn, actorClaims: null });
+  } finally {
+    judge.evaluate = real;
+  }
+  t.check(!withChain.thrown && withChain.result &&
+    withChain.result.refused === true && withChain.result.code === BAD_ACT,
+    '14. a fault while judging an exchange that carries an act chain ' +
+      'refuses it', detail(withChain));
+  t.check(!without.thrown && without.result &&
+    without.result.skip === true,
+    '14. and one with no act chain is left to the token endpoint',
+    detail(without));
+  log.debug('Leaving faultWithChain().');
 }
 
 function twoAgents(t, ctx) {
@@ -568,6 +622,7 @@ function run(t) {
   unboundClient(t, ctx);
   chainFromAnotherClient(t, ctx);
   standsIn(t, ctx);
+  faultWithChain(t, ctx);
   twoAgents(t, ctx);
   actorToken(t, ctx);
   log.debug('Leaving run().');

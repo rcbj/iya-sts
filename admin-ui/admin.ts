@@ -3826,10 +3826,11 @@ class AdminConsole {
       // below its content, which is the flexbox rule that makes an overflow
       // child scroll instead of pushing its parent. The cap is `100vh` less
       // the 1rem the sticky top holds plus 1rem of air below it, which is
-      // the geometry once the column is STUCK. Before the first scroll it is still in flow, an inch
-      // or so down the document, so the card can reach the bottom edge of the
-      // window — CSS cannot subtract an offset it does not know, and the only
-      // way to close that inch would be a script this console does not have.
+      // the geometry once the column is STUCK. Before the first scroll it
+      // is still in flow, an inch or so down the document, so the card can
+      // reach the bottom edge of the window — CSS cannot subtract an offset
+      // it does not know, and the only way to close that inch would be a
+      // script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
       // `min-width:0`, or a long realm name in the chooser is the column's
       // least width, and a narrow window scrolls sideways.

@@ -603,6 +603,10 @@
     "en": "0e8c5a19327706e7",
     "text": "KUNG SAAN KINUHA ANG PROTECTED RESOURCE METADATA DOCUMENT, kapag kinuha ito sa halip na i-paste o i-upload. Naitatala at hindi na kailanman tinatawagang muli: ang pagkuha ay kilos ng administrator sa /admin/applications/new o POST /admin-api/applications/load-resource-metadata, at walang nagre-refresh nito."
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "ANG RESOURCE AUTHORIZATION SERVER KUNG SAAN NAKA-MAP ANG APPLICATION NA ITO, ayon sa id ng profile ng authorization server na iyon. Ang walang lamang value ay nangangahulugang ang default na authorization server ng realm, na ang id ay `default`. Inililista ng console ang server na iyon at ang bawat profile na naka-configure bilang Resource Authorization Server, ipinapakita ang pangalan ng profile at iniimbak ang id nito."
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "ISANG PERMISSION SA IBANG APPLICATION NA IBINIGAY SA APPLICATION NA ITO — ang buong permission identifier, base URI at pangalan nang magkasama: `https://example.com/write`. Ito ang DELEGATION RELATIONSHIP, at hawak ito sa CLIENT sa halip na sa resource dahil sa dahilan ng Entra at isa pa: ang client ang party na magpapangalan dito sa isang `scope`, kaya ang entry na sumasagot sa \"puwede bang parangalan ang request na ito\" ay ang entry na kinikilala ng request.\n\n**BINABASA ITO, at binabasa ito sa nag-iisang lugar na nagpapasya kung ano ang sinasabi ng isang token.** Ang `scope` value na tumutugma sa isang dine-define na permission ay nagiging `aud` (ang base URI) at `scope` (ang pangalan) ng access token — tingnan ang audienceScopes() ng oauth2.js. Sa PRODUCT MODE, ang permission na hindi ibinigay ay tinatanggihan ng `invalid_scope` sa authorization at token endpoint, palagi. Sa development, iniuulat ito at WALANG TINATANGGIHAN maliban kung naka-on ang `oauth2.delegatedPermissionsEnforced`, na naka-off bilang default: nasusubok ang client sa parehong sagot.\n\nANG VALUE NA HINDI NAGRE-RESOLVE SA ANUMANG DINE-DEFINE NA PERMISSION AY HINDI ERROR AT HINDI ITINATAGO. Maaaring nabura ang entry ng resource, o naalis ang permission mula sa ilalim nito; ipinapakita ng `/admin/delegation` ang ganoong grant bilang DANGLING, na siyang parehong tatlong-estadong katapatan na inilalapat ng iba pang bahagi ng console na ito sa pangalang hindi nito ma-resolve."
@@ -1138,6 +1142,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "ANG MGA TARGET NA PUWEDENG KUHAAN NG TOKEN NG APPLICATION NA ITO SA NGALAN NG IBA, kapag ito ang INTERMEDIARY ng isang WS-Trust OnBehalfOf / ActAs request o ng RFC 8693 token exchange — ang katapat ng msDS-AllowedToDelegateTo ng Kerberos, sa front end. Isang application identifier (o ang literal na audience / AppliesTo) bawat value. Ipinapatupad sa product mode; itinatala ng development sa /admin/delegation ang tatanggihan sana. Ang appAllowedToActOnBehalfOf sa TARGET ang isa pang paraan para pahintulutan ang parehong pares."
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "ANG MGA GATEWAY NA PUWEDENG HUMALILI SA AHENTENG KINABIBILANGAN NG CLIENT NA ITO, sa application ng sariling OAuth client ng isang ahente: isang client_id ng gateway o application identifier bawat value. Ang nakalistang gateway, na nagpapakita ng token na inissue ng realm na ito sa client na ito para sa ahente at naka-address sa gateway (pinangangalanan ng `aud` nito ang client_id ng gateway, ang application nito o isa sa mga oauthAudience value nito), ay puwedeng mag-exchange nito sa lugar ng ahente, na pinagpapasyahan ayon sa sariling delegasyon ng ahente. Hindi binabasa ang appAllowedToDelegateTo para rito. Kapag walang laman, walang gateway na puwedeng humalili."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

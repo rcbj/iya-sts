@@ -8984,8 +8984,11 @@ class OAuth2Server {
    * The agent an application that is no agent stands in front of, if it
    * may (rcbj, 2026-12-28): the token was issued by this realm to the
    * agent's own OAuth client, it is the agent's (its `act` names that agent
-   * and no other above it), and that client's application lists the
-   * presenting client, or its application, in `appAllowedToDelegateTo`.
+   * and no other above it), that client's application lists the presenting
+   * client, or its application, in `oauthAgentGateway`, and the token is
+   * addressed to a gateway listed there (its `aud` names the presenting
+   * client or a listed gateway, by client_id, identifier or audience). `appAllowedToDelegateTo` is not
+   * read: it names where the agent's client may get a token for.
    *
    * @param subject - the subject token's claims, issued by this realm
    * @param clientId - the authenticated client, which is no agent
@@ -9014,13 +9017,40 @@ class OAuth2Server {
     }
     let allowed = false;
     try {
-      const facts = delegationPolicy.partyFacts(issuedTo) || {};
+      const listOf = function (value: unknown): string[] {
+        return ([] as unknown[]).concat(value == null ? [] : value)
+          .map(function (one: unknown): string {
+            return String(one == null ? '' : one).trim();
+          }).filter(Boolean);
+      };
+      // By identifier or client_id, as the delegation policy finds one.
+      const agentApp = delegationPolicy.applicationFor(issuedTo);
       const front = delegationPolicy.applicationFor(clientId);
+      const frontFields = (front && front.fields) || {};
       const names = [clientId, 'urn:sts:client:' + clientId].concat(
         front && front.identifier ? [String(front.identifier)] : []);
-      allowed = (facts.delegatesTo || []).some(function (one: Json): boolean {
-        return names.indexOf(String(one)) >= 0;
+      const gateways = listOf(((agentApp && agentApp.fields) || {})
+        .oauthAgentGateway);
+      const listed = gateways.some(function (one: string): boolean {
+        return names.indexOf(one) >= 0;
       });
+      // The token is the gateway's to present only if it was issued for a
+      // gateway this agent's application lists: the presenting client, or
+      // one listed beside it (a gateway addressed under an application of
+      // its own), by client_id, identifier or `oauthAudience`.
+      let addressed = names.concat(listOf(frontFields.oauthAudience));
+      gateways.forEach(function (one: string): void {
+        const entry = delegationPolicy.applicationFor(one);
+        addressed = addressed.concat([one], entry ? [
+          String(entry.identifier || '')
+        ].concat(listOf((entry.fields || {}).oauthAudience),
+          listOf((entry.fields || {}).oauthClientId)) : []);
+      });
+      const aud = listOf(subject.aud);
+      const forIt = aud.some(function (one: string): boolean {
+        return addressed.indexOf(one) >= 0;
+      });
+      allowed = listed && forIt;
     } catch (e) {
       // The applications could not be read: it is not shown to stand in.
       log.debug("Caught in OAuth2Server.exchangeIntermediary(): " +
@@ -9914,7 +9944,7 @@ class OAuth2Server {
     // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
     // application that is no agent, presenting a token this realm issued to
     // an agent's own client, stands in that agent's place when that client's
-    // application names it in `appAllowedToDelegateTo`: the exchange is then
+    // application names it in `oauthAgentGateway`: the exchange is then
     // the agent's, decided on the delegation the token was issued on and
     // nothing wider, with the agent's host, and the gateway goes on top of
     // the chain the token already carries. No delegation to the gateway is
@@ -10047,19 +10077,30 @@ class OAuth2Server {
       } else {
         // NO AGENT IS NAMED OUTSIDE THE CHAIN, AND THE PROJECTION IS STILL
         // ASKED. An `act` chain that names an agent, presented by a client
-        // that is no agent, is the chain used as the grant (STS-AGENT-0110):
-        // skipping here re-issued an agent's token to any registered client
-        // with no delegation, hold, lifecycle or approval read, and with no
-        // relationshipId for introspection to read again. A gateway the
-        // agent's application names stands in for it (above).
+        // that is no agent, is the chain used as the grant (STS-AGENT-0110).
+        // A gateway the agent's application names stands in for it (above).
         evaluated = agentExchange.evaluate(call);
       }
     } catch (e) {
       // A person or a registered client is not an agent exchange.
       // A throw there must not change the token this branch already
-      // decided. An agent party fails closed: nothing is issued.
+      // decided. An agent party fails closed: nothing is issued. So does
+      // an exchange that carries an `act` chain, which could name one.
       log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
                 ((e && e.message) || e));
+      const carries = function (act: unknown): boolean {
+        if (Array.isArray(act)) {
+          return act.length > 0;
+        }
+        return !!act && (typeof act !== 'object' ||
+          Object.keys(act as Json).length > 0);
+      };
+      if (!agentId && (carries(input.act) || carries(subject.act))) {
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). Fault " +
+                  "with an act chain.");
+        return { skip: false, refused: true, code: 'STS-AGENT-0110',
+                 sentence: 'The act chain is not the grant.' };
+      }
       if (!agentId) {
         log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
                   "No agent.");

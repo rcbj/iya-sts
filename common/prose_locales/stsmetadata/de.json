@@ -427,6 +427,26 @@
     "en": "6e55b4e84ff73ca6",
     "text": "partial: am Token-Endpunkt für einen authentifizierten Client, den die Richtlinie des Vertrauensbereichs zulässt, ausgestellt und ersetzt, aus einem Zugriffstoken dieses Vertrauensbereichs oder einem Transaction Token. Ein Aktualisierungstoken, ein ID Token, eine SAML-Assertion und unsigned_json werden als Subjekt abgelehnt. Die Vertrauensdomäne ist der Aussteller des Vertrauensbereichs."
   },
+  "stsmetadata.specs.id-jag.coverage": {
+    "en": "2eeb950137591c87",
+    "text": "partial: der Identitätsanbieter stellt per Token-Austausch mit requested_token_type id-jag eine Identitätsassertion (typ oauth-id-jag+jwt) aus, aus einem ID Token oder einem Refresh-Token, das er dem authentifizierten Client ausgestellt hat, für einen Ressourcen-Autorisierungsserver, für höchstens fünf Minuten. Ein benannter Ressourcen-Autorisierungsserver löst eine solche als jwt-bearer-Grant für den Client eines Agenten ein und stellt kein Refresh-Token aus."
+  },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "9589b5387bcfaa57",
+    "text": "partial: der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt), am Token-Endpunkt als Assertion nach RFC 7523 vorgelegt, einmal gültig, an einen DPoP- oder Zertifikatsschlüssel gebunden, für eine Ressource. Kein Refresh-Token, und das Token überdauert den Grant nicht. Ist keine Plattform registriert, wird kein Grant akzeptiert."
+  },
+  "stsmetadata.specs.mcp-authorization.coverage": {
+    "en": "a589401aa4928c1c",
+    "text": "minimal: dieser Dienst spricht selbst kein MCP; das tut ein Gateway oder ein Werkzeug. Er ist der Autorisierungsserver und die Metadaten geschützter Ressourcen, auf die sich die Autorisierung von MCP stützt (RFC 8414, RFC 9728, RFC 8707), und die Anfrage- und Antwortschemata einer Agentenoperation sind JSON Schema, wie es inputSchema und outputSchema von MCP sind."
+  },
+  "stsmetadata.specs.agent-audit-trail.coverage": {
+    "en": "aa7eab310899d6d4",
+    "text": "partial: GET /admin-api/agent-audit-trail exportiert die Entscheidungen über einen Agenten oder eine Sitzung im Eintragsformat des Entwurfs, als JSON Lines, wobei jeder Eintrag den Digest des vorhergehenden nennt und mit einem Schlüssel des Vertrauensbereichs signiert ist. Standardmäßig aus (agents.auditTrailExport), und die Einstellung nennt die Revision."
+  },
+  "stsmetadata.specs.scim-agent-governance.coverage": {
+    "en": "879fe70cdf12ca99",
+    "text": "minimal: der Quarantänestatus, validFrom und autonomyLevel der Erweiterung an /scim/v2/Agents, standardmäßig aus (scim.agentGovernance), und die Einstellung nennt die Revision. Am Eintrag des Agenten und in der Verwaltungs-API sind sie die eigenen dieses Dienstes."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: der Grant wird am Token-Endpunkt akzeptiert, und das Subject-Token wird die Identität im ausgestellten Token. Und die Ausstellungsrichtlinie entscheidet, wer für wen und als was handeln darf (#186): die Semantik nach Vorrang (der Parameter exchange_semantics dieses Dienstes, die Vorgaben von Actor und Subject, delegation.defaultSemantics), die Semantik, die jede Partei zulässt, die Befugnis des Subjects für die Anwendung, appAllowedToDelegateTo / appAllowedToActOnBehalfOf zwischen S und R, geschützte Subjects, may_act und genau eine registrierte Audience — invalid_request oder invalid_target (Abschnitt 2.2.2) im product-Modus, im development-Modus festgehalten. `act` wird verschachtelt (Abschnitt 4.1); `may_act` (Abschnitt 4.4) wird aus dem eigenen stsMayAct der Person ausgestellt und in jedem Modus beachtet; product lehnt einen Austausch ab, der den Scope des subject_token erweitert. SEIT #130 WERDEN DIE TOKEN-TYPEN GELESEN (Abschnitt 2.1): subject_token_type ist erforderlich, actor_token_type genau dann, wenn ein actor_token gesendet wird, jedes muss access_token, refresh_token, id_token oder jwt sein, und ein Token, das dieser Vertrauensbereich geprüft hat, muss SEIN deklarierter Typ sein — jedes abgelehnt mit invalid_request; und der Actor mit Device-Secret von OpenID Connect Native SSO ist ein eigenes Profil. Es fehlt: ein requested_token_type außer Access- und Refresh-Tokens wird mit einem Access-Token beantwortet, und Assertions nach SAML werden nicht ausgetauscht."
@@ -3483,6 +3503,14 @@
     "en": "82c37841fbeea72b",
     "text": "Dasselbe Dokument in der Form von Abschnitt 3.1, bei der der Issuer-Bezeichner einen Pfad trägt. Der Pfad wird als [realm/<id>][/<server>] gelesen und INNERHALB dieses Vertrauensbereichs beantwortet (#119), sodass das Dokument eines Vertrauensbereichs den Issuer und die Schlüssel des Vertrauensbereichs nennt; alles andere ist eine 404 und erzeugt keinen Server."
   },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+  },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
     "text": "OpenID Connect Discovery Abschnitt 2 (#119): der Issuer für eine acct:-URI, eine E-Mail-Adresse oder einen Host, aufgelöst durch den Vertrauensbereich, dessen DNS-Domain es ist, und für eine https-URL auf diesem Dienst über seinen Pfad /realm/<id>. Die Person wird niemals nachgeschlagen, daher lässt sich kein Konto aufzählen; eine unbekannte Domain ist eine 404. Ein JRD mit dem Link http://openid.net/specs/connect/1.0/issuer, Filterung nach rel und Access-Control-Allow-Origin: * (RFC 7033 Abschnitt 5)."
@@ -4826,13 +4854,5 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "ein Parameter"
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
-    "en": "1677e65be8c041ab",
-    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
-  },
-  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

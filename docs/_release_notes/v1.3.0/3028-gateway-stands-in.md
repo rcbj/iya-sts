@@ -6,8 +6,10 @@ issue: 3028
 
 A gateway that exchanges an agent's token for a tool's no longer has to be
 registered as an agent with a delegation of its own. List the gateway's
-client in `appAllowedToDelegateTo` on the application of the agent's client.
-The gateway can then exchange a token this realm issued to the agent, and
+client in `oauthAgentGateway`, a new attribute, on the application of the
+agent's client.
+The gateway can then exchange a token this realm issued to the agent and
+addressed to the gateway, and
 the exchange is decided as the agent's, on the person's delegation: the same
 audiences, scopes, operations, holds, approvals and expiry. The token it gets
 names the gateway acting for the agent in `act`. Any other client that is not

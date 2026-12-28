@@ -603,6 +603,10 @@
     "en": "0e8c5a19327706e7",
     "text": "「受保護資源中繼資料文件的擷取來源」，在它是擷取而非貼上或上傳時。只會記錄，從不再次撥接：擷取是管理員在 /admin/applications/new 或 POST /admin-api/applications/load-resource-metadata 上的動作，沒有任何東西會重新整理它。"
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "此應用程式所對應的「資源授權伺服器」，以該授權伺服器設定檔的 id 表示。空值表示該領域的預設授權伺服器，其 id 為 `default`。主控台會列出該伺服器以及每個設定為資源授權伺服器的設定檔，顯示設定檔的名稱並儲存其 id。"
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "「此應用程式在另一個應用程式上獲授予的權限」——完整的權限識別碼，基礎 URI 與名稱合在一起：`https://example.com/write`。它是「委派關係」，而它保存在「用戶端」而非資源上，理由與 Entra 相同，外加一個：用戶端是會在 `scope` 中指名它的一方，因此回答「此請求能否被接受」的項目，就是請求所識別的項目。\n\n**它會被讀取，而且是在決定權杖內容的那一個地方被讀取。**符合已定義權限的 `scope` 值會成為存取權杖的 `aud`（基礎 URI）及其 `scope`（名稱）——請參閱 oauth2.js 的 audienceScopes()。在「產品模式」下，未授予的權限在授權與權杖端點一律以 `invalid_scope` 拒絕。在開發模式下，它會被回報，但除非 `oauth2.delegatedPermissionsEnforced` 開啟（預設為關閉），否則「不拒絕」任何東西：測試中的用戶端會兩種答案都經歷到。\n\n「解析不到任何已定義權限的值不是錯誤，也不會被隱藏。」資源的項目可能已被刪除，或權限已從其底下移除；`/admin/delegation` 會將這類授予顯示為「懸空」，這與此主控台其他部分對無法解析之名稱所採取的三態誠實原則相同。"
@@ -1138,6 +1142,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "此應用程式在作為 WS-Trust OnBehalfOf / ActAs 請求或 RFC 8693 權杖交換的「中介者」時，可代表他人取得權杖的目標——相當於前端的 Kerberos msDS-AllowedToDelegateTo。每個值一個應用程式識別碼（或字面上的 audience / AppliesTo）。在產品模式下強制執行；開發模式則在 /admin/delegation 上記錄原本會被拒絕的內容。在「目標」上設定 appAllowedToActOnBehalfOf，是允許同一配對的另一種方式。"
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "「可代替此用戶端所屬代理程式的閘道」，設定於代理程式自身 OAuth 用戶端的應用程式上：每個值一個閘道 client_id 或應用程式識別碼。列出的閘道在出示本領域為該代理程式簽發給此用戶端、且以該閘道為對象的權杖時（其 `aud` 指明閘道的 client_id、應用程式或其 oauthAudience 值之一），可以代替代理程式交換該權杖，並依據代理程式自身的委派作出決定。為此不讀取 appAllowedToDelegateTo。為空時，任何閘道都不能代替。"
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

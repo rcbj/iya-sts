@@ -603,6 +603,10 @@
     "en": "0e8c5a19327706e7",
     "text": "受保护资源元数据文档的获取来源，当它是获取而来而不是粘贴或上传时。只作记录，不会再次拨出：获取是管理员在 /admin/applications/new 或 POST /admin-api/applications/load-resource-metadata 上的操作，没有任何东西会刷新它。"
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "此应用映射到的资源授权服务器，按该授权服务器配置文件的 id 表示。空值表示该领域的默认授权服务器，其 id 为 `default`。控制台列出该服务器以及每个配置为资源授权服务器的配置文件，显示配置文件的名称并存储其 id。"
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "此应用在另一个应用上被授予的权限——完整的权限标识符，基础 URI 与名称一起：`https://example.com/write`。它是委托关系，保存在客户端而不是资源上，理由与 Entra 相同，外加一条：客户端是将在 `scope` 中指明它的一方，因此回答“能否满足此请求”的条目就是请求所标识的条目。\n\n**它会被读取，而且是在决定令牌内容的唯一位置读取。**与已定义权限匹配的 `scope` 值会成为访问令牌的 `aud`（基础 URI）及其 `scope`（名称）——参见 oauth2.js 的 audienceScopes()。在产品模式中，未授予的权限总会在授权端点和令牌端点被以 `invalid_scope` 拒绝。在开发模式中，它只会被报告，不拒绝任何东西，除非开启了 `oauth2.delegatedPermissionsEnforced`，而它默认关闭：被测试的客户端会经历两种答案。\n\n无法解析为任何已定义权限的值不是错误，也不会被隐藏。资源的条目可能已被删除，或者权限已从其下移除；`/admin/delegation` 会将这种授予显示为悬空，这与此控制台对待无法解析的名称时所采用的三态诚实原则相同。"
@@ -1138,6 +1142,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "此应用作为 WS-Trust OnBehalfOf / ActAs 请求或 RFC 8693 令牌交换的中介时，可以代表他人为之获取令牌的目标——相当于前端上的 Kerberos msDS-AllowedToDelegateTo。每个值为一个应用标识符（或字面的受众 / AppliesTo）。在产品模式下强制执行；开发模式会在 /admin/delegation 上记录本应被拒绝的内容。在目标上设置 appAllowedToActOnBehalfOf 是允许同一对组合的另一种方式。"
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "可以代替此客户端所属代理的网关，设置在代理自身 OAuth 客户端的应用上：每个值一个网关 client_id 或应用标识符。列出的网关在出示本领域为该代理签发给此客户端、且以该网关为受众的令牌时（其 `aud` 指明网关的 client_id、应用或其 oauthAudience 值之一），可以代替代理交换该令牌，依据代理自身的委托作出决定。为此不读取 appAllowedToDelegateTo。为空时，任何网关都不能代替。"
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

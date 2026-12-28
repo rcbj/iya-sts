@@ -373,9 +373,13 @@ class IdentityAssertionIssue {
     }
     // Native SSO's two other questions of the same token: a key-bound ID
     // Token is used only with a proof from its key, and one that names a
-    // sign-on session lasts only as long as that session.
+    // sign-on session lasts only as long as that session. The token
+    // endpoint answers the first; with nobody to ask, nothing is issued,
+    // as refreshClaims() does without its question.
     const keyBound = typeof input.boundIdTokenRefusal === 'function'
-      ? input.boundIdTokenRefusal(claims) : null;
+      ? input.boundIdTokenRefusal(claims)
+      : { code: 'STS-AGENT-0902', error: 'invalid_request',
+          description: 'The ID Token\'s key binding could not be checked.' };
     if (keyBound) {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Key " +
                 "Binding.");

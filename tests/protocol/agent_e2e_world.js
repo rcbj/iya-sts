@@ -733,16 +733,19 @@ async function make(root, spec, gateway, state) {
   if (spec.gatewayStandsIn) {
     // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host
     // and no delegation of its own. Each agent's application names it in
-    // `appAllowedToDelegateTo`, and its exchange is decided on the agent's
+    // `oauthAgentGateway`, and its exchange is decided on the agent's
     // delegation. A token names it by its client's subject form.
     Object.assign(w.agents.gateway, { id: '', displayName: called,
       urn: 'urn:sts:client:' + own, standsIn: true });
     for (const name of Object.keys(w.agents).filter(function (one) {
       return one !== 'gateway';
     })) {
-      await kit.admin(base, '/applications/add', {
-        application: w.agents[name].client,
-        attribute: 'appAllowedToDelegateTo', value: own });
+      // The gateway's client, and the application it is addressed under.
+      for (const value of [own, w.gatewayApi]) {
+        await kit.admin(base, '/applications/add', {
+          application: w.agents[name].client,
+          attribute: 'oauthAgentGateway', value: value });
+      }
     }
   } else {
     Object.assign(w.agents.gateway, await kit.agent(base, holder.username,

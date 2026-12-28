@@ -44,7 +44,7 @@
 //
 // THE GATEWAY IS AN APPLICATION, AS IN THE VIDEO (rcbj, 2026-12-28): no
 // agent, no host, no delegation of its own (`gatewayStandsIn`). The
-// assistant's application names it in `appAllowedToDelegateTo`, and its
+// assistant's application names it in `oauthAgentGateway`, and its
 // exchange is decided on Alice's delegation to the assistant. Scene 5 checks
 // that it gets no more than that delegation, and that a client the
 // assistant's application does not name is refused (STS-AGENT-0110).
@@ -417,8 +417,10 @@ async function signInApplication(s, jwks) {
     id: host, clientId: w.web });
   // The application the assistant signs in through names the gateway, as
   // the video's Payroll assistant entry does.
-  await kit.admin(s.base, '/applications/add', { application: w.web,
-    attribute: 'appAllowedToDelegateTo', value: w.gatewayClient });
+  for (const value of [w.gatewayClient, w.gatewayApi]) {
+    await kit.admin(s.base, '/applications/add', { application: w.web,
+      attribute: 'oauthAgentGateway', value: value });
+  }
   s.check('3. the assistant\'s host runs it on the sign-in client',
     function () {
     assert.strictEqual((moved.host || {}).clientId, w.web,
@@ -1178,7 +1180,7 @@ async function record(s, session) {
       }), 'the assistant: ' + text.slice(0, 600));
       // The gateway is an application the assistant's names, not an agent.
       const named = JSON.stringify(app);
-      assert.ok(named.indexOf('appAllowedToDelegateTo') >= 0 &&
+      assert.ok(named.indexOf('oauthAgentGateway') >= 0 &&
                 named.indexOf(s.world.gatewayClient) >= 0,
                 'the gateway: ' + named.slice(0, 600));
     });

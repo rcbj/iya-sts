@@ -185,13 +185,13 @@ async function standIn(t, k) {
   world.must(applications.createApplication({ identifier: gw,
     protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
   world.must(applications.updateApplication(w.agent.client, {
-    attribute: 'appAllowedToDelegateTo', mode: 'add', value: gw,
+    attribute: 'oauthAgentGateway', mode: 'add', value: gw,
     actor: 'the-admin' }), 'named');
   const asGateway = function () {
     return ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
       subject: { sub: w.owner.name, username: w.owner.name,
         client_id: w.agent.client, relationshipId: w.relationship,
-        sessionId: w.session, act: { sub: w.agent.urn },
+        sessionId: w.session, act: { sub: w.agent.urn }, aud: [gw],
         jti: 'gw-' + Math.random().toString(36).slice(2) } });
   };
   says(t, await asGateway(), 'authorization_pending', 'STS-AGENT-0492',
@@ -227,12 +227,12 @@ async function standInByClass(t, k) {
     world.must(applications.createApplication({ identifier: gw,
       protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
     world.must(applications.updateApplication(w.agent.client, {
-      attribute: 'appAllowedToDelegateTo', mode: 'add', value: gw,
+      attribute: 'oauthAgentGateway', mode: 'add', value: gw,
       actor: 'the-admin' }), 'named');
     says(t, await ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
       subject: { sub: w.owner.name, username: w.owner.name,
         client_id: w.agent.client, relationshipId: w.relationship,
-        sessionId: w.session, act: { sub: w.agent.urn },
+        sessionId: w.session, act: { sub: w.agent.urn }, aud: [gw],
         jti: 'gw-' + Math.random().toString(36).slice(2) } }),
     'authorization_pending', 'STS-AGENT-0492',
     'F. and when a gateway standing in for it asks');
