@@ -60,28 +60,31 @@ function closed(service, operation, scope, collection, count) {
 
 const PAYROLL = [
   { name: 'payroll-read', description: 'Reads payroll exceptions.',
-    scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+    scope: 'payroll.read', operation: 'payroll.read',
+    collection: 'exceptions' },
   { name: 'payroll-pay', description: 'Pays somebody.',
     scope: 'payroll.read', operation: 'pay', effect: 'append',
     collection: 'payments' }];
 const DIRECTORY = [
   { name: 'directory-lookup', description: 'Finds one person by a duty.',
-    scope: 'directory.read', operation: 'read', collection: 'people' },
+    scope: 'directory.read', operation: 'directory.read',
+    collection: 'people' },
   { name: HIDDEN, description: 'Searches everybody.',
-    scope: 'directory.read', operation: 'read', collection: 'people' }];
+    scope: 'directory.read', operation: 'directory.read',
+    collection: 'people' }];
 
 const WORLD = {
   // An agent is shown what it may see and nothing else.
   shortens: true,
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['payroll.read=read', 'directory.read=read', 'pay=reversible'],
   services: [{ name: 'payroll', tools: PAYROLL.concat(closed('payroll',
-    'read', 'payroll.read', 'exceptions', EACH - PAYROLL.length)),
+    'payroll.read', 'payroll.read', 'exceptions', EACH - PAYROLL.length)),
   records: { exceptions: [{ id: 'ex-1', text: 'One late timesheet.' }],
              payments: [] } },
-  { name: 'directory', tools: DIRECTORY.concat(closed('directory', 'read',
-    'directory.read', 'people', EACH - DIRECTORY.length)),
+  { name: 'directory', tools: DIRECTORY.concat(closed('directory',
+    'directory.read', 'directory.read', 'people', EACH - DIRECTORY.length)),
   records: { people: [{ id: 'p-1', text: FOUND }] } }],
   rules: [
     { when: LOOK, calls: [{ tool: 'directory-lookup', arguments: {} }],
@@ -183,7 +186,8 @@ async function scenario(s) {
 
   const grant = await s.grant('alice', 'assistant', {
     scopes: ['payroll.read', 'directory.read'],
-    services: ['payroll', 'directory'], operations: ['read'], days: 1 });
+    services: ['payroll', 'directory'],
+    operations: ['payroll.read', 'directory.read'], days: 1 });
   await s.connect('alice', 'assistant');
   // A gateway that keeps a catalog asked the services for it just now.
   const early = await s.reached('service:directory');

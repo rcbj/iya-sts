@@ -43,8 +43,9 @@
 //                     asks for the proof of it. This one is not among a
 //                     scenario's `needs`: a scenario with such a token asks
 //                     for it once `world.keyed` says how one is used
-//   approves          it has a call wait until a person approved it: it asks
-//                     the realm for that, and goes on with the call after
+//   approves          a call waits until a person approved it: the gateway,
+//                     or the agent, asks for that where the token is issued,
+//                     and the gateway goes on with the call after
 //
 // AN ADAPTER is how the kit uses one: `signsIn()` is the plain address of a
 // product that people sign in at, which gets https in front of it
@@ -86,7 +87,10 @@ const CAPABILITIES = {
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
-                  retrieves: false, approves: false,
+                  // A payment's approval is the agent's to ask for, where
+                  // its token is issued, and the gateway carries the token
+                  // that comes back (rcbj, 2026-12-28).
+                  retrieves: false, approves: true,
                   checksKey: true, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,

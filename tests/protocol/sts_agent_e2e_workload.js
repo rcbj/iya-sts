@@ -74,15 +74,16 @@ const WORLD = {
   },
   people: ['alice'],
   agents: [AGENT, OTHER],
-  classes: ['read=read', 'deploy=reversible'],
+  classes: ['releases.read=read', 'releases.deploy=reversible'],
   services: [{ name: 'releases', tools: [
     { name: 'releases-read', description: 'Says which release runs.',
-      scope: 'releases.read', operation: 'read', collection: 'releases' },
+      scope: 'releases.read', operation: 'releases.read',
+      collection: 'releases' },
     { name: 'releases-deploy', description: 'Deploys a release.',
-      scope: 'releases.deploy', operation: 'deploy', effect: 'append',
+      scope: 'releases.deploy', operation: 'releases.deploy', effect: 'append',
       collection: 'deployed' },
     { name: 'releases-remove', description: 'Removes a release.',
-      scope: 'releases.remove', operation: 'remove', effect: 'append',
+      scope: 'releases.remove', operation: 'releases.remove', effect: 'append',
       collection: 'removed' }],
   records: { releases: [{ id: 'r-41', text: RUNNING }], deployed: [],
              removed: [] } }],
@@ -191,7 +192,8 @@ async function scenario(s) {
   audit: { action: 'agent.credential', q: s.agents[AGENT].id } });
 
   const terms = { scopes: ['releases.read', 'releases.deploy'],
-    services: ['releases'], operations: ['read', 'deploy'], days: 1 };
+    services: ['releases'], operations: ['releases.read', 'releases.deploy'],
+    days: 1 };
   const grant = await s.grant('alice', AGENT, terms);
   await s.connect('alice', AGENT);
   s.check('Alice let it work on releases', function () {

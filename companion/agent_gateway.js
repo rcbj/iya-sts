@@ -41,19 +41,22 @@
 // is remembered between two calls, so a delegation revoked between them
 // stops the second.
 //
-// AN APPROVAL IS THE EXCHANGE'S. A call that needs one names it in
-// `params._meta.authorization_details`. The exchange answers that a person
-// has not said yes yet, or issues the one token the yes was for. What was
-// approved is in that token, and the tool holds the arguments against it.
+// AN APPROVAL IS THE AGENT'S TO ASK FOR, NEVER THE GATEWAY'S (rcbj,
+// 2026-12-28). A call that needs one is answered `approval_required`, with
+// the operation and the resource, as the realm answers a published
+// gateway's external authorization. The agent asks for its own token with
+// the transaction, and the person is asked there. The gateway exchanges the
+// token it is sent, and asks nothing in that exchange: a token issued on an
+// approval gives the one token for that transaction. What was approved is in
+// that token, and the tool holds the arguments against it.
 //
 // A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
 // 9449), and is refused as a plain bearer.
 //
 // A NO THAT A PERSON CAN LIFT SAYS SO, in an obligation this gateway
-// declares it can carry out. With the transaction in the call it asks for
-// the approval, by the exchange. The token that comes back is then asked
-// about like any other: only a yes to it reaches the tool. Without the
-// transaction the caller is told what to send. Any other no is final.
+// declares it can carry out. The caller is told what to ask for, and
+// `_meta.authorization_details` in the call changes nothing. Any other no is
+// final.
 //
 // `Txn-Token` is passed on as it arrived, beside the tool's access token.
 //
@@ -78,8 +81,9 @@ const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
 const APPROVAL = "urn:sts:xacml:obligation:agent-approval";
 
 const SAID = {
-  "approval-needed": "A person has to approve the call. Send what it does " +
-    "in _meta.authorization_details.",
+  "approval-needed": "A person has to approve this first. Ask for a token " +
+    "for it, with an agent_transaction in authorization_details, and send " +
+    "the request again with that token.",
   "not-permitted": "The realm did not permit the call.",
   [NOT_ASKED]: "The realm could not be asked just now. Try again.",
   "approval-pending": "The call waits for a person to approve it.",
@@ -228,17 +232,17 @@ class AgentGateway {
    */
   async invoke(read, tool, params, headers) {
     log.debug("Entering AgentGateway.invoke(). " + tool.name);
-    let decided = await this.decide(read, tool, tool.operation);
-    const details = (params._meta || {}).authorization_details;
-    if (!decided.permit && !(decided.approval && details)) {
+    const decided = await this.decide(read, tool, tool.operation);
+    if (!decided.permit) {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
       return decided.approval
-        ? { reason: "approval-needed", approval: decided.approval }
+        ? { reason: "approval-needed", error: "approval_required",
+            approval: { actions: [tool.operation],
+                        identifier: tool.resource } }
         : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
     }
     const got = await this.lab.service.exchange(this.lab.config.gateway.client,
-      read.token, { audience: tool.audience, scope: tool.scope,
-        details: details });
+      read.token, { audience: tool.audience, scope: tool.scope });
     this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
       ok: !got.error, why: got.error || "", audience: tool.audience,
       requestId: decided.requestId }, read.caller));
@@ -246,21 +250,6 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.invoke(). " + got.error);
       return { reason: got.error === "authorization_pending"
         ? "approval-pending" : "not-exchanged", error: got.error };
-    }
-    if (!decided.permit) {
-      // Asked for as the gateway's own token, with what was approved in it.
-      const own = await this.lab.service.agentBearer("Bearer " + got.token,
-                                                      tool.audience);
-      if (own.why === NOT_ASKED) {
-        log.debug("Leaving AgentGateway.invoke(). Its own token is unread.");
-        return { reason: NOT_ASKED };
-      }
-      decided = own.why ? decided
-        : await this.decide(own, tool, tool.operation);
-      if (!decided.permit) {
-        log.debug("Leaving AgentGateway.invoke(). Still not permitted.");
-        return { reason: decided.answered ? "not-permitted" : NOT_ASKED };
-      }
     }
     const out = await this.forward(tool.name, "Bearer " + got.token, params,
                                    headers, decided.requestId);

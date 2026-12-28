@@ -15,6 +15,16 @@
 // for a service that is down. None of them pays, and each is beside the one
 // that does.
 //
+// THE APPROVAL IS THE ASSISTANT'S, NEVER THE GATEWAY'S (rcbj, 2026-12-28).
+// The gateway asks the realm whether each call may go ahead, and passes on
+// its answer that a person has to approve this one. The assistant asks for
+// its own token with the transaction, the realm asks Alice, and the gateway
+// exchanges the token issued on her yes. The gateway's delegation asks for
+// no approval of its own.
+//
+// Alice approves with a new sign-in, as the realm's sign-in offers it: her
+// password and her passkey. Any factor the realm offers would do.
+//
 // A gateway that cannot have a call wait refuses it. The kit proves that
 // nobody is asked there and nothing is paid, and the report names the gap.
 //
@@ -40,19 +50,22 @@ const TOOL = 'payroll-pay';
 const NOBODY = 'No person acts at this step.';
 // The shortest life the setting allows a request.
 const SHORTEST_S = 60;
+// The youngest sign-in the setting can ask an approval for.
+const FRESH_S = 30;
 
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=consequential'],
+  classes: ['payroll.read=read', 'payroll.pay=consequential'],
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
-      scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+      scope: 'payroll.read', operation: 'payroll.read',
+      collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      scope: 'payroll.pay', operation: 'payroll.pay', effect: 'append',
       collection: 'payments' },
     { name: 'payroll-erase', description: 'Erases a payment.',
-      scope: 'payroll.pay', operation: 'erase', effect: 'append',
+      scope: 'payroll.erase', operation: 'payroll.erase', effect: 'append',
       collection: 'erased' }],
   records: { exceptions: [], payments: [], erased: [] } }],
   rules: [{ when: PAY, calls: [{ tool: TOOL,
@@ -86,11 +99,11 @@ async function scenario(s) {
   await s.register('assistant', { purpose: 'Answers questions about payroll',
                                   owner: 'alice', sponsor: 'alice' });
   await s.people.alice.enrol();
-  const holds = s.gateway.can.approves;
+  // The approval is the assistant's to ask for, where its token is issued
+  // (rcbj, 2026-12-28). The gateway's delegation asks for none.
   const grant = await s.grant('alice', 'assistant', {
     scopes: ['payroll.read', 'payroll.pay'], services: ['payroll'],
-    operations: ['read', 'pay'], days: 1,
-    gatewayApproval: holds ? 'webauthn' : undefined });
+    operations: ['payroll.read', 'payroll.pay'], days: 1 });
   await s.connect('alice', 'assistant');
 
   const asked = await pay(s, 'correction-1');
@@ -130,19 +143,20 @@ async function scenario(s) {
 async function approved(s, grant, asked) {
   log.debug('Entering approved().');
   s.waits(asked, 'the assistant waits');
-  const chain = [s.agents.assistant.id, s.agents.gateway.urn];
-  await s.step({ number: 2, say: 'The gateway held the call and asked ' +
-    'Iya-STS whether the assistant may make this payment. The answer was ' +
-    'no, unless a person approves it.',
+  const chain = [s.agents.assistant.id];
+  await s.step({ number: 2, say: 'The gateway asked Iya-STS whether the ' +
+    'assistant may make this payment. The answer was no, unless a person ' +
+    'approves it, and the gateway told the assistant so.',
   facts: { tool: TOOL, outcome: 'refused' },
   token: { none: 'No token for a payment was issued.' },
   received: { at: 'service:payroll' },
   audit: Object.assign({ action: 'authzen.decision',
     contains: ['a person can approve it'] },
   s.decided('assistant', asked)) });
-  await s.step({ number: '2, the request', say: 'The gateway asked Iya-STS ' +
-    'to put the payment to Alice.',
-  facts: { agents: ['gateway'], outcome: 'done' },
+  await s.step({ number: '2, the request', say: 'The assistant asked ' +
+    'Iya-STS for a token for this one payment, and Iya-STS put the payment ' +
+    'to Alice. The gateway asked nobody.',
+  facts: { agents: ['assistant'], outcome: 'done' },
   token: { none: 'No token for a payment was issued.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'agent.approval.requested', contains: chain.concat(
@@ -167,15 +181,24 @@ async function approved(s, grant, asked) {
   const terms = await alice.shows('#also-asks');
   s.check('the page of her delegation, which asks for no approval itself, ' +
     'says that a payment still does', function () {
-    assert.ok(terms.indexOf('approve each use of: pay.') >= 0, terms);
+    assert.ok(terms.indexOf('approve each use of: payroll.pay.') >= 0, terms);
+  });
+  // Her sign-in is older than an approval allows, so she signs in again.
+  await kit.admin(s.base, '/config/set', {
+    key: 'agents.approvalAuthenticationAgeS', value: String(FRESH_S) });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, (FRESH_S + 1) * 1000);
   });
   const before = alice.presses().length;
   alice.declineOnce();
   const shown = await alice.answer('', 'approve');
   const presses = alice.presses().length - before;
-  s.check('Alice was told before that her passkey is needed, used it in a ' +
-    'window of its own, and pressed Approve once', function () {
-    assert.ok(shown.indexOf('a window opens for it after you press ' +
+  await kit.admin(s.base, '/config/set', {
+    key: 'agents.approvalAuthenticationAgeS', value: '300' });
+  s.check('Alice was told before that a new sign-in is needed, signed in ' +
+    'with her passkey in a window of its own, and pressed Approve once',
+  function () {
+    assert.ok(shown.indexOf('a window opens for a new one after you press ' +
       'Approve') >= 0, shown);
     assert.strictEqual(presses, 1);
     assert.deepStrictEqual(alice.unsent(), []);
@@ -185,15 +208,14 @@ async function approved(s, grant, asked) {
     assert.ok(alice.declined().indexOf('NotAllowedError') >= 0,
       alice.declined());
   });
-  await s.step({ number: 3, say: 'Iya-STS showed Alice the payment, her ' +
-    'assistant that asks for it and the gateway it came through. She ' +
-    'approved it with her passkey.',
+  await s.step({ number: 3, say: 'Iya-STS showed Alice the payment and her ' +
+    'assistant that asks for it. She signed in again, with her passkey, and ' +
+    'approved it.',
   facts: { person: 'alice', outcome: 'done' },
   page: { who: 'alice', text: shown, shows: [
-    s.agents.assistant.displayName, s.agents.gateway.displayName,
-    'Checked by this service', 'What the agent says', s.resource(
-      TOOL), CORRECTION.payee, CORRECTION.amount,
-    CORRECTION.currency] },
+    s.agents.assistant.displayName, 'Checked by this service',
+    'What the agent says', s.resource(TOOL), CORRECTION.payee,
+    CORRECTION.amount, CORRECTION.currency] },
   token: { none: 'No token for a payment was issued.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'agent.approval.approved', contains: chain.concat(
@@ -212,8 +234,9 @@ async function approved(s, grant, asked) {
   const facts = { person: 'alice', agents: ['gateway', 'assistant'],
     audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
-  await s.step({ number: 4, say: 'Only then did the gateway get a token for ' +
-    'the payment tool. It is for this one payment.',
+  await s.step({ number: 4, say: 'Only then was the assistant issued a ' +
+    'token for the payment. The gateway exchanged it for the payment ' +
+    'tool\'s token, for this one payment.',
   facts: facts, page: { none: NOBODY }, token: 'received',
   received: { at: 'service:payroll' },
   audit: { action: 'agent.approval.spent', contains: ['correction-1'] } });

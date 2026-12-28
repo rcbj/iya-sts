@@ -44,14 +44,16 @@ const NOBODY = 'No person acts at this step.';
 const WORLD = {
   people: ['alice', 'bob'],
   agents: ['assistant'],
-  classes: ['read=read', 'publish=reversible'],
+  classes: ['documents.read=read', 'documents.publish=reversible'],
   retrieval: 'documents-read',
   services: [{ name: 'store', tools: [
     { name: 'documents-read', description: 'Reads the person\'s documents.',
-      scope: 'documents.read', operation: 'read', collection: 'documents',
+      scope: 'documents.read', operation: 'documents.read',
+      collection: 'documents',
       owned: true },
     { name: 'documents-publish', description: 'Publishes a document.',
-      scope: 'documents.publish', operation: 'publish', effect: 'append',
+      scope: 'documents.publish', operation: 'documents.publish',
+      effect: 'append',
       collection: 'published' }],
   records: { documents: [
     { id: 'plan-a', owner: 'alice', text: HERS },
@@ -103,7 +105,7 @@ async function scenario(s) {
   }
   const to = itself || !s.gateway.can.exchanges ? 'gateway' : 'assistant';
   const grant = await s.grant('alice', agent, { scopes: ['documents.read'],
-    services: ['store'], operations: ['read'], days: 1 });
+    services: ['store'], operations: ['documents.read'], days: 1 });
   await s.step({ number: '0', say: 'Alice let the ' + to + ' read her ' +
     'documents for one day, and nothing else.',
   facts: { person: 'alice', agents: [to], scopes: ['documents.read'],
@@ -226,7 +228,8 @@ async function refusals(s, on) {
       assert.ok(text(other).indexOf(THEIRS) < 0, other.text);
     });
     const his = await s.grant('bob', 'gateway', {
-      scopes: ['documents.read'], services: ['store'], operations: ['read'],
+      scopes: ['documents.read'], services: ['store'],
+      operations: ['documents.read'],
       days: 1 });
     const now = await s.askModel('bob', QUESTION);
     s.check('when he did, he has his documents and not hers', function () {

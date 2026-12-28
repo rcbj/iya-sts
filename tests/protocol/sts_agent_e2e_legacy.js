@@ -73,14 +73,14 @@ function bridging(kind, more) {
   log.debug('Leaving bridging().');
   return { name: kind.bridge, tools: [{ name: kind.tool,
     description: 'Reads ' + kind.bridge + '.', scope: 'work.read',
-    operation: 'read', collection: 'rows', backend: kind.backend }]
+    operation: 'work.read', collection: 'rows', backend: kind.backend }]
     .concat(more || []) };
 }
 
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'].concat(each('bridge')),
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['work.read=read', 'pay=reversible'],
   backends: ALL.map(function (kind) {
     return { name: kind.backend, kind: kind.kind, over: kind.over,
              records: { rows: [{ id: '1', text: kind.found }],
@@ -364,7 +364,7 @@ async function scenario(s) {
   }
   const grant = await s.grant('alice', 'assistant', { scopes: ['work.read'],
     services: each('bridge'), backends: each('backend'),
-    bridges: each('bridge'), operations: ['read'], days: 1,
+    bridges: each('bridge'), operations: ['work.read'], days: 1,
     depth: s.gateway.can.exchanges ? 3 : undefined });
   await s.connect('alice', 'assistant');
   await through(s, 'saml');

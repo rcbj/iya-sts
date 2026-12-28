@@ -36,12 +36,13 @@ const NOBODY = 'No person acts at this step.';
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['payroll.read=read', 'payroll.pay=reversible'],
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
-      scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+      scope: 'payroll.read', operation: 'payroll.read',
+      collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      scope: 'payroll.pay', operation: 'payroll.pay', effect: 'append',
       collection: 'payments' }],
   records: { exceptions: [{ id: 'ex-1', text: FOUND }], payments: [] } }],
   rules: [{ when: TASK, calls: [{ tool: 'payroll-read', arguments: {} }],
@@ -86,7 +87,8 @@ async function scenario(s) {
 
   const to = s.gateway.can.exchanges ? 'assistant' : 'gateway';
   const grant = await s.grant('alice', 'assistant', {
-    scopes: ['payroll.read'], services: ['payroll'], operations: ['read'],
+    scopes: ['payroll.read'], services: ['payroll'],
+    operations: ['payroll.read'],
     days: 1 });
   await s.step({ number: 1, say: 'Alice let ' + (to === 'assistant'
     ? 'her assistant' : 'the gateway her assistant uses') +

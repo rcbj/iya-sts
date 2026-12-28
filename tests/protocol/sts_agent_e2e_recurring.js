@@ -19,6 +19,11 @@
 // the clock for that. And the service holds an activity to its end, its count
 // and its values; which day of the week a run falls on is the agent's.
 //
+// The approval is the assistant's, never the gateway's, as in
+// `sts_agent_e2e_approval.js` (rcbj, 2026-12-28): each run is a token the
+// assistant asks for with its transaction, issued without asking Alice
+// while it is inside what she let repeat, and exchanged by the gateway.
+//
 // A gateway that cannot have a call wait has nothing to repeat. The kit proves
 // it, as in `sts_agent_e2e_approval.js`.
 //
@@ -51,15 +56,20 @@ const PAYMENTS = {
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=consequential'],
+  classes: ['payroll.read=read', 'payroll.pay=consequential'],
   services: [{ name: 'payroll', tools: [
+    // Reading runs alone. With nothing the agent may do alone, it is issued
+    // no token until a person approves something.
+    { name: 'payroll-read', description: 'Reads payroll exceptions.',
+      scope: 'payroll.read', operation: 'payroll.read',
+      collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      scope: 'payroll.pay', operation: 'payroll.pay', effect: 'append',
       collection: 'payments' },
     { name: 'payroll-erase', description: 'Erases a payment.',
-      scope: 'payroll.pay', operation: 'erase', effect: 'append',
+      scope: 'payroll.erase', operation: 'payroll.erase', effect: 'append',
       collection: 'erased' }],
-  records: { payments: [], erased: [] } }],
+  records: { exceptions: [], payments: [], erased: [] } }],
   rules: Object.keys(PAYMENTS).map(function (message) {
     return { when: message, calls: [{ tool: TOOL,
       arguments: PAYMENTS[message] }], say: '{results}' };
@@ -116,9 +126,9 @@ async function scenario(s) {
                                   owner: 'alice', sponsor: 'alice' });
   await s.people.alice.enrol();
   const grant = await s.grant('alice', 'assistant', {
-    scopes: ['payroll.pay'], services: ['payroll'], operations: ['pay'],
-    days: 30, gatewayApproval: s.gateway.can.approves ? 'webauthn'
-      : undefined });
+    scopes: ['payroll.read', 'payroll.pay'], services: ['payroll'],
+    operations: ['payroll.read', 'payroll.pay'],
+    days: 30 });
   await s.connect('alice', 'assistant');
   if (!await s.can('approves')) {
     log.debug('Leaving scenario(). It cannot wait.');
@@ -156,12 +166,12 @@ async function approvedOnce(s, grant) {
   facts: { person: 'alice', outcome: 'done' },
   page: { who: 'alice', text: shown + ' ' + await repeating(s),
     picture: picture, shows: [s.agents.assistant.displayName,
-      s.agents.gateway.displayName, WEEKLY.payee, WEEKLY.amount,
+      WEEKLY.payee, WEEKLY.amount,
       'Let the agent do this again', 'What agents may repeat', '1 / 4'] },
   token: { none: 'No token for a payment was issued.' },
   received: { none: NOTHING },
   audit: { action: 'agent.standing.granted', contains: [
-    s.people.alice.username, grant.onward] } });
+    s.people.alice.username, grant.id] } });
   const done = await s.goOn('assistant', first);
   s.check('the first payment was made', function () {
     assert.strictEqual(done.status, 'done',
@@ -173,14 +183,15 @@ async function approvedOnce(s, grant) {
   const facts = { person: 'alice', agents: ['gateway', 'assistant'],
     audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
-  await s.step({ number: 2, say: 'The next week the assistant asked the ' +
-    'gateway to make the payment again.',
+  await s.step({ number: 2, say: 'The next week the assistant asked ' +
+    'Iya-STS for a token to make the payment again.',
   facts: { person: 'alice', tool: TOOL, outcome: 'done' },
   page: { none: NOBODY }, token: ran.own,
   received: { at: 'service:payroll', arguments: WEEKLY },
   audit: { action: 'agent.session.opened', session: ran.own.sessionId } });
-  await s.step({ number: 3, say: 'The gateway exchanged the token. The ' +
-    'payment was inside what Alice had approved, so she was not asked.',
+  await s.step({ number: 3, say: 'The payment was inside what Alice had ' +
+    'approved, so she was not asked. The gateway exchanged the token it ' +
+    'was sent for the payment tool\'s.',
   facts: facts, page: { who: 'alice', open: '/portal/agent-approvals',
                         shows: ['Nothing is waiting.', '2 / 4'] },
   token: 'received', received: { at: 'service:payroll' },
@@ -231,7 +242,7 @@ async function outside(s, grant) {
   token: { none: 'No token for a payment was issued.' },
   received: { at: 'service:payroll' },
   audit: { action: 'agent.standing.revoked', outcome: 'success',
-           contains: [grant.onward] } });
+           contains: [grant.id] } });
 
   // Two in all: the approved one, and one more.
   const again = await pay(s, 'week-5', WEEKLY);

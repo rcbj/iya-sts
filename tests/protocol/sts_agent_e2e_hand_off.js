@@ -56,15 +56,16 @@ const WORLD = {
   people: ['alice'],
   agents: ['assistant', 'specialist', 'helper'],
   overrides: { 'agents.personDelegationDepth': 3 },
-  classes: ['read=read', 'pay=reversible', 'close=reversible'],
+  classes: ['payroll.read=read', 'payroll.pay=reversible',
+            'payroll.close=reversible'],
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll entries.',
-      scope: 'payroll.read', operation: 'read', collection: 'entries' },
+      scope: 'payroll.read', operation: 'payroll.read', collection: 'entries' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      scope: 'payroll.pay', operation: 'payroll.pay', effect: 'append',
       collection: 'payments' },
     { name: 'payroll-close', description: 'Closes the month.',
-      scope: 'payroll.close', operation: 'close', effect: 'append',
+      scope: 'payroll.close', operation: 'payroll.close', effect: 'append',
       collection: 'closed' }],
   records: { entries: [{ id: 'en-1', text: FOUND }], payments: [],
              closed: [] } }],
@@ -163,7 +164,7 @@ async function tooMany(s) {
   await s.people.alice.press('a grant for four agents in a row', {
     form: '#agent-by-hand form', values: {
       scopes: s.permissions(s.audience, ['payroll.read']).join(' '),
-      audiences: s.audience, operations: 'read', expiresInDays: '1',
+      audiences: s.audience, operations: 'payroll.read', expiresInDays: '1',
       delegates: s.agents.specialist.urn, depth: '4' } });
   const said = (await s.people.alice.told()).error;
   const after = await kit.coded(s.base, code);
@@ -188,7 +189,7 @@ function child(s, grant, to, changed) {
     Object.assign({ delegator: s.agents.assistant.urn,
       delegate: s.agents[to].urn, sponsor: alice, parent: grant.id,
       scopes: s.permissions(s.audience, ['payroll.read']),
-      operations: ['read'], audiences: [s.audience],
+      operations: ['payroll.read'], audiences: [s.audience],
       resources: [s.audience], depth: 1, approval: 'none',
       expiresAt: new Date(Date.now() + 60 * 1000).toISOString() },
     changed || {}));
@@ -207,7 +208,7 @@ async function noWider(s, grant) {
     ['a scope Alice did not give', 'specialist', 'STS-AGENT-0073',
      { scopes: s.permissions(s.audience, ['payroll.read', 'payroll.close']) }],
     ['an operation she did not give', 'specialist', 'STS-AGENT-0073',
-     { operations: ['read', 'close'] }],
+     { operations: ['payroll.read', 'payroll.close'] }],
     ['an audience she did not give', 'specialist', 'STS-AGENT-0073',
      { audiences: [s.audience, s.peers.helper.audience] }],
     ['a longer time', 'specialist', 'STS-AGENT-0073',
@@ -236,7 +237,8 @@ async function scenario(s) {
 
   const terms = { scopes: ['payroll.read', 'payroll.pay'],
     services: ['payroll'], peers: ['specialist'],
-    operations: ['read', 'pay'], delegates: ['specialist'], days: 1 };
+    operations: ['payroll.read', 'payroll.pay'], delegates: ['specialist'],
+    days: 1 };
   if (!s.gateway.can.a2a) {
     // What stands in front of tools alone has no part in a hand-off.
     delete terms.peers;
@@ -271,7 +273,7 @@ async function scenario(s) {
   audit: { action: 'delegation.grant', q: from.id } });
   await noWider(s, Object.assign({}, from));
   const handed = await s.handOff('assistant', 'specialist', {
-    scopes: ['payroll.read'], operations: ['read'] });
+    scopes: ['payroll.read'], operations: ['payroll.read'] });
   await s.step({ number: 'B', say: 'The assistant\'s hand-off to the ' +
     'specialist was written below Alice\'s grant: reading, and no paying. ' +
     'She sees it on her page.',
@@ -520,7 +522,7 @@ async function ends(s, grant, from, handed) {
     });
     const until = Date.now() + SHORT_MS;
     const short = await s.handOff('assistant', 'specialist', {
-      scopes: ['payroll.read'], operations: ['read'],
+      scopes: ['payroll.read'], operations: ['payroll.read'],
       expiresAt: new Date(until).toISOString() });
     const during = await ask(s);
     s.check('one for less than a minute works while it lasts', function () {
@@ -538,7 +540,7 @@ async function ends(s, grant, from, handed) {
       }), told([after, read]));
     });
     last = await s.handOff('assistant', 'specialist', {
-      scopes: ['payroll.read'], operations: ['read'] });
+      scopes: ['payroll.read'], operations: ['payroll.read'] });
   }
 
   // Between the two messages the assistant keeps its token for the
