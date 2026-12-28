@@ -1000,7 +1000,7 @@ async function notPaid(s) {
   const paid = await s.ask('assistant', { person: 'alice', message: PAY,
     services: ['payroll'], subjectTokenType: ID_TOKEN });
   await s.stopped(paid, 'payroll-pay', '6. nobody was paid');
-  const no = await decisions(s, 'pay', since, 'false');
+  const no = await decisions(s, 'payroll.pay', since, 'false');
   s.check('6. the answer to paying was no', function () {
     assert.ok(no.indexOf('false') >= 0 && no.indexOf('true') < 0,
               no.join(' '));
@@ -1191,12 +1191,12 @@ async function waits(s, own) {
   // Granted first: where the gateway cannot, the proof of it calls a
   // granted operation that needs an approval.
   const grant = await delegates(s, own, ['payroll.read', 'payroll.pay'],
-                                ['payroll.read', 'pay']);
+                                ['payroll.read', 'payroll.pay']);
   // Where the assistant redeems its assertion at the payroll service's
   // server, it asks for the approval there itself, as the draft has it,
   // and the gateway only carries the call (`agent_assistant.js`,
-  // `askApproval()`). Otherwise it is the gateway that has to make the
-  // call wait.
+  // `askApproval()`). Otherwise the gateway asks for it in its exchange at
+  // the realm, where the token for paying is issued.
   const redeems = AT_SERVER.indexOf(s.gateway.name) >= 0;
   if (!redeems && !(await s.can('approves'))) {
     log.debug('Leaving waits(). The gateway cannot.');
@@ -1359,20 +1359,8 @@ async function scenario(s) {
   log.debug('Leaving scenario().');
 }
 
-// Where the assistant redeems its identity assertion at the payroll
-// service's server, Alice is asked there, as the draft has it (rcbj,
-// 2026-12-28), and the gateway only carries the call: a call held at its
-// external authorization would ask her first, for another transaction.
-function worldFor(gateway) {
-  log.debug('Entering worldFor().');
-  const redeems = AT_SERVER.indexOf(gateway.name) >= 0;
-  log.debug('Leaving worldFor(). ' + redeems);
-  return redeems ? Object.assign({}, WORLD, { overrides: Object.assign({},
-    WORLD.overrides, { 'authzen.extAuthzHoldCalls': false }) }) : WORLD;
-}
-
 e2e.play({ name: 'tutorial', paper: '14.1',
   title: 'The agentgateway tutorial: a person\'s assistant reads, and pays ' +
     'with her approval',
-  needs: ['takesToken', 'exchanges', 'asksAuthzen'], world: worldFor,
+  needs: ['takesToken', 'exchanges', 'asksAuthzen'], world: WORLD,
   run: scenario });

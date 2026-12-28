@@ -40,17 +40,17 @@ const WORLD = {
   exchangesAt: SERVER,
   people: ['alice', 'dana'],
   agents: ['assistant'],
-  classes: ['payroll.read=read', 'pay=consequential'],
-  // The video's call waits at the gateway: external authorization holds it,
-  // except where the assistant is asked about at the payroll service's
-  // server (the tutorial's worldFor()).
-  overrides: Object.assign({ 'authzen.extAuthzHoldCalls': true }, MAIL),
+  classes: ['payroll.read=read', 'payroll.pay=consequential'],
+  // Paying is a scope and an operation of one name, so a person approves it
+  // where the token for it is issued (rcbj, 2026-12-28), and no gateway
+  // holds the call: the realm's, or the payroll service's server.
+  overrides: Object.assign({}, MAIL),
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
       scope: 'payroll.read', operation: 'payroll.read',
       collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', gatewayAsks: true,
+      scope: 'payroll.pay', operation: 'payroll.pay', gatewayAsks: true,
       effect: 'append', collection: 'payments' }],
   records: { exceptions: [{ id: 'ex-1', text: FOUND }], payments: [] } }],
   rules: [{ when: TASK, calls: [{ tool: 'payroll-read', arguments: {} }],
