@@ -1680,10 +1680,21 @@ class AdminActions {
                                      'point this service has no position on ' +
                                           'it left to state.'] });
       }
+      // A SAML assertion presented back to this service's own WS-Trust
+      // endpoint is refused once revoked; every other relying party, and
+      // every ticket and SVID, is not asked.
+      const assertion = record.kind === 'SAML 2.0' ||
+        record.kind === 'SAML 1.1';
       const notReached = ' THE HOLDER HAS NOT BEEN TOLD and cannot be by ' +
-        'this action: nothing consults this service when ' +
-        'a ' + record.kind + ' is presented, so it ' +
-        'goes on working until it expires. What this buys is that a global ' +
+        'this action' +
+        (assertion
+          ? '. This service\'s own WS-Trust endpoint refuses it from now on ' +
+            '(as a credential, as ActAs or OnBehalfOf, and in Validate), but ' +
+            'no other relying party consults this service when it is ' +
+            'presented, so there it goes on working until it expires.'
+          : ': nothing consults this service when a ' + record.kind +
+            ' is presented, so it goes on working until it expires.') +
+        ' What this buys is that a global ' +
         'logout can report it, that CAEP can transmit it to a receiver that ' +
         'subscribed, and that SAML Single Logout can carry it for an ' +
         'assertion issued through a browser profile.';
@@ -1869,9 +1880,11 @@ class AdminActions {
                    : '.') +
                  (recordOnly
                    ? ' ' + recordOnly + ' of them was marked IN THIS ' +
-                     'SERVICE\'S RECORD ONLY — nothing consults this service ' +
-                     'when an assertion, a ticket or an SVID is presented, ' +
-                     'so those go on working out there until they expire.'
+                     'SERVICE\'S RECORD ONLY — outside this service\'s own ' +
+                     'WS-Trust endpoint, which refuses a revoked assertion, ' +
+                     'nothing consults this service when an assertion, a ' +
+                     'ticket or an SVID is presented, so those go on ' +
+                     'working out there until they expire.'
                    : '') };
     }
 

@@ -91,6 +91,7 @@ const INDEPENDENT_STORES = {
   'pki.door.counts': 'attempt count',
   'admin_stats.revokedJtis': 'revocation',
   'admin_stats.revokedArtifacts': 'revocation',
+  'admin_stats.revokedAssertionIds': 'revocation',
   'access_token_status.invalid': 'revocation'
 };
 const INDEPENDENT_ATTRIBUTES = ['stsmailfactorfailures'];
