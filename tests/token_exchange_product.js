@@ -221,7 +221,7 @@ function childMain() {
         aud: 'http://127.0.0.1:' + port + '/resource', scope: 'api',
         iat: now, nbf: now, exp: now + 600,
         jti: 'txp-' + crypto.randomBytes(6).toString('hex') },
-      extra || {}));
+      extra || {}), {}, { header: { typ: 'at+jwt' } });
     };
     const aliceToken = function (forApp, extra) {
       return tokenAbout(aliceSub, 'txp-alice', forApp || 'txp-front', extra);
@@ -350,7 +350,8 @@ function childMain() {
       const forBack = helpers.signJwt({ iss: 'https://127.0.0.1:' + port,
         sub: frontSub, client_id: 'txp-front', typ: 'Bearer', aud: BACK,
         scope: 'api', iat: nowS, nbf: nowS, exp: nowS + 600,
-        jti: 'txp-' + crypto.randomBytes(6).toString('hex') });
+        jti: 'txp-' + crypto.randomBytes(6).toString('hex') },
+      {}, { header: { typ: 'at+jwt' } });
       r = await by('txp-front', aliceToken(), { audience: BACK,
         actor_token: forBack, actor_token_type: ACCESS });
       note(r.status === 400 && r.json.error === 'invalid_request' &&
@@ -622,7 +623,7 @@ function childMain() {
           aud: 'http://127.0.0.1:' + port + '/realm/' + R9, scope: 'api',
           iat: now9, nbf: now9, exp: now9 + 600,
           jti: 'txp9-' + crypto.randomBytes(6).toString('hex') },
-        extra || {}));
+        extra || {}), {}, { header: { typ: 'at+jwt' } });
       };
       fixtures9 = { plain: about9(),
                     mayActBare: about9({ may_act: { sub: 'txp-front' } }),
