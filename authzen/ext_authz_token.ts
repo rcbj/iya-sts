@@ -336,11 +336,16 @@ class ExtAuthzToken {
           'whether the DPoP proof was used before could not be read'));
   }
 
-  // Adds the scopes and audiences a person approved to the transaction a
-  // token names. They are in the approval's hash, and the token writes them
-  // another way. The transaction itself stays the token's, so the hash still
-  // compares it. No approval adds nothing, and the decision then asks for one.
-  private approved(asker: Asker): Asker {
+  /**
+   * Adds the scopes and audiences a person approved to the transaction a
+   * token names. They are in the approval's hash, and the token writes them
+   * another way. The transaction itself stays the token's, so the hash still
+   * compares it. No approval adds nothing, and the decision then asks for one.
+   *
+   * @param asker - who asks
+   * @returns the same, with the approval where there is one
+   */
+  approved(asker: Asker): Asker {
     log.debug("Entering ExtAuthzToken.approved().");
     const named = asker.agent;
     const found = named && named.transaction ? this.deps.evidence({

@@ -19,7 +19,8 @@
 //                organization vouches for
 //   tools        the MCP endpoints: `[{ name, url, access }]`. `known` in one
 //                is the names of tools somebody told it of, which it tries
-//                though the endpoint did not list them
+//                though the endpoint did not list them. `version` is the
+//                MCP version to speak there, the earlier one without it
 //   model        `{ url, name, access }`, the chat completions base address
 //   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
 //                shown to the model as a tool that takes a `message`
@@ -52,7 +53,8 @@
 //
 // A task that waits answers `status: "waiting"` and a `run`, and a body of
 // `{ run }` goes on from there. It also waits by itself, where a gateway says
-// that a person has to approve a call: going on makes that call again.
+// that a person has to approve a call: going on makes that call again, with
+// the `requestState` it was given where the answer was "input required".
 // ===========================================================================
 
 const crypto = require("crypto");
@@ -302,7 +304,7 @@ class AgentAssistant {
         step.error = entered.error;
       } else {
         const client = new McpClient(entered.send, place.url,
-                                     entered.headers);
+                                     entered.headers, place.version);
         const opened = await client.open();
         const listed = opened.result ? await client.request("tools/list", {})
           : opened;
@@ -410,13 +412,17 @@ class AgentAssistant {
     } else {
       const r = await tool.client.request("tools/call", Object.assign({
         name: name, arguments: args }, tool.meta ? { _meta: tool.meta }
-        : {}));
-      const result = r.result;
+        : {}, run.state ? { requestState: run.state } : {}));
+      const waits = !!r.result && r.result.resultType === "input_required";
+      run.state = waits ? String(r.result.requestState || "") : "";
+      const result = waits ? null : r.result;
       step.status = r.status;
       step.ok = !!result && result.isError !== true;
       step.error = r.error ? String(r.error.message || "refused")
-        : (step.ok ? "" : JSON.stringify(result).slice(0, 300));
-      step.reason = String(((r.error || {}).data || {}).reason || "");
+        : (waits ? "It waits for a person."
+          : (step.ok ? "" : JSON.stringify(result).slice(0, 300)));
+      step.reason = waits ? PENDING
+        : String(((r.error || {}).data || {}).reason || "");
       step.result = step.ok ? result.structuredContent || result.content
         : null;
     }
