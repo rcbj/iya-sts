@@ -7029,7 +7029,15 @@ client with no delegation, hold, lifecycle or approval read, and with no
 token this realm issued to an agent's own client whose `act` names that agent,
 stands in for the agent when that client's application lists it in
 `oauthAgentGateway` (a protected field) and the token's `aud` names the
-presenting client, its application or one of its `oauthAudience` values.
+presenting client itself: its client_id, `urn:sts:client:<id>`, or its
+application's identifier or an `oauthAudience` value, and never another
+gateway listed beside it. Both applications are found by client_id ONLY
+(`applications.registeredForClientId()`), and each must be the one
+registered entry: a sighting decides nothing, two entries listing one
+client_id leave it nobody's (STS-REG-0026), and an entry merely NAMED like
+the agent's client_id gives no stand-in, because a protected field guards an
+update and not a create. `oauthAgentGateway` is set by an administrator only
+in 1.3.0; an agent never names its own gateways.
 `appAllowedToDelegateTo` is not read for it: it names where the agent's
 client may get a token FOR, and a target listed there is no gateway. A fault
 while the exchange is judged, with no agent named, refuses it when the

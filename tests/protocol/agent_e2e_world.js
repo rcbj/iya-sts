@@ -523,7 +523,13 @@ async function make(root, spec, gateway, state) {
     w.issuers[name] = { name: name, issuer: 'https://' + name + host,
       jwks: set.issuers[name] };
   });
-  await api(receivers[0], null, w.audience);
+  // A gateway that stands in is addressed as ITSELF (#3028): the agent's
+  // token for it names its own client's audience, so the gateway's
+  // audience and permissions are on its client's application, and the
+  // API application keeps an audience of its own.
+  await api(receivers[0], null, spec.gatewayStandsIn
+    ? placeOf('gateway-api') : w.audience, spec.gatewayStandsIn
+    ? { oauthPermission: [] } : {});
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
@@ -686,7 +692,14 @@ async function make(root, spec, gateway, state) {
     }
   }
   await party('gateway', gateway.inCompanion ? set.keys[own] : null,
-              gateway.clientFields ? gateway.clientFields(w) : {});
+              Object.assign(spec.gatewayStandsIn ? {
+                oauthAudience: [w.audience],
+                oauthPermissionBaseUri: w.audience,
+                oauthPermission: declared[w.audience],
+                appAllowedToActOnBehalfOf: callers.filter(function (one) {
+                  return one !== own;
+                }) } : {},
+              gateway.clientFields ? gateway.clientFields(w) : {}));
   w.secrets['the gateway\'s client secret'] = secrets[own];
   w.secrets['the model provider\'s key'] = w.model.key;
 
@@ -740,12 +753,9 @@ async function make(root, spec, gateway, state) {
     for (const name of Object.keys(w.agents).filter(function (one) {
       return one !== 'gateway';
     })) {
-      // The gateway's client, and the application it is addressed under.
-      for (const value of [own, w.gatewayApi]) {
-        await kit.admin(base, '/applications/add', {
-          application: w.agents[name].client,
-          attribute: 'oauthAgentGateway', value: value });
-      }
+      await kit.admin(base, '/applications/add', {
+        application: w.agents[name].client,
+        attribute: 'oauthAgentGateway', value: own });
     }
   } else {
     Object.assign(w.agents.gateway, await kit.agent(base, holder.username,

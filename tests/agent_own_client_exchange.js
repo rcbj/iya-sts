@@ -49,6 +49,9 @@ const CLIENT = 'own-client-3028';
 const CLIENT_B = 'own-client-3028-b';
 const CLIENT_NONE = 'own-client-3028-none';
 const CLIENT_GW = 'own-client-3028-gateway';
+const CLIENT_GW2 = 'own-client-3028-gateway-two';
+const CLIENT_ALIAS = 'own-client-3028-alias';
+const CLIENT_TWIN = 'own-client-3028-twin';
 const HOST_NAME = 'host-own-client-3028';
 const HOST_NAME_B = 'host-own-client-3028-b';
 const AUDIENCE = 'https://api.example/own-3028';
@@ -437,6 +440,11 @@ function standsIn(t, ctx) {
   applications.updateApplication(CLIENT, { attribute:
     'appAllowedToDelegateTo', mode: 'remove', value: CLIENT_GW,
     actor: ACTOR });
+  // The agent's application and the gateway's are found by client_id.
+  applications.updateApplication(CLIENT, { attribute: 'oauthClientId',
+    mode: 'add', value: CLIENT, actor: ACTOR });
+  applications.updateApplication(CLIENT_GW, { attribute: 'oauthClientId',
+    mode: 'add', value: CLIENT_GW, actor: ACTOR });
   const named = applications.updateApplication(CLIENT, { attribute:
     'oauthAgentGateway', mode: 'add', value: CLIENT_GW, actor: ACTOR });
   const after = ask();
@@ -469,6 +477,45 @@ function standsIn(t, ctx) {
   t.check(refusedAsChain(notAgents),
     '13. a token not issued to the agent\'s own client is refused',
     detail(notAgents));
+  // Two gateways listed: neither presents a token addressed to the other.
+  const gw2 = applications.createApplication({ identifier: CLIENT_GW2,
+    fields: { oauthClientId: [CLIENT_GW2] } });
+  const both = applications.updateApplication(CLIENT, { attribute:
+    'oauthAgentGateway', mode: 'add', value: CLIENT_GW2, actor: ACTOR });
+  const crossed = ask({ clientId: CLIENT_GW2 });
+  t.check(gw2 && gw2.ok === true && both && both.ok === true &&
+    refusedAsChain(crossed),
+    '11. of two gateways the agent\'s application names, one does not ' +
+      'stand in on a token addressed to the other', detail(crossed));
+  applications.updateApplication(CLIENT, { attribute:
+    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW2, actor: ACTOR });
+  // An entry merely NAMED like the agent's client_id decides nothing: the
+  // agent's application is the one registration that LISTS the client_id.
+  // Here the entry named CLIENT names the gateway but no longer lists the
+  // client_id, and the registration that does names no gateway.
+  const unlisted = applications.updateApplication(CLIENT, { attribute:
+    'oauthClientId', mode: 'remove', value: CLIENT, actor: ACTOR });
+  const alias = applications.createApplication({ identifier: CLIENT_ALIAS,
+    fields: { oauthClientId: [CLIENT] } });
+  const aliased = ask();
+  t.check(unlisted && unlisted.ok === true && alias && alias.ok === true &&
+    refusedAsChain(aliased),
+    '11. an entry named like the agent\'s client_id and carrying ' +
+      'oauthAgentGateway gives no stand-in',
+    detail({ unlisted: unlisted, alias: alias, aliased: aliased }));
+  applications.deleteApplication(CLIENT_ALIAS);
+  applications.updateApplication(CLIENT, { attribute:
+    'oauthClientId', mode: 'add', value: CLIENT, actor: ACTOR });
+  // Two registrations listing the agent's client_id leave it nobody's.
+  const twin = applications.createApplication({ identifier: CLIENT_TWIN,
+    fields: { oauthClientId: [CLIENT], oauthAgentGateway: [CLIENT_GW] } });
+  const twinned = ask();
+  t.check(twin && twin.ok === true && refusedAsChain(twinned),
+    '11. two applications listing the agent\'s client_id give no stand-in',
+    detail({ twin: twin, twinned: twinned }));
+  applications.deleteApplication(CLIENT_TWIN);
+  applications.deleteApplication(CLIENT_ALIAS);
+  applications.deleteApplication(CLIENT_GW2);
   applications.updateApplication(CLIENT, { attribute:
     'oauthAgentGateway', mode: 'remove', value: CLIENT_GW, actor: ACTOR });
   log.debug('Leaving standsIn().');

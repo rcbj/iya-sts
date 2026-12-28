@@ -188,11 +188,8 @@ async function administrator(w) {
     id: w.agents.assistant.id, kind: 'oauth-client', ref: w.web });
   await kit.admin(base, '/agent-hosts/update', {
     id: w.agents.assistant.host, clientId: w.web });
-  // The gateway's client, and the application it is addressed under.
-  for (const value of [w.gatewayClient, w.gatewayApi]) {
-    await kit.admin(base, '/applications/add', { application: w.web,
-      attribute: 'oauthAgentGateway', value: value });
-  }
+  await kit.admin(base, '/applications/add', { application: w.web,
+    attribute: 'oauthAgentGateway', value: w.gatewayClient });
   // This page is where her sign-in comes back to.
   await kit.admin(base, '/applications/add', { application: w.web,
     attribute: 'oauthRedirectUri', value: PAGE + '/callback' });

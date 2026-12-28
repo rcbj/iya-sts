@@ -76,10 +76,12 @@ record and grants nothing, so presenting it is refused as if it were the grant
 (`STS-AGENT-0110`), and nothing is issued. A gateway in front of the agent is
 an application, not an agent: list its client in `oauthAgentGateway` on the
 application of the agent's client. It can then exchange a token this realm
-issued to that agent's client and addressed to a gateway listed there: the
-token's `aud` names its client, its application or one of its `oauthAudience`
-values. Where the gateway is addressed under an application of its own, list
-that application as well. A client listed only in `appAllowedToDelegateTo` is not a gateway. The exchange is decided as the agent's, on the
+issued to that agent's client and addressed to the gateway itself: the
+token's `aud` names the gateway's client, the gateway client's application or
+one of that application's `oauthAudience` values. Both applications are found
+by client_id, and each must be the one registered application that lists it.
+A client listed only in `appAllowedToDelegateTo` is not a gateway. The
+exchange is decided as the agent's, on the
 delegation the token was issued on: the same audiences, scopes, operations,
 holds, approvals and expiry, and the agent's host. Nothing wider is issued, and
 nobody delegates to the gateway. The token it gets carries the gateway in

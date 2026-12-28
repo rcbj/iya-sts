@@ -19130,6 +19130,25 @@ function isResourceServer(clientId) {
  * @param clientId - the client id
  * @returns the view, or null
  */
+/**
+ * Every REGISTERED application that lists a client_id, sightings left out
+ * (#3028). `forClientId()` answers the first entry and only warns about a
+ * second; a caller that decides who may act for whom on the answer asks
+ * this instead, and takes no entry unless there is exactly one.
+ *
+ * @param clientId - the client_id
+ * @returns the applications' views, possibly empty
+ */
+function registeredForClientId(clientId) {
+  log.debug("Entering registeredForClientId().");
+  const wanted = String(clientId == null ? '' : clientId).trim();
+  const found = wanted ? lookedUp('byClientId', wanted).filter(function (row) {
+    return !!String(row.registeredBy || '');
+  }) : [];
+  log.debug("Leaving registeredForClientId(). " + found.length + ".");
+  return found;
+}
+
 function forClientId(clientId) {
   log.debug("Entering forClientId(). clientId=" + clientId);
   const wanted = String(clientId == null ? '' : clientId).trim();
@@ -21812,6 +21831,7 @@ module.exports = {
   // The client_id lookup beside it, exported for oauth2.js's audienceScopes().
   // Two lookups rather than one that tries both — see forClientId()'s header.
   forClientId: forClientId,
+  registeredForClientId: registeredForClientId,
   // Every entry registering it, for a caller choosing among them (the token
   // exchange's Kerberos output, which wants the Kerberos service).
   everyForClientId: everyForClientId,

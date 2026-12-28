@@ -8983,12 +8983,15 @@ class OAuth2Server {
   /**
    * The agent an application that is no agent stands in front of, if it
    * may (rcbj, 2026-12-28): the token was issued by this realm to the
-   * agent's own OAuth client, it is the agent's (its `act` names that agent
-   * and no other above it), that client's application lists the presenting
-   * client, or its application, in `oauthAgentGateway`, and the token is
-   * addressed to a gateway listed there (its `aud` names the presenting
-   * client or a listed gateway, by client_id, identifier or audience). `appAllowedToDelegateTo` is not
-   * read: it names where the agent's client may get a token for.
+   * agent's own OAuth client, it is the agent's (its `act` names that
+   * agent and no other above it), that client's application lists the
+   * presenting client, or its application, in `oauthAgentGateway`, and
+   * the token is addressed to the presenting client itself: its `aud`
+   * names that client_id, `urn:sts:client:<id>`, or its application's
+   * identifier or an `oauthAudience` value. Both applications are found
+   * by client_id only, and each has to be the one registered entry that
+   * lists it. `appAllowedToDelegateTo` is not read: it names where the
+   * agent's client may get a token for.
    *
    * @param subject - the subject token's claims, issued by this realm
    * @param clientId - the authenticated client, which is no agent
@@ -8996,13 +8999,12 @@ class OAuth2Server {
    */
   private exchangeIntermediary(subject: Json, clientId: string):
       { agentId: string, client: string } | null {
-    const { log, delegationPolicy } = this.deps;
+    const { log, applications, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.exchangeIntermediary().");
     const issuedTo = String((subject && subject.client_id) || '');
     const top = String(((subject && subject.act) || {}).sub || '');
     if (!issuedTo || !top || issuedTo === clientId ||
-        !subject.relationshipId || !delegationPolicy ||
-        typeof delegationPolicy.partyFacts !== 'function') {
+        !subject.relationshipId) {
       log.debug("Leaving OAuth2Server.exchangeIntermediary(). Not one.");
       return null;
     }
@@ -9023,34 +9025,37 @@ class OAuth2Server {
             return String(one == null ? '' : one).trim();
           }).filter(Boolean);
       };
-      // By identifier or client_id, as the delegation policy finds one.
-      const agentApp = delegationPolicy.applicationFor(issuedTo);
-      const front = delegationPolicy.applicationFor(clientId);
-      const frontFields = (front && front.fields) || {};
-      const names = [clientId, 'urn:sts:client:' + clientId].concat(
-        front && front.identifier ? [String(front.identifier)] : []);
-      const gateways = listOf(((agentApp && agentApp.fields) || {})
-        .oauthAgentGateway);
-      const listed = gateways.some(function (one: string): boolean {
-        return names.indexOf(one) >= 0;
-      });
-      // The token is the gateway's to present only if it was issued for a
-      // gateway this agent's application lists: the presenting client, or
-      // one listed beside it (a gateway addressed under an application of
-      // its own), by client_id, identifier or `oauthAudience`.
-      let addressed = names.concat(listOf(frontFields.oauthAudience));
-      gateways.forEach(function (one: string): void {
-        const entry = delegationPolicy.applicationFor(one);
-        addressed = addressed.concat([one], entry ? [
-          String(entry.identifier || '')
-        ].concat(listOf((entry.fields || {}).oauthAudience),
-          listOf((entry.fields || {}).oauthClientId)) : []);
-      });
-      const aud = listOf(subject.aud);
-      const forIt = aud.some(function (one: string): boolean {
-        return addressed.indexOf(one) >= 0;
-      });
-      allowed = listed && forIt;
+      // The one registered application that lists a client_id. An entry
+      // that only turned up is no registration, and two that list one
+      // client_id leave it nobody's: an entry merely NAMED like a client
+      // decides nothing here.
+      const only = function (wanted: string): Json {
+        const found = applications.registeredForClientId(wanted);
+        if (found.length > 1) {
+          log.warn(errorCodes.tag('STS-REG-0026') + 'applications: ' +
+                   found.length + ' applications list the client_id "' +
+                   wanted + '"; none of them is taken for it.');
+        }
+        return found.length === 1 ? found[0] : null;
+      };
+      const agentApp = only(issuedTo);
+      const front = only(clientId);
+      if (agentApp && front) {
+        const names = [clientId, 'urn:sts:client:' + clientId,
+          String(front.identifier || '')].filter(Boolean);
+        const listed = listOf((agentApp.fields || {}).oauthAgentGateway)
+          .some(function (one: string): boolean {
+            return names.indexOf(one) >= 0;
+          });
+        // Addressed to the presenting client, and no other gateway.
+        const addressed = names.concat(
+          listOf((front.fields || {}).oauthAudience));
+        const forIt = listOf(subject.aud).some(function (one: string):
+            boolean {
+          return addressed.indexOf(one) >= 0;
+        });
+        allowed = listed && forIt;
+      }
     } catch (e) {
       // The applications could not be read: it is not shown to stand in.
       log.debug("Caught in OAuth2Server.exchangeIntermediary(): " +

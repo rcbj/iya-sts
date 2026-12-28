@@ -417,10 +417,8 @@ async function signInApplication(s, jwks) {
     id: host, clientId: w.web });
   // The application the assistant signs in through names the gateway, as
   // the video's Payroll assistant entry does.
-  for (const value of [w.gatewayClient, w.gatewayApi]) {
-    await kit.admin(s.base, '/applications/add', { application: w.web,
-      attribute: 'oauthAgentGateway', value: value });
-  }
+  await kit.admin(s.base, '/applications/add', { application: w.web,
+    attribute: 'oauthAgentGateway', value: w.gatewayClient });
   s.check('3. the assistant\'s host runs it on the sign-in client',
     function () {
     assert.strictEqual((moved.host || {}).clientId, w.web,

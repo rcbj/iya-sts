@@ -9,7 +9,8 @@ registered as an agent with a delegation of its own. List the gateway's
 client in `oauthAgentGateway`, a new attribute, on the application of the
 agent's client.
 The gateway can then exchange a token this realm issued to the agent and
-addressed to the gateway, and
+addressed to the gateway itself (its `aud` names the gateway's client or an
+audience of the gateway client's application), and
 the exchange is decided as the agent's, on the person's delegation: the same
 audiences, scopes, operations, holds, approvals and expiry. The token it gets
 names the gateway acting for the agent in `act`. Any other client that is not
