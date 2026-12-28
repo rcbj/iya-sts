@@ -368,7 +368,9 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   its own and no model. An `access` says how it is let in somewhere: headers,
   or a token it asks for. `header` puts that token in another header, and
   `gate` is a second token for a gateway in front of a peer that has its own.
-  `workload` in a task is a JWT-SVID it shows as the actor token.
+  `workload` in a task is a JWT-SVID it shows as the actor token. With
+  `version: "2026-07-28"` on a tool place it speaks that MCP, and a call
+  answered "input required" has the task wait (#3328).
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer. A person signs in there
   on a page with a button for each of its people and no password, and its

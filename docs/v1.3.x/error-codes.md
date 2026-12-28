@@ -5858,6 +5858,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0902` | An identity assertion was not issued because the subject token was not an ID Token or a refresh token this authorization server issued for the client that asked. An access token is not an identity assertion. A refresh token that fails its own check is recorded under that check. Nothing was issued (#3028). | HTTP 400 invalid_request |
 | `STS-AGENT-0903` | An identity assertion was not redeemed because this Resource Authorization Server does not trust the assertion's issuer. The platform registration is not this server's allow list. Nothing was issued (#3028). | HTTP 400 invalid_grant |
 | `STS-AGENT-0904` | An identity assertion was not redeemed because this Resource Authorization Server's own policy refused it or narrowed it to nothing. The identity provider's decision and the realm policy are not this server's allow. Nothing was issued (#3028). | HTTP 400 access_denied |
+| `STS-AGENT-0920` | A call was sent again with the state of one that waits for a person, and no request of that agent, session and call waits (#3328). The state is wrong, belongs to another call or caller, or its request is gone. | the gateway answers its client 403 |
+| `STS-AGENT-0921` | Whether a call that waits for a person was approved could not be read, or what the other nodes wrote could not be, so the call was refused and nobody was asked (#3328). | the gateway answers its client 503 |
 
 ## STS-HWTOKEN
 
