@@ -51,6 +51,7 @@ function childMain() {
   const ROOT = process.env.CIMD_ROOT;
   const OUT = process.env.CIMD_OUT;
   const http = require('http');
+  const HttpStatus = require(ROOT + '/common/http_status');
   const fs = require('fs');
   const net = require('net');
   const EventEmitter = require('events');
@@ -87,7 +88,7 @@ function childMain() {
     const url = 'https://' + options.hostname +
       (Number(options.port) === 443 ? '' : ':' + options.port) + options.path;
     dialled.push({ url: url, headers: options.headers });
-    const page = pages[url] || { status: 404, body: '' };
+    const page = pages[url] || { status: HttpStatus.NOT_FOUND, body: '' };
     const listeners = {};
     const request = {
       on: function (name, fn) { listeners[name] = fn; return request; },
@@ -111,7 +112,7 @@ function childMain() {
             return;
           }
           const response = new EventEmitter();
-          response.statusCode = page.status || 200;
+          response.statusCode = page.status || HttpStatus.OK;
           response.headers = Object.assign(
             { 'content-type': 'application/json' }, page.headers || {});
           response.destroy = function () { return response; };
@@ -274,7 +275,8 @@ function childMain() {
     // --- B. On --------------------------------------------------------------
     set('clientIdMetadataDocuments', 'true');
     let r = await token(A, ka);
-    note(r.status === 401 && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+      r.json.error === 'invalid_client' &&
          dialled.length === 0 && codes.indexOf('STS-OAUTH-1101') >= 0,
          'C1. a URL not on the list is refused before anything is dialled',
          r.status + ' ' + r.text);
@@ -285,7 +287,7 @@ function childMain() {
     note((await metadata()).client_id_metadata_document_supported === true,
          'B1. on, the metadata names the feature');
     r = await token(A, ka);
-    note(r.status === 200 && !!r.json.access_token,
+    note(r.status === HttpStatus.OK && !!r.json.access_token,
          'B2. a client proved by the key in its document has a token',
          r.status + ' ' + r.text);
     const headers = Object.keys((dialled[0] || {}).headers || {}).sort();
@@ -297,18 +299,21 @@ function childMain() {
          client.token_endpoint_auth_method === 'private_key_jwt',
          'B4. it is an ordinary application entry', JSON.stringify(client));
     r = await token(A, ka);
-    note(r.status === 200 && dials(A) === 1,
+    note(r.status === HttpStatus.OK && dials(A) === 1,
          'B5. a second request does not fetch again', dials(A));
     r = await token(A, key());
-    note(r.status === 401, 'B6. another key is refused, in development too',
+    note(r.status === HttpStatus.UNAUTHORIZED,
+         'B6. another key is refused, in development too',
          r.status + ' ' + r.text);
     r = await send('POST', '/oauth2/token',
       { grant_type: 'client_credentials', client_id: A });
-    note(r.status === 401, 'B7. and so is no authentication at all',
+    note(r.status === HttpStatus.UNAUTHORIZED,
+         'B7. and so is no authentication at all',
          r.status + ' ' + r.text);
     r = await token(A, ka, { typ: 'client-authentication+jwt' });
     const other = await token(A, ka, { typ: 'at+jwt' });
-    note(r.status === 200 && other.status === 401 &&
+    note(r.status === HttpStatus.OK &&
+      other.status === HttpStatus.UNAUTHORIZED &&
          codes.indexOf('STS-OAUTH-1126') >= 0,
          'B8. an assertion that says it is another kind of JWT is refused',
          r.status + ' ' + other.status);
@@ -348,7 +353,7 @@ function childMain() {
     note(await admit(Q) === null, 'C4. an exact entry admits a query');
     await refusal('a document naming another client', at('other'),
                   { body: document(at('someone')) }, 'STS-OAUTH-1107');
-    await refusal('a redirect', at('moved'), { status: 302,
+    await refusal('a redirect', at('moved'), { status: HttpStatus.FOUND,
       headers: { location: A } }, 'STS-OAUTH-1103');
     await refusal('a document too large', at('large'),
                   doc('large', { pad: 'x'.repeat(6000) }), 'STS-OAUTH-1104');
@@ -362,13 +367,16 @@ function childMain() {
     await refusal('a host that never finishes', at('drips'),
                   { drips: true }, 'STS-OAUTH-1102', true);
     Bounds.CLIENT_DOCUMENT_FETCH_MS = whole;
-    await refusal('a server error', at('down'), { status: 502, body: '' },
+    await refusal('a server error', at('down'), {
+      status: HttpStatus.BAD_GATEWAY, body: '' },
                   'STS-OAUTH-1102', true);
     await refusal('a host that does not resolve',
                   'https://nowhere.example/c', null, 'STS-OAUTH-1102', true);
-    await refusal('a page that is not there', at('gone'), { status: 404,
+    await refusal('a page that is not there', at('gone'), {
+      status: HttpStatus.NOT_FOUND,
       body: '' }, 'STS-OAUTH-1106');
-    await refusal('a 201', at('made'), Object.assign({ status: 201 },
+    await refusal('a 201', at('made'), Object.assign({
+      status: HttpStatus.CREATED },
                   doc('made')), 'STS-OAUTH-1106');
     await refusal('a page of HTML', at('html'), { body: '<p>',
       headers: { 'content-type': 'text/html' } }, 'STS-OAUTH-1106');
@@ -434,19 +442,21 @@ function childMain() {
     r = await send('GET', '/oauth2/authorize?response_type=code&client_id=' +
       encodeURIComponent(at('other')) + '&state=s&redirect_uri=' +
       encodeURIComponent('https://app.example/cb'));
-    note(r.status === 400 && !r.headers.location,
+    note(r.status === HttpStatus.BAD_REQUEST && !r.headers.location,
          'C9. the authorization endpoint does not redirect a refusal',
          r.status + ' ' + r.headers.location);
     r = await send('POST', '/oauth2/token', { client_id: at('down'),
       grant_type: 'client_credentials' });
-    note(r.status === 503 && !!r.headers['retry-after'] &&
+    note(r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+      !!r.headers['retry-after'] &&
          r.json.error === 'temporarily_unavailable',
          'C10. a host that is down is a 503 at the token endpoint',
          r.status + ' ' + r.text);
     pages[at('public')] = doc('public');
     r = await send('POST', '/oauth2/token', { client_id: at('public'),
       grant_type: 'authorization_code', code: 'x', client_secret: 'y' });
-    note(r.status === 401 && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+      r.json.error === 'invalid_client' &&
          codes.indexOf('STS-OAUTH-1115') >= 0,
          'C11. a public client that authenticates is refused',
          r.status + ' ' + r.text);
@@ -486,7 +496,7 @@ function childMain() {
     clock += 2 * 3600 * 1000;
     pages[A] = { fails: true };
     r = await token(A, ka);
-    note(r.status === 200 && dials(A) === 2,
+    note(r.status === HttpStatus.OK && dials(A) === 2,
          'E1. past its lifetime and unreachable, the last document is used',
          r.status + ' ' + dials(A));
     await token(A, ka);
@@ -494,12 +504,14 @@ function childMain() {
          dials(A));
     clock += 25 * 3600 * 1000;
     r = await token(A, ka);
-    note(r.status === 503, 'E3. but not for more than a day', r.status);
+    note(r.status === HttpStatus.SERVICE_UNAVAILABLE,
+         'E3. but not for more than a day', r.status);
     pages[A] = { body: document(A, { client_secret: 's' }) };
     r = await token(A, ka);
     pages[A] = { fails: true };
     const after = await token(A, ka);
-    note(r.status === 401 && after.status === 503,
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+      after.status === HttpStatus.SERVICE_UNAVAILABLE,
          'E4. nor once the client replaced it with a bad one',
          r.status + ' ' + after.status);
 
@@ -522,7 +534,7 @@ function childMain() {
     pages[A] = { body: keyed(A, [ka, kb], { scope: 'openid profile' }) };
     await expire(A);
     r = await token(A, kb);
-    note(r.status === 200 && await active(first) === true,
+    note(r.status === HttpStatus.OK && await active(first) === true,
          'F2. a key added beside the old one revokes nothing', r.text);
     note(JSON.stringify([].concat(applications.get(A).fields
            .oauthAllowedScope)) === '["openid"]',
@@ -532,12 +544,12 @@ function childMain() {
       redirect_uris: ['https://app.example/new'] }) };
     await expire(A);
     r = await token(A, ka);
-    note(r.status === 401 && await active(first) === false,
+    note(r.status === HttpStatus.UNAUTHORIZED && await active(first) === false,
          'F4. every key replaced: the old key is refused and what the ' +
          'client held is revoked', r.status + ' ' + r.text);
     r = await token(A, kc);
     const second = r.json.access_token;
-    note(r.status === 200 && await active(second) === true,
+    note(r.status === HttpStatus.OK && await active(second) === true,
          'F5. and the new key is served', r.text);
     const uris = applications.clientConfigOf(A).redirect_uris;
     note(JSON.stringify(uris) === '["https://app.example/new"]' &&
@@ -549,7 +561,7 @@ function childMain() {
     pages[A] = { body: document(at('someone')) };
     await expire(A);
     r = await token(A, kc);
-    note(r.status === 401 && await active(second) === false,
+    note(r.status === HttpStatus.UNAUTHORIZED && await active(second) === false,
          'F7. a document that names another client revokes what it held',
          r.status);
 
@@ -593,7 +605,8 @@ function childMain() {
          'H2. a reviewed client has its logo, on this origin',
          JSON.stringify(shown.document));
     r = await send('GET', shown.document.logo || '/web/client-logo/x');
-    note(r.status === 200 && r.headers['content-type'] === 'image/png' &&
+    note(r.status === HttpStatus.OK && r.headers['content-type'] ===
+      'image/png' &&
          r.headers['x-content-type-options'] === 'nosniff' &&
          /sandbox/.test(r.headers['content-security-policy']) &&
          /frame-ancestors/.test(r.headers['content-security-policy']),
@@ -614,7 +627,7 @@ function childMain() {
     r = await token(A, kc);
     const third = r.json.access_token;
     set('clientIdMetadataRevokeOnRefusal', 'true');
-    pages[A] = { status: 410, body: '' };
+    pages[A] = { status: HttpStatus.GONE, body: '' };
     await expire(A);
     const gone = await admit(A);
     note(gone && gone.code === 'STS-OAUTH-1106' &&
@@ -640,11 +653,12 @@ function childMain() {
          'same-origin rule, and shown as under development',
          JSON.stringify(made));
     r = await send('GET', new URL(dev).pathname);
-    note(r.status === 200 && r.json.client_id === dev &&
+    note(r.status === HttpStatus.OK && r.json.client_id === dev &&
          r.headers['cache-control'] === 'no-store',
          'H9. its address serves the document', r.status + ' ' + r.text);
     note(cimd.unpublish(dev).ok &&
-         (await send('GET', new URL(dev).pathname)).status === 404 &&
+         (await send('GET', new URL(dev).pathname)).status ===
+           HttpStatus.NOT_FOUND &&
          (await admit(dev)).code === 'STS-OAUTH-1101' &&
          !applications.clientConfigOf(dev).known,
          'H10. taken away, it is served and accepted no more');
@@ -744,7 +758,7 @@ function childMain() {
     };
     let wrong = relationship('cimd-key', { fedFapi: '2-security' });
     r = await send('GET', '/federation/client-metadata/cimd-key');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.json.client_id === base + '/federation/client-metadata/cimd-key' &&
          r.json.token_endpoint_auth_method === 'private_key_jwt' &&
          r.json.jwks.keys.length === 1 && !r.json.jwks.keys[0].d &&
@@ -757,14 +771,16 @@ function childMain() {
          JSON.stringify(Doc.secretProblem(r.json)));
     wrong = relationship('cimd-secret', { fedClientSecret: 'shared-secret' });
     r = await send('GET', '/federation/client-metadata/cimd-secret');
-    note(r.status === 404 && codes.indexOf('STS-FED-0300') >= 0 &&
+    note(r.status === HttpStatus.NOT_FOUND &&
+      codes.indexOf('STS-FED-0300') >= 0 &&
          r.text.indexOf('STS-') < 0,
          'L3. one that holds a shared secret has no document',
          wrong + r.status + r.text);
     wrong = relationship('cimd-other', { fedFapi: '2-security',
                                          fedClientId: 'plain' });
     r = await send('GET', '/federation/client-metadata/cimd-other');
-    note(r.status === 404, 'L4. nor one registered under another client_id',
+    note(r.status === HttpStatus.NOT_FOUND,
+         'L4. nor one registered under another client_id',
          wrong + r.status);
 
     // --- I. The clean-up ----------------------------------------------------
