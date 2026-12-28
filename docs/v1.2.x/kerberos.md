@@ -425,6 +425,16 @@ used at all while `krb5.requireSidFilteringInProduct` is on (the default,
 `krb5.trust.sid-filtered`, naming the trust, the principal and the SIDs
 removed or added.
 
+**Each realm answers for its own people.** Where both realms of a trust are
+trust realms of this service, a person's sign-out, username and account are
+asked of the person's own realm, whichever of the two a ticket is shown to. A
+partner outside this service answers for its own people itself.
+A record of type `trust-realm` is used for a realm's people where that realm
+holds the same key for this one, as **Pair** writes it; the trusts page says
+where a half is missing or the keys differ. **Pair** gives both realms new
+keys. A record of type `external` may
+not carry the name of a realm of this service.
+
 **Roles across a trust: explicit grants only.** A user or service that
 arrived through a trust holds none of the built-in roles — `EVERYBODY` and
 `ALL_AUTHENTICATED_USERS` mean authenticated in *this* realm — only a role
@@ -476,7 +486,9 @@ partner that is another trust realm here, whether that realm holds the
 matching record. Each row can be edited, enabled or disabled, have its keys
 rotated, be removed (by typing the partner realm), and — for a trust realm
 here — be **paired**, which writes the matching record on the other realm in
-one act. The same seven acts are `POST /admin-api/kerberos/trusts/{add,
+one act and gives both records new generated keys (a password is not taken;
+a ticket issued under the keys they replace is still accepted for the
+rotation grace). The same seven acts are `POST /admin-api/kerberos/trusts/{add,
 update,enable,disable,rotate-key,remove,pair}`, and `GET
 /admin-api/kerberos/trusts` (with `?trust=<partner>` for one record) is the
 tab as JSON. A realm's own administrators manage its trusts; pairing, and a

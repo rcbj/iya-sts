@@ -54,6 +54,7 @@ const realms = require('../common/realms');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
+const kpac = require('../kerberos/krb5_pac.js');
 const trusts = require('../kerberos/krb5_trusts');
 const wire = require('./protocol/krb5_wire.js');
 const grants = require('./tools/cross_realm_grants');
@@ -490,6 +491,43 @@ function walkSummary(walk) {
   return JSON.stringify({ stage: walk.stage, error: String(errorOf(walk.r)) });
 }
 
+// A referral to the ambient realm as `issuer` would have sealed it. `other`:
+// its client (`cname`, `crealm`), and the `person` of `issuer`'s own that its
+// PAC names instead.
+async function issuedBy(issuer, referral, other) {
+  log.debug("Entering issuedBy(). " + issuer);
+  const enc = referral.ticket.encPart;
+  const profile = kcrypto.etypeById(enc.etype);
+  const usage = kcrypto.KEY_USAGE.KDC_REP_TICKET;
+  const at = referral.ticket.sname.name;
+  const part = msgs.readEncTicketPart(await profile.decrypt(
+    await principals.longTermKey(principals.find(at, referral.ticket.realm),
+                                 enc.etype), usage, enc.cipher));
+  const held = principals.find(at, issuer);
+  const changed = Object.assign({}, part, {
+    transited: { type: 1, contents: new Uint8Array(0) } });
+  if (other) {
+    const pac = kpac.parsePac(kpac.findPacs(part.authorizationData)[0].bytes);
+    const bytes = kpac.assemblePac(pac.buffers.map(function (one) {
+      return { type: one.type, bytes: one.type === kpac.TYPE.CLIENT_INFO
+        ? kpac.encodeClientInfo({ name: other.person,
+                                  clientId: part.authtime })
+        : one.type === kpac.TYPE.UPN_DNS_INFO
+          ? kpac.encodeUpnDnsInfo({ upn: other.person + '@' + issuer,
+                                    dnsDomainName: issuer }) : one.bytes };
+    })).bytes;
+    Object.assign(changed, { cname: other.cname, crealm: other.crealm,
+      authorizationData: kpac.wrapPacAsAuthorizationData(bytes) });
+  }
+  const ticket = { realm: issuer, sname: referral.ticket.sname,
+    encPart: { etype: enc.etype, kvno: held.kvno,
+      cipher: await profile.encrypt(await principals.longTermKey(held,
+        enc.etype), usage, msgs.encEncTicketPart(changed)) } };
+  log.debug("Leaving issuedBy().");
+  return Object.assign({}, referral, { ticket: ticket }, other
+    ? { client: other.cname, realm: other.crealm } : {});
+}
+
 async function multiHopSection(t) {
   log.debug("Entering multiHopSection().");
   t.log.info('=== D. a path through a transitive trust ===');
@@ -578,6 +616,71 @@ async function multiHopSection(t) {
   inRealm('kt-b', function () {
     return trusts.update(ALPHA, { attributes: [] });
   });
+
+  // A PARTNER OF ANOTHER SERVICE SPEAKS FOR NO REALM OF THIS ONE (#3440),
+  // whatever its record routes; the same ticket, issued by it.
+  const outside = inRealm('kt-c', function () {
+    return trusts.add({ partnerRealm: 'OUT.TEST', type: 'external',
+                        suffixes: ['out.test', 'alpha.test'], attributes: [],
+                        incoming: { password: SHARED }, outgoing: null });
+  });
+  t.check(outside.ok, 'precondition: ' + GAMMA + ' trusts a realm of ' +
+          'another service, whose names cover ' + ALPHA + '\'s',
+          JSON.stringify(outside.errors || []));
+  walk = await hopToGamma(t, aliceTgt);
+  const theirs = await inRealm('kt-c', function () {
+    return issuedBy('OUT.TEST', walk.second);
+  });
+  const spoken = await wire.tgsExchange(T, theirs, spn('web.gamma.test'),
+                                        GAMMA);
+  t.check(!!errorOf(spoken) && errorOf(spoken).code === 28 &&
+          /serves itself/.test(errorOf(spoken).eText),
+          'D10. a realm of another service does not answer for alice@' +
+          ALPHA + ' (STS-KRB-0228)', String(errorOf(spoken) || 'served'));
+  const says = function (crealm, issuer, listed) {
+    log.debug("Entering says(). " + crealm);
+    const got = inRealm('kt-c', function () {
+      return trusts.pathProblem({ crealm: crealm, issuer: issuer,
+        transited: { realms: listed, elided: false }, onward: false,
+        ourRealm: GAMMA });
+    });
+    log.debug("Leaving says().");
+    return got ? got.code : 'accepted';
+  };
+  const paths = [says('alpha.test', 'OUT.TEST', []),
+                 says('SUB.OUT.TEST', 'OUT.TEST', [ALPHA]),
+                 says('SUB.OUT.TEST', 'OUT.TEST', []),
+                 says('OUT.TEST', 'OUT.TEST', []),
+                 says(ALPHA, BETA, [])];
+  t.equal(JSON.stringify(paths), JSON.stringify(['STS-KRB-0228',
+    'STS-KRB-0228', 'accepted', 'accepted', 'accepted']),
+          'D11. in any spelling, nor for a path through it; for its own ' +
+          'people it does, and ' + BETA + ', a realm of this service, for ' +
+          ALPHA + '\'s');
+  // The PAC of a ticket names whom S4U2Self walked back for, and stands for
+  // the ticket's client in that request alone.
+  const web = spn('web.gamma.test');
+  const alice = { type: 1, name: ['alice'] };
+  const masked = [];
+  const rows = [[alice, ALPHA, null], [alice, GAMMA, null],
+                [web, GAMMA, ['bob', GAMMA]], [web, GAMMA, ['bob', ALPHA]],
+                [web, GAMMA, ['visitor', 'OUT.TEST']]];
+  for (const row of rows) {
+    const shown = await inRealm('kt-c', function () {
+      return issuedBy('OUT.TEST', walk.second,
+                      { cname: row[0], crealm: row[1], person: 'visitor' });
+    });
+    const got = await wire.tgsExchange(T, shown, web, GAMMA, row[2] ? {
+      padata: [await wire.paForUser(shown, row[2][0], row[2][1])] } : {});
+    masked.push(got.ok ? got.client.name.join('/') + '@' + got.realm
+      : errorOf(got).code);
+  }
+  t.equal(JSON.stringify(masked), JSON.stringify([28, 28, 28, 28,
+    12]), 'D12. nor does its ticket for a client of a realm ' +
+          'served here pass because the PAC names a person of its own: only ' +
+          'S4U2Self for that person does, and the policy answers it');
+  t.check(walk.stage === 0, 'D13. and the path through three realms of ' +
+          'this service is as it was', walkSummary(walk));
 
   // A PATH OUTSIDE THE NAMESPACE the last trust routes.
   inRealm('kt-c', function () {

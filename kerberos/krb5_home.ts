@@ -47,11 +47,26 @@
 //     what a TGS exchange decides on is the home cell's: the sign-out instant
 //     (a TGT stamped signed out at home would be honoured by a cell that
 //     never heard of the stamp), the disabled account, and the person the PAC
-//     describes. An S4U2Self request (PA-FOR-USER) is routed by the USER it
-//     names rather than by the service asking, for the same reason.
-//   * Anything else — a cross-realm ticket, a service's own ticket, a name
-//     with more than one component, a message that does not decode — is
-//     answered where it arrived, by the KDC, in its own words.
+//     describes. An S4U2Self request (PA-FOR-USER, PA-S4U-X509-USER) is
+//     routed by the USER it names rather than by the service asking, for the
+//     same reason. A client or user of ANOTHER realm that is served here is
+//     routed by that realm's name for them (#3440).
+//   * Anything else — a ticket of a realm that is not served here, a
+//     service's own ticket, a name with more than one component, a message
+//     that does not decode — is answered where it arrived, by the KDC, in its
+//     own words.
+//
+// **A TICKET THAT IS SHOWN IN ANOTHER REQUEST IS ASKED ABOUT (#3440)**: an
+// S4U2Proxy's evidence, a user-to-user ticket and the acceptor's AP-REQ name
+// a person the request is not routed by, and a TGS-REQ this module could not
+// place names one it was not. `askHome()` asks that person's home cell the
+// KDC's own questions, one call of the operation `kerberos-client-standing`:
+// yes, no with an error code, or it cannot say, and nothing else about them.
+// Nothing is asked for a person who is resident here, for a principal this
+// cell holds that is no person's, or for a realm another service answers for.
+// A home that cannot be asked, that does not know the question (an earlier
+// version, while cells are upgraded) or that nobody knows is
+// KDC_ERR_SVC_UNAVAILABLE: what cannot be seen is not taken for a yes.
 //
 // **AND THE RAW SOCKETS ON TCP AND UDP 88 (#588, 2026-10-12).** Until this
 // date they were not placed: `krb5_kdc.js` handed each message straight to
@@ -92,6 +107,7 @@ import cells = require('../common/cells');
 import cellPlacement = require('../common/cell_placement');
 import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
+import logInterval = require('../common/log_interval');
 import asn1Module = require('./krb5_asn1');
 import msgsModule = require('./krb5_messages');
 import kbytesModule = require('./krb5_bytes');
@@ -107,10 +123,25 @@ const log = bunyan.createLogger({ name: 'sts-krb5-home' });
 
 // The inter-cell operation a port-88 message travels home as.
 const KDC_MESSAGE_OP = 'kdc-message';
+// And the one a ticket's client is asked about with.
+const STANDING_OP = 'kerberos-client-standing';
 // KDC_ERR_SVC_UNAVAILABLE and KDC_ERR_POLICY (RFC 4120 section 7.5.9).
 import KerberosProperties = require('./properties');
 const SVC_UNAVAILABLE = KerberosProperties.SVC_UNAVAILABLE;
 const POLICY = KerberosProperties.POLICY;
+
+// What the serve policy's refusal says, as relayToHome()'s does.
+const FENCED = 'this account cannot be served from here';
+
+// What a home cell may answer, by the code it answers with.
+const REASONS: Record<number, string> = {
+  6: 'the ticket\'s client is not a person\'s own username',
+  8: 'the name is not unique, so it has no ticket in this realm',
+  12: 'the client\'s realm gives no tickets now',
+  18: 'the account is disabled',
+  20: 'the client signed out',
+  29: 'the client\'s home cell cannot answer; try again'
+};
 
 /**
  * Who a Kerberos request is about, as the routing index keys them.
@@ -191,17 +222,34 @@ class Krb5Home {
       ? String(parts[0]) : '';
   }
 
+  // The same for a client who may be of ANOTHER realm that is served here
+  // (#3440): the person, and the trust realm that holds them. Null for
+  // nobody to route by.
+  private static clientIn(principals: any, principal: any,
+                          realm: string): Client | null {
+    log.debug("Entering Krb5Home.clientIn().");
+    const home = principals.clientsRealm(realm) || realms.current();
+    const name = realms.run(home, function (): string {
+      return Krb5Home.personName(principals, principal, realm);
+    });
+    log.debug("Leaving Krb5Home.clientIn().");
+    return name ? { realmId: String(home.id), name: name } : null;
+  }
+
   // The client of a ticket-granting ticket, read by opening it under this
   // realm's krbtgt key (the current version, or a previous one still kept —
   // the KDC's own `ticketKeyFor()` rule). Null when it will not open here.
+  // What it reads only chooses the cell a request is sent to; whether a
+  // trust-realm ticket is accepted (`partnerHolds()`) is asked by the KDC
+  // that answers it, in that cell.
   private static async ticketClient(principals: any,
-                                    apReq: any): Promise<string> {
+                                    apReq: any): Promise<Client | null> {
     log.debug("Entering Krb5Home.ticketClient().");
     const ticket = apReq.ticket;
     const service = principals.find(ticket.sname.name, ticket.realm);
     if (!service) {
       log.debug("Leaving Krb5Home.ticketClient(). No such service here.");
-      return '';
+      return null;
     }
     const enc = ticket.encPart;
     let key: any = null;
@@ -214,12 +262,12 @@ class Krb5Home {
     }
     if (!key) {
       log.debug("Leaving Krb5Home.ticketClient(). No key.");
-      return '';
+      return null;
     }
     const part = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
       enc.etype, key, stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, enc.cipher));
     log.debug("Leaving Krb5Home.ticketClient().");
-    return Krb5Home.personName(principals, part.cname, part.crealm);
+    return Krb5Home.clientIn(principals, part.cname, part.crealm);
   }
 
   /**
@@ -266,20 +314,27 @@ class Krb5Home {
     const asked = String((apReq && apReq.ticket.realm) || body.realm || '');
     const realm = pinned || principals.trustRealmFor(asked) ||
                   realms.DEFAULT_REALM;
-    const name: string = await realms.run(realm, async function () {
+    const client: Client | null = await realms.run(realm, async function () {
       if (identified.applicationNumber === AS) {
-        return Krb5Home.personName(principals, body.cname, body.realm);
+        const name = Krb5Home.personName(principals, body.cname, body.realm);
+        return name ? { realmId: String(realm.id), name: name } : null;
       }
       const forUser = paOf(msgs.PA_TYPE.FOR_USER);
       if (forUser) {
         const read = msgs.readPaForUser(forUser.value);
-        return Krb5Home.personName(principals, read.userName, read.userRealm);
+        return Krb5Home.clientIn(principals, read.userName, read.userRealm);
       }
-      return apReq ? Krb5Home.ticketClient(principals, apReq) : '';
+      const x509 = paOf(msgs.PA_TYPE.S4U_X509_USER);
+      if (x509) {
+        const read: any = require('./krb5_delegation')
+          .readS4uX509User(x509.value);
+        return Krb5Home.clientIn(principals, read.cname, read.crealm);
+      }
+      return apReq ? Krb5Home.ticketClient(principals, apReq) : null;
     });
-    log.debug("Leaving Krb5Home.clientOf(). " + (name ? 'A person.' :
+    log.debug("Leaving Krb5Home.clientOf(). " + (client ? 'A person.' :
                                                   'Nobody to route by.'));
-    return name ? { realmId: String(realm.id), name: name } : null;
+    return client;
   }
 
   /**
@@ -350,10 +405,17 @@ class Krb5Home {
       function (body: any, ctx: any) {
         return self.answerRelayed(body, ctx);
       });
+    require('../common/cell_channel').registerOp(STANDING_OP,
+      function (body: any, ctx: any) {
+        return self.answerStanding(body, ctx);
+      }, { reads: 'unless-current' });
     if (!cells.isMulti()) {
       log.debug("Leaving Krb5Home.install(). Single-cell: no router.");
       return false;
     }
+    require('./krb5_principals').setHomeAsker(function (question: any) {
+      return self.askHome(question);
+    });
     kdc.setMessageRouter(function (bytes: Uint8Array, ctx: any) {
       return self.routeMessage(bytes, ctx);
     });
@@ -373,6 +435,172 @@ class Krb5Home {
       // error-code: none — the code is the caller's, passed in as errorCode
       return kdc.errorReply(code, { errorCode: errorCode, eText: eText });
     });
+  }
+
+  // The error code the serve policy refuses a person's traffic with, or ''.
+  private static fenceRefusal(realmId: string, home: string): string {
+    log.debug("Entering Krb5Home.fenceRefusal().");
+    let decision: any = { allowed: false };
+    try {
+      decision = require('../common/cell_transfer').serveDecision({
+        realm: realmId, subject: '', homeCell: home,
+        servingCell: cells.id() });
+    } catch (e) {
+      log.debug("Caught in Krb5Home.fenceRefusal(): " +
+                ((e && e.message) || e));
+      decision = { allowed: false };
+    }
+    log.debug("Leaving Krb5Home.fenceRefusal().");
+    return decision && decision.allowed ? ''
+      : errorCodes.codeOf(decision) || 'STS-CELL-0183';
+  }
+
+  // Whether this cell itself holds what a ticket's client is judged by, where
+  // the routing index names no home for them: a principal that is no
+  // person's, or one of a person made here.
+  private static heldHere(principals: any, realm: any, name: string,
+                          crealm: string): boolean {
+    log.debug("Entering Krb5Home.heldHere().");
+    if (require('../common/cell_sessions').isProjected(String(realm.id),
+                                                       'name', name)) {
+      log.debug("Leaving Krb5Home.heldHere(). A projection.");
+      return false;
+    }
+    const held = realms.run(realm, function (): boolean {
+      return !!principals.find([name], crealm);
+    });
+    log.debug("Leaving Krb5Home.heldHere(). " + held);
+    return held;
+  }
+
+  // Says, once a minute, that a client's home cell did not answer about them.
+  // Returns the code the refusal is recorded under.
+  private static homeSilent(home: string, e: any): string {
+    log.debug("Entering Krb5Home.homeSilent().");
+    log.debug("Caught in Krb5Home.askHome(): " + ((e && e.message) || e));
+    const more = logInterval.due('STS-KRB-0207');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0207') + 'krb5: the home cell ' +
+                (home ? '"' + home + '" ' : '') + 'of a ticket\'s client ' +
+                'could not be asked about them: ' +
+                String((e && e.message) || e).replace(/\.$/, '') +
+                '. The ticket is refused; a new try may pass.' + more);
+    }
+    log.debug("Leaving Krb5Home.homeSilent().");
+    return 'STS-KRB-0207';
+  }
+
+  /**
+   * Asks a person's home cell whether a ticket of theirs, or one for them,
+   * is good: what `krb5_principals.js` asks through `setHomeAsker()`.
+   *
+   * @param question - `{ crealm, name, authtime, issued, rid, account,
+   *   named }`, as `refusalAtHome()` makes it
+   * @returns a promise of null where this cell answers, else `{ refusal }`:
+   *   null for a yes, or `{ code, errorCode, eText }`
+   */
+  async askHome(question: any): Promise<any> {
+    log.debug("Entering Krb5Home.askHome().");
+    const principals: any = require('./krb5_principals');
+    // Null for a realm of another service, which has no home cell here, and
+    // for one that is not served now, which the caller refuses.
+    const realm = question.crealm === String(principals.REALM || '')
+      ? realms.current() : principals.clientsRealm(question.crealm);
+    if (!cells.isMulti() || !realm) {
+      log.debug("Leaving Krb5Home.askHome(). Not another cell's.");
+      return null;
+    }
+    const refused = function (code: number, errorCode: string,
+                              eText: string): any {
+      log.debug("Entering refused().");
+      log.debug("Leaving refused().");
+      return { refusal: { code: code, errorCode: errorCode, eText: eText } };
+    };
+    // An index that cannot be read is not "nobody knows them": what this cell
+    // holds under the name may be of a person who has their home elsewhere.
+    let home = '';
+    try {
+      home = await require('../common/cell_routing')
+        .homeOf(String(realm.id), 'name', question.name, true);
+    } catch (e) {
+      log.debug("Leaving Krb5Home.askHome(). No index.");
+      return refused(SVC_UNAVAILABLE, Krb5Home.homeSilent('', e),
+                     REASONS[SVC_UNAVAILABLE]);
+    }
+    if (home === cells.id() ||
+        (!home && Krb5Home.heldHere(principals, realm, question.name,
+                                    question.crealm))) {
+      log.debug("Leaving Krb5Home.askHome(). Held here.");
+      return null;
+    }
+    const fenced = home && cells.get(home)
+      ? Krb5Home.fenceRefusal(String(realm.id), home) : '';
+    if (fenced) {
+      log.debug("Leaving Krb5Home.askHome(). The serve policy.");
+      return refused(POLICY, fenced, FENCED);
+    }
+    try {
+      if (!home || !cells.get(home)) {
+        throw new Error('no cell is known to hold the person');
+      }
+      const said = await require('../common/cell_channel').call(home,
+        STANDING_OP, Object.assign({ realm: realms.currentId() }, question));
+      if (said && said.standing === 'yes') {
+        log.debug("Leaving Krb5Home.askHome(). A yes.");
+        return { refusal: null };
+      }
+      const code = Number(said && said.code);
+      if (!said || said.standing !== 'no' || !REASONS[code]) {
+        throw new Error('cell "' + home + '" gave no answer');
+      }
+      log.debug("Leaving Krb5Home.askHome(). A no.");
+      return refused(code, /^STS-[A-Z0-9]+-\d{4}$/.test(said.errorCode)
+        ? said.errorCode : 'STS-KRB-0207', REASONS[code]);
+    } catch (e) {
+      log.debug("Leaving Krb5Home.askHome(). It cannot say.");
+      return refused(SVC_UNAVAILABLE, Krb5Home.homeSilent(home, e),
+                     REASONS[SVC_UNAVAILABLE]);
+    }
+  }
+
+  /**
+   * The `kerberos-client-standing` operation, at home: askHome()'s question,
+   * answered in the realm that asks and never passed on (one hop).
+   *
+   * @param body - the question, with `realm`, the trust realm that asks
+   * @param ctx - `{ peer }`, the calling cell
+   * @returns a promise of `{ standing: 'yes' }` or `{ standing: 'no', code,
+   *   errorCode }`; it throws where this cell cannot say
+   */
+  async answerStanding(body: any, ctx: any): Promise<any> {
+    log.debug("Entering Krb5Home.answerStanding(). From " +
+              String((ctx && ctx.peer) || '?'));
+    const principals: any = require('./krb5_principals');
+    const b = body || {};
+    const asking = realms.get(String(b.realm || ''));
+    const name = String(b.name || '');
+    const crealm = String(b.crealm || '');
+    if (!asking || !name || !crealm) {
+      log.debug("Leaving Krb5Home.answerStanding(). No question.");
+      throw new Error('no realm and client to answer for');
+    }
+    const refusal = await realms.run(asking, async function () {
+      const realm = crealm === String(principals.REALM || '')
+        ? asking : principals.clientsRealm(crealm);
+      // Re-homed since, or never here: a cell that does not hold the person
+      // has nothing to say about them.
+      if (!realm || await require('../common/cell_routing')
+        .homeOf(String(realm.id), 'name', name) !== cells.id()) {
+        throw new Error('this cell is not the person\'s home');
+      }
+      return principals.answerAtHome({ crealm: crealm, name: name,
+        authtime: b.authtime, issued: b.issued,
+        rid: typeof b.rid === 'number' ? b.rid : null,
+        account: b.account === true, named: b.named === true });
+    });
+    log.debug("Leaving Krb5Home.answerStanding().");
+    return refusal ? { standing: 'no', code: refusal.code,
+                       errorCode: refusal.errorCode } : { standing: 'yes' };
   }
 
   /**
@@ -413,22 +641,11 @@ class Krb5Home {
     // THE HARD GEOFENCE (#98 D4), the question `relayToHome()` asks for
     // MS-KKDCP: a realm whose law forbids even carrying the traffic is
     // refused here rather than relayed. The policy decides.
-    let decision: any = { allowed: false };
-    try {
-      decision = require('../common/cell_transfer').serveDecision({
-        realm: client.realmId, subject: '', homeCell: home,
-        servingCell: cells.id() });
-    } catch (e) {
-      log.debug("Caught in Krb5Home.routeMessage(): " +
-                ((e && e.message) || e));
-      decision = { allowed: false };
-    }
-    if (!decision || !decision.allowed) {
+    const fenced = Krb5Home.fenceRefusal(client.realmId, home);
+    if (fenced) {
       log.debug("Leaving Krb5Home.routeMessage(). Refused by the serve " +
                 "policy.");
-      return this.refuse(client.realmId, POLICY,
-                         errorCodes.codeOf(decision) || 'STS-CELL-0183',
-                         'this account cannot be served from here');
+      return this.refuse(client.realmId, POLICY, fenced, FENCED);
     }
     const t = ctx || {};
     const peer = t.peer || {};
@@ -522,6 +739,10 @@ export = {
   KDC_MESSAGE_OP: KDC_MESSAGE_OP,
   registerRoutes: (app: any): void => home.registerRoutes(app),
   install: (kdc: any): boolean => home.install(kdc),
+  STANDING_OP: STANDING_OP,
+  askHome: (question: any): Promise<any> => home.askHome(question),
+  answerStanding: (body: any, ctx: any): Promise<any> =>
+    home.answerStanding(body, ctx),
   routeMessage: (bytes: Uint8Array, ctx: any): Promise<any> =>
     home.routeMessage(bytes, ctx),
   answerRelayed: (body: any, ctx: any): Promise<any> =>
