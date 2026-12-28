@@ -432,8 +432,8 @@
     "text": "partial：身分識別提供者透過 requested_token_type 為 id-jag 的權杖交換簽發身分斷言（typ oauth-id-jag+jwt），來源是它簽發給已驗證用戶端的 ID Token 或重新整理權杖，針對一個資源授權伺服器，有效期最多五分鐘。指定的資源授權伺服器將其作為代理程式用戶端的 jwt-bearer 授權予以兌換，且不簽發重新整理權杖。"
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial：已註冊代理程式平台的授權（typ oauth-wag+jwt），在權杖端點作為 RFC 7523 斷言出示，僅可使用一次，繫結至 DPoP 或憑證金鑰，針對一個資源。不簽發重新整理權杖，且權杖的有效期不超過該授權。未註冊平台時，不接受任何授權。"
+    "en": "6a82b3beead92603",
+    "text": "partial：透過 requested_token_type 為 wag 的權杖交換，為代理程式簽發關於其自身的授權，針對其用戶端的應用程式所列出的授權伺服器，有效期最長五分鐘。已註冊代理程式平台的授權（typ oauth-wag+jwt）在權杖端點作為 RFC 7523 斷言兌換，僅可使用一次，針對一個資源，並繫結至 DPoP 或憑證金鑰，除非其註冊不需要金鑰。不簽發重新整理權杖，且權杖的有效期不超過該授權。不支援 aud_tenant，也不支援以權杖端點作為 aud。未註冊平台時，不接受任何授權。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

@@ -27386,9 +27386,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0603',
     summary: 'A token exchange was refused because it asked for a workload ' +
-      'authorization grant, which this service does not issue, or for an ' +
-      'identity assertion at an authorization server that redeems one and ' +
-      'does not issue one (#3028).',
+      'authorization grant or an identity assertion at an authorization ' +
+      'server that redeems them and does not issue one (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0604',
     summary: 'A token exchange was refused because its subject_token or its ' +
@@ -28363,6 +28362,60 @@ const CODES = [
       'was asked for. No token was issued.',
     spec: 'HTTP 400 invalid_scope | invalid_target' },
   // ===== HWTOKEN ===========================================================
+  { code: 'STS-AGENT-0970',
+    summary: 'A workload authorization grant was not issued: the client that ' +
+      'asked for it did not authenticate (#3517).',
+    spec: 'HTTP 401 invalid_client' },
+  { code: 'STS-AGENT-0971',
+    summary: 'A workload authorization grant was not issued: the request ' +
+      'names no audience, several, or a value that holds a list (#3517).',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0972',
+    summary: 'A workload authorization grant was not issued: the client\'s ' +
+      'application does not list the audience in oauthWorkloadGrantAudience, ' +
+      'or the audience is this authorization server itself (#3517).',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0973',
+    summary: 'A workload authorization grant was not issued: the client that ' +
+      'asked is not the credential of an agent of this realm (#3517).',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0974',
+    summary: 'A workload authorization grant was not issued: the ' +
+      'subject_token is not the agent\'s own, is no longer good, or was sent ' +
+      'without the key it is bound to (#3517).',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0975',
+    summary: 'A workload authorization grant was not issued: the delegation ' +
+      'the agent acts on needs a person\'s approval, which the other ' +
+      'authorization server cannot ask for (#3517).',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0976',
+    summary: 'A workload authorization grant was not issued: the request ' +
+      'carries authorization_details, which such a grant has no place for ' +
+      '(#3517).',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0977',
+    summary: 'A workload authorization grant was not issued: something the ' +
+      'request is judged by could not be read (#3517).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0978',
+    summary: 'A workload authorization grant was refused: its platform\'s ' +
+      'registration has rules, and none of them holds for what the grant ' +
+      'says about its agent and the resource it is for (#3517).',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0979',
+    summary: 'A platform\'s assertion was refused: its registration requires ' +
+      'assertions that name a key, and this one has no cnf (#3517).',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0980',
+    summary: 'A platform\'s assertion could not be verified: the metadata its ' +
+      'issuer publishes, which says where its keys are, could not be used. ' +
+      'STS-AGENT-0981 says why (#3517).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0981',
+    summary: 'The metadata of a registered agent platform\'s issuer could not ' +
+      'be fetched, names another issuer, or has no https jwks_uri (#3517).',
+    spec: 'none — a log line' },
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
       'source that is not attestation (the FIDO enterprise ' +
@@ -37784,6 +37837,12 @@ const CODES = [
       'not one authorization server\'s issuer identifier (an absolute ' +
       'http(s) URL with no query, no fragment, no user information, no ' +
       'comma and no white space, written in its canonical spelling).',
+    spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0390',
+    summary: 'A value for oauthWorkloadGrantAudience was refused: it is not ' +
+      'one authorization server\'s issuer identifier (an absolute http(s) URL ' +
+      'with no query, no fragment, no user information, no comma and no ' +
+      'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +

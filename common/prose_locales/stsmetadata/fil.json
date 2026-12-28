@@ -432,8 +432,8 @@
     "text": "partial: nag-iissue ang identity provider ng identity assertion (typ oauth-id-jag+jwt) sa pamamagitan ng token exchange na may requested_token_type id-jag, mula sa ID Token o refresh token na inissue nito sa authenticated na client, para sa isang Resource Authorization Server, nang hanggang limang minuto. Nire-redeem ito ng isang pinangalanang Resource Authorization Server bilang jwt-bearer grant para sa client ng isang ahente, at hindi ito nag-iissue ng refresh token."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) na ipinapakita bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, naka-bind sa DPoP o certificate key, para sa isang resource. Walang refresh token, at hindi lumalampas ang token sa grant. Kapag walang rehistradong platform, walang tinatanggap na grant."
+    "en": "6a82b3beead92603",
+    "text": "partial: iniisyu sa isang ahente tungkol sa sarili nito, sa pamamagitan ng token exchange na may requested_token_type wag, para sa isang authorization server na nakalista sa application ng client nito at sa loob ng hindi hihigit sa limang minuto. Ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) ay tinutubos bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, para sa isang resource, at naka-bind sa DPoP o certificate key maliban kung hindi ito kailangan ng rehistrasyon nito. Walang refresh token, at hindi lumalampas ang token sa grant. Hindi suportado ang aud_tenant at ang token endpoint bilang aud. Kapag walang rehistradong platform, walang tinatanggap na grant."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

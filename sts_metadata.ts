@@ -2174,12 +2174,17 @@ const SPECS: Spec[] = [
   { id: 'wag', name: 'Workload Authorization Grant (draft 02)',
     where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
       'doc/draft-carleton-workload-authz-grant/',
-    coverage: 'partial: a registered agent platform\'s grant (typ ' +
-              'oauth-wag+jwt) presented as an RFC 7523 assertion at the ' +
-              'token endpoint, good once, bound to a DPoP or certificate ' +
-              'key, for one resource. No refresh token, and the token does ' +
-              'not outlive the grant. No platform registered, no grant ' +
-              'accepted.' },
+    coverage: 'partial: issued, for an agent about itself, by token ' +
+              'exchange with requested_token_type wag, for an ' +
+              'authorization server its client\'s application lists and ' +
+              'for at most five minutes. A registered agent platform\'s ' +
+              'grant (typ oauth-wag+jwt) is redeemed as an RFC 7523 ' +
+              'assertion at the token endpoint, good once, for one ' +
+              'resource, and bound to a DPoP or certificate key unless its ' +
+              'registration needs none. No refresh token, and the token ' +
+              'does not outlive the grant. aud_tenant and the token ' +
+              'endpoint as aud are not supported. No platform registered, ' +
+              'no grant accepted.' },
   { id: 'mcp-authorization', name: 'Model Context Protocol (2025-11-25), ' +
       'Authorization',
     where: 'Model Context Protocol (Agentic AI Foundation)',

@@ -903,6 +903,18 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "जब तक क्षेत्र के ou=applications के अंतर्गत कुछ न बदले; अगला पठन तब इसे फिर बनाता है।"
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "प्राप्त जारीकर्ता मेटाडेटा"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "वह मेटाडेटा दस्तावेज़ जिसे कोई पंजीकृत एजेंट प्लेटफ़ॉर्म अपने जारीकर्ता पर प्रकाशित करता है (RFC 8414 या OpenID Connect Discovery), ताकि उसकी कुंजियाँ हर अभिकथन के लिए अलग से प्राप्त किए बिना मिल जाएँ (#3517)।"
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "प्रवर्तित: प्रति क्षेत्र 128 दस्तावेज़; सबसे पुराना हटा दिया जाता है और अगली आवश्यकता पर फिर प्राप्त होता है।"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "अपारदर्शी एक्सेस टोकन"

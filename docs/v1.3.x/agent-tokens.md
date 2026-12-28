@@ -193,7 +193,8 @@ first. With none registered, no grant is accepted. Then a request needs:
 * `iss`, `sub`, `aud`, `iat`, `exp` and `jti` in the grant. `aud` is this
   realm's issuer identifier and nothing else, and the grant is good once;
 * a DPoP proof or a client certificate. The token is bound to that key. A
-  grant with a `cnf` names the key that has to be used;
+  grant with a `cnf` names the key that has to be used. The registration's
+  [binding](agents.md#agent-platforms) can require a `cnf`, or need no key;
 * one `resource`, unless the grant or the registration names exactly one.
 
 No client is needed, and with none the permissions the registration lists are
@@ -209,8 +210,8 @@ agents at their first use. One it creates gets a delegation from the sponsor,
 within the registration's limits and what the sponsor holds. A grant that
 would be refused makes no agent.
 
-The token's scopes are those the request, the grant, the registration and the
-delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
+The token's scopes are those the request, the grant, the registration with its
+[claim rules](agents.md#agent-platforms) and the delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
 decides last. A grant with no delegation behind it is refused, and so is one
 whose delegation lists no operations.
 
@@ -223,6 +224,61 @@ act: the realm's administrator or the platform.
 An ordinary client's token, for another issuer's assertion about a person,
 does not say `sts_origin`. An agent's token exchanged from it does, for as
 long as the realm still has the record of that ordinary token.
+
+### When a workload grant is refused
+
+The refusal's `error_description` says what is wrong, and its `error_uri`
+is this section. Who has to act:
+
+| What is wrong | Who changes it |
+|---|---|
+| No platform is registered, or its keys do not verify the grant | This realm's Security Administrator, on the [registration](agents.md#agent-platforms) |
+| A claim is missing, `aud` is not this realm's issuer, or the grant is expired or already used | The platform, which issues a new grant |
+| The grant has no `cnf` and the registration requires one | The platform, or the Security Administrator, who can change the binding |
+| No key is proved, or another than the one in `cnf` | The agent, which sends a DPoP proof or its client certificate |
+| No claim rule holds for the agent | The Security Administrator, or the platform where a claim is missing |
+| The agent is not known here, or nobody delegated to it | An administrator of this realm, and the sponsor |
+| A scope or a resource is not allowed | The sponsor, whose delegation it is outside, or the Security Administrator |
+
+### Issuing a workload grant for another service
+
+An agent of this realm can get a workload grant of its own, to use at an
+authorization server elsewhere that registered this realm as a platform. It
+says who the agent is. What the agent may do there is the other server's
+decision.
+
+List that server's issuer identifier in `oauthWorkloadGrantAudience` on the
+application of the agent's client. With nothing listed, none is issued. Then
+the agent's client sends a [token exchange](#token-exchange):
+
+```
+POST /oauth2/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+requested_token_type=urn:ietf:params:oauth:token-type:wag
+subject_token=<the agent's own access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
+audience=https://as.partner.example
+resource=https://records.partner.example
+scope=records.read
+```
+
+* The `subject_token` is the agent's own: an access token it got with
+  `client_credentials`, or a JWT-SVID of its workload, sent as
+  `urn:ietf:params:oauth:token-type:jwt`. A token about a person is refused.
+* `audience` is one listed server. `resource` and `scope` are optional, and
+  the grant repeats what the policy allows of them.
+* An agent that may [run with nobody present](agents.md) is held to that
+  delegation, which has to cover the resource, or the audience when no
+  resource is named. A delegation that needs an approval is refused.
+* The grant's `sub` is the agent's `urn:uuid:` identifier, and `nickname` its
+  display name. It does not say whom the agent belongs to.
+* It lasts at most five minutes, and never longer than the `subject_token`.
+* A DPoP proof or a client certificate on the request puts that key in `cnf`,
+  and only its holder can then use the grant. Send one.
+
+The answer has the grant in `access_token`, with `token_type` `N_A` and
+`issued_token_type` `urn:ietf:params:oauth:token-type:wag`. The agent presents
+it to the other server as the `assertion` of a `jwt-bearer` request.
 
 ## A person from an outside identity provider
 

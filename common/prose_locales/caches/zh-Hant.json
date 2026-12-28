@@ -903,6 +903,18 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "直到領域的 ou=applications 下有任何變更；下次讀取時會重新建立。"
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "已擷取的簽發者中繼資料"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "已註冊的代理程式平台在其簽發者處發佈的中繼資料文件（RFC 8414 或 OpenID Connect Discovery），使其金鑰無需為每個斷言擷取一次即可找到（#3517）。"
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "強制：每個領域 128 份文件，最舊者被捨棄，下次需要時再重新擷取。"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "不透明存取權杖"

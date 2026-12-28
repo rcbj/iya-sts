@@ -903,6 +903,18 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Hasta que cambia cualquier cosa bajo ou=applications del dominio; la siguiente lectura la vuelve a construir."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Metadatos de emisor obtenidos"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "El documento de metadatos que una plataforma de agentes registrada publica en su emisor (RFC 8414 u OpenID Connect Discovery), para que sus claves se encuentren sin una consulta por aserción (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Aplicado: 128 documentos por dominio; el más antiguo se descarta y se vuelve a obtener la próxima vez que se necesite."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Tokens de acceso opacos"

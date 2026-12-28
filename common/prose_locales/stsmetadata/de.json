@@ -432,8 +432,8 @@
     "text": "partial: der Identitätsanbieter stellt per Token-Austausch mit requested_token_type id-jag eine Identitätsassertion (typ oauth-id-jag+jwt) aus, aus einem ID Token oder einem Refresh-Token, das er dem authentifizierten Client ausgestellt hat, für einen Ressourcen-Autorisierungsserver, für höchstens fünf Minuten. Ein benannter Ressourcen-Autorisierungsserver löst eine solche als jwt-bearer-Grant für den Client eines Agenten ein und stellt kein Refresh-Token aus."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt), am Token-Endpunkt als Assertion nach RFC 7523 vorgelegt, einmal gültig, an einen DPoP- oder Zertifikatsschlüssel gebunden, für eine Ressource. Kein Refresh-Token, und das Token überdauert den Grant nicht. Ist keine Plattform registriert, wird kein Grant akzeptiert."
+    "en": "6a82b3beead92603",
+    "text": "partial: ausgestellt für einen Agenten über sich selbst, durch Token Exchange mit requested_token_type wag, für einen Autorisierungsserver, den die Anwendung seines Clients aufführt, und für höchstens fünf Minuten. Der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt) wird am Token-Endpunkt als Assertion nach RFC 7523 eingelöst, einmal gültig, für eine Ressource und an einen DPoP- oder Zertifikatsschlüssel gebunden, sofern ihre Registrierung nicht ohne auskommt. Kein Refresh-Token, und das Token überdauert den Grant nicht. aud_tenant und der Token-Endpunkt als aud werden nicht unterstützt. Ist keine Plattform registriert, wird kein Grant akzeptiert."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

@@ -903,6 +903,18 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Tills något under sfärens ou=applications ändras; nästa läsning bygger det då på nytt."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Hämtade utfärdarmetadata"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Metadatadokumentet som en registrerad agentplattform publicerar hos sin utfärdare (RFC 8414 eller OpenID Connect Discovery), så att dess nycklar hittas utan en hämtning per intyg (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Upprätthållen: 128 dokument per sfär, där det äldsta släpps och hämtas igen nästa gång det behövs."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Ogenomskinliga åtkomsttoken"

@@ -432,8 +432,8 @@
     "text": "partial：身份提供方通过 requested_token_type 为 id-jag 的令牌交换签发身份断言（typ oauth-id-jag+jwt），来源是它签发给已认证客户端的 ID Token 或刷新令牌，针对一个资源授权服务器，有效期最多五分钟。指定的资源授权服务器将其作为代理客户端的 jwt-bearer 授权予以兑换，且不签发刷新令牌。"
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial：已注册代理平台的授权（typ oauth-wag+jwt），在令牌端点作为 RFC 7523 断言出示，仅可使用一次，绑定到 DPoP 或证书密钥，针对一个资源。不签发刷新令牌，且令牌的有效期不超过该授权。未注册平台时，不接受任何授权。"
+    "en": "6a82b3beead92603",
+    "text": "partial：通过 requested_token_type 为 wag 的令牌交换，为代理签发关于其自身的授权，针对其客户端的应用所列出的授权服务器，有效期最长五分钟。已注册代理平台的授权（typ oauth-wag+jwt）在令牌端点作为 RFC 7523 断言兑换，仅可使用一次，针对一个资源，并绑定到 DPoP 或证书密钥，除非其注册不需要密钥。不签发刷新令牌，且令牌的有效期不超过该授权。不支持 aud_tenant，也不支持以令牌端点作为 aud。未注册平台时，不接受任何授权。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

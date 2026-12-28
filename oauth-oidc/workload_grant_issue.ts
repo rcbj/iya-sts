@@ -313,7 +313,11 @@ class WorkloadGrantIssue {
     }
     if (found.ok === true) {
       const wanted = { agentId: agentId, clientIds: [String(input.clientId)],
-        door: 'oauth', grant: EXCHANGE, credentials: true, scopes: scopes,
+        // It asks with its own credential alone and nobody is present, which
+        // is what the policies know as client credentials. The exchange is
+        // only how it asks.
+        door: 'oauth', grant: 'client_credentials', credentials: true,
+        scopes: scopes,
         // With no resource named, the server itself is where it goes.
         targets: resources.length ? resources : [audience],
         sessionId: input.agentSession };
@@ -374,10 +378,10 @@ class WorkloadGrantIssue {
     const payload: Json = { iss: input.issuer, sub: agentId, aud: audience,
       iat: now, exp: now + life,
       jti: require('../common/crypto').randomUuid() };
-    const agent = require('../common/agents').get(
+    const agent = require('../common/agents').one(
       agentId.replace(/^urn:uuid:/i, ''));
-    const name = String((agent && agent.agent && agent.agent.displayName) ||
-      '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+    const name = String((agent && agent.displayName) || '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
       .slice(0, OauthOidcProperties.WAG_NICKNAME_MAX);
     if (name) {
       payload.nickname = name;

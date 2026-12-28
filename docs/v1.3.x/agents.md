@@ -853,11 +853,42 @@ A registration is for one of two grants:
 | Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
 | Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is. On a Resource Authorization Server, that relationship is the one the server configured for the assertion's issuer, not the registration's |
 
-Each one has the issuer, its public keys (a JWKS or an https URL of one), and
-the scopes and audiences its agents may be given at most. When one issuer
+Each one has the issuer, its public keys, and the scopes and audiences its
+agents may be given at most. The keys are a JWKS, an https URL of one, or are
+found from the metadata the issuer publishes at its own identifier (RFC 8414,
+or else OpenID Connect Discovery). The `issuer` in that metadata has to be the
+registered one exactly. When one issuer
 serves several tenants, each tenant is a registration of its own, told apart
 by a claim and its value. The sponsor is a person of the realm. A group cannot
 be one.
+
+**Who may present an assertion** is the registration's binding:
+
+| Binding | Who may present an assertion |
+|---|---|
+| `assertion` | Only the holder of the key the assertion names in `cnf`. A stolen assertion is useless, so choose this where the platform can do it. The console proposes it for a new registration |
+| `request` | Whoever proves a key with a DPoP proof or a client certificate. The token is bound to that key. This is what a registration that says nothing means |
+| `none` | Anybody, and the token is a bearer token. For a `wag` platform whose agents hold no key |
+
+An assertion that names a key can only be used by its holder, whatever the
+binding is.
+
+**Claim rules** let what a `wag` platform says about its agent decide which of
+the registration's scopes it gets. Each rule is a claim, the value it has or
+lists, the scopes, and the audiences they are for if not all of them:
+
+```json
+[
+  { "claim": "roles", "value": "reader", "scopes": ["records.read"] },
+  { "claim": "roles", "value": "editor", "scopes": ["records.write"],
+    "audiences": ["https://records.example.com"] }
+]
+```
+
+With any rule, a scope no rule allows is not issued, and a grant for which no
+rule holds is refused. A rule never adds to what the registration, the
+delegation and the policies allow. With none, a platform's claims change
+nothing.
 
 A `wag` registration may also create an agent the first time the platform
 names it. That is off by default, and needs a limit of 1 to 100 agents

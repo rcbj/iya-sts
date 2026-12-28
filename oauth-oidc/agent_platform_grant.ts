@@ -44,6 +44,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import OauthOidcProperties = require('./properties');
+import IssuerMetadata = require('./issuer_metadata');
 import AgentAssertion = require('./agent_assertion');
 import ActorProfile = require('./actor_profile');
 import TrustedIssuers = require('./trusted_issuers');
@@ -56,6 +57,8 @@ interface Refused {
   error: string;
   sentence: string;
   status: number;
+  // The page that says what to do about it, or absent.
+  help?: string;
 }
 
 const { log } = helpers;
@@ -225,10 +228,38 @@ class AgentPlatformGrant {
       }
       const why = known ? e as PlatformRefusal : AgentPlatformGrant.later();
       out = { ok: false, code: why.code, error: why.error,
-              sentence: why.sentence, status: why.status };
+              sentence: why.sentence, status: why.status,
+              help: AgentPlatformGrant.helpFor(input, why.status) };
     }
     log.debug("Leaving AgentPlatformGrant.redeem(). " + out.ok);
     return out;
+  }
+
+  /**
+   * The page a refused workload grant points its reader at (`error_uri`):
+   * the platform and this service's administrator each find what is theirs
+   * to change there. It is one address for every refusal, so it says nothing
+   * the sentence beside it does not.
+   *
+   * @param input - `redeem()`'s
+   * @param status - the refusal's status
+   * @returns the address, or undefined where asking again is the answer, and
+   *   for an identity assertion
+   */
+  private static helpFor(input: Json, status: number): string | undefined {
+    log.debug("Entering AgentPlatformGrant.helpFor().");
+    let kind = '';
+    try {
+      kind = AgentAssertion.kindOf((helpers.jsonFromB64u(
+        String(input.assertion).split('.')[0]) || {}).typ);
+    } catch (e) {
+      log.debug("Caught in AgentPlatformGrant.helpFor(): " +
+        ((e && (e as Error).message) || e));
+      kind = '';
+    }
+    log.debug("Leaving AgentPlatformGrant.helpFor(). " + kind);
+    return kind === 'wag' && status === HttpStatus.BAD_REQUEST
+      ? OauthOidcProperties.WAG_HELP_URI : undefined;
   }
 
   /**
@@ -440,7 +471,7 @@ class AgentPlatformGrant {
    */
   private static async published(platform: Json): Promise<string> {
     log.debug("Entering AgentPlatformGrant.published().");
-    const answer = await require('./issuer_metadata')
+    const answer = await IssuerMetadata
       .document(platform.issuer);
     if (!answer.ok) {
       log.debug("Leaving AgentPlatformGrant.published(). Not usable.");

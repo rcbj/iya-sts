@@ -903,6 +903,18 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "直到该领域 ou=applications 下的任何内容发生变化；之后的下一次读取会重新构建它。"
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "已获取的颁发者元数据"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "已注册的代理平台在其颁发者处发布的元数据文档（RFC 8414 或 OpenID Connect Discovery），使其密钥无需为每个断言获取一次即可找到（#3517）。"
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "强制：每个领域 128 个文档，丢弃最旧的，下次需要时重新获取。"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "不透明访问令牌"

@@ -5709,7 +5709,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
-| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant, which this service does not issue, or for an identity assertion at an authorization server that redeems one and does not issue one (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion at an authorization server that redeems them and does not issue one (#3028). | — |
 | `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
 | `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
 | `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
@@ -5903,6 +5903,18 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0951` | A chain of actors was refused: an actor lacks iss or sub, a member is not one the actor profile allows, or the chain is longer than oauth2.actorChainDepth. No token was issued. | HTTP 400 invalid_request \| invalid_grant |
 | `STS-AGENT-0952` | No identity assertion was issued: the actor_token verified, and its client is no agent's, so nobody delegated to it. Nothing was signed. | HTTP 400 actor_unauthorized |
 | `STS-AGENT-0953` | An identity assertion was not redeemed for a client that is no agent's: the assertion or the registration of its issuer allows none of the scopes, or not the resource, that was asked for. No token was issued. | HTTP 400 invalid_scope \| invalid_target |
+| `STS-AGENT-0970` | A workload authorization grant was not issued: the client that asked for it did not authenticate (#3517). | HTTP 401 invalid_client |
+| `STS-AGENT-0971` | A workload authorization grant was not issued: the request names no audience, several, or a value that holds a list (#3517). | HTTP 400 invalid_target |
+| `STS-AGENT-0972` | A workload authorization grant was not issued: the client's application does not list the audience in oauthWorkloadGrantAudience, or the audience is this authorization server itself (#3517). | HTTP 400 invalid_target |
+| `STS-AGENT-0973` | A workload authorization grant was not issued: the client that asked is not the credential of an agent of this realm (#3517). | HTTP 400 unauthorized_client |
+| `STS-AGENT-0974` | A workload authorization grant was not issued: the subject_token is not the agent's own, is no longer good, or was sent without the key it is bound to (#3517). | HTTP 400 invalid_request |
+| `STS-AGENT-0975` | A workload authorization grant was not issued: the delegation the agent acts on needs a person's approval, which the other authorization server cannot ask for (#3517). | HTTP 400 access_denied |
+| `STS-AGENT-0976` | A workload authorization grant was not issued: the request carries authorization_details, which such a grant has no place for (#3517). | HTTP 400 invalid_request |
+| `STS-AGENT-0977` | A workload authorization grant was not issued: something the request is judged by could not be read (#3517). | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0978` | A workload authorization grant was refused: its platform's registration has rules, and none of them holds for what the grant says about its agent and the resource it is for (#3517). | HTTP 400 access_denied |
+| `STS-AGENT-0979` | A platform's assertion was refused: its registration requires assertions that name a key, and this one has no cnf (#3517). | HTTP 400 invalid_grant |
+| `STS-AGENT-0980` | A platform's assertion could not be verified: the metadata its issuer publishes, which says where its keys are, could not be used. STS-AGENT-0981 says why (#3517). | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0981` | The metadata of a registered agent platform's issuer could not be fetched, names another issuer, or has no https jwks_uri (#3517). | none — a log line |
 
 ## STS-HWTOKEN
 
@@ -7894,6 +7906,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0382` | A create or an edit of an application put a private key on an attribute others read, usually pasted together with its certificate. Nothing was written. Replace the key if it was ever stored that way. | HTTP 400 |
 | `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
 | `STS-REG-0384` | A value for oauthIdentityAssertionAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling). | HTTP 400 (the management API) |
+| `STS-REG-0390` | A value for oauthWorkloadGrantAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling) (#3517). | HTTP 400 (the management API) |
 
 ## STS-DBG
 

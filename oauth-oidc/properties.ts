@@ -180,6 +180,10 @@ class OauthOidcProperties {
   // lives, which the subject token may shorten, and its longest nickname.
   static readonly WAG_LIFE_S = 300;
   static readonly WAG_NICKNAME_MAX = 64;
+  // oauth-oidc/agent_platform_grant.ts: the `error_uri` of a refused
+  // workload grant. The public site has a folder for each release line.
+  static readonly WAG_HELP_URI = 'https://rcbj.github.io/iya-sts/v1.3.x/' +
+    'agent-tokens.html#when-a-workload-grant-is-refused';
   // oauth-oidc/authorization_servers.ts: how many identity providers one
   // Resource Authorization Server may trust, how many scopes or resources
   // its policy may name, and how long one of those strings may be.

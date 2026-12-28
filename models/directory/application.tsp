@@ -617,6 +617,20 @@ model Application {
     what: "THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY ASSERTION FOR (draft-ietf-oauth-identity-assertion-authz-grant): one issuer identifier per value, an absolute http(s) URL with no query, no fragment and no user information, in its canonical spelling (a lower-case host, no default port, no dot segment, no slash alone at the root; STS-REG-0384 otherwise), compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:id-jag. An audience not listed here is refused invalid_target (STS-AGENT-0908), and a value holding a comma or white space is refused as a list (STS-AGENT-0906). A server of this realm (its issuer, or a path below it) must also be a Resource Authorization Server that trusts the issuing server's issuer (STS-AGENT-0907). An outside server is declared by being listed. Empty, the client is issued none."
   })
   oauthIdentityAssertionAudience?: string[];
+  // THE AUTHORIZATION SERVERS AN AGENT MAY GO TO AS ITSELF (#3517). Apart
+  // from the list above, because taking a person's identity somewhere and
+  // going there as oneself are two permissions
+  // (`oauth-oidc/workload_grant_issue.ts`).
+  @protectedField(#{why: "It says which authorization servers an agent may be issued a signed statement about itself for."})
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    families: #["oauth2", "oidc"],
+    familyWhy: "Only /oauth2/token issues a workload authorization grant, to an agent's OAuth client.",
+    from: "the console, the management API, or by hand",
+    what: "THE AUTHORIZATION SERVERS THE AGENT OF THIS CLIENT MAY BE ISSUED A WORKLOAD AUTHORIZATION GRANT FOR (draft-carleton-workload-authz-grant): one issuer identifier per value, written as for `oauthIdentityAssertionAudience` (STS-REG-0390 otherwise) and compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:wag. An audience not listed here is refused invalid_target (STS-AGENT-0972). The other server registers this realm as an agent platform and decides what the agent may do there. Empty, or for a client that is no agent's, none is issued."
+  })
+  oauthWorkloadGrantAudience?: string[];
   // --- delegated permissions: the RESOURCE half, then the CLIENT half -----
   //
   // THREE ATTRIBUTES THAT ARE ONE FEATURE, AND THEY ARE THE FIRST THING IN
