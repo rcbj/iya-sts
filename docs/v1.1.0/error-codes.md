@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5865** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5871** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -66,7 +66,7 @@ is an ordinary outcome.
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 763
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
-* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 84
+* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
@@ -2818,6 +2818,12 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0082` | A WS-Trust request carried ciphertext encrypted to an application's own decryption key, and the request is not for that application: the AppliesTo the opened request names is another application, or none, or its ciphertexts were encrypted to the keys of more than one application. A key that opens a request does not choose whose it is. Nothing is issued (#1668). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0083` | A WS-Trust request for an application that holds its own decryption key pair carried ciphertext encrypted to the realm's XML Encryption key. While the application holds one, a request for it is encrypted to its certificate and to nothing else. Nothing is issued (#1668). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0088` | A JWT presented as a WS-Trust requester's credential names a key (cnf) the request did not prove: the connection was not made with the client certificate it is bound to, or it is bound to a key a SOAP request cannot prove. | SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 section 11 |
+| `STS-WSTRUST-0089` | A JWT this realm signed or a SAML assertion it issued, presented as a WS-Trust requester's credential, inside OnBehalfOf/ActAs or in a ValidateTarget, no longer stands: it was revoked, its account is disabled, or the sign-on session it was issued on has ended (common/token_standing.ts); in a ValidateTarget, an assertion whose subject has no entry. Asked of a token that verifies, in every mode. In a ValidateTarget, the token is answered invalid. | SOAP Fault wst:InvalidRequest for a delegated token, wst:FailedAuthentication for the requester's (HTTP 500); in a Validate, wst:Status invalid (HTTP 200). WS-Trust 1.4 sections 7 and 11 |
+| `STS-WSTRUST-0090` | Whether a JWT this realm signed or a SAML assertion it issued, presented as a WS-Trust requester's credential, inside OnBehalfOf/ActAs or in a ValidateTarget, still stands could not be read (the token register, or the realm, could not answer; in a deployment of several cells, a ValidateTarget whose subject is held in another cell). Nothing is assumed: it is refused, in a ValidateTarget too. | SOAP Fault wst:InvalidRequest for a delegated token, wst:FailedAuthentication for the requester's, wst:RequestFailed for a Validate (HTTP 500), WS-Trust 1.4 section 11 |
+| `STS-WSTRUST-0091` | A JWT in a WS-Trust ValidateTarget does not verify with this realm's own key, or has expired, or is not a token of this realm's issuer (another iss; a Logout Token, a signed response, a software statement, a JARM response, a request object, a verifiable credential, a GNAP, transaction or refresh token), in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
+| `STS-WSTRUST-0092` | A WS-Trust ValidateTarget holds something that is neither a SAML assertion, a JWT nor a Kerberos token (text, or a BinarySecurityToken of another value type), or holds more than one token, so nothing was verified, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
+| `STS-WSTRUST-0093` | A SAML assertion in a WS-Trust ValidateTarget does not verify with any generation of this realm's XML signing key, is unsigned, is outside its Conditions (oauth2.clockSkewS), or names nobody, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
+| `STS-WSTRUST-0094` | A SAML assertion in a WS-Trust ValidateTarget verifies, but its Issuer is not this realm's one name at the request's base (#523). | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
 
 ## STS-WSFED
 
