@@ -11175,6 +11175,10 @@ function register(clientId, registration, options) {
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
   if (kept) {
+    // What it may be configured for on the console, until somebody says.
+    if (!valuesOf(record.fields.appAllowedProtocol).length) {
+      setField(record, 'appAllowedProtocol', ['oauth2', 'oidc']);
+    }
     // Several methods where the document lists several (section 5).
     const methods = valuesOf(registration.token_endpoint_auth_methods);
     if (methods.length) {
