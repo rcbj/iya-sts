@@ -192,6 +192,17 @@ async function refusals(t, w) {
   const none = await call(w, good, 'nothing');
   t.equal(JSON.stringify(none.json.error), JSON.stringify(no.json.error),
           '2e. in the same words as a tool there is not');
+  const names = [];
+  for (const more of [{}, { application: 'files-app' }]) {
+    await setup(w, { services: [Object.assign({ asks: true }, SERVICES[0],
+                                              more)] });
+    w.realm.questions.length = 0;
+    await rpc(w, good, { method: 'tools/list' });
+    names.push(w.realm.questions[0].asked.context.application);
+  }
+  t.check(names[0] && names[0] !== 'files-app' && names[1] === 'files-app',
+          '2f. it asks as its own application where it is given one, and as ' +
+          'the gateway\'s otherwise', names.join(' '));
   w.realm.reset();
   await w.at('/_fault', { party: 'service:files', fault: 'down' });
   const gone = await call(w, good, 'find').catch(function (e) {
@@ -662,8 +673,14 @@ async function bound(t, w) {
   direct.tools[0] = { name: 'files', url: lab + '/services/files/mcp/',
     access: { audience: lab + '/services/files/mcp/', scope: 'lab.read' } };
   const service = await w.at('/agents/worker/task', direct);
-  t.check(!/a red one/.test(service.text),
-    '11d. nor where nobody can check the proof', service.text);
+  t.check(/a red one/.test(service.text),
+    '11d. a service it calls directly checks the proof itself', service.text);
+  for (const proof of ['none', 'other', 'same']) {
+    const no = await w.at('/agents/worker/task', Object.assign({}, direct,
+      { proof: proof }));
+    t.check(!/a red one/.test(no.text), '11d. and there it is not let in ' +
+      'with the proof ' + proof, no.text);
+  }
   w.realm.reset();
 
   const key = new AgentKey();

@@ -393,7 +393,8 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   has to be here.
 * `agent_key.js`: the key an agent's tokens are bound to, and its proofs (RFC
   9449). **The lab's own gateway takes a bound token only with a fresh proof
-  for that request**, and a service, where nobody can check one, takes none.
+  for that request**, and so does a service an agent calls directly. A
+  gateway that passes a bound token on without the proof is refused there.
   A task's `proof` has it go wrong on purpose.
 * `agent_outbound.js`: the gateway another organization's requests leave by.
   It forwards to the address its route names and reads nothing.
