@@ -2185,6 +2185,10 @@ const JOBS = [
   // each, and Obot and ContextForge a minute to start.
   { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
     timeoutMs: 1200000 },
+  // The agentgateway tutorial video, scene by scene, with every token's
+  // claims checked (sts_agent_e2e_tutorial.js's header).
+  { file: 'sts_agent_e2e_tutorial.js', browser: true, local: true,
+    timeoutMs: 1200000 },
   { file: 'sts_agent_e2e_unattended.js', browser: true, local: true,
     timeoutMs: 1200000 },
   { file: 'sts_agent_e2e_retrieval.js', browser: true, local: true,
@@ -4169,6 +4173,8 @@ const LOCAL_HELPERS = [
   'agent_e2e_program.js',
   'agent_e2e_modes.js',
   'agent_e2e_report.js',
+  // The tutorial's world, for its job and the local demonstration.
+  'agent_e2e_tutorial_world.js',
   // A workload's JWT-SVID from the Workload API, as a workload asks.
   'agent_svid_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
