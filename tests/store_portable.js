@@ -37,7 +37,7 @@ delete process.env.CONFIG_FILE;
 const sqlDialect = require('../persistence/sql_dialect');
 const storePortable = require('../persistence/store_portable');
 
-const { onDatabase } = require('./tools/database_url');
+const { onDatabase, dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'store_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -630,11 +630,11 @@ async function againstMariadb(t) {
   const knexStore = require('../persistence/knex_store');
   const schemaMariadb = require('../persistence/schema_mariadb');
   const scratch = 'store_portable_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = onDatabase(url, scratch);
-  const pool = knexStore.openPool({ connectionString: scoped }, { max: 12 });
+  const pool = knexStore.openPool(dialled(scoped), { max: 12 });
   try {
     for (const statement of tableStatements(schemaMariadb.SCHEMA_OBJECTS)) {
       await pool.query(statement);
@@ -680,11 +680,11 @@ async function throughDriver(t) {
   const schemaMariadb = require('../persistence/schema_mariadb');
   const driverModule = require('../persistence/persistence_postgres');
   const scratch = 'store_driver_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = onDatabase(url, scratch);
-  const pool = knexStore.openPool({ connectionString: scoped }, { max: 2 });
+  const pool = knexStore.openPool(dialled(scoped), { max: 2 });
   let driver = null;
   try {
     for (const statement of tableStatements(schemaMariadb.SCHEMA_OBJECTS)) {

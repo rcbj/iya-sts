@@ -1753,7 +1753,14 @@ const UNIT_ALONE = new Set([
   // other files on a loaded host the windows drift and the count is one
   // over the ceiling (the single-node mode of the run on d49cd337: 11 for
   // a ceiling of 10). Alone it holds.
-  'notify_after_commit'
+  'notify_after_commit',
+  // Not timing, a LOGIN (2026-12-28): with STS_TEST_POSTGRES_URL or
+  // STS_TEST_MARIADB_URL set, its section G changes the password of the
+  // login those URLs name and puts it back, and every other database file
+  // dials as that login. The `unit-databases` job runs them side by side,
+  // so a file that connected inside the window was refused. Without a
+  // database it is a few seconds either way.
+  'database_login_rotation'
 ]);
 
 // ---------------------------------------------------------------------------
