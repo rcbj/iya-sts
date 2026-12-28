@@ -326,6 +326,9 @@ verify at all is `STS-VC-0061`).
 | `ldp_vc` | a `VerifiablePresentation` with a Data Integrity proof by the `did:jwk` the credential names |
 | `mso_mdoc` | a device signature (`deviceAuth.deviceSignature`) by the MSO's `deviceKey`; only an mdoc this realm issued signs somebody in |
 
+The default list is `dc+sd-jwt`, `jwt_vc_json` and `mso_mdoc`. Name `ldp_vc`
+in `oid4vp.signInFormats` to ask for bbs-2023 as well.
+
 The DCQL query carries one credential query per format in
 `oid4vp.signInFormats`, and a `credential_sets` entry that accepts any one. The
 request is always signed and by reference, under the `x509_hash` Client
@@ -670,7 +673,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `oid4vp.signInTtlS` | `OID4VP_SIGN_IN_TTL_S` | `300` | yes | How long a wallet sign-in waits for the wallet and for the browser to collect the session. |
 | `oid4vp.signInPollS` | `OID4VP_SIGN_IN_POLL_S` | `3` | yes | How often the QR-code page's script asks `POST /authn-api/wallet/{state}/status` whether the wallet has answered; the page does not reload. |
 | `oid4vp.signInCrossDevice` | `OID4VP_SIGN_IN_CROSS_DEVICE` | `false` | yes | Offer a plain, relayable QR code for a wallet on another device. |
-| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | yes | The formats a sign-in asks for, in order of preference. An mso_mdoc signs somebody in only when this realm issued it. |
+| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,mso_mdoc` | yes | The formats a sign-in asks for, in order of preference. Name `ldp_vc` to ask for bbs-2023 as well. An mso_mdoc signs somebody in only when this realm issued it. |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | yes | Whether a Digital Credentials API answer is encrypted (`dc_api.jwt`) or in the clear (`dc_api`). |
 | `oid4vp.responseEncryptionKeyAlgs` | `OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS` | `HPKE-10-KE,ECDH-ES` | yes | The ephemeral keys a `direct_post.jwt` or `dc_api.jwt` request offers, one per algorithm, in order. Leaving out `ECDH-ES` refuses every wallet that has only it; empty is read as `ECDH-ES` alone. |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | yes | The Client Identifier prefix of a sign-in's signed request (HAIP 1.0 requires `x509_hash`). |

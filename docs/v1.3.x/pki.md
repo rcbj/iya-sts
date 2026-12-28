@@ -798,7 +798,7 @@ attributes:
 
 | Attribute | What it holds |
 |---|---|
-| `oauthAssertionPrivateKey` | The private key, PEM — **sealed at rest** under the key-encryption key wherever it persists |
+| `oauthAssertionPrivateKey` | The private key, PEM, sealed at rest when `keys.retainApplicationAssertionPrivateKey` is on. Off, the default since 1.3.0, the entry stores an empty private key and the issue answer carries it once |
 | `oauthAssertionCertificate` | The leaf, PEM |
 | `oauthAssertionCertificateChain` | The Issuing CA and the Intermediate, in that order |
 | `oauthAssertionJwks` | The public half as a JWKS, each key carrying `x5c` and `x5t#S256` |
@@ -806,10 +806,15 @@ attributes:
 | `oauthAssertionExpiresAt` | When the certificate expires |
 | `oauthAssertionKeySource` | `issued` — or, for a certificate uploaded in its place, where that came from (see [below](#an-applications-credentials-on-its-own-page)) |
 
-**This service keeps no second copy of the private key.** It is handed over
-once, at issuance, and forgotten — so the entry is where it lives.
+**By default the private key is not stored.** The issue answer carries it
+once and the entry stores an empty private key, so one holder has it.
+`keys.retainApplicationAssertionPrivateKey` restores the sealed copy on the
+entry, and the answer then does not repeat it. This service's own console,
+portal and debugger keys are always stored. `common/pki.js` keeps no second
+copy of its own.
 
-**AND IT IS SEALED THERE.** AES-256-GCM under the key-encryption key, through
+**When that copy is stored, it is sealed there.** AES-256-GCM under the
+key-encryption key, through
 `common/keystore.js` — the same mechanism and the same key that seal this
 service's own signing keys and the three CA key pairs this leaf was issued from
 — wherever that key outlives the process, which is product mode. So an
@@ -2440,8 +2445,9 @@ changed — `/admin/pki`, or `POST /admin-api/config/set`.
 * **The issued leaf is a signing certificate, not a TLS one.** One certificate
   quietly doing both is how a deployment ends up unable to revoke either — see
   [above](#what-issuing-writes-and-what-it-forgets).
-* **The private key is handed over once and the entry is where it lives,
-  sealed.** This service keeps no second copy — see
+* **By default an application's assertion private key is handed once and
+  not stored.** `keys.retainApplicationAssertionPrivateKey` keeps the sealed
+  copy on the entry. This service keeps no second copy of its own. See
   [above](#what-issuing-writes-and-what-it-forgets).
 * **The RFC 7523 and RFC 7522 key pairs are two.** Neither signs for the other
   profile, and taking one off leaves the other working — see

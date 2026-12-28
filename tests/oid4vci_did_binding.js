@@ -471,6 +471,11 @@ function childMain() {
       return { ok: page.status === HttpStatus.SEE_OTHER, code: page.code,
         session: session };
     }
+    // The default ask omits ldp_vc (#3486). Name it for the bbs-2023 cases.
+    await w.inRealm(function () {
+      m.config.setOverride('oid4vp.signInFormats',
+        'dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc');
+    });
     const cases = [
       ['dc+sd-jwt', sd.credential, aliceJwk, null],
       ['jwt_vc_json', jwtVc.credential, aliceKey, null],

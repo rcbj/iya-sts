@@ -70,5 +70,7 @@
   "removeNote": "Distinto de restablecerlo: restablecer deshace una sustitución, esto publica una AUSENCIA.",
   "deleteHeading": "Eliminar este servidor de autorización",
   "delete": "Eliminar",
-  "deleteNote": "Las dos URL siguen respondiendo — con el documento propio de este servicio — porque una ruta sin configurar siempre se ha servido así."
+  "deleteNote": "Las dos URL siguen respondiendo — con el documento propio de este servicio — porque una ruta sin configurar siempre se ha servido así.",
+  "defaultRole": "El servidor de autorización predeterminado del dominio es el proveedor de identidad: emite una aserción de identidad. Un servidor de autorización de recursos con nombre canjea una.",
+  "realmDefault": "el predeterminado del dominio"
 }

@@ -2854,6 +2854,10 @@ do
       "STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false"
       "STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false"
       "STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false"
+      # The jobs issue an application assertion key and read it back
+      # (#3486). Product no longer stores it. Development jobs take the
+      # compose waiver. A deployment leaves the setting off.
+      "STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY=true"
     )
   fi
 

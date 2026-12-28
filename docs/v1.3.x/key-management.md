@@ -63,10 +63,14 @@ to be retrievable after issue:
 * The realm's signing keys and the listener certificate key can be exported by a
   caller holding Admin Write, from `/admin/keys` and `/admin/pki`. Every export is
   a second holder.
-* An application's RFC 7523 or RFC 7522 assertion key pair stays sealed on its
-  entry after issue, so that an administrator can collect it. The service and the
-  application then both hold it. Prefer an application that generates its own key
-  and registers only the public half.
+* An application's RFC 7523 or RFC 7522 assertion private key is handed once
+  in the issue answer and is not stored, so one holder has it
+  (`keys.retainApplicationAssertionPrivateKey` is off by default). Turn that
+  setting on to keep the sealed copy on the entry; the answer then does not
+  repeat it, and the service and the application both hold it. This service's
+  own console, portal and debugger keys are always stored. Prefer an
+  application that generates its own key and registers only the public half.
+  A key already stored stays until it is replaced.
 * A person's assertion key pair and a TLS client certificate's key are given
   once and not kept, so they have one holder. Before 1.2.0 a person's
   generated assertion key also stayed sealed on their entry. A copy stored
@@ -82,7 +86,7 @@ In product mode the service signs and accepts only these, and
 
 | Family | Approved | Notes |
 |---|---|---|
-| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. In product, a new peer key is accepted from 3072 bits in JOSE, certificates, PKINIT and XML signatures. PKINIT does not accept 2048-bit MODP group 14. See [Peers' RSA keys](#peers-rsa-keys) |
+| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. In product, a new peer key is accepted from 3072 bits in JOSE, certificates, PKINIT and XML signatures. An RSA passkey and a webauthn-attestation certificate follow `webauthn.acceptRsa2048` (off in product). PKINIT does not accept 2048-bit MODP group 14. See [Peers' RSA keys](#peers-rsa-keys) |
 | ECDSA | P-256, P-384 and P-521; brainpool curves of 256 bits and more for XML | secp256k1 (ES256K) only where `keys.signingAlgorithms` or `keys.acceptedSigningAlgorithms` lists it |
 | EdDSA | Ed25519 and Ed448 | Off by default (`keys.eddsaSigning`) |
 | Post-quantum | ML-DSA-44, -65 and -87 (FIPS 204); SLH-DSA (FIPS 205); the ML-DSA composites | |
@@ -106,16 +110,16 @@ and an RFC 7522 assertion. Development mode keeps the older behaviour: JOSE
 does not apply the size check, certificates stay at 2048 bits, XML has no
 floor, and PKINIT still accepts group 14.
 
-Three kinds of key are held to 2048 bits, RFC 7518's and RFC 8230's
-minimum, in every mode:
+This service's own keys stay at 2048 bits in every mode: a token it signed
+and reads back, a Security Event Token from its own transmitter, and a
+certificate it holds. A key made by an earlier release at 2048 bits keeps
+verifying until it is rotated.
 
-* **WebAuthn passkeys (COSE).** Windows Hello and TPM attestation keys are
-  RSA-2048, and a passkey cannot be re-issued with a larger key.
-* **WebAuthn attestation certificates**, for the same reason.
-* **This service's own keys**: a token it signed and reads back, a Security
-  Event Token from its own transmitter, and a certificate it holds. A key
-  made by an earlier release at 2048 bits keeps verifying until it is
-  rotated.
+An RSA passkey and a webauthn-attestation certificate follow
+`webauthn.acceptRsa2048`. It is off in product, so they are held to
+`keys.peerRsaMinBits` (3072). It is on in development, and turning it on in
+product restores RFC 8230's 2048, which is what Windows Hello and a TPM
+attestation key are. A key under 2048 bits is refused either way.
 
 The JOSE, certificate and PKINIT floor is the per-realm setting
 `keys.peerRsaMinBits` (3072 in product, 2048 in development; never below
@@ -164,23 +168,24 @@ certificates. A truststore certificate is not in that snapshot. An unrecorded
 2048-bit trust anchor fails in product; list its digest in
 `saml.xmlSignatureRsaExemptKeys` to keep an XML signature it makes.
 
-Those keys keep verifying XML signatures through 1.2.x while
-`saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
-(`STS-SAML-0122`). A key under 2048 bits is not waived for JOSE or for a
-certificate: 2048 bits stays the minimum RFC 7518 states. A key of at least
-2048 bits that the second pass recorded keeps verifying there too, while
-`keys.peerRsaHonourGrandfathered` is on. That setting follows
-`saml.xmlSignatureRsaHonourGrandfathered` until you set it. **Until a
-realm's record is made, every key of at least 2048 bits is honoured**: the
-job may run some minutes after the first start, and a registered key must
-not fail in that window. A new registration is never helped by it. `/admin/saml2`, `/admin/federation` and the mode page
-list each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to
-keep it. A key registered after the job ran is refused (`STS-KEYS-0256` for
-an XML signing certificate), and so is a grandfathered key registered on
+Those keys keep verifying XML signatures while
+`saml.xmlSignatureRsaHonourGrandfathered` is on, with a warning
+(`STS-SAML-0122`). It is off by default since 1.3.0 (it was on through
+1.2.x). Turn it on, or add each grandfathered key's digest to
+`saml.xmlSignatureRsaExemptKeys`, to keep those keys verifying. A key under
+2048 bits is not waived for JOSE or for a certificate: 2048 bits stays the
+minimum RFC 7518 states. A key of at least 2048 bits that the second pass
+recorded keeps verifying there too, while `keys.peerRsaHonourGrandfathered`
+is on. That setting follows `saml.xmlSignatureRsaHonourGrandfathered` until
+you set it. **Until a realm's record is made, every key of at least 2048
+bits is honoured**: the job may run some minutes after the first start, and
+a registered key must not fail in that window. A new registration is never
+helped by it. `/admin/saml2`, `/admin/federation` and the mode page list
+each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to keep
+it. A key registered after the job ran is refused (`STS-KEYS-0256` for an
+XML signing certificate), and so is a grandfathered key registered on
 another partner. A metadata trust anchor under the floor that is not
-grandfathered is not used, and the log says so once (`STS-SAML-0124`). 1.3.0
-turns `saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key
-stops verifying then unless it is in the exempt list.
+grandfathered is not used, and the log says so once (`STS-SAML-0124`).
 
 ### Kerberos keys derived from a password
 

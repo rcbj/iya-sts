@@ -143,6 +143,12 @@ interface OpContext {
   peer: string;
 }
 
+/** How a call to a peer is made. */
+interface CallOptions {
+  once?: boolean;
+  signal?: AbortSignal;
+}
+
 type OpHandler = (body: any, ctx: OpContext) => Promise<any> | any;
 
 /**
@@ -1000,9 +1006,15 @@ class CellChannel {
 
   // One request to a peer, over the first of its addresses that connects.
   // `send(request)` writes the body; the answer is the response, unread.
+  //
+  // WITH `once` NO PEER IS HANDED IT TWICE (#3259): the next address is tried
+  // only while no connection was made, because a node that was connected to
+  // may have done what it was asked. The error of one that reached nobody
+  // says so in `notSent`.
   private dial(cellId: string, method: string, path: string,
                headers: Record<string, any>,
-               send: (request: any) => void): Promise<any> {
+               send: (request: any) => void,
+               opts?: CallOptions): Promise<any> {
     log.debug("Entering CellChannel.dial(). " + cellId + " " +
               require('./audit').loggedPath(path));
     const self = this;
@@ -1013,6 +1025,8 @@ class CellChannel {
         'cells: there is no peer cell "' + cellId + '" to dial.'));
     }
     const target = new URL(peer.url);
+    const once = !!(opts && opts.once);
+    let connected = false;
     const timeout = Math.max(1000,
                              Number(config.value('cells.relayTimeoutMs')) ||
                              10000);
@@ -1048,6 +1062,7 @@ class CellChannel {
               minVersion: 'TLSv1.3',
               timeout: timeout,
               agent: false,
+              ...(opts && opts.signal ? { signal: opts.signal } : {}),
               // `cell-peer` holds this one, in `peerCellOf()` (#1360).
               ...({ stsOutboundGate: false } as any)
             }, function (response: any) {
@@ -1061,11 +1076,17 @@ class CellChannel {
               }
               resolve(response);
             });
+            request.on('socket', function (socket: any) {
+              socket.once('secureConnect', function () {
+                connected = true;
+              });
+            });
             request.on('timeout', function () {
               request.destroy(new Error('timed out after ' + timeout + 'ms'));
             });
             request.on('error', function (err: any) {
               if (i + 1 < addresses.length && !request.reusedSocket &&
+                  !(once && connected) &&
                   /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|ENETUNREACH|timed out/
                     .test(String(err && (err.code || err.message)))) {
                 attempt(i + 1).then(resolve, reject);
@@ -1080,6 +1101,9 @@ class CellChannel {
       }).catch(function (err) {
         self.counters.failures += 1;
         self.lastFailure = String((err && err.message) || err);
+        if (err && typeof err === 'object' && !connected) {
+          err.notSent = true;
+        }
         throw err;
       });
   }
@@ -1090,11 +1114,14 @@ class CellChannel {
    * @param cellId - the cell
    * @param name - the operation
    * @param body - JSON-serialisable
+   * @param opts - `once` for an operation that is never handed over twice,
+   *   and `signal`, which ends the wait
    * @returns a promise of the operation's answer
    * @throws a rejected promise when the cell cannot be reached or the
    *   operation failed there
    */
-  call(cellId: string, name: string, body: any): Promise<any> {
+  call(cellId: string, name: string, body: any,
+       opts?: CallOptions): Promise<any> {
     log.debug("Entering CellChannel.call(). " + cellId + " " + name);
     const self = this;
     const text = JSON.stringify(body === undefined ? {} : body);
@@ -1105,7 +1132,7 @@ class CellChannel {
       'content-length': Buffer.byteLength(text)
     }, function (request) {
       request.end(text);
-    }).then(function (response) {
+    }, opts).then(function (response) {
       return new Promise(function (resolve, reject) {
         const chunks: Buffer[] = [];
         // A CAP ON THE ANSWER (#2220, ASVS 5.0.0 13.1.2): another cell is a
@@ -1277,7 +1304,9 @@ class CellChannel {
       } else {
         req.pipe(request);
       }
-    }).then(function (response) {
+    // What changes something is not sent to a second node of that cell.
+    }, { once: !/^(GET|HEAD)$/i.test(String(req.method)) }).then(
+    function (response) {
       const out: Record<string, any> = {};
       Object.keys(response.headers || {}).forEach(function (name) {
         if (HOP_BY_HOP.indexOf(name.toLowerCase()) < 0) {
@@ -1354,8 +1383,10 @@ export = {
   registerOp: (name: string, handler: OpHandler, opts?: OpOptions): void =>
     channel.registerOp(name, handler, opts),
   opNames: (): string[] => channel.opNames(),
-  call: (cellId: string, name: string, body: any): Promise<any> =>
-    channel.call(cellId, name, body),
+  upToDate: (): Promise<boolean> => CellChannel.upToDate(),
+  call: (cellId: string, name: string, body: any,
+         opts?: CallOptions): Promise<any> =>
+    channel.call(cellId, name, body, opts),
   relay: (req: any, res: any, cellId: string,
           opts?: { reason?: string; body?: Buffer | string }): Promise<void> =>
     channel.relay(req, res, cellId, opts),

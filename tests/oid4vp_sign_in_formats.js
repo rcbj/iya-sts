@@ -99,7 +99,14 @@ function childMain() {
 
     // ==================================================================
     // 1 AND 2. EVERY FORMAT, AND EVERY REFUSAL
+    //
+    // The default ask is dc+sd-jwt, jwt_vc_json and mso_mdoc (#3486).
+    // Naming ldp_vc is what asks for bbs-2023, which these sections do.
     // ==================================================================
+    await w.inRealm(function () {
+      m.config.setOverride('oid4vp.signInFormats',
+        'dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc');
+    });
     for (const format of FORMATS) {
       const holder = w.holderKey();
       const issued = await w.issue('fmt-alice', holder, { format: format });
@@ -336,6 +343,12 @@ function childMain() {
          '5b. and its VP JWT shape — iss, aud, nonce, iat and vp — signs in ' +
          'too', jwtPage.status + ' ' + jwtPage.code);
 
+    await w.inRealm(function () {
+      // Section 4 cleared the override, so the default ask is back and
+      // does not include ldp_vc. Name it again for the bbs-2023 cases.
+      m.config.setOverride('oid4vp.signInFormats',
+        'dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc');
+    });
     const bareKey = w.holderKey();
     const bareCred = await w.issue('fmt-alice', bareKey, { format: 'ldp_vc' });
     const bare = await attempt('ldp_vc', bareCred.credential, bareKey,

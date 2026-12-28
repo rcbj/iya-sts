@@ -444,8 +444,9 @@ check without one (`tests/oid4vp_sign_in.js` 2h-iv to 2k-v hold the request):
 **the wallet must trust this service's Root** for the `x5c` chain
 (`/oid4vp/verifier-certificate`); its DCQL matcher must accept a query whose
 `dc+sd-jwt` claims path is the non-disclosable `sub`, beside `jwt_vc_json`
-and `ldp_vc` queries it may not understand (`oid4vp.signInFormats=dc+sd-jwt`
-narrows the request); and it must hold a credential THIS realm issued, which
+and `mso_mdoc` queries it may not understand (name `ldp_vc` to ask for
+bbs-2023; `oid4vp.signInFormats=dc+sd-jwt` narrows the request); and it
+must hold a credential THIS realm issued, which
 the portal's offer is for (`portal/CLAUDE.md`, `/portal/wallet`).
 
 ### Every format signs in
@@ -455,7 +456,8 @@ The DCQL query carries one credential query per format in
 (section 6.2), so a wallet presents whichever it holds. Each format proves the
 holder in its own way, and the guarantee is the same one every time — a FRESH
 proof, by the key the credential is bound to, for THIS request's nonce and THIS
-audience:
+audience. The default list is `dc+sd-jwt`, `jwt_vc_json` and `mso_mdoc`;
+naming `ldp_vc` asks for bbs-2023 as well (#3486):
 
 | Format | The holder proof | What the register is keyed by |
 |---|---|---|

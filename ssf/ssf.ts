@@ -2189,8 +2189,8 @@ class SharedSignals {
           : (!config.value('ssf.internalReceivers')
             ? 'ssf.internalReceivers is off' : '');
       },
-      run: function () {
-        return receivers.pollAll();
+      run: function (ctx: any) {
+        return receivers.pollAll(ctx);
       }
     });
     log.debug('Leaving SharedSignals.scheduleInternalPoll(). On the ' +
@@ -5590,7 +5590,7 @@ class SharedSignals {
       return Promise.resolve({ sent: 0, streams: 0, why: 'no stream' });
     }
     log.debug('Leaving SharedSignals.claimsAutoEmit(). Deciding.');
-    return Promise.resolve().then(() => {
+    return Promise.resolve().then(async () => {
       // THE REGISTER BEFORE THE DIRECTORY: whether anything live carries the
       // person's claims is a scan of what was issued, while which claims
       // moved can need their groups — and the group index this very write
@@ -5601,8 +5601,10 @@ class SharedSignals {
       const sub = subjectForName(username) || username;
       // A fan-out has already listed the person from the same register
       // (claimsFanOut()); asking again would walk it once per holder.
+      // The read yields, so the answer is a promise: a promise is never
+      // "no", and treating it as the answer would send the event anyway.
       if (asked.liveChecked !== true &&
-          !stats.holdsLiveIssuance(username, sub)) {
+          !(await stats.holdsLiveIssuance(username, sub))) {
         log.debug('caep: ' + username + ' holds nothing live, so no ' +
                   'token-claims-change is considered.');
         return { sent: 0, streams: 0, why: 'nothing live' };

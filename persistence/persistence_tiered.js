@@ -82,7 +82,7 @@ const GLOBAL_METHODS = [
   'expireTransactions', 'purgeTransactionBodies',
   'purgeTransactionTombstones', 'countLiveTransactions',
   'trimTransactionTombstones', 'retirePendingTransactions',
-  'routeClaim', 'routeLookup', 'routeRelease', 'routeMove', 'routeCounts',
+  'routeClaim', 'routeLookup', 'routeLookupMany', 'routeRelease', 'routeMove', 'routeCounts',
   'routeRowsOf', 'routeRemoveRealm', 'replicaLagMs'
 ];
 

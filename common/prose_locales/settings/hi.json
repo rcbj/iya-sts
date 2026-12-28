@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (अस्थायी) · हाइब्रिड पोस्ट-क्वांटम: ML-DSA-44 और Ed25519, दोनों सत्यापित (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "असुरक्षित एल्गोरिथ्म का उपयोग (केवल विकास)"
@@ -2100,7 +2108,7 @@
     "text": "किसी नई साझेदार कुंजी की सबसे छोटी अनुमत RSA कुंजी (बिट)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "सबसे छोटी RSA कुंजी जिसे यह realm किसी और से स्वीकार करता है: एक JWS (एक क्लाइंट assertion, एक DPoP प्रमाण, एक request object, किसी साझेदार का ID Token), एक HTTP संदेश हस्ताक्षर, एक प्रमाणपत्र जिस पर यह निर्भर करता है (एक TLS या PKINIT क्लाइंट प्रमाणपत्र, एक स्मार्ट कार्ड, एक truststore anchor), और PKINIT द्वारा पेश किया जाने वाला सबसे छोटा RFC 3526 Diffie-Hellman समूह। जो कुंजी 1.2.0 के पहली बार चलने पर पहले से पंजीकृत थी, वह keys.peerRsaHonourGrandfathered चालू रहने तक 2048 पर मान्य रहती है। product में डिफ़ॉल्ट 3072 है (NIST SP 800-57: लगभग 128 बिट सुरक्षा), development में 2048, जो RFC 7518 और RFC 8230 की न्यूनतम सीमा है; product में 2048 से नीचे कुछ भी स्वीकार नहीं होता। 1.1.x से अपग्रेड की गई स्थापना 2048 रखती है (अपग्रेड स्क्रिप्ट इसे संग्रहीत करती है) जब तक कोई ऑपरेटर इसे बढ़ा न दे। WebAuthn passkeys (COSE) इसमें शामिल नहीं हैं: RFC 8230 उन्हें 2048 पर रखता है, और Windows Hello तथा TPM की attestation कुंजियाँ RSA-2048 हैं। XML हस्ताक्षरों की अपनी न्यूनतम सीमा है, saml.xmlSignatureMinRsaBits।"
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "क्या किसी व्यक्ति या एप्लिकेशन पर बाहरी प्रमाणपत्र संग्रहीत करना (add-certificate, कंसोल में या /admin-api पर) ऐसे प्रमाणपत्र को अस्वीकार करता है जिसकी RSA कुंजी keys.peerRsaMinBits या saml.xmlSignatureMinRsaBits से छोटी है, जो न्यूनतम सीमाएँ उसे प्रमाणपत्र साइन-इन और हस्ताक्षरित WS-Trust अनुरोध पर मिलती हैं। डिफ़ॉल्ट रूप से चालू, ताकि ऐसा प्रमाणपत्र संग्रहीत न हो जिसका हर उपयोग अस्वीकार होगा। बंद होने पर यह पहले की तरह संग्रहीत होता है, और हर उपयोग इसे फिर भी अस्वीकार करता है। पहले से संग्रहीत प्रमाणपत्र का कभी पुनर्मूल्यांकन नहीं होता।"
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -5315,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "कंसोल पर, /admin-api के माध्यम से या उपयोगकर्ता पोर्टल पर जारी EAB कुंजी खाता बाँधने से पहले कितनी देर प्रतीक्षा कर सकती है। प्रत्येक एक खाता बाँधती है और कोई अन्य नहीं।"
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "EST सर्वर चलाएँ"
@@ -6536,7 +6560,7 @@
     "text": "न्यूनतम सीमा से पहले पंजीकृत RSA कुंजियाँ स्वीकार करते रहें"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "क्या किसी भागीदार की saml.xmlSignatureMinRsaBits से कम RSA कुंजी, जो इस realm में 1.2.0 के पहली बार चलने पर पहले से पंजीकृत थी (पूर्व-अधिकार प्राप्त, STS-SAML-0122), XML हस्ताक्षर सत्यापित करती रहे। बाद में पंजीकृत कुंजी इस सेटिंग के बावजूद अस्वीकार होती है। 1.2.x के दौरान डिफ़ॉल्ट रूप से चालू; 1.3.0 इसे बंद कर देता है, इसलिए प्रत्येक पूर्व-अधिकार प्राप्त कुंजी का डाइजेस्ट saml.xmlSignatureRsaExemptKeys में जोड़कर उसे बनाए रखें।"
   },
   "saml.organizationName|label": {
@@ -8500,7 +8524,7 @@
     "text": "वॉलेट साइन-इन के क्रेडेंशियल प्रारूप"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "वे क्रेडेंशियल प्रारूप जिन्हें वॉलेट साइन-इन प्राथमिकता के क्रम में माँगता है: प्रत्येक के लिए एक DCQL क्रेडेंशियल क्वेरी, और एक क्रेडेंशियल सेट जो कहे कि कोई भी एक पर्याप्त है। प्रत्येक इस अनुरोध के लिए केवल ताज़ा धारक प्रमाण से साइन इन करता है — Key Binding JWT, VP JWT, Data Integrity प्रमाण, या mdoc डिवाइस हस्ताक्षर। अज्ञात नाम छोड़ दिए जाते हैं; एक भी न होना चारों का अर्थ है। जो वॉलेट केवल पहली पढ़ी क्वेरी का उत्तर देता है वह यहाँ के पहले प्रारूप में उत्तर देता है। mso_mdoc किसी को तभी साइन इन कराता है जब इसे इस क्षेत्र ने जारी किया हो।"
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -11016,7 +11040,7 @@
     "text": "RSA-2048 से हस्ताक्षरित FIDO मेटाडेटा स्वीकार करें"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "FIDO MDS3 BLOB के हस्ताक्षर, और उसके हस्ताक्षर प्रमाणपत्र की कुंजी, को `keys.peerRsaMinBits` के बजाय RFC 7518 की 2048-बिट RSA न्यूनतम सीमा पर परखता है (#3005)। FIDO BLOB पर RSA-2048 कुंजी से हस्ताक्षर करता है, और कोई भी परिनियोजन यह आकार नहीं चुनता; इसलिए चालू होने पर — जो डिफ़ॉल्ट है — असली BLOB प्रोडक्ट मोड में लोड होता है, जिसकी किसी साझेदार की कुंजी के लिए न्यूनतम सीमा 3072 है। बंद होने पर `keys.peerRsaMinBits` लागू होता है, और FIDO का वर्तमान BLOB अस्वीकार हो जाता है। 2048 बिट से छोटी कुंजी दोनों स्थितियों में अस्वीकार होती है, और शृंखला की बाकी सभी जाँचें पहले की तरह होती हैं।"
   },
   "risk.mdsUrl|label": {
