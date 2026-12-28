@@ -85,6 +85,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const HttpStatus = require('../common/http_status');
@@ -436,7 +437,7 @@ function seats(t) {
       const payload = Object.assign({ iss: String(oauth2.issuerOf(AS_BASE)),
         sub: helpers.subjectForName(PERSON), aud: FRONT, iat: now,
         exp: now + 300, jti: 'ws-j-' + process.pid + '-' +
-          Math.random().toString(36).slice(2) }, claims);
+          nodeCrypto.randomBytes(8).toString('hex') }, claims);
       Object.keys(payload).forEach(function (name) {
         if (payload[name] === undefined) {
           delete payload[name];

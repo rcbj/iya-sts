@@ -280,6 +280,10 @@ const SOAP11_NS = WsModel.term('soap.namespace', 'soap11');
 
 const SAML2_TOKEN_TYPE = WsModel.term('wst.tokenType', 'saml2');
 
+// The SAML 2.0 assertion namespace, which tells a SAML 2.0 assertion from a
+// SAML 1.1 one in assertionStandingProblem().
+const SAML2_ASSERTION_NS = WsModel.term('saml2.namespace', 'assertion');
+
 const JWT_TOKEN_TYPE = WsModel.term('wst.tokenType', 'jwt');
 
 // SAML 1.1 (#487): the WS-Security SAML Token Profile 1.1's URI. The
@@ -4098,8 +4102,7 @@ class WsTrust {
   private assertionStandingProblem(assertion, subject, issuer, entry?) {
     const { firstByLocal, log } = this.deps;
     log.debug("Entering WsTrust.assertionStandingProblem().");
-    const saml2 = String(assertion.namespaceURI || '') ===
-      'urn:oasis:names:tc:SAML:2.0:assertion';
+    const saml2 = String(assertion.namespaceURI || '') === SAML2_ASSERTION_NS;
     const issuerEl = saml2 ? firstByLocal(assertion, 'Issuer') : null;
     const said = String(saml2 ? (issuerEl && issuerEl.textContent) || ''
       : assertion.getAttribute('Issuer') || '').trim();
