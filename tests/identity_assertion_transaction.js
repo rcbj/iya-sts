@@ -53,7 +53,8 @@ function childMain() {
       const idToken = function (client) {
         return helpers.signJwt({ iss: w.ISSUER,
           sub: helpers.subjectForName(alice), aud: client, iat: now,
-          exp: now + 600, jti: 'id-' + Math.random().toString(36) }, {
+          exp: now + 600,
+          jti: 'id-' + require('crypto').randomBytes(8).toString('hex') }, {
           grant: 'test', client_id: client });
       };
       const issue = function (client, details) {
