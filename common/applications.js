@@ -19125,12 +19125,6 @@ function isResourceServer(clientId) {
 }
 
 /**
- * Returns the application whose `oauthClientId` lists a value, matched exactly.
- *
- * @param clientId - the client id
- * @returns the view, or null
- */
-/**
  * Every REGISTERED application that lists a client_id, sightings left out
  * (#3028). `forClientId()` answers the first entry and only warns about a
  * second; a caller that decides who may act for whom on the answer asks
@@ -19149,6 +19143,12 @@ function registeredForClientId(clientId) {
   return found;
 }
 
+/**
+ * Returns the application whose `oauthClientId` lists a value, matched exactly.
+ *
+ * @param clientId - the client id
+ * @returns the view, or null
+ */
 function forClientId(clientId) {
   log.debug("Entering forClientId(). clientId=" + clientId);
   const wanted = String(clientId == null ? '' : clientId).trim();

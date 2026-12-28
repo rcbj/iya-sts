@@ -704,7 +704,7 @@ function shortenedList(w, at, enforcement) {
   // but its sponsor is the subject.
   const body = '{"subject": {"type": "agent", "id": ' +
     'has(jwt.act) ? jwt.act.sub : jwt.sub}, "action": {"name": "list"}, ' +
-    '"context": {"application": ' + literal(w.gatewayApi) +
+    '"context": {"application": ' + literal(w.gatewayApp) +
     ', "sts_agent": {"session": jwt.sessionId, ' +
     '"delegation": jwt.relationshipId}}, "evaluations": [' +
     tools.map(function (tool) {

@@ -248,6 +248,11 @@ async function make(root, spec, gateway, state) {
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
   w.gatewayApi = clientOf('gateway-api');
+  // The application a token for the gateway is addressed to, which an
+  // authorization check about the gateway's requests is asked about: the
+  // API's, or, where the gateway stands in for an agent, its own client's
+  // (#3028).
+  w.gatewayApp = spec.gatewayStandsIn ? own : w.gatewayApi;
   secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
   const landing = w.front.at(lab + '/landed');
   Object.assign(w, { web: web, site: site, landing: landing });
@@ -579,7 +584,7 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering asksByEnvoy().');
     await application(pep, null, { oauthAllowedScope: [],
       oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
-      appAuthzenApplication: [w.gatewayApi] });
+      appAuthzenApplication: [w.gatewayApp] });
     const entry = await kit.call('GET', base +
       '/admin-api/applications?application=' + encodeURIComponent(pep));
     await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
@@ -613,7 +618,7 @@ async function make(root, spec, gateway, state) {
         }));
       }));
     for (const value of w.gatewayRules) {
-      await kit.admin(base, '/applications/add', { application: w.gatewayApi,
+      await kit.admin(base, '/applications/add', { application: w.gatewayApp,
         attribute: 'appExtAuthzRule', value: value });
     }
     log.debug('Leaving asksByEnvoy().');
