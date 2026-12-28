@@ -34,6 +34,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import ContinuationPolicy = require('./continuation_policy');
 
 type Json = any;
 
@@ -53,7 +54,7 @@ const CHOICES: Record<string, unknown[]> = {
   audienceSubject: [null, 'sub', 'username', 'mail'],
   provision: [false, true]
 };
-const MEMBERS = ['issuer', 'federation', 'saml']
+const MEMBERS = ['issuer', 'federation', 'saml', 'continuation']
   .concat(Object.keys(CHOICES));
 
 /**
@@ -64,8 +65,8 @@ class TrustedIssuers {
   /** What a row may have, for the sentence of a refusal. */
   static readonly SHAPE = '{ issuer, federation }, and optionally actors ' +
     '(direct or chained), clients (agents or any), saml ({ issuer, ' +
-    'federation }), audienceSubject (sub, username or mail) and provision ' +
-    '(true or false)';
+    'federation }), audienceSubject (sub, username or mail), provision ' +
+    '(true or false) and continuation ({ identities, lifetime })';
 
   /**
    * One row as it is stored, or null where it cannot be.
@@ -97,6 +98,8 @@ class TrustedIssuers {
     const saml = known && one.saml ? pair(one.saml) : null;
     if (!out || !known || (one.saml && (!saml ||
         Object.keys(one.saml).length !== 2)) ||
+        (one.continuation !== undefined &&
+          !ContinuationPolicy.serverAccepts(one.continuation)) ||
         !chosen.every(function (key): boolean {
           return CHOICES[key].indexOf(one[key]) >= 0;
         })) {
@@ -110,6 +113,9 @@ class TrustedIssuers {
     });
     if (saml) {
       out.saml = saml;
+    }
+    if (one.continuation) {
+      out.continuation = JSON.parse(JSON.stringify(one.continuation));
     }
     log.debug("Leaving TrustedIssuers.stored().");
     return out;

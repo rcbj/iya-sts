@@ -46,6 +46,7 @@ import HttpStatus = require('../common/http_status');
 import OauthOidcProperties = require('./properties');
 import AgentAssertion = require('./agent_assertion');
 import ActorProfile = require('./actor_profile');
+import ContinuationIssuer = require('./continuation_assertion_issuer');
 import TrustedIssuers = require('./trusted_issuers');
 
 type Json = any;
@@ -120,9 +121,11 @@ class AgentPlatformGrant {
    *
    * @param resourceServer - this server redeems as a Resource
    *   Authorization Server
+   * @param more - what else it does with an identity assertion
    * @returns the profiles, or undefined for none
    */
-  static grantProfiles(resourceServer: boolean): string[] | undefined {
+  static grantProfiles(resourceServer: boolean, more: string[] = []):
+      string[] | undefined {
     log.debug("Entering AgentPlatformGrant.grantProfiles().");
     const idJag = 'urn:ietf:params:oauth:grant-profile:id-jag';
     let out = (AgentPlatformGrant.profiles() || []).filter(
@@ -135,6 +138,7 @@ class AgentPlatformGrant {
     if (out.length && ActorProfile.enabled()) {
       out = out.concat([ActorProfile.PROFILE]);
     }
+    out = out.concat(more);
     log.debug("Leaving AgentPlatformGrant.grantProfiles(). " + out.length);
     return out.length ? out : undefined;
   }
@@ -204,7 +208,8 @@ class AgentPlatformGrant {
     try {
       const valid = await AgentPlatformGrant.validated(input);
       if (valid.platform.profile === 'id-jag' && !valid.who.agentId) {
-        out = { ok: true, grant: AgentPlatformGrant.forClient(input, valid) };
+        out = { ok: true, grant: AgentPlatformGrant.continued(input, valid,
+          AgentPlatformGrant.forClient(input, valid)) };
         log.debug("Leaving AgentPlatformGrant.redeem(). A client.");
         return out;
       }
@@ -213,7 +218,8 @@ class AgentPlatformGrant {
       }
       const grant = AgentPlatformGrant.permitted(input, valid);
       out = { ok: true,
-        grant: await AgentPlatformGrant.approved(input, valid, grant) };
+        grant: AgentPlatformGrant.continued(input, valid,
+          await AgentPlatformGrant.approved(input, valid, grant)) };
     } catch (e) {
       const known = e instanceof PlatformRefusal;
       log.debug("Caught in AgentPlatformGrant.redeem(): " +
@@ -229,6 +235,18 @@ class AgentPlatformGrant {
     }
     log.debug("Leaving AgentPlatformGrant.redeem(). " + out.ok);
     return out;
+  }
+
+  // The hop of a continuation chain an identity assertion names goes on the
+  // row of the token issued for it.
+  private static continued(input: Json, valid: Json, grant: Json): Json {
+    log.debug("Entering AgentPlatformGrant.continued().");
+    const binding = valid.platform.profile === 'id-jag'
+      ? ContinuationIssuer.bound(input.resourceAs, valid.claims,
+        valid.platform.tenantValue) : undefined;
+    log.debug("Leaving AgentPlatformGrant.continued(). " + !!binding);
+    return binding ? Object.assign({}, grant, { continuation: binding })
+      : grant;
   }
 
   /**

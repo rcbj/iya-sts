@@ -150,8 +150,9 @@ import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
 import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
-import IdentityAssertionIssue = require('./identity_assertion_issue');
 import ActorProfile = require('./actor_profile');
+import IdentityContinuation = require('./identity_continuation');
+import ContinuationIssuer = require('./continuation_assertion_issuer');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -2111,10 +2112,13 @@ class OAuth2Server {
       // the token endpoint refuses, and absent when nothing is redeemed.
       authorization_grant_profiles_supported: assertionGrant.enabled()
         ? AgentPlatformGrant.grantProfiles(
-          authorizationServers.isResourceAuthorization(profileId))
+          authorizationServers.isResourceAuthorization(profileId),
+          ContinuationIssuer.profiles(profileId))
         : undefined,
       // The actor profile's members, each absent while it is off (#3513).
       ...ActorProfile.metadata(
+        authorizationServers.issuesIdentityAssertion(profileId)),
+      ...IdentityContinuation.metadata(
         authorizationServers.issuesIdentityAssertion(profileId)),
       // Draft section 7.1: the identity provider advertises that it ISSUES
       // an identity assertion. A named Resource Authorization Server
@@ -4816,6 +4820,8 @@ class OAuth2Server {
              // Whom another issuer said this is about (#3028). The token
              // does not say it; an agent's exchange of it does.
              assertedBy: (opts && opts.asserted_by) || null,
+             // The hop of a continuation chain it was issued for (#3513).
+             continuation: (opts && opts.continuation) || null,
              // THE KEY UNDER A BOUND CERTIFICATE (#432 follow-up): the
              // SubjectPublicKeyInfo SHA-256 of the client certificate on the
              // Token Request, which the register keeps beside `x5t` when the
@@ -7581,6 +7587,24 @@ class OAuth2Server {
       }
     }
     log.debug("Leaving OAuth2Server.identityAssertionSubject().");
+    return out;
+  }
+
+  /**
+   * The first of some parameters that a request sent more than once.
+   *
+   * @param req - the request
+   * @param body - its parameters
+   * @param names - the parameters that may be sent once
+   * @returns the name, or ''
+   */
+  private sentTwice(req: Json, body: Json, names: string[]): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.sentTwice().");
+    const out = names.filter(function (one: string): boolean {
+      return helpers.bodyValues(req, body, one).length > 1;
+    })[0] || '';
+    log.debug("Leaving OAuth2Server.sentTwice(). " + out);
     return out;
   }
 
@@ -22179,11 +22203,49 @@ class OAuth2Server {
                                'A Transaction Token is exchanged only for ' +
                                'another Transaction Token.');
       }
+      // THAT AN ID-JAG WAS ACCEPTED HERE, SAID TO ITS ISSUER (#3513,
+      // `continuation_assertion_issuer.ts`).
+      if (ContinuationIssuer.isAsked(body)) {
+        const attested = ContinuationIssuer.issue({
+          issuer: self.issuerOf(base),
+          resourceAs: authorizationServers.resourceAuthorization(
+            self.profileOf(req)),
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          subjectToken: subjectToken,
+          subjectTokenType: String(body.subject_token_type || '').trim(),
+          sent: ['audience', 'resource', 'scope', 'actor_token',
+            'actor_token_type'].filter(function (one: string): boolean {
+            return bodyValues(req, body, one).filter(Boolean).length > 0;
+          }),
+          repeated: self.sentTwice(req, body, ['grant_type',
+            'subject_token', 'subject_token_type', 'requested_token_type']),
+          dpopJkt: dpopJkt || '', algorithm: self.accessTokenAlg(req),
+          tokenKind: function (token: string, claims: Json): string {
+            return self.ownTokenKind(token, claims);
+          } });
+        if (attested.ok === false) {
+          errorCodes.mark(res, attested.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). Not attested.");
+          // error-code: none — marked above
+          return self.oauthError(res, attested.status, attested.error,
+                                 attested.sentence);
+        }
+        log.debug("Leaving OAuth2Server.tokenGrant(). Attested.");
+        return respond(attested.response);
+      }
       // THE TOKEN TYPES ARE READ (#130, RFC 8693 section 2.1): both are
       // required where their token is present, each must be a type this
       // service exchanges, and — once the token is verified below — it must
       // BE that type.
-      const typeProblem = self.exchangeTypeProblem(body);
+      // An Identity Continuation Assertion is the subject of one exchange
+      // only, and its own check reads every part of that request (#3513).
+      const continues = IdentityContinuation.enabled() &&
+        String(body.subject_token_type || '').trim() ===
+          IdentityContinuation.TYPE &&
+        String(body.requested_token_type || '').trim() ===
+          'urn:ietf:params:oauth:token-type:id-jag';
+      const typeProblem = continues ? null : self.exchangeTypeProblem(body);
       if (typeProblem) {
         errorCodes.mark(res, typeProblem.code);
         log.debug("Leaving OAuth2Server.tokenGrant(). " + typeProblem.code);
@@ -22231,8 +22293,8 @@ class OAuth2Server {
         }
         // Who acts, where a request names an actor and the actor profile is
         // on (#3513). Without it an actor_token says nothing here.
-        const acting = body.actor_token && ActorProfile.enabled()
-          ? await ActorProfile.credential({
+        const acting = body.actor_token && ActorProfile.enabled() &&
+          !continues ? await ActorProfile.credential({
             actorToken: String(body.actor_token),
             actorTokenType: String(body.actor_token_type || '').trim(),
             clientId: String(client.client_id || ''),
@@ -22254,8 +22316,17 @@ class OAuth2Server {
             },
             dpopJkt: dpopJkt || '', x5t: mtls.presentedThumbprint(req) || ''
           }) : null;
-        const made = IdentityAssertionIssue.issue({
+        const made = await IdentityContinuation.issue({
           actor: acting,
+          actorToken: !!(body.actor_token || body.actor_token_type),
+          repeated: self.sentTwice(req, body, ['grant_type',
+            'subject_token', 'subject_token_type', 'requested_token_type',
+            'scope', 'authorization_details']),
+          detailsText: String(body.authorization_details || ''),
+          home: async function (username: string): Promise<Json> {
+            return cellSessions.confirmSubject(realms.currentId(), username,
+                                               true);
+          },
           tokenKind: function (token: string, claims: Json): string {
             return self.ownTokenKind(token, claims);
           },
@@ -23756,6 +23827,8 @@ class OAuth2Server {
           audience: self.audienceClaim(issuedAudiences), act: tokenAct,
           origin: origin ? origin.claim : undefined,
           asserted_by: began,
+          // Work goes on from this token as from the one it was made from.
+          continuation: rests ? rests.continuation : null,
           // RFC 9396 on an exchange: the details asked for, as for a direct
           // grant. The audience rule is tokenSet()'s backstop, as the header
           // above says.

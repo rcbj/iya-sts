@@ -28362,6 +28362,74 @@ const CODES = [
       'issuer allows none of the scopes, or not the resource, that ' +
       'was asked for. No token was issued.',
     spec: 'HTTP 400 invalid_scope | invalid_target' },
+  { code: 'STS-AGENT-0954',
+    summary: 'A request to continue work was refused because the chain it ' +
+      'names has ended or expired, or one of its steps was revoked. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_continuation' },
+  { code: 'STS-AGENT-0955',
+    summary: 'An Identity Continuation Assertion was not accepted: it is ' +
+      'malformed, not signed by an issuer this realm lets attest ' +
+      'for that authorization server, about another client, ' +
+      'expired, or already used, or the request it came in is not ' +
+      'one it may come in. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0956',
+    summary: 'A request to continue work carried no DPoP proof from the ' +
+      'key its Identity Continuation Assertion is bound to. Nothing ' +
+      'was signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0957',
+    summary: 'A client asked to continue work that the record of the ' +
+      'authorization server, or the chain as it was begun, does not ' +
+      'let it continue. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0958',
+    summary: 'Continuing work would have passed a limit: the actors in a ' +
+      'chain, its steps, the branches from one step, or the ' +
+      'requests in a minute. Nothing was signed.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0959',
+    summary: 'A client asked to continue work to an authorization server ' +
+      'or a resource that the record, or the chain as it was begun, ' +
+      'does not allow. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0960',
+    summary: 'A client asked to continue work with a scope that the ' +
+      'record, or the chain as it was begun, does not allow, or ' +
+      'with none where none is recorded. Nothing was signed.',
+    spec: 'HTTP 400 invalid_scope' },
+  { code: 'STS-AGENT-0961',
+    summary: 'Work was not continued because the cell the person is homed ' +
+      'in refused it. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0962',
+    summary: 'A request about continued work could not be judged, because ' +
+      'a register or the store shared by the processes could not be ' +
+      'asked. Nothing was signed.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0963',
+    summary: 'The keys of an Identity Continuation Assertion\'s issuer ' +
+      'could not be fetched from the jwksUri recorded for it. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0964',
+    summary: 'A client asked for an Identity Continuation Assertion with a ' +
+      'token that is not one it can continue from: not an access ' +
+      'token or Transaction Token of this server\'s for an API that ' +
+      'client operates, no longer standing, or not issued for an ' +
+      'identity assertion this server lets work go on from; or the ' +
+      'request held a parameter it may not. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0965',
+    summary: 'A client asked for an Identity Continuation Assertion at an ' +
+      'authorization server that is not configured to accept ' +
+      'identity assertions. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0966',
+    summary: 'A client asked for an Identity Continuation Assertion with ' +
+      'no DPoP proof. Nothing was signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -7916,6 +7916,59 @@ const SETTINGS = [
                  'request that would add one more is refused, and so is an ' +
                  'assertion that arrives with more. A chain is never ' +
                  'shortened.' },
+  { key: 'oauth2.identityContinuation', group: 'OAuth 2.0 / OIDC',
+    label: 'Continue work at a further authorization server',
+    env: 'STS_OAUTH2_IDENTITY_CONTINUATION', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '02'],
+    description: 'Whether a service that was called with a person\'s ' +
+                 'access token may carry that work on at an authorization ' +
+                 'server further on, by the Identity Continuation ' +
+                 'Assertion for ID-JAG. `02` is that draft\'s revision, ' +
+                 'and every server in the chain has to follow the same ' +
+                 'one. It is on for both sides: this service begins and ' +
+                 'continues chains as the identity provider, and attests ' +
+                 'what it accepted as the authorization server of an API. ' +
+                 'Turning it on allows nothing until the record of an ' +
+                 'authorization server says who may continue and to where.' },
+  { key: 'oauth2.continuationHops', group: 'OAuth 2.0 / OIDC',
+    label: 'Most steps in a chain of continued work',
+    env: 'STS_OAUTH2_CONTINUATION_HOPS', type: 'int',
+    dflt: 16, runtime: true, min: 1, max: 1000,
+    description: 'How many identity assertions (ID-JAGs) may be issued in ' +
+                 'one chain, on all its branches together and the first ' +
+                 'one included. A chain begun again from the same sign-in ' +
+                 'or refresh token, by the same client for the same ' +
+                 'server, is counted with it.' },
+  { key: 'oauth2.continuationFanOut', group: 'OAuth 2.0 / OIDC',
+    label: 'Most branches from one step of continued work',
+    env: 'STS_OAUTH2_CONTINUATION_FAN_OUT', type: 'int',
+    dflt: 0, runtime: true, min: 0, max: 1000,
+    description: 'How many times work may be continued from one step of a ' +
+                 'chain. 0 sets no limit of its own, and the limit on the ' +
+                 'steps of a chain still applies.' },
+  { key: 'oauth2.continuationRate', group: 'OAuth 2.0 / OIDC',
+    label: 'Most continuations a minute',
+    env: 'STS_OAUTH2_CONTINUATION_RATE', type: 'int',
+    dflt: 0, runtime: true, min: 0, max: 100000,
+    description: 'How many identity assertions may be issued in one chain ' +
+                 'in one minute. 0 sets no limit. Requests that were ' +
+                 'refused are not counted.' },
+  { key: 'oauth2.continuationLifetimeS', group: 'OAuth 2.0 / OIDC',
+    label: 'Longest life of a chain of continued work (seconds)',
+    env: 'STS_OAUTH2_CONTINUATION_LIFETIME_S', type: 'int',
+    dflt: 28800, runtime: true, min: 60, max: 31536000,
+    description: 'How long after its first identity assertion work may ' +
+                 'still be continued. A chain ends sooner when the sign-in ' +
+                 'or the grant it was begun from does.' },
+  { key: 'oauth2.continuationRetryS', group: 'OAuth 2.0 / OIDC',
+    label: 'Repeat a lost continuation answer for (seconds)',
+    env: 'STS_OAUTH2_CONTINUATION_RETRY_S', type: 'int',
+    dflt: 60, runtime: true, min: 0, max: 300,
+    description: 'How long the same request, sent again with the same ' +
+                 'Identity Continuation Assertion, is given the same ' +
+                 'identity assertion, for a client that lost the first ' +
+                 'answer. 0 refuses every second use. The answer is kept ' +
+                 'encrypted, and only that assertion decrypts it.' },
   { key: 'oauth2.jwtBearerRequireRegisteredIssuer', group: 'OAuth 2.0 / OIDC',
     label: 'Require a registered assertion issuer',
     env: 'STS_OAUTH2_JWT_BEARER_REQUIRE_REGISTERED_ISSUER', type: 'bool',

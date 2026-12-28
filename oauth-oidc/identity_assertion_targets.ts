@@ -36,6 +36,10 @@
 //                        was used
 //   resources            what the assertion is for where the request names no
 //                        resource, and `requireResource` refuses instead
+//   scopes               what is asked for where the request names no scope
+//   actorDepth           the most actors that server is shown of a chain
+//   continuation         what may follow an assertion for that server
+//                        (`continuation_policy.ts`)
 //   claims               attributes released beside the identifiers, for a
 //                        server that finds people by one (section 3.2.2)
 //
@@ -54,6 +58,7 @@
 
 import helpers = require('../common/helpers');
 import OauthOidcProperties = require('./properties');
+import ContinuationPolicy = require('./continuation_policy');
 
 type Json = any;
 
@@ -74,15 +79,19 @@ interface Target {
   resources?: string[];
   requireResource?: boolean;
   claims?: string[];
+  scopes?: string[];
+  actorDepth?: number;
+  continuation?: Json;
 }
 
 const { log } = helpers;
 
 const TEXTS = ['issuer', 'relyingParty', 'tenant', 'audienceTenant',
   'audienceSubject', 'samlServiceProvider'];
-const LISTS = ['acrValues', 'aliases', 'resources', 'claims'];
+const LISTS = ['acrValues', 'aliases', 'resources', 'claims', 'scopes'];
 const FLAGS = ['email', 'requireResource'];
-const MEMBERS = TEXTS.concat(LISTS, FLAGS, ['clients', 'binding', 'maxAge']);
+const MEMBERS = TEXTS.concat(LISTS, FLAGS, ['clients', 'binding', 'maxAge',
+  'actorDepth', 'continuation']);
 
 // What an assertion says itself. A released attribute never replaces one.
 const RESERVED = ['iss', 'sub', 'aud', 'client_id', 'iat', 'nbf', 'exp',
@@ -166,6 +175,12 @@ class IdentityAssertionTargets {
       } else if (one.maxAge !== undefined && !(Number.isInteger(one.maxAge) &&
           one.maxAge >= 0)) {
         problem = 'maxAge is a whole number of seconds.';
+      } else if (one.actorDepth !== undefined &&
+          !(Number.isInteger(one.actorDepth) && one.actorDepth >= 1)) {
+        problem = 'actorDepth is a whole number, 1 or more.';
+      } else if (one.continuation !== undefined &&
+          ContinuationPolicy.issuerProblem(one.continuation)) {
+        problem = ContinuationPolicy.issuerProblem(one.continuation);
       } else if (![].concat(one.audienceSubject || [], one.claims || [])
         .every(IdentityAssertionTargets.released)) {
         problem = 'audienceSubject and claims name attributes this realm ' +
