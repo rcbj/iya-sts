@@ -746,6 +746,7 @@ import deviceBound = require('./device_bound_sessions');
 // A LEAF requiring `config`, `crypto`, `helpers` and `realms`, none of which
 // reaches back here.
 import totp = require('../common/totp');
+import loopSlices = require('../common/loop_slices');
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
 // unchanged and every one of them is now realm-correct. In the default realm,
@@ -7548,6 +7549,13 @@ class Authn {
   // in another — and only those whose person `about(user)` says the event
   // names. Each ends through dropSession(), so it is audited and announced as
   // any sign-out is. Answers how many ended.
+  //
+  // ASKED BY A JOB, SO IT READS OFF THE EVENT LOOP (#2614), and what is out
+  // while it reads may change: a session is matched again in the turn that
+  // drops it, on the session as it is then. A session begun meanwhile began
+  // after this did. WHAT COULD NOT BE READ IS NOT "NONE": what was read is
+  // ended, and then this rejects, with `ended`, `unread` and, where the only
+  // rows left are ones that will not open, `unopened`.
   // ---------------------------------------------------------------------------
   /**
    * Ends a hosted surface's relying-party sessions for one person, in response
@@ -7561,17 +7569,21 @@ class Authn {
    * @param about - says whether a session's user is the one the event names
    * @param via - what ended them, for the audit row
    * @param initiatingEntity - CAEP's initiating entity
-   * @returns how many sessions ended
+   * @returns a promise of how many sessions ended; it rejects where not
+   *   every one could be read, with `ended` and `unread`
    */
-  endRelyingPartySessions(surfaceId: string, fromRealm: string,
-                          about: (user: any, session?: any) => boolean,
-                          via: string, initiatingEntity: string): number {
+  async endRelyingPartySessions(surfaceId: string, fromRealm: string,
+                                about: (user: any, session?: any) => boolean,
+                                via: string, initiatingEntity: string):
+      Promise<number> {
     const { log, realms } = this.deps;
     const self = this;
     log.debug("Entering Authn.endRelyingPartySessions(). " + surfaceId);
     const partition = surfaceId === 'admin' ? realms.DEFAULT_ID : fromRealm;
     const store = sessions.realmMap(partition);
-    const doomed: string[] = [];
+    const doomed = new Set<string>();
+    let unread = 0;
+    let unopened = 0;
     const matches = function (session, id) {
       log.debug("Entering matches().");
       const yes = !!(session && session.rpSurface === surfaceId &&
@@ -7580,55 +7592,72 @@ class Authn {
       log.debug("Leaving matches().");
       return yes;
     };
-    if (this.windowOn()) {
-      const keys = sessionWindow.indexKeys('session.surface',
-                                            [partition, surfaceId]);
+    const windowed = this.windowOn();
+    if (windowed) {
+      const keys = await sessionWindow.indexKeysAsync('session.surface',
+                                                      [partition, surfaceId]);
       if (keys === null) {
-        log.debug("Leaving Authn.endRelyingPartySessions(). 0 ended.");
-        return 0;
+        unread++;
       }
-      const seen: Record<string, boolean> = {};
-      keys.forEach(function (digest) {
-        const loaded = sessionWindow.loadByDigest(partition, digest);
+      for (const digest of keys || []) {
+        const loaded = await sessionWindow.readByDigestAsync(partition,
+                                                             digest);
+        if (loaded.error && loaded.unopened) {
+          unopened++;
+        } else if (loaded.error) {
+          unread++;
+        }
         if (!loaded.ok || !loaded.session) {
-          return;
+          continue;
         }
         const id = String(loaded.session.id || '');
-        if (!matches(loaded.session, id) || seen[id]) {
-          return;
+        if (matches(loaded.session, id)) {
+          doomed.add(id);
         }
-        seen[id] = true;
-        doomed.push(id);
-      });
-      // The held ones the index has not reached yet: only this surface's,
-      // by the store's own index (#767), where this walked every session
-      // the process held — once per signal a surface received, and each
-      // password write sends one.
-      if (store) {
-        self.heldSurfaceSessions(store, surfaceId)
-          .forEach(function (one: { id: string; session: any }): void {
-          if (seen[one.id] || !matches(one.session, one.id)) {
-            return;
-          }
-          doomed.push(one.id);
-        });
       }
-    } else if (store) {
-      self.heldSurfaceSessions(store, surfaceId)
+    }
+    // The held ones — with the window on, those the index has not reached
+    // yet: only this surface's, by the store's own index (#767), where this
+    // walked every session the process held — once per signal a surface
+    // received, and each password write sends one.
+    if (store) {
+      this.heldSurfaceSessions(store, surfaceId)
         .forEach(function (one: { id: string; session: any }): void {
         if (matches(one.session, one.id)) {
-          doomed.push(one.id);
+          doomed.add(one.id);
         }
       });
     }
-    doomed.forEach(function (id: string): void {
+    let ended = 0;
+    for (const id of doomed) {
+      let now: any = store ? store.get(id) : null;
+      if (windowed && !now) {
+        await sessionWindow.warmAsync(partition, id);
+        const read = sessionWindow.get(partition, id);
+        if (read.error) {
+          unread++;
+        }
+        now = read.ok ? read.session : null;
+      }
+      if (!now || !matches(now, id)) {
+        continue;
+      }
       realms.run(realms.get(partition), function () {
         self.dropSession(id, via, false, null, initiatingEntity);
       });
-    });
-    log.debug("Leaving Authn.endRelyingPartySessions(). " + doomed.length +
+      ended++;
+      await loopSlices.nextTurn();
+    }
+    if (unread || unopened) {
+      log.debug("Leaving Authn.endRelyingPartySessions(). Unread; thrown.");
+      throw Object.assign(new Error('not every session of the surface could ' +
+                                    'be ' + (unread ? 'read' : 'opened')),
+                          { ended: ended, unread: true,
+                            unopened: unread ? 0 : unopened });
+    }
+    log.debug("Leaving Authn.endRelyingPartySessions(). " + ended +
               " ended.");
-    return doomed.length;
+    return ended;
   }
 
   // The sessions a realm's store holds for one hosted surface, by the

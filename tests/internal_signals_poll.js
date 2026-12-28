@@ -123,7 +123,7 @@ function child() {
     streams.touch(portalRecord);
 
     // --- P2 ------------------------------------------------------------
-    const pushed = receivers.accept(ADMIN, {
+    const pushed = await receivers.accept(ADMIN, {
       headers: { authorization: 'Bearer anything',
                  'content-type': 'application/secevent+jwt' },
       body: 'x.y.z', res: {} });
@@ -164,7 +164,7 @@ function child() {
     note(streams.queueOf(receivers.streamFor(ADMIN)).length === 0,
          'P3. and the queue is empty: an acknowledged SET is off it',
          streams.queueOf(receivers.streamFor(ADMIN)).length);
-    // #2614: the run added up where its synchronous steps held the thread.
+    // #2614: the run added up what its steps took.
     const figures = receivers.lastPollFigures() || {};
     note(figures.sets === 45 && figures.requests === first.requests &&
          figures.takeMs > 0 && figures.verifyMs > 0 && figures.actMs >= 0 &&
@@ -267,12 +267,12 @@ function child() {
                                             longestSetMs: 8500 });
     const below = receivers.reportPollFigures(quiet);
     const above = receivers.reportPollFigures(busy);
-    note(below === '' && /held its thread for 9300 ms of synchronous work/
-           .test(above) && /acting on them 8000 ms/.test(above) &&
+    note(below === '' && /spent 9300 ms on its own steps/.test(above) &&
+         /acting on them 8000 ms/.test(above) &&
          /the longest SET 8500 ms \(admin-console in realm default\)/
            .test(above) && /waited 40 ms on 2 poll request/.test(above),
-         'P6b. a run whose synchronous steps held the thread under a ' +
-         'second says nothing; one over says where, step by step', above);
+         'P6b. a run whose own steps took under a second says nothing; one ' +
+         'over says where, step by step', above);
 
     // --- P7 ------------------------------------------------------------
     const scheduler = require(ROOT + '/cluster/scheduler');

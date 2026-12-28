@@ -23289,6 +23289,14 @@ const CODES = [
       'sending the attention event failed. What waits is stored and is on ' +
       'its page.',
     spec: 'none: logged' },
+  { code: 'STS-SSF-0177',
+    summary: 'The internal poll left a Security Event Token on its stream, ' +
+      'not acknowledged: the sessions and tokens it ends could not all be ' +
+      'read, or what was ended could not be written to the store (#2614). ' +
+      'What could be read was ended. Each run begins with it until it can ' +
+      'be done. A stream holds ssf.maxQueuedEvents meanwhile, and past that ' +
+      'its oldest event is dropped.',
+    spec: 'none — logged once when it begins, by each process that meets it' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +

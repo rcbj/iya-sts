@@ -46,6 +46,8 @@ config.registerLogger(log);
 /** Entries visited between two turns of the event loop, by default. */
 const CommonProperties = require('./properties');
 const SLICE = CommonProperties.SLICE;
+/** How long `eachInTime()` holds the event loop before it gives it back. */
+const TURN_MS = CommonProperties.TURN_MS;
 
 /**
  * A promise that resolves at the next turn of the event loop, after the I/O
@@ -127,6 +129,32 @@ async function eachInSlices(items, fn, slice) {
   log.debug("Leaving eachInSlices(). " + items.length + ".");
 }
 
+// BY THE CLOCK AND NOT BY A COUNT (#2614), for items whose cost is not
+// known: a stored row that has to be unsealed is a few microseconds or a
+// hundred, and a revocation can be a read of the store.
+/**
+ * Calls `fn` on every item of an array, giving the event loop back whenever
+ * it has been held for `turnMs`.
+ *
+ * @param {any[]} items - the items
+ * @param {(item: any, index: number) => void} fn - called per item
+ * @param {number} [turnMs] - how long to hold the loop; TURN_MS when omitted
+ * @returns {Promise<void>} resolved once every item has been seen
+ */
+async function eachInTime(items, fn, turnMs) {
+  log.debug("Entering eachInTime().");
+  const held = Number(turnMs) > 0 ? Number(turnMs) : TURN_MS;
+  let from = performance.now();
+  for (let i = 0; i < items.length; i++) {
+    if (performance.now() - from >= held) {
+      await nextTurn();
+      from = performance.now();
+    }
+    fn(items[i], i);
+  }
+  log.debug("Leaving eachInTime(). " + items.length + ".");
+}
+
 /**
  * A walk in slices, with a turn of the event loop between them (#704): what a
  * scheduler job's body walks a store with, so its process keeps answering.
@@ -137,5 +165,6 @@ module.exports = {
   SLICE: SLICE,
   nextTurn: nextTurn,
   walkInSlices: walkInSlices,
-  eachInSlices: eachInSlices
+  eachInSlices: eachInSlices,
+  eachInTime: eachInTime
 };

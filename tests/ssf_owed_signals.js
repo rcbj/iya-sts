@@ -578,10 +578,10 @@ function childMain() {
     signIn();
     cannotSay();
     const token = own();
-    const taken = receivers.acceptPolled('admin-console', token);
-    const repeated = receivers.acceptPolled('admin-console', token);
+    const taken = await receivers.acceptPolled('admin-console', token);
+    const repeated = await receivers.acceptPolled('admin-console', token);
     builtIn();
-    const thirdCopy = receivers.acceptPolled('admin-console', token);
+    const thirdCopy = await receivers.acceptPolled('admin-console', token);
     const total = await ssf.answerOwedSignals();
     const secondRun = await ssf.answerOwedSignals();
     const shown = rowAt(taken.entry.jti).reactions;
@@ -621,8 +621,15 @@ function childMain() {
     const surface = new receivers.SsfReceivers(Object.assign(
       receivers.SsfReceivers.defaultDeps(), { transport: transport }));
     const row = receivers.surfaceOf('admin-console');
+    const collect = function () {
+      return surface.pollSurface(row, stream, 1,
+        { requests: 0, waitMs: 0, sets: 0, takeMs: 0, longestSetMs: 0 },
+        function () {
+          return true;
+        });
+    };
     SsfProperties.OWED_SIGNALS_MAX = 1;
-    await surface.pollSurface(row, stream, 1);
+    await collect();
     SsfProperties.OWED_SIGNALS_MAX = most;
     const jtis = queue.map(function (one) {
       return events.readSet(one).claims.jti;
@@ -641,13 +648,50 @@ function childMain() {
       return Promise.reject(new Error('the store refused'));
     };
     wire.length = 0;
-    const failed = await surface.pollSurface(row, stream, 1);
+    const failed = await collect();
     writeScope.outside = outside;
     note(failed.why && !wire.some(function (one) {
       return (one.ack || []).length;
     }), 'D3. nothing is acknowledged that could not be written down',
          S([failed, wire]));
+
+    // D4. what an owed event ends cannot be read when it is answered: its
+    // claim is given back, or remembered where the store does not take it.
     builtIn();
+    await ssf.answerOwedSignals();
+    const stats = require(ROOT_DIR + '/common/admin_stats');
+    const revokeUnder = stats.revokeUnderAsync;
+    const release = claims.release;
+    for (const taken of [true, false]) {
+      cannotSay();
+      const late = (await receivers.acceptPolled('admin-console', own()))
+        .entry.jti;
+      builtIn();
+      stats.revokeUnderAsync = function () {
+        return Promise.reject(Object.assign(new Error('no answer'),
+                                            { unread: true }));
+      };
+      claims.release = function (handle) {
+        return taken || !/reaction/.test(handle.scope) ? release(handle)
+          : Promise.resolve(false);
+      };
+      const unanswered = await ssf.answerOwedSignals();
+      const still = owed.has('admin-console', late);
+      claims.release = release;
+      stats.revokeUnderAsync = function () {
+        return Promise.resolve(2);
+      };
+      const answered = await ssf.answerOwedSignals();
+      stats.revokeUnderAsync = revokeUnder;
+      const said = rowAt(late).reactions;
+      note(unanswered.answered === 0 && still && answered.answered === 1 &&
+           !owed.has('admin-console', late) && said.length === 1 &&
+           said[0].revoked === 2,
+           'D4. an owed event whose tokens cannot be read stays owed and is ' +
+           'acted on once they can be, ' + (taken ? 'its claim given back'
+             : 'also where the claim could not be given back'),
+           S([unanswered, still, answered, said]));
+    }
   })().then(function () {
     require('fs').writeFileSync(process.env.SOS_OUT, JSON.stringify(findings));
     process.exit(0);
@@ -681,7 +725,7 @@ function run(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 18, 'and everything was asked',
+  t.check(findings.length >= 20, 'and everything was asked',
           String(findings.length));
   log.debug("Leaving run().");
 }
