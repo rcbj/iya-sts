@@ -607,13 +607,14 @@ model Application {
   // nothing a request sends can add to. A server of this realm must also be
   // a Resource Authorization Server that trusts the issuing server
   // (`oauth-oidc/identity_assertion_issue.ts`).
+  @protectedField(#{why: "It says which authorization servers the client may be issued a signed statement about a person for."})
   @attr(#{
     editable: "multi",
     kind: "multi",
     families: #["oauth2", "oidc"],
     familyWhy: "Only /oauth2/token issues an identity assertion, to an OAuth client.",
     from: "the console, the management API, or by hand",
-    what: "THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY ASSERTION FOR (draft-ietf-oauth-identity-assertion-authz-grant): one issuer identifier per value, an absolute http(s) URL with no query and no fragment, compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:id-jag. An audience not listed here is refused invalid_target (STS-AGENT-0908), and a value holding a comma or white space is refused as a list (STS-AGENT-0906). A server of this realm (its issuer, or a path below it) must also be a Resource Authorization Server that trusts the issuing server's issuer (STS-AGENT-0907). An outside server is declared by being listed. Empty, the client is issued none."
+    what: "THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY ASSERTION FOR (draft-ietf-oauth-identity-assertion-authz-grant): one issuer identifier per value, an absolute http(s) URL with no query, no fragment and no user information, in its canonical spelling (a lower-case host, no default port, no dot segment, no slash alone at the root; STS-REG-0384 otherwise), compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:id-jag. An audience not listed here is refused invalid_target (STS-AGENT-0908), and a value holding a comma or white space is refused as a list (STS-AGENT-0906). A server of this realm (its issuer, or a path below it) must also be a Resource Authorization Server that trusts the issuing server's issuer (STS-AGENT-0907). An outside server is declared by being listed. Empty, the client is issued none."
   })
   oauthIdentityAssertionAudience?: string[];
   // --- delegated permissions: the RESOURCE half, then the CLIENT half -----

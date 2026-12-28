@@ -2725,40 +2725,121 @@ class OAuth2Server {
   }
 
   /**
-   * What an identity assertion's audience is checked against
-   * (`identity_assertion_issue.ts`'s header): the servers the client's
-   * application allows it to ask for, this realm's issuer, and the issuers
-   * of this realm's Resource Authorization Servers that trust `issuer`.
+   * The authorization server of THIS PROCESS an identity assertion's
+   * audience names, and whether it would redeem one from `issuer`
+   * (`identity_assertion_issue.ts`'s header), or null for a server of no
+   * realm here.
+   *
+   * WHOSE IT IS IS TOLD BY ITS PATH, RELATIVE TO A REALM'S PREFIX, never by
+   * comparing it with this request's base: that base follows the Host
+   * header, and a server of this process must stay one under any name the
+   * request arrives by. So:
+   *   * a path that opens with a realm's prefix is that realm's, whatever
+   *     its origin;
+   *   * a default-realm path naming one of its named servers (`/{id}`) is
+   *     the default realm's, whatever its origin;
+   *   * the bare root, or another default-realm path, is this process's
+   *     only at an origin it is known by: this request's, the pinned public
+   *     base (`global.publicBaseUrl`), or the pinned issuer of this realm or
+   *     the default one. Anything else is an outside server.
+   * A pinned `oauth2.issuer` is every server of its realm at once
+   * (`issuerFor()`), so the value equal to it is that realm's, and any of
+   * its Resource Authorization Servers trusting `issuer` redeems it.
+   * A server of another realm is judged by THAT realm's configuration,
+   * read with that realm ambient. A path of this process that names no
+   * server is one, and redeems nothing.
    *
    * @param req - the token request
    * @param issuer - the issuing server's issuer identifier
-   * @param clientId - the authenticated client
-   * @returns `{ permitted, ownIssuer, redeemers }`
+   * @param audience - the one audience asked for
+   * @returns `{ trusts }`, or null for an outside server
    */
-  private identityAssertionTargets(req: Req, issuer: string,
-      clientId: string): { permitted: string[], ownIssuer: string,
-        redeemers: string[] } {
+  private identityAssertionServer(req: Req, issuer: string,
+      audience: string): { trusts: boolean } | null {
     const { log, authorizationServers, baseUrlOf } = this.deps;
-    log.debug("Entering OAuth2Server.identityAssertionTargets().");
-    const root = baseUrlOf(req);
-    const redeemers: string[] = [];
-    (authorizationServers.list() || []).forEach((view: Json) => {
-      const id = String((view && view.id) || '');
-      const role = id ? authorizationServers.resourceAuthorization(id) : null;
-      const trusts = !!role && ([] as Json[]).concat(role.issuers || [])
-        .some(function (one: Json): boolean {
-          return !!one && String(one.issuer || '') === issuer;
-        });
-      if (trusts) {
-        redeemers.push(this.issuerOf(root +
-          (id !== authorizationServers.DEFAULT_ID ? '/' + id : '')));
+    log.debug("Entering OAuth2Server.identityAssertionServer().");
+    let url: URL;
+    try {
+      url = new URL(audience);
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.identityAssertionServer(): " +
+                ((e && (e as Json).message) || e));
+      // Not a URL: no server of this process is named by it.
+      log.debug("Leaving OAuth2Server.identityAssertionServer(). Not a " +
+                "URL.");
+      return null;
+    }
+    const originOf = function (value: unknown): string {
+      log.debug("Entering originOf().");
+      let out = '';
+      try {
+        out = value ? new URL(String(value)).origin : '';
+      } catch (e) {
+        log.debug("Caught in originOf(): " + ((e && (e as Json).message) ||
+                  e));
+        // A setting that is not a URL names no origin.
+        out = '';
       }
-    });
-    const out = { permitted: applications.identityAssertionAudiencesOf(
-      clientId), ownIssuer: this.issuerOf(root), redeemers: redeemers };
-    log.debug("Leaving OAuth2Server.identityAssertionTargets(). " +
-              out.permitted.length + ' ' + redeemers.length);
-    return out;
+      log.debug("Leaving originOf().");
+      return out;
+    };
+    // The pinned issuer of a realm, or '' (issuerOf('') is '' unpinned).
+    const pinnedOf = (id: string): string => realms.run(id, () =>
+      this.issuerOf(''));
+    const path = url.pathname.replace(/\/+$/, '');
+    const matched = path ? realms.matchPath(path) : null;
+    const realm = matched && !matched.form ? matched.realm : null;
+    const realmId = realm ? String(realm.id) : realms.DEFAULT_ID;
+    const rest = realm ? String(matched.rest || '').replace(/\/+$/, '') :
+      path;
+    const trustsIn = (ids: string[] | null): boolean => realms.run(realmId,
+      () => {
+        const every = ids || (authorizationServers.list() || [])
+          .map(function (view: Json): string {
+            return String((view && view.id) || '');
+          });
+        return every.some(function (id: string): boolean {
+          const role = id ? authorizationServers.resourceAuthorization(id) :
+            null;
+          return !!role && ([] as Json[]).concat(role.issuers || [])
+            .some(function (one: Json): boolean {
+              return !!one && String(one.issuer || '') === issuer;
+            });
+        });
+      });
+    const pinned = pinnedOf(realmId);
+    if (pinned && pinned.replace(/\/+$/, '') ===
+        audience.replace(/\/+$/, '')) {
+      const trusts = trustsIn(null);
+      log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
+                "pinned issuer of " + realmId + ": " + trusts);
+      return { trusts: trusts };
+    }
+    const named = /^\/[^/]+$/.test(rest) ? rest.slice(1) : '';
+    const exists = named !== '' && realms.run(realmId, () =>
+      (authorizationServers.list() || []).some(function (view: Json) {
+        return !!view && String(view.id) === named;
+      }));
+    if (!realm) {
+      const known = [originOf(baseUrlOf(req)),
+        originOf(config.value('global.publicBaseUrl')),
+        originOf(pinnedOf(realms.currentId())), originOf(pinned)]
+        .filter(Boolean);
+      if (!exists && known.indexOf(url.origin) < 0) {
+        log.debug("Leaving OAuth2Server.identityAssertionServer(). An " +
+                  "outside server.");
+        return null;
+      }
+    }
+    let trusts = false;
+    if (rest === '') {
+      trusts = trustsIn([authorizationServers.DEFAULT_ID]);
+    } else if (exists) {
+      trusts = trustsIn([named]);
+    }
+    log.debug("Leaving OAuth2Server.identityAssertionServer(). Of " +
+              realmId + ": " + trusts);
+    return { trusts: trusts };
   }
 
   private profileOf(req: Req): string {
@@ -21696,12 +21777,14 @@ class OAuth2Server {
                                  'This authorization server does not ' +
                                  'issue a workload authorization grant.');
         }
-        const targets = self.identityAssertionTargets(req,
-          self.issuerOf(base), String(client.client_id || ''));
         const made = IdentityAssertionIssue.issue({
           profileId: self.profileOf(req), issuer: self.issuerOf(base),
-          permittedAudiences: targets.permitted,
-          ownIssuer: targets.ownIssuer, redeemers: targets.redeemers,
+          permittedAudiences: applications.identityAssertionAudiencesOf(
+            String(client.client_id || '')),
+          serverOf: function (audience: string): Json {
+            return self.identityAssertionServer(req, self.issuerOf(base),
+              audience);
+          },
           clientId: String(client.client_id || ''),
           clientAuthenticated: clientObservation.authenticated === true,
           audiences: bodyValues(req, body, 'audience'),

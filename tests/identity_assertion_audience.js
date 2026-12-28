@@ -99,6 +99,7 @@ function childMain() {
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const applications = require(ROOT_DIR + '/common/applications');
     const audit = require(ROOT_DIR + '/common/audit');
+    const errorCodes = require(ROOT_DIR + '/common/error_codes');
     const realms = require(ROOT_DIR + '/common/realms');
     const servers = require(ROOT_DIR + '/oauth-oidc/authorization_servers');
     const chain = require(ROOT_DIR +
@@ -327,8 +328,9 @@ function childMain() {
             value: value, actor: 'iaa' });
       });
       note(written && written.ok === false &&
-        written.errorCode === 'STS-REG-0384',
-      '4. "' + value + '" cannot be listed', JSON.stringify(written));
+        errorCodes.codeOf(written) === 'STS-REG-0384',
+      '4. "' + value + '" cannot be listed', errorCodes.codeOf(written) +
+        ' ' + JSON.stringify(written));
     }
 
     ['a', 'b'].forEach(function (key) {

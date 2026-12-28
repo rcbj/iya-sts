@@ -44,12 +44,14 @@
 //     administrator's word, per client, which nothing a request sends can
 //     add to. A client id, this realm's own issuer and a URL nobody wrote
 //     there are refused by it;
-//   * and, where that server is one of this realm's own (its issuer, or a
-//     path below it), a Resource Authorization Server that trusts the
-//     issuing server's issuer (STS-AGENT-0907 otherwise). A server of this
-//     realm that would not redeem the assertion is not its audience. An
-//     outside server is declared by being listed: there is nothing here to
-//     ask it.
+//   * and, where that server is one of THIS PROCESS'S, of any realm, a
+//     Resource Authorization Server that trusts the issuing server's
+//     issuer (STS-AGENT-0907 otherwise), judged by its own realm's
+//     configuration. A server here that would not redeem the assertion is
+//     not its audience. Whose a server is is told by its path, relative to
+//     a realm's prefix, never by the Host header the request came by
+//     (`oauth2.ts`'s `identityAssertionServer()`). An outside server is
+//     declared by being listed: there is nothing here to ask it.
 // A refusal signs nothing, so no assertion and no jti is recorded.
 // ---------------------------------------------------------------------------
 
@@ -102,8 +104,7 @@ class IdentityAssertionIssue {
    *   `clientId` and whether it is `clientAuthenticated`; `audiences`, the
    *   token-exchange audience parameter; `resources` and `scope` as asked;
    *   `subjectToken` and `subjectTokenType`; `algorithm`;
-   *   `permittedAudiences`, `ownIssuer` and `redeemers`, which
-   *   `targetRefusal()` reads
+   *   `permittedAudiences` and `serverOf`, which `targetRefusal()` reads
    * @returns the token response, or a refusal
    */
   static issue(input: Json): Issued | Refused {
@@ -140,9 +141,9 @@ class IdentityAssertionIssue {
    *
    * @param audience - the one value the request named
    * @param input - `permittedAudiences`, what the client's application
-   *   lists; `ownIssuer`, this realm's issuer identifier; `redeemers`, the
-   *   issuers of this realm's Resource Authorization Servers that trust
-   *   `issuer`
+   *   lists; `serverOf(audience)`, the server of this process the audience
+   *   names (`{ trusts }`, whether it would redeem one from this issuer) or
+   *   null for an outside one
    * @returns the refusal, or null
    */
   private static targetRefusal(audience: string, input: Json):
@@ -171,10 +172,9 @@ class IdentityAssertionIssue {
         'This client is not allowed an identity assertion for that ' +
         'authorization server.');
     }
-    const own = String(input.ownIssuer || '').replace(/\/+$/, '');
-    const ours = !!own && (audience.replace(/\/+$/, '') === own ||
-      audience.indexOf(own + '/') === 0);
-    if (ours && listOf(input.redeemers).indexOf(audience) < 0) {
+    const own = typeof input.serverOf === 'function'
+      ? input.serverOf(audience) : null;
+    if (own && own.trusts !== true) {
       log.debug("Leaving IdentityAssertionIssue.targetRefusal(). A " +
                 "server of this realm that does not redeem it.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0907',

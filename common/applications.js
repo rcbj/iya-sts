@@ -3642,7 +3642,8 @@ function initiateLoginUriProblem(value) {
 /**
  * Says what is wrong with a value for `oauthIdentityAssertionAudience`: it
  * is one authorization server's issuer identifier (RFC 8414 section 2), so
- * an absolute http(s) URL with no query and no fragment, and never a list.
+ * an absolute http(s) URL with no query, no fragment and no user
+ * information, never a list, and written in its one canonical spelling.
  * `identity_assertion_issue.ts` compares a request's `audience` with these
  * exactly, so a value that cannot be an issuer would allow nothing or
  * something else.
@@ -3662,10 +3663,23 @@ function identityAssertionAudienceProblem(value) {
   } else {
     try {
       const parsed = new URL(text);
+      // The one spelling a request's `audience` is compared with: what the
+      // URL parser writes, without a lone root slash (RFC 8414's issuer
+      // has no trailing slash at the root). An upper-case host, a default
+      // port spelled out or a dot segment is another spelling of a value,
+      // and would let a listed server stand for two.
+      const canonical = parsed.pathname === '/'
+        ? parsed.href.replace(/\/$/, '') : parsed.href;
       if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
           parsed.search || parsed.hash || text.indexOf('#') >= 0 ||
           text.indexOf('?') >= 0) {
         problem = plain;
+      } else if (parsed.username || parsed.password) {
+        problem = 'oauthIdentityAssertionAudience may not carry user ' +
+          'information: an issuer identifier is a scheme, a host and a ' +
+          'path.';
+      } else if (canonical !== text) {
+        problem = plain + ' Write it as ' + canonical + '.';
       }
     } catch (e) {
       log.debug("Caught in identityAssertionAudienceProblem(): " +
