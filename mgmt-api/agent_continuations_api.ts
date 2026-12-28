@@ -204,35 +204,37 @@ class AgentContinuationsApi {
    *
    * @returns the rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AgentContinuationsApi.buildRoutes().");
-    const row = function (action: string, operationId: string): Json {
-      return { method: 'POST', path: BASE + '/' + action,
-        tag: 'Directory', operationId: operationId,
-        mirrors: 'POST /admin/agent-continuations',
-        handler: function (req: Json, res: Json): void {
-          self.act(action, req, res);
-        } };
-    };
-    const table: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentContinuations',
         mirrors: 'GET /admin/agent-continuations',
         parameters: AFTER_QUERY,
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           self.list(req, res);
         } },
-      row('end', 'endAgentContinuation'),
-      row('revoke', 'revokeAgentContinuationStep')
+      { method: 'POST', path: BASE + '/end',
+        tag: 'Directory', operationId: 'endAgentContinuation',
+        mirrors: 'POST /admin/agent-continuations',
+        handler: function (req, res): void {
+          self.act('end', req, res);
+        } },
+      { method: 'POST', path: BASE + '/revoke',
+        tag: 'Directory', operationId: 'revokeAgentContinuationStep',
+        mirrors: 'POST /admin/agent-continuations',
+        handler: function (req, res): void {
+          self.act('revoke', req, res);
+        } }
     ];
     log.debug("Leaving AgentContinuationsApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 const slot = new InstanceSlot<AgentContinuationsApi>(
   'mgmt-api/agent_continuations_api',
@@ -253,7 +255,7 @@ export = {
   installInstance: (instance: AgentContinuationsApi): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();
     helpers.log.debug("Leaving ROUTES().");
