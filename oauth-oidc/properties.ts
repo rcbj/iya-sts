@@ -72,6 +72,9 @@ class OauthOidcProperties {
   static readonly REFRESH_AHEAD_MS = 5 * 60 * 1000;
   // oauth-oidc/client_jwks.js
   static readonly MAX_CACHED_KEY_SETS = 256;
+  // oauth-oidc/issuer_metadata.ts: the documents one realm holds. A realm
+  // has at most a hundred registrations.
+  static readonly MAX_CACHED_ISSUER_METADATA = 128;
   // oauth-oidc/consent_screen.ts
   static readonly CONSENT_TTL_MS = 10 * 60 * 1000;
   // oauth-oidc/did_claim.ts
@@ -173,6 +176,10 @@ class OauthOidcProperties {
   // assertion lives. The ID Token or refresh token it was made from may
   // shorten it.
   static readonly ID_JAG_LIFE_S = 300;
+  // oauth-oidc/workload_grant_issue.ts: how long an issued workload grant
+  // lives, which the subject token may shorten, and its longest nickname.
+  static readonly WAG_LIFE_S = 300;
+  static readonly WAG_NICKNAME_MAX = 64;
   // oauth-oidc/authorization_servers.ts: how many identity providers one
   // Resource Authorization Server may trust, how many scopes or resources
   // its policy may name, and how long one of those strings may be.

@@ -235,7 +235,9 @@ class AgentPlatformGrant {
     const platform = AgentPlatformGrant.registered(input);
     const claims = await AgentPlatformGrant.verified(input, platform);
     AgentPlatformGrant.checked(input, platform, claims);
-    AgentPlatformGrant.heldBy(input, claims);
+    if (AgentPlatformGrant.keyNeeded(input, platform, claims)) {
+      AgentPlatformGrant.heldBy(input, claims);
+    }
     const who = platform.profile === 'wag'
       ? AgentPlatformGrant.workload(input, platform, claims)
       : AgentPlatformGrant.identity(input, platform, claims);
@@ -316,9 +318,10 @@ class AgentPlatformGrant {
         'platform has to sign it with one.');
     }
     let document: Json = platform.jwks;
-    if (platform.jwksUri) {
-      const fetched = await require('./client_jwks')
-        .ensure(platform.jwksUri, kid);
+    const jwksUri = platform.issuerMetadata
+      ? await AgentPlatformGrant.published(platform) : platform.jwksUri;
+    if (jwksUri) {
+      const fetched = await require('./client_jwks').ensure(jwksUri, kid);
       document = fetched && fetched.jwks;
       if (!document) {
         log.debug("Leaving AgentPlatformGrant.verified(). No key set.");
@@ -360,6 +363,27 @@ class AgentPlatformGrant {
     }
     log.debug("Leaving AgentPlatformGrant.verified().");
     return claims;
+  }
+
+  /**
+   * Where a registered issuer says its keys are.
+   *
+   * @param platform - the registration
+   * @returns a promise of the `jwks_uri`
+   * @throws PlatformRefusal when its metadata cannot be used
+   */
+  private static async published(platform: Json): Promise<string> {
+    log.debug("Entering AgentPlatformGrant.published().");
+    const answer = await require('./issuer_metadata')
+      .document(platform.issuer);
+    if (!answer.ok) {
+      log.debug("Leaving AgentPlatformGrant.published(). Not usable.");
+      throw new PlatformRefusal('STS-AGENT-0980', 'temporarily_unavailable',
+        'The platform\'s metadata, which says where its public keys are, ' +
+        'could not be used. Try again.', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    log.debug("Leaving AgentPlatformGrant.published().");
+    return String(answer.metadata.jwks_uri);
   }
 
   /**
@@ -439,6 +463,33 @@ class AgentPlatformGrant {
       throw AgentPlatformGrant.time();
     }
     log.debug("Leaving AgentPlatformGrant.checked().");
+  }
+
+  /**
+   * Whether the request has to prove a key, as the registration says
+   * (`binding`). An assertion that names a key is only ever its holder's,
+   * whatever the registration says.
+   *
+   * @param input - `redeem()`'s
+   * @param platform - the registration
+   * @param claims - the verified claims
+   * @returns whether `heldBy()` is asked
+   * @throws PlatformRefusal when the assertion has to name a key and does not
+   */
+  private static keyNeeded(input: Json, platform: Json, claims: Json):
+      boolean {
+    log.debug("Entering AgentPlatformGrant.keyNeeded(). " +
+              platform.binding);
+    if (claims.cnf === undefined && platform.binding === 'assertion') {
+      log.debug("Leaving AgentPlatformGrant.keyNeeded(). No key named.");
+      throw new PlatformRefusal('STS-AGENT-0979', 'invalid_grant',
+        'The assertion has no cnf member. This platform is registered as ' +
+        'one whose assertions name the key of the agent that presents ' +
+        'them, as cnf.jkt or cnf.x5t#S256. The platform has to issue it ' +
+        'for that key.');
+    }
+    log.debug("Leaving AgentPlatformGrant.keyNeeded().");
+    return claims.cnf !== undefined || platform.binding !== 'none';
   }
 
   /**
@@ -724,10 +775,38 @@ class AgentPlatformGrant {
       throw mismatch;
     }
     const transaction = AgentPlatformGrant.transactionOf(platform, claims);
+    const ruled = AgentPlatformGrant.ruledBy(platform, claims, targets[0]);
     log.debug("Leaving AgentPlatformGrant.asked().");
     return { scopes: scopes.length ? scopes
-      : (said.scopes || platform.scopes), target: targets[0], said: said,
+      : (said.scopes || (ruled && ruled.scopes) || platform.scopes),
+      target: targets[0], said: said, ruled: ruled,
       transaction: transaction };
+  }
+
+  /**
+   * What the registration's rules allow what the assertion says of its agent
+   * (#3517), as one more holder of the coverage question.
+   *
+   * @param platform - the registration
+   * @param claims - the verified claims
+   * @param target - the one audience
+   * @returns the holder, or null for a registration with no rules
+   * @throws PlatformRefusal when it has rules and none of them holds
+   */
+  private static ruledBy(platform: Json, claims: Json, target: string):
+      Json {
+    log.debug("Entering AgentPlatformGrant.ruledBy().");
+    const scopes = require('../common/agent_platforms').ruled(platform,
+      claims, target);
+    if (scopes && !scopes.length) {
+      log.debug("Leaving AgentPlatformGrant.ruledBy(). None holds.");
+      throw new PlatformRefusal('STS-AGENT-0978', 'access_denied',
+        'Nothing this platform says about the agent allows it that ' +
+        'resource here. An administrator of this service says which of its ' +
+        'claims do.');
+    }
+    log.debug("Leaving AgentPlatformGrant.ruledBy().");
+    return scopes ? { id: 'rules', scopes: scopes } : null;
   }
 
   /**
@@ -887,7 +966,8 @@ class AgentPlatformGrant {
       clientIds: clientId ? [clientId] : undefined, hostIds: who.hostIds,
       credentials: true, credential: who.credential, door: 'platform',
       grant: require('./assertion_grant').GRANT_TYPE,
-      limits: [AgentPlatformGrant.limitOf(platform), asked.said],
+      limits: [AgentPlatformGrant.limitOf(platform), asked.said]
+        .concat(asked.ruled || []),
       onRefusal: function (verdict: Json): void {
         refused(AgentPlatformGrant.denied(verdict));
       } };
