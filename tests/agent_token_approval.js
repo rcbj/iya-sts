@@ -172,6 +172,76 @@ async function cases(t, k) {
   log.debug('Leaving cases().');
 }
 
+// F  A GATEWAY THAT STANDS IN FOR THE AGENT (rcbj, 2026-12-28) asks for
+//    the same approval the agent would: an application the agent's own
+//    application names, presenting the token issued to the agent's client
+//    on the delegation, with the transaction. It is asked for, and spent
+//    once approved, as the agent's.
+async function standIn(t, k) {
+  log.debug('Entering standIn().');
+  const applications = require('../common/applications');
+  const w = made(k);
+  const gw = 'gw-' + w.agent.id.slice(0, 8);
+  world.must(applications.createApplication({ identifier: gw,
+    protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
+  world.must(applications.updateApplication(w.agent.client, {
+    attribute: 'appAllowedToDelegateTo', mode: 'add', value: gw,
+    actor: 'the-admin' }), 'named');
+  const asGateway = function () {
+    return ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
+      subject: { sub: w.owner.name, username: w.owner.name,
+        client_id: w.agent.client, relationshipId: w.relationship,
+        sessionId: w.session, act: { sub: w.agent.urn },
+        jti: 'gw-' + Math.random().toString(36).slice(2) } });
+  };
+  says(t, await asGateway(), 'authorization_pending', 'STS-AGENT-0492',
+    'F. a gateway standing in for the agent asks for the approval');
+  const row = await approve(w);
+  t.check(!!row && row.agentId === w.agent.urn &&
+    row.transactionId === 'inv-9', 'F. and the person is asked about the ' +
+    'agent\'s transaction', JSON.stringify(row));
+  const got = await asGateway();
+  t.check(got.refused === false && got.approved === true &&
+    got.standIn === gw && got.operations.join() === 'pay',
+  'F. approved, the gateway is issued it once, standing in',
+  JSON.stringify(got));
+  log.debug('Leaving standIn().');
+}
+
+// F, by the operation's class: a delegation that asks for no approval,
+// and an operation whose class does (`pay=consequential`). The gateway is
+// asked about it as the agent is.
+async function standInByClass(t, k) {
+  log.debug('Entering standInByClass().');
+  const applications = require('../common/applications');
+  const config = require('../common/config');
+  config.setOverride('agents.operationClasses',
+                     'read=read,pay=consequential');
+  try {
+    const own = world.ready(k, { operations: ['pay'], scopes: ['openid'] });
+    says(t, await ask(own, { tokenType: TYPE + 'access_token' }),
+      'authorization_pending', 'STS-AGENT-0492',
+      'F. a consequential operation is asked about when the agent asks');
+    const w = world.ready(k, { operations: ['pay'], scopes: ['openid'] });
+    const gw = 'gw-' + w.agent.id.slice(0, 8);
+    world.must(applications.createApplication({ identifier: gw,
+      protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
+    world.must(applications.updateApplication(w.agent.client, {
+      attribute: 'appAllowedToDelegateTo', mode: 'add', value: gw,
+      actor: 'the-admin' }), 'named');
+    says(t, await ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
+      subject: { sub: w.owner.name, username: w.owner.name,
+        client_id: w.agent.client, relationshipId: w.relationship,
+        sessionId: w.session, act: { sub: w.agent.urn },
+        jti: 'gw-' + Math.random().toString(36).slice(2) } }),
+    'authorization_pending', 'STS-AGENT-0492',
+    'F. and when a gateway standing in for it asks');
+  } finally {
+    config.setOverride('agents.operationClasses', 'read=read');
+  }
+  log.debug('Leaving standInByClass().');
+}
+
 function serverOf() {
   log.debug('Entering serverOf().');
   const oauth2 = require('../oauth-oidc/oauth2');
@@ -200,6 +270,12 @@ async function run(t) {
   const k = world.registers();
   await world.inRealm(k, 'approval', function () {
     return cases(t, k);
+  });
+  await world.inRealm(k, 'approval-gw', function () {
+    return standIn(t, k);
+  });
+  await world.inRealm(k, 'approval-class', function () {
+    return standInByClass(t, k);
   });
   parsing(t, serverOf());
   log.debug('Leaving run().');

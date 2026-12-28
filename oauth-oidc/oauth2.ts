@@ -9955,6 +9955,13 @@ class OAuth2Server {
           // The token's own delegation is no longer the live one between
           // the person and the agent: nothing to stand in on.
           relationship = null;
+        } else if (standIn) {
+          // The gateway's exchange is a new session that goes on from the
+          // agent's, as a hop to another agent's is: the agent's own was
+          // opened for its own audience and is not this one.
+          const presented = this.agentClaimText(subject.sessionId);
+          relationship = presented ? Object.assign({}, hop.relationship,
+            { presentedSession: presented }) : hop.relationship;
         } else if (hop && hop.ok === true && hop.relationship) {
           relationship = input.ownSubject ? require('./agent_exchange')
             .arrivedWith(hop.relationship, subject) : hop.relationship;
@@ -10013,7 +10020,7 @@ class OAuth2Server {
       call.relationship = relationship;
       // This agent's own token, presented again: it runs in the session it
       // was issued in, and in no other.
-      if (subject.relationshipId === relationship.id) {
+      if (subject.relationshipId === relationship.id && !standIn) {
         call.priorSessionId = this.agentClaimText(subject.sessionId);
       }
     }
@@ -10093,8 +10100,9 @@ class OAuth2Server {
     const out = finished.refused !== true &&
       (evaluated.asks === true ||
        require('../common/agent_approvals').requiresApproval(relationship))
-      ? this.settleTokenExchangeApproval(input, relationship, finished,
-        !call.sessionId && !call.priorSessionId)
+      ? this.settleTokenExchangeApproval(standIn
+        ? Object.assign({}, input, { hostClientId: standIn.client }) : input,
+      relationship, finished, !call.sessionId && !call.priorSessionId)
       : finished;
     // The issued `act` is the exchange's own nesting, the gateway over the
     // chain the token carried, not the delegation's, which ends at the
@@ -10183,8 +10191,9 @@ class OAuth2Server {
         return stopped ? { ok: false, errors: ['The token is refused.'] }
           : null;
       },
+      // A gateway that stands in has no host: the agent's client does.
       hostId: require('../common/agent_hosts').hostForClient(
-        String(input.clientId || ''))
+        String(input.hostClientId || input.clientId || ''))
     });
     if (stopped) {
       // It is thrown past the caller that tells the others. A fault with no
