@@ -240,9 +240,7 @@ class Lab {
     const legacy = agentBackends.read(rows(b.backends));
     const model = b.model && typeof b.model === "object" ? {
       name: String(b.model.name || "agent-lab"),
-      key: String(b.model.key || ""), rules: rows(b.model.rules),
-      // The tool the gateway in front of it reads for whoever asks.
-      retrieval: String(b.model.retrieval || "") } : null;
+      key: String(b.model.key || ""), rules: rows(b.model.rules) } : null;
     const named = tools.concat(agents).every(function (one) {
       return NAME.test(one.name);
     });
@@ -256,11 +254,6 @@ class Lab {
     const audiences = tools.map(function (one) {
       return one.audience;
     }).concat(String(gateway.audience || ""));
-    const offered = [].concat.apply([], services.services.map(function (one) {
-      return one.tools.map(function (tool) {
-        return one.name + "-" + tool.name;
-      });
-    }));
     let why = "";
     if (!(tools.length + services.services.length) || !agents.length ||
         !named || !whole ||
@@ -276,9 +269,6 @@ class Lab {
       why = "mode is " + MODES.join(" or ");
     } else if (services.why || legacy.why || (model && !model.key)) {
       why = services.why || legacy.why || "a model provider has a key";
-    } else if (model && model.retrieval &&
-               offered.indexOf(model.retrieval) < 0) {
-      why = "retrieval is a tool of a service, as {service}-{tool}";
     } else if (services.services.some(function (service) {
       return service.tools.some(function (tool) {
         return tool.backend && !legacy.backends.some(function (one) {

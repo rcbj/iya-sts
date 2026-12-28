@@ -116,21 +116,14 @@ class AgentGateway {
    *   API. A caller that needs a decision of the realm next is not asked
    *   about twice
    * @param {object} [shown] - what it shows of its token's key, as `shown()`
-   * @param {boolean} [anybody] - whether a person's token will do as well
    * @returns {Promise<object>} as `agentBearer()`
    */
-  async enter(authorization, audience, asks, shown, anybody) {
+  async enter(authorization, audience, asks, shown) {
     log.debug("Entering AgentGateway.enter().");
-    let read = await this.lab.service.agentBearer(authorization, audience,
-                                                  shown);
-    // The key's proof was checked before this was said.
-    if (anybody && read.why === "not-an-agent") {
-      read = await this.lab.service.bearer(String(authorization)
-        .replace(/^DPoP/i, "Bearer"), audience);
-      // Nobody acts for the person: they came themselves.
-      read.caller = read.why ? undefined
-        : { subject: String(read.claims.sub), chain: [] };
-    }
+    // Only an agent's token: a gateway is an application, and acts for
+    // nobody who comes to it themselves (rcbj, 2026-12-28).
+    const read = await this.lab.service.agentBearer(authorization, audience,
+                                                    shown);
     if (this.lab.faultOf("gateway") === "signature-only") {
       log.debug("Leaving AgentGateway.enter(). On the token alone.");
       return read;
@@ -222,7 +215,28 @@ class AgentGateway {
   }
 
   /**
-   * Calls a tool as the agent the gateway is.
+   * Exchanges the caller's token for the tool's, where the token was issued.
+   * Where the film's assistant redeems its assertion at the payroll
+   * service's server, that server issued it, and an approval it carries is
+   * that server's alone: two servers of one realm share no allow.
+   *
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @returns {Promise<object>} as `AgentLabService.exchange()`
+   */
+  exchangeFor(read, tool) {
+    log.debug("Entering AgentGateway.exchangeFor(). " + tool.name);
+    const film = this.lab.film;
+    const server = film && film.redeems
+      ? { server: { endpoint: film.redeem, issuer: film.audience } } : {};
+    log.debug("Leaving AgentGateway.exchangeFor().");
+    return this.lab.service.exchange(this.lab.config.gateway.client,
+      read.token, Object.assign({ audience: tool.audience,
+                                  scope: tool.scope }, server));
+  }
+
+  /**
+   * Calls a tool for the agent whose token it was sent.
    *
    * @param {object} read - the caller's token
    * @param {object} tool - the tool
@@ -241,8 +255,7 @@ class AgentGateway {
                         identifier: tool.resource } }
         : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
     }
-    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
-      read.token, { audience: tool.audience, scope: tool.scope });
+    const got = await this.exchangeFor(read, tool);
     this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
       ok: !got.error, why: got.error || "", audience: tool.audience,
       requestId: decided.requestId }, read.caller));
@@ -394,11 +407,8 @@ class AgentGateway {
   /**
    * In front of a model (#3028): the caller shows a token for this gateway,
    * and the provider is called with the gateway's own key. Nothing the
-   * caller authenticated with goes further.
-   *
-   * Where the lab names a tool for it, the gateway first reads what the
-   * PERSON who asks may read (`retrieve()`), and adds that to the question.
-   * With nothing read it asks the provider nothing.
+   * caller authenticated with goes further, and the gateway reads nothing
+   * for anybody: what a person may read is a tool their agent calls.
    *
    * @param {object} headers - the request's headers
    * @param {object} body - the chat completion that is asked for
@@ -407,10 +417,9 @@ class AgentGateway {
   async complete(headers, body) {
     log.debug("Entering AgentGateway.complete().");
     const model = this.lab.config.model;
-    const retrieves = !!model && !!model.retrieval;
     const read = await this.enter(headers.authorization,
       this.lab.config.gateway.audience, true,
-      this.shown(headers, "/ai/v1/chat/completions"), retrieves);
+      this.shown(headers, "/ai/v1/chat/completions"));
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
       why: read.why || "", bearer: headers.authorization }, read.caller));
     if (read.why || !model) {
@@ -424,55 +433,12 @@ class AgentGateway {
         "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
       body: { error: { message: "The token is not for this gateway." } } };
     }
-    const found = retrieves ? await this.retrieve(read, model.retrieval)
-      : { messages: [] };
-    if (found.reason) {
-      log.debug("Leaving AgentGateway.complete(). " + found.reason);
-      return found.reason === NOT_ASKED
-        ? { status: HttpStatus.SERVICE_UNAVAILABLE, headers: {}, body: {
-          error: { message: SAID[NOT_ASKED], code: NOT_ASKED } } }
-        : { status: HttpStatus.FORBIDDEN, headers: {}, body: { error: {
-          message: "Nothing could be read for you.", code: found.reason } } };
-    }
     const r = await this.lab.post("/model/v1/chat/completions",
       { Authorization: "Bearer " + model.key },
       Object.assign({}, body, { stream: false,
-        messages: found.messages.concat(body.messages || []) }));
+        messages: body.messages || [] }));
     log.debug("Leaving AgentGateway.complete(). " + r.status);
     return { status: r.status, headers: {}, body: r.json };
-  }
-
-  /**
-   * Reads what the person behind a token may read. The gateway exchanges the
-   * token for one of its own at the service, and only then can say who acts
-   * on which delegation, so that is when it asks the realm.
-   *
-   * @param {object} read - the person's token, as `bearer()` read it
-   * @param {string} name - the tool
-   * @returns {Promise<object>} `{ messages }`, or `{ reason }`
-   */
-  async retrieve(read, name) {
-    log.debug("Entering AgentGateway.retrieve(). " + name);
-    const tool = this.lab.tool(name);
-    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
-      read.token, { audience: tool.audience, scope: tool.scope });
-    this.lab.note({ kind: "exchange", tool: name, ok: !got.error,
-                    why: got.error || "", audience: tool.audience });
-    const own = got.error ? { why: got.error }
-      : await this.lab.service.agentBearer("Bearer " + got.token,
-                                           tool.audience);
-    if (own.why) {
-      log.debug("Leaving AgentGateway.retrieve(). " + own.why);
-      return { reason: own.why === NOT_ASKED ? NOT_ASKED : "not-exchanged" };
-    }
-    const decided = await this.decide(own, tool, tool.operation);
-    const out = decided.permit ? await this.forward(name,
-      "Bearer " + own.token, {}, {}, decided.requestId)
-      : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
-    log.debug("Leaving AgentGateway.retrieve(). " + (out.reason || "Read."));
-    return out.reason ? { reason: out.reason }
-      : { messages: [{ role: "system",
-                       content: JSON.stringify(out.result.records) }] };
   }
 
   /**

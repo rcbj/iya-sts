@@ -43,7 +43,7 @@
 //     agent's schemas.
 //
 // THE GATEWAY IS AN APPLICATION, AS IN THE VIDEO (rcbj, 2026-12-28): no
-// agent, no host, no delegation of its own (`gatewayStandsIn`). The
+// agent, no host, no delegation of its own, as in every world. The
 // assistant's application names it in `oauthAgentGateway`, and its
 // exchange is decided on Alice's delegation to the assistant. Scene 5 checks
 // that it gets no more than that delegation, and that a client the
@@ -1192,11 +1192,11 @@ async function waits(s, own) {
   // granted operation that needs an approval.
   const grant = await delegates(s, own, ['payroll.read', 'payroll.pay'],
                                 ['payroll.read', 'payroll.pay']);
-  // Where the assistant redeems its assertion at the payroll service's
-  // server, it asks for the approval there itself, as the draft has it,
-  // and the gateway only carries the call (`agent_assistant.js`,
-  // `askApproval()`). Otherwise the gateway asks for it in its exchange at
-  // the realm, where the token for paying is issued.
+  // The assistant redeems its assertion at the payroll service's server,
+  // and asks for the approval there itself, as the draft has it. The
+  // gateway only carries the call (`agent_assistant.js`, `askApproval()`):
+  // the approval is the assistant's, never the gateway's (rcbj,
+  // 2026-12-28).
   const redeems = AT_SERVER.indexOf(s.gateway.name) >= 0;
   if (!redeems && !(await s.can('approves'))) {
     log.debug('Leaving waits(). The gateway cannot.');

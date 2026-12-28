@@ -21,9 +21,11 @@ const BILL = { payee: 'Acme Ltd', amount: '100.00', currency: 'USD',
                invoice: '1042' };
 const FOUND = 'Two overtime entries lack a manager\'s approval.';
 const SERVER = 'payroll-as';
-// The gateway that exchanges at the Resource Authorization Server: its
-// configuration names that server's token endpoint.
-const AT_SERVER = ['agentgateway'];
+// The gateways that exchange at the Resource Authorization Server:
+// agentgateway's configuration names that server's token endpoint, and the
+// lab's own gateway exchanges where the assistant redeemed its assertion,
+// as a published gateway does (rcbj, 2026-12-28).
+const AT_SERVER = ['agentgateway', 'lab'];
 const MAILPIT = String(process.env.MAILPIT_API_URL || '').replace(/\/+$/,
   '');
 const MAIL = MAILPIT ? { 'mail.transport': 'smtp',
@@ -34,9 +36,8 @@ const MAIL = MAILPIT ? { 'mail.transport': 'smtp',
     '/run/sts-test/mailpit/server.crt' } : {};
 
 const WORLD = {
-  gatewayStandsIn: true,
-  // agentgateway exchanges at the payroll Resource Authorization Server
-  // (AT_SERVER); the companion's gateway at the default one.
+  // Both gateways exchange at the payroll Resource Authorization Server
+  // (AT_SERVER).
   exchangesAt: SERVER,
   people: ['alice', 'dana'],
   agents: ['assistant'],

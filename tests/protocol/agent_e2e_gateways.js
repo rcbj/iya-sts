@@ -81,7 +81,7 @@ const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
          a2aChecks: true, unattended: true,
-         retrieves: true, approves: true,
+         approves: true,
          checksKey: true, hearsSignals: true, rereadsAtModel: true,
          asksOtherwise: false, keepsGrant: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
@@ -90,25 +90,25 @@ const CAPABILITIES = {
                   // A payment's approval is the agent's to ask for, where
                   // its token is issued, and the gateway carries the token
                   // that comes back (rcbj, 2026-12-28).
-                  retrieves: false, approves: true,
+                  approves: true,
                   checksKey: true, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: false, unattended: false,
-                  retrieves: false, approves: false,
+                  approves: false,
                   checksKey: false, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
              a2aCarries: true, a2aChecks: false, unattended: false,
-             retrieves: false, approves: false,
+             approves: false,
              checksKey: false, hearsSignals: false, rereadsAtModel: false,
              asksOtherwise: false, keepsGrant: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
           a2aCarries: false, a2aChecks: false, unattended: false,
-          retrieves: false, approves: false,
+          approves: false,
           checksKey: false, hearsSignals: false, rereadsAtModel: false,
           asksOtherwise: false, keepsGrant: false }
 };
@@ -121,7 +121,6 @@ const WORDS = {
   model: 'stand in front of a model provider',
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
   unattended: 'call a tool for an agent that nobody is present for',
-  retrieves: 'read a person\'s data for them on the way to a model',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
   a2aChecks: 'refuse a message for that agent that has no token for it',
@@ -392,25 +391,6 @@ async function knowsNoAgent(s) {
   return 'The agent worked with nobody present and had a token of its own ' +
     'for the gateway. The gateway takes a person\'s address from a token, ' +
     'this one is about no person, and it answered 401.';
-}
-
-// The question goes to the model, and nothing is read for the person first.
-async function readsNothing(s) {
-  log.debug('Entering readsNothing().');
-  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
-                                'Hello.');
-  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
-  const rows = await s.reached();
-  assert.ok(rows.some(function (row) {
-    return row.party === 'model' && row.ok;
-  }), JSON.stringify(rows));
-  assert.ok(rows.every(function (row) {
-    return row.party === 'model';
-  }), JSON.stringify(rows));
-  log.debug('Leaving readsNothing().');
-  return 'A question to the model went through the gateway, and no service ' +
-    'was asked for anything. Here what a person may read is a tool the ' +
-    'agent calls.';
 }
 
 // A token bound to a key, with no proof of the key, and the call goes
@@ -904,7 +884,7 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: { retrieves: readsNothing, approves: neverWaits,
+  proofs: { approves: neverWaits,
     hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
@@ -1109,7 +1089,7 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    unattended: knowsNoAgent, retrieves: readsNothing, approves: neverWaits,
+    unattended: knowsNoAgent, approves: neverWaits,
     checksKey: anybodyHolds, hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
@@ -1312,7 +1292,7 @@ const bifrost = {
       w.model.name, headers: { 'x-bf-vk': w.product.key } };
   },
   proofs: { approves: neverWaits, unattended: calledForSomebody,
-    retrieves: readsNothing, takesToken: doorShut,
+    takesToken: doorShut,
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2aChecks: passesOn, checksKey: doorShut,
@@ -1538,7 +1518,7 @@ const obot = {
       headers: { Authorization: 'Bearer ' + w.product.key } };
   },
   proofs: { approves: neverWaits, unattended: calledForSomebody,
-    retrieves: readsNothing, takesToken: doorShut,
+    takesToken: doorShut,
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer,

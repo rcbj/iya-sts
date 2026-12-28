@@ -423,10 +423,16 @@ what discovery hid from it.
   the token. A job names the secrets it knows, and each row answers which of
   them were in it.
 
-**With `model.retrieval` the lab's gateway reads for the model**: it exchanges
-the token of whoever asks, calls that one tool for them, and puts the answer
-before the question. It asks the provider nothing when the read is refused, and
-the provider never has the token.
+**The lab's gateway reads nothing for anybody** (rcbj, 2026-12-28): a gateway
+is an application, never an agent, and acts for nobody who comes to it
+themselves. What a person may read is a tool their agent calls, and the
+gateway exchanges the agent's token for it. In front of a model it passes the
+question on with its own key, and the provider never has a token.
+
+**An approval is the agent's to ask for, never the gateway's.** A call that
+needs one is answered `approval_required`, with the operation and the
+resource, as the realm answers a published gateway's external authorization,
+and the gateway exchanges the token it is sent where that token was issued.
 
 **A tool that is not there and one that is not permitted are refused in the
 same words**, by the gateway and the service. Two answers would tell a caller
