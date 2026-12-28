@@ -109,6 +109,9 @@ function childMain() {
       'oauth2.client-jwks', 'oauth2.request-uri', 'oauth2.signed-metadata',
       // The metadata a registered agent platform's issuer publishes (#3517).
       'oauth2.issuer-metadata',
+      // What an assertion issuer's domain says it may assert (#3513), each
+      // for as long as its answer may be used.
+      'oauth2.issuer-authorization-policies',
       // The challenges a client attestation's PoP carries (#229).
       'oauth2.attestation-challenges',
       'oauth2.used-assertions', 'oid4vci.nonces', 'oid4vci.status-entries',
@@ -161,7 +164,7 @@ function childMain() {
       return !/^test\./.test(n);
     });
     note(JSON.stringify(ejecting) === JSON.stringify(expected),
-         'B1. exactly the forty-eight stores whose entries expire eject them',
+         'B1. exactly the fifty stores whose entries expire eject them',
          JSON.stringify({ missing: expected.filter(function (n) {
            return ejecting.indexOf(n) < 0;
          }), extra: ejecting.filter(function (n) {

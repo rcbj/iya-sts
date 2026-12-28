@@ -23,6 +23,7 @@ function childMain() {
   kit.inChild(async function (w) {
     const note = w.note;
     const config = w.load('common/config');
+    const HttpStatus = w.load('common/http_status');
     const Dns = w.load('common/dns_over_https');
     const Strict = w.load('common/strict_json');
     const Suffix = w.load('common/public_suffix');
@@ -73,8 +74,9 @@ function childMain() {
     http.fetchPublished = async function (url, options) {
       const at = new URL(url);
       const answer = function (row) {
-        const status = row.status || 200;
-        return { ok: status === 200, status: status, why: '', kind: '',
+        const status = row.status || HttpStatus.OK;
+        return { ok: status === HttpStatus.OK, status: status,
+                 why: '', kind: '',
           body: Buffer.from(row.body || ''),
           contentType: row.type || 'application/json',
           headers: row.headers || {}, url: url };
@@ -99,7 +101,7 @@ function childMain() {
       }
       const page = web[url];
       const row = typeof page === 'function' ? page(options || {}) : page;
-      return row ? answer(row) : answer({ status: 404 });
+      return row ? answer(row) : answer({ status: HttpStatus.NOT_FOUND });
     };
     config.setOverride('oauth2.trustPolicyResolver', RESOLVER);
     config.setOverride('oauth2.publicSuffixListUrl', LIST);
@@ -289,8 +291,8 @@ function childMain() {
       type: 'application/policy+json; charset=utf-8' });
     note(await verdict(d) === 'yes' && await verdict(d, true) === 'no',
       '3. and another host only one of them');
-    for (const extra of [{ type: 'text/html' }, { status: 201 },
-      { status: 410 }, { body: '{}' }]) {
+    for (const extra of [{ type: 'text/html' }, { status: HttpStatus.CREATED },
+      { status: HttpStatus.GONE }, { body: '{}' }]) {
       d = fresh({ texts: [V + '$A;uri=$H'] });
       web[HOME(d)] = page(d, extra);
       note(await verdict(d) === 'unknown', '3. a policy answered with ' +
@@ -330,7 +332,8 @@ function childMain() {
     web[HOME(d)] = function (options) {
       if ((options.headers || {})['If-None-Match'] === '"1"') {
         conditional += 1;
-        return { status: 304, headers: { etag: '"1"' } };
+        return { status: HttpStatus.NOT_MODIFIED,
+                 headers: { etag: '"1"' } };
       }
       return page(d, { headers: { etag: '"1"' } });
     };
