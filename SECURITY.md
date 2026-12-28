@@ -2,8 +2,12 @@
 
 ## Reporting a vulnerability
 
-Report a vulnerability privately to the owner of this repository. Do not open a
-public issue for one.
+Report a vulnerability privately, through GitHub's private vulnerability
+reporting: the **Report a vulnerability** button on this repository's
+[Security tab](https://github.com/rcbj/iya-sts/security/advisories/new). The
+report is seen only by the owner of this repository, who works on the fix with
+you in that draft advisory and publishes it once the releases that carry the
+fix are out. Do not open a public issue, pull request or discussion for one.
 
 ## Supported versions
 
