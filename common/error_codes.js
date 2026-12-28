@@ -28225,6 +28225,23 @@ const CODES = [
       'nothing. The identity provider\'s decision and the realm policy are ' +
       'not this server\'s allow. Nothing was issued (#3028).',
     spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0906',
+    summary: 'No identity assertion was issued: the audience held a comma ' +
+      'or white space, so it is a list and not one authorization server\'s ' +
+      'issuer identifier. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0907',
+    summary: 'No identity assertion was issued: the audience is an ' +
+      'authorization server of this service, of this realm or another, ' +
+      'that is not a Resource Authorization Server trusting the issuing ' +
+      'server, so it would not redeem it. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0908',
+    summary: 'No identity assertion was issued: the client\'s application ' +
+      'does not list the audience in oauthIdentityAssertionAudience, so ' +
+      'the client is not allowed one for that authorization server. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
       'person, and no request of that agent, session and call waits ' +
@@ -37646,6 +37663,12 @@ const CODES = [
       'addresses and settings are not used. Remove the realm from all but ' +
       'one.',
     spec: 'none — a log line' },
+  { code: 'STS-REG-0384',
+    summary: 'A value for oauthIdentityAssertionAudience was refused: it is ' +
+      'not one authorization server\'s issuer identifier (an absolute ' +
+      'http(s) URL with no query, no fragment, no user information, no ' +
+      'comma and no white space, written in its canonical spelling).',
+    spec: 'HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

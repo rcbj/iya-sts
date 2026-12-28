@@ -2906,6 +2906,9 @@ const FIELD_EXAMPLES = {
   oauthBackchannelLogoutUri: 'https://app.example.com/backchannel-logout',
   // #426: OpenID Connect Core section 4's initiate_login_uri, https only.
   oauthInitiateLoginUri: 'https://app.example.com/login/initiate',
+  // The authorization servers this client may be issued an identity
+  // assertion for (draft-ietf-oauth-identity-assertion-authz-grant).
+  oauthIdentityAssertionAudience: 'https://as.example.com',
   // #1300: what the sign-in and consent screens show, https only.
   oauthLogoUri: 'https://app.example.com/logo.png',
   oauthPolicyUri: 'https://app.example.com/privacy',
@@ -3634,6 +3637,80 @@ function initiateLoginUriProblem(value) {
   }
   log.debug("Leaving initiateLoginUriProblem().");
   return problem;
+}
+
+/**
+ * Says what is wrong with a value for `oauthIdentityAssertionAudience`: it
+ * is one authorization server's issuer identifier (RFC 8414 section 2), so
+ * an absolute http(s) URL with no query, no fragment and no user
+ * information, never a list, and written in its one canonical spelling.
+ * `identity_assertion_issue.ts` compares a request's `audience` with these
+ * exactly, so a value that cannot be an issuer would allow nothing or
+ * something else.
+ *
+ * @param value - the value
+ * @returns the problem, or '' when it is usable
+ */
+function identityAssertionAudienceProblem(value) {
+  log.debug("Entering identityAssertionAudienceProblem().");
+  const text = String(value == null ? '' : value).trim();
+  const plain = 'oauthIdentityAssertionAudience is one authorization ' +
+    'server\'s issuer identifier, an absolute http(s) URL with no query ' +
+    'and no fragment.';
+  let problem = '';
+  if (!text || /[\s,]/.test(text)) {
+    problem = plain + ' "' + text + '" is not one.';
+  } else {
+    try {
+      const parsed = new URL(text);
+      // The one spelling a request's `audience` is compared with: what the
+      // URL parser writes, without a lone root slash (RFC 8414's issuer
+      // has no trailing slash at the root). An upper-case host, a default
+      // port spelled out or a dot segment is another spelling of a value,
+      // and would let a listed server stand for two.
+      const canonical = parsed.pathname === '/'
+        ? parsed.href.replace(/\/$/, '') : parsed.href;
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+          parsed.search || parsed.hash || text.indexOf('#') >= 0 ||
+          text.indexOf('?') >= 0) {
+        problem = plain;
+      } else if (parsed.username || parsed.password) {
+        problem = 'oauthIdentityAssertionAudience may not carry user ' +
+          'information: an issuer identifier is a scheme, a host and a ' +
+          'path.';
+      } else if (canonical !== text) {
+        problem = plain + ' Write it as ' + canonical + '.';
+      }
+    } catch (e) {
+      log.debug("Caught in identityAssertionAudienceProblem(): " +
+                ((e && e.message) || e));
+      // Not a URL at all.
+      problem = plain;
+    }
+  }
+  log.debug("Leaving identityAssertionAudienceProblem().");
+  return problem;
+}
+
+/**
+ * The authorization servers a client may be issued an identity assertion
+ * for: its application's `oauthIdentityAssertionAudience`, the values that
+ * are usable issuer identifiers. None when the client is unknown.
+ *
+ * @param clientId - the authenticated client's id
+ * @returns the issuer identifiers
+ */
+function identityAssertionAudiencesOf(clientId) {
+  log.debug("Entering identityAssertionAudiencesOf().");
+  const found = clientId ? forClientId(String(clientId)) : null;
+  const out = valuesOf(((found || {}).fields || {})
+    .oauthIdentityAssertionAudience).map(function (one) {
+    return String(one || '').trim();
+  }).filter(function (one) {
+    return !!one && !identityAssertionAudienceProblem(one);
+  });
+  log.debug("Leaving identityAssertionAudiencesOf(). " + out.length);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -8563,6 +8640,15 @@ function normaliseFields(value) {
         return;
       }
     }
+    if (name === 'oauthIdentityAssertionAudience') {
+      const bad = values.map(identityAssertionAudienceProblem)
+        .filter(Boolean);
+      if (bad.length) {
+        errors.push(bad[0]);
+        code = code || 'STS-REG-0384';
+        return;
+      }
+    }
     if (CLIENT_DISPLAY_ATTRIBUTES.indexOf(name) >= 0 && values[0]) {
       const problem = clientDisplayUriProblem(name, values[0]);
       if (problem) {
@@ -12899,6 +12985,14 @@ function updateApplication(identifier, change) {
       log.debug("Leaving updateApplication(). The home page is not a usable " +
                 "URL.");
       return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0011');
+    }
+  }
+  if (attribute === 'oauthIdentityAssertionAudience' &&
+      (mode === 'set' || mode === 'add')) {
+    const problem = identityAssertionAudienceProblem(value);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not an issuer identifier.");
+      return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0384');
     }
   }
   if (attribute === 'oauthInitiateLoginUri' && mode === 'set' && value) {
@@ -21348,6 +21442,8 @@ module.exports = {
   clientDisplayImageOrigins: clientDisplayImageOrigins,
   clientDisplayUriProblem: clientDisplayUriProblem,
   initiateLoginUriProblem: initiateLoginUriProblem,
+  identityAssertionAudienceProblem: identityAssertionAudienceProblem,
+  identityAssertionAudiencesOf: identityAssertionAudiencesOf,
   LAUNCH_PROTOCOLS: LAUNCH_PROTOCOLS,
   homePageProblem: homePageProblem,
   ownerLookupUriProblem: ownerLookupUriProblem,

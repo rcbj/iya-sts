@@ -22,7 +22,12 @@
 // 2. RFC 8693: a delegation that requires an approval refuses an access
 //    token without one. A workload grant is never issued. An identity
 //    assertion is issued from a refresh token, and not from an access
-//    token.
+//    token, and only for an authorization server the realm knows and the
+//    client is allowed to ask for: one of the realm's own Resource
+//    Authorization Servers that trusts its issuer, or an outside one the
+//    client's oauthIdentityAssertionAudience declares. Anything else, a
+//    list in one value included, is refused invalid_target, signs nothing
+//    and records its code without sending it.
 // 3. A refresh token from an agent's exchange renews with the delegation's
 //    claims, never wider, and not once the delegation is revoked.
 //    An agent acting for an agent is issued on the delegation between them,
@@ -407,13 +412,14 @@ function childMain() {
 
     // --- 2. A delegation that requires an approval nobody gave.
     // A token per agent: one exchanged by an agent is refused to another.
-    const personToken = async function (name) {
-      const redirectUri = 'https://client.example/' + plain;
+    const personToken = async function (name, by) {
+      const through = by || plain;
+      const redirectUri = 'https://client.example/' + through;
       const granted = await chain.authorizationCode(
-        'http://127.0.0.1:' + port, { clientId: plain,
+        'http://127.0.0.1:' + port, { clientId: through,
           redirectUri: redirectUri, username: name || ALICE, password: 'x',
           scope: READ + ' ' + WRITE, extra: { resource: AUDIENCE } });
-      const got = await as(plain, { grant_type: 'authorization_code',
+      const got = await as(through, { grant_type: 'authorization_code',
         code: granted.code, code_verifier: granted.verifier,
         redirect_uri: redirectUri });
       note(!!got.json.access_token, 'fixture: the person\'s own token',
@@ -453,12 +459,48 @@ function childMain() {
       'issued', coded('STS-AGENT-0603'));
     note(coded('STS-AGENT-0902') === 2, '2. an access token is not an ' +
       'identity assertion', coded('STS-AGENT-0902'));
-    const resourceAs = 'https://resource-' + stamp + '.example.com';
-    const fromRefresh = await as(plain, { grant_type: EXCHANGE,
-      requested_token_type: TYPE + 'id-jag',
-      subject_token: alice.json.refresh_token,
-      subject_token_type: TYPE + 'refresh_token',
-      audience: resourceAs });
+    // AN IDENTITY ASSERTION IS ISSUED ONLY FOR AN AUTHORIZATION SERVER THE
+    // REALM KNOWS, AND ONLY TO A CLIENT ALLOWED TO ASK FOR IT. The server
+    // here is one of this realm's own Resource Authorization Servers, which
+    // trusts this realm's issuer, and `plain` lists it in
+    // oauthIdentityAssertionAudience. Everything else is refused
+    // invalid_target, and signs and records nothing.
+    const issuer = (await send('GET', '/.well-known/openid-configuration'))
+      .json.issuer;
+    const ras = 'agd-ras-' + stamp;
+    const stranger = 'agd-stranger-' + stamp;
+    const servers = require(ROOT_DIR + '/oauth-oidc/authorization_servers');
+    const servers0 = [ras, stranger].map(function (id) {
+      return servers.create({ id: id, label: id });
+    }).concat([servers.setMember(ras, 'resource_authorization',
+      { issuers: [{ issuer: issuer, federation: 'agd-fed-' + stamp }] }),
+    // Trusts somebody else's assertions, not this realm's.
+    servers.setMember(stranger, 'resource_authorization',
+      { issuers: [{ issuer: 'https://idp-' + stamp + '.example.net',
+        federation: 'agd-fed-' + stamp }] })]);
+    const resourceAs = issuer + '/' + ras;
+    const strangerAs = issuer + '/' + stranger;
+    const outsideAs = 'https://as-' + stamp + '.example.org';
+    const listed = [resourceAs, strangerAs, outsideAs].map(function (one) {
+      return applications.updateApplication(plain, { mode: 'add',
+        attribute: 'oauthIdentityAssertionAudience', value: one,
+        actor: 'agd' });
+    });
+    note(servers0.concat(listed).every(function (one) {
+      return one && one.ok !== false;
+    }), 'fixture: two Resource Authorization Servers, and the client ' +
+      'allowed to ask for both and for an outside one',
+    JSON.stringify(servers0.concat(listed).filter(function (one) {
+      return !one || one.ok === false;
+    })).slice(0, 600));
+    const assertionFor = function (client, refreshToken, audience) {
+      return as(client, { grant_type: EXCHANGE,
+        requested_token_type: TYPE + 'id-jag',
+        subject_token: refreshToken,
+        subject_token_type: TYPE + 'refresh_token', audience: audience });
+    };
+    const fromRefresh = await assertionFor(plain, alice.json.refresh_token,
+      resourceAs);
     const jagClaims = claimsOf(fromRefresh);
     const jagHeader = fromRefresh.json.access_token ? JSON.parse(
       Buffer.from(fromRefresh.json.access_token.split('.')[0],
@@ -472,6 +514,67 @@ function childMain() {
       typeof jagClaims.sub === 'string' && !!jagClaims.sub,
     '2. a refresh token is issued an identity assertion',
     brief(fromRefresh));
+    const outsideOne = await assertionFor(plain, alice.json.refresh_token,
+      outsideAs);
+    note(outsideOne.status === HttpStatus.OK &&
+      claimsOf(outsideOne).aud === outsideAs, '2. an outside authorization ' +
+      'server the client is allowed to ask for is issued one',
+    brief(outsideOne));
+    // Each refusal: invalid_target, no token, the code recorded and not
+    // sent, and nothing signed for that audience in the token register.
+    const tokens = realms.handleFor('admin_stats.tokens')
+      .partition(realms.DEFAULT_ID);
+    const signedFor = function (audience) {
+      return Array.from(tokens.entries()).filter(function (one) {
+        return JSON.stringify(one).indexOf(JSON.stringify(audience)) >= 0;
+      }).length;
+    };
+    const refusedFor = async function (label, client, refreshToken,
+        audience, code) {
+      const before = coded(code);
+      const signed = signedFor(String(audience));
+      const got = await assertionFor(client, refreshToken, audience);
+      note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_target') &&
+        coded(code) === before + 1 &&
+        signedFor(String(audience)) === signed,
+      '2. ' + label + ' is refused, signs nothing and records ' + code,
+      brief(got) + ' coded ' + (coded(code) - before) + ' signed ' +
+        (signedFor(String(audience)) - signed));
+    };
+    await refusedFor('a comma-joined audience', plain,
+      alice.json.refresh_token, resourceAs + ',' + outsideAs,
+      'STS-AGENT-0906');
+    await refusedFor('an audience with a space in it', plain,
+      alice.json.refresh_token, resourceAs + ' ' + outsideAs,
+      'STS-AGENT-0906');
+    await refusedFor('an issuer nobody declared', plain,
+      alice.json.refresh_token, 'https://undeclared-' + stamp + '.example.net',
+      'STS-AGENT-0908');
+    await refusedFor('a client id as the audience', plain,
+      alice.json.refresh_token, plain, 'STS-AGENT-0908');
+    await refusedFor('an authorization server of this realm that does ' +
+      'not trust its assertions', plain, alice.json.refresh_token,
+    strangerAs, 'STS-AGENT-0907');
+    await refusedFor('this realm\'s own issuer', plain,
+      alice.json.refresh_token, issuer, 'STS-AGENT-0908');
+    // A configured server, but a client nobody allowed to ask for it.
+    const otherClient = clientOf('otherClient');
+    const otherToken = await personToken(ALICE, otherClient);
+    await refusedFor('a configured authorization server, for a client not ' +
+      'allowed to ask for it', otherClient, otherToken.json.refresh_token,
+    resourceAs, 'STS-AGENT-0908');
+    // What the client may list is checked when it is written.
+    const badValues = [resourceAs + ',' + outsideAs, 'not-a-url',
+      'https://as.example.org/#fragment', 'ftp://as.example.org'];
+    const written = badValues.map(function (one) {
+      return applications.updateApplication(otherClient, { mode: 'add',
+        attribute: 'oauthIdentityAssertionAudience', value: one,
+        actor: 'agd' });
+    });
+    note(written.every(function (one) {
+      return one && one.ok === false;
+    }), '2. a client cannot be allowed a list, a name or a URL that is not ' +
+      'an http(s) issuer identifier', JSON.stringify(written).slice(0, 600));
     // The exchange's projection settles the execution session.
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });

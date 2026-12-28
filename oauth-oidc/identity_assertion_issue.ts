@@ -31,6 +31,28 @@
 // to treat it as an identifier.
 //
 // Nothing here asks the policies, creates a delegation or shows consent.
+//
+// THE AUDIENCE IS AN AUTHORIZATION SERVER THE REALM KNOWS, ASKED FOR BY A
+// CLIENT ALLOWED TO ASK FOR IT (2026-12-28). The draft leaves the choice of
+// audience to the identity provider's policy, and an assertion is this
+// realm's signed statement about a person, so it is made only for:
+//   * ONE value naming one server. A value holding a comma or white space
+//     is a list, not an issuer identifier, and is refused (STS-AGENT-0906),
+//     whatever the rest of it names;
+//   * a server the CLIENT'S OWN application lists in
+//     `oauthIdentityAssertionAudience` (STS-AGENT-0908 otherwise): an
+//     administrator's word, per client, which nothing a request sends can
+//     add to. A client id, this realm's own issuer and a URL nobody wrote
+//     there are refused by it;
+//   * and, where that server is one of THIS PROCESS'S, of any realm, a
+//     Resource Authorization Server that trusts the issuing server's
+//     issuer (STS-AGENT-0907 otherwise), judged by its own realm's
+//     configuration. A server here that would not redeem the assertion is
+//     not its audience. Whose a server is is told by its path, relative to
+//     a realm's prefix, never by the Host header the request came by
+//     (`oauth2.ts`'s `identityAssertionServer()`). An outside server is
+//     declared by being listed: there is nothing here to ask it.
+// A refusal signs nothing, so no assertion and no jti is recorded.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -81,7 +103,8 @@ class IdentityAssertionIssue {
    * @param input - `profileId`; `issuer`, this server's issuer identifier;
    *   `clientId` and whether it is `clientAuthenticated`; `audiences`, the
    *   token-exchange audience parameter; `resources` and `scope` as asked;
-   *   `subjectToken` and `subjectTokenType`; `algorithm`
+   *   `subjectToken` and `subjectTokenType`; `algorithm`;
+   *   `permittedAudiences` and `serverOf`, which `targetRefusal()` reads
    * @returns the token response, or a refusal
    */
   static issue(input: Json): Issued | Refused {
@@ -111,6 +134,56 @@ class IdentityAssertionIssue {
     log.debug("Leaving IdentityAssertionIssue.oneAudience(). " +
               unique.length);
     return unique.length === 1 ? unique[0] : null;
+  }
+
+  /**
+   * Why the one audience may not be this assertion's, or null when it may.
+   *
+   * @param audience - the one value the request named
+   * @param input - `permittedAudiences`, what the client's application
+   *   lists; `serverOf(audience)`, the server of this process the audience
+   *   names (`{ trusts }`, whether it would redeem one from this issuer) or
+   *   null for an outside one
+   * @returns the refusal, or null
+   */
+  private static targetRefusal(audience: string, input: Json):
+      Refused | null {
+    log.debug("Entering IdentityAssertionIssue.targetRefusal().");
+    const listOf = function (value: unknown): string[] {
+      log.debug("Entering listOf().");
+      const out = ([] as unknown[]).concat(value || []).map(function (one) {
+        return String(one || '').trim();
+      }).filter(Boolean);
+      log.debug("Leaving listOf().");
+      return out;
+    };
+    if (/[\s,]/.test(audience)) {
+      log.debug("Leaving IdentityAssertionIssue.targetRefusal(). A list.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0906',
+        'invalid_target',
+        'The audience of an identity assertion is one authorization ' +
+        'server\'s issuer identifier, and this value is a list.');
+    }
+    if (listOf(input.permittedAudiences).indexOf(audience) < 0) {
+      log.debug("Leaving IdentityAssertionIssue.targetRefusal(). Not " +
+                "allowed for this client.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0908',
+        'invalid_target',
+        'This client is not allowed an identity assertion for that ' +
+        'authorization server.');
+    }
+    const own = typeof input.serverOf === 'function'
+      ? input.serverOf(audience) : null;
+    if (own && own.trusts !== true) {
+      log.debug("Leaving IdentityAssertionIssue.targetRefusal(). A " +
+                "server of this realm that does not redeem it.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0907',
+        'invalid_target',
+        'That authorization server of this realm does not accept identity ' +
+        'assertions from this one.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.targetRefusal(). Allowed.");
+    return null;
   }
 
   // Whether the ID Token was issued to this client.
@@ -162,6 +235,12 @@ class IdentityAssertionIssue {
         'invalid_target',
         'Name the one authorization server the identity assertion is ' +
         'for, in audience.');
+    }
+    const target = IdentityAssertionIssue.targetRefusal(audience, input);
+    if (target) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). Not a server " +
+                "this client may ask for.");
+      return target;
     }
     const opened = IdentityAssertionIssue.subject(input, clientId,
       audience);

@@ -276,6 +276,7 @@
   "oauthIdTokenEncryptedResponseEnc": 263,
   "oauthIdTokenSignedResponseAlg": 264,
   "oauthIdTokenTtlS": 265,
+  "oauthIdentityAssertionAudience": 2100,
   "oauthInitiateLoginUri": 266,
   "oauthIntrospectionEncryptedResponseAlg": 267,
   "oauthIntrospectionEncryptedResponseEnc": 268,
