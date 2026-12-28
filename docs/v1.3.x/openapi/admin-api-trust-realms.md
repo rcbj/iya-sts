@@ -40,7 +40,7 @@ Each row carries the realm's `domain` and `baseDn`, its `pathPrefix`, its `baseU
 
 `retiring` is null, or says the realm is being REMOVED (#262, #294): `since` and `sinceIso`, whether the removal is `inProgress` or was `interrupted` (the process doing it stopped; every new sign-in and issuance in it is refused until it is finished), `refusing`, `why` and `finish` — for an interrupted one, POST /admin-api/realms/remove again, from another realm.
 
-`support` is the part answered nowhere else: WHICH protocol families a realm actually separates, which is not a tidy answer. A realm separates what this service ISSUES and everything it holds while issuing it — keys, sessions, codes, tokens, offers, artifacts, statistics and the audit log. It does NOT separate the embedded directory: LDAP answers on a socket with no path to put a segment in, so there is one set of people, groups and applications for the whole process — which means OAuth client registrations, SAML service provider entries, the SPIFFE registry and the two admin console roles are shared. Kerberos, the certificate the main port and LDAPS 636 present, and SPIFFE's four sockets are shared for the same reason.
+`support` is the part answered nowhere else: WHICH protocol families a realm actually separates, which is not a tidy answer. A realm separates what this service ISSUES and everything it holds while issuing it — keys, sessions, codes, tokens, offers, artifacts, statistics and the audit log. It does NOT separate the embedded directory: LDAP answers on a socket with no path to put a segment in, so there is one set of people, groups and applications for the whole process — which means OAuth client registrations, SAML service provider entries, the SPIFFE registry and the admin console roles are shared. Kerberos, the certificate the main port and LDAPS 636 present, and SPIFFE's four sockets are shared for the same reason.
 
 `reserved` is the list of ids a realm may not be called, read off the live router: they are the first segments of paths this service already serves, and the refusal stands whatever `realms.pathSegment` is set to precisely so that clearing that setting cannot turn an existing realm into a shadow over the console or the authorization server.
 
@@ -150,6 +150,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -159,6 +161,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |

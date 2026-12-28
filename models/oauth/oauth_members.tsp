@@ -42,6 +42,9 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OpenID Connect Discovery 1.0 section 3" })
   acr_values_supported?: string[];
 
+  @member(#{ cite: "this service's own (agent registration, #3309)", own: true })
+  agent_registration_versions_supported?: string[];
+
   @member(#{ cite: "this service's own (RFC 7523 encrypted assertions, #114)", own: true })
   assertion_encryption_alg_values_supported?: string[];
 
@@ -106,6 +109,13 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "RFC 8414 section 2" })
   grant_types_supported?: string[];
 
+  /** Which identity-assertion token types this authorization server
+   * issues (draft section 7.1). Redemption is
+   * `authorization_grant_profiles_supported`, not this member.
+   */
+  @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06 section 7.1" })
+  identity_chaining_requested_token_types_supported?: string[];
+
   @member(#{ cite: "RFC 9701 section 7" })
   introspection_encryption_alg_values_supported?: string[];
 
@@ -141,6 +151,14 @@ model AuthorizationServerMetadata {
 
   @member(#{ cite: "OpenID for Verifiable Credential Issuance 1.0 section 12.3" })
   `pre-authorized_grant_anonymous_access_supported`?: boolean;
+
+  /** Resource identifiers this authorization server can be used with
+   * (RFC 9728 section 4). Present only when a Resource Authorization
+   * Server was configured with at least one, and only those
+   * identifiers. Not an override.
+   */
+  @member(#{ cite: "RFC 9728 section 4" })
+  protected_resources?: string[];
 
   @member(#{ cite: "RFC 9126 section 5" })
   pushed_authorization_request_endpoint?: string;

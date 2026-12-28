@@ -146,9 +146,10 @@ answered under its bare name and under `urn:sts:xacml:attribute:employeeType`.
 **It also answers the subject's roles** (#303). A designator for
 `urn:sts:xacml:role` returns the configured roles the subject holds in the
 realm: roles held directly, through a group, or as an application, plus
-`ADMIN_READ` and `ADMIN_WRITE` for a person on the console roster. A role that
-belongs to one application is answered by its full name, `<role>@<application>`
-(#310). This is the same answer the service uses when it issues tokens. That lets a policy decide
+`ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN` for a person on the console
+roster. A role that belongs to one application is answered by its full name,
+`<role>@<application>` (#310). This is the same answer the service uses when it
+issues tokens. That lets a policy decide
 on roles for a subject that came with no scopes: a person named in a SAML
 assertion, a Kerberos principal, or a client ID. Built-in roles such as
 `ALL_AUTHENTICATED_USERS` are not returned, because they describe the request
@@ -727,6 +728,8 @@ ML-KEM by default ([TLS](tls.md#post-quantum-support)).
   this service makes, and where each is documented
 * [Remote PEP](remote-pep.md): the `xacml-pep/` container, with a worked
   example
+* [Envoy external authorization](external-authorization.md): a gateway asks
+  these policies about each request it receives
 * [TLS and mutual TLS](tls.md) and [PKI](pki.md): the client certificate and
   the truststore behind the gate
 * [LDAP](ldap.md): the directory that is the repository and the PIP

@@ -272,8 +272,8 @@
     "text": "Andra faktor för administratörer"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "För den som har en konsolroll (Admin Read eller Admin Write) men ingen andra faktor. `offer`: hen visas steget som konfigurerar en, med en Ignorera-knapp, vid varje inloggning. `always`: hen måste konfigurera en innan hen loggas in — utom standardsfärens inbyggda administratör (admin.bootstrapUsername), som bara någonsin erbjuds en, så att en tjänst aldrig blir utan någon som kan logga in. `if-held`: som alla andra, enligt fältet ovan. SVAGARE ÄN `always`: en administratör med enbart ett lösenord är en administratör som vem som helst med lösenordet är."
+    "en": "d514674b92b7422f",
+    "text": "För den som har en konsolroll (Admin Read, Admin Write eller Security Administrator) men ingen andra faktor. `offer`: hen visas steget som konfigurerar en, med en Ignorera-knapp, vid varje inloggning. `always`: hen måste konfigurera en innan hen loggas in — utom standardsfärens inbyggda administratör (admin.bootstrapUsername), som bara någonsin erbjuds en, så att en tjänst aldrig blir utan någon som kan logga in. `if-held`: som alla andra, enligt fältet ovan. SVAGARE ÄN `always`: en administratör med enbart ett lösenord är en administratör som vem som helst med lösenordet är."
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`: en person ombeds om en andra faktor när hen har en (eller när hens post anger stsMfaRequired). `always`: alla i den här sfären ombeds, och den som inte har någon skickas för att registrera en vid nästa inloggning. Detta ersatte authn.mfaRequired. Det finns inget ”aldrig”: en faktor som personen har efterfrågas alltid."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "För den som har en konsolroll (Admin Read eller Admin Write) men ingen andra faktor. `offer`: hen visas steget som konfigurerar en, med en Ignorera-knapp, vid varje inloggning. `always`: hen måste konfigurera en innan hen loggas in — utom standardsfärens inbyggda administratör (admin.bootstrapUsername), som bara någonsin erbjuds en, så att en tjänst aldrig blir utan någon som kan logga in. `if-held`: som alla andra, enligt fältet ovan. SVAGARE ÄN `always`: en administratör med enbart ett lösenord är en administratör som vem som helst med lösenordet är."
+    "en": "d514674b92b7422f",
+    "text": "För den som har en konsolroll (Admin Read, Admin Write eller Security Administrator) men ingen andra faktor. `offer`: hen visas steget som konfigurerar en, med en Ignorera-knapp, vid varje inloggning. `always`: hen måste konfigurera en innan hen loggas in — utom standardsfärens inbyggda administratör (admin.bootstrapUsername), som bara någonsin erbjuds en, så att en tjänst aldrig blir utan någon som kan logga in. `if-held`: som alla andra, enligt fältet ovan. SVAGARE ÄN `always`: en administratör med enbart ett lösenord är en administratör som vem som helst med lösenordet är."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",
@@ -2135,6 +2135,70 @@
     "en": "62cd10d46f6184a6",
     "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
   },
+  "postLogin.FIELDS.codeEnabled.label": {
+    "en": "44a41d8cdf8d0d4b",
+    "text": "Be engångskodsanvändare att registrera en nyckel"
+  },
+  "postLogin.FIELDS.codeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "AV SOM STANDARD. Be personer vars enda andra faktor är en TOTP-, HOTP- eller Yubico OTP-kod att registrera en nyckel efter inloggningen."
+  },
+  "postLogin.FIELDS.codeSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "dagar"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.label": {
+    "en": "7c2e3bb45b0d957b",
+    "text": "Nyckel för engångskod: Hoppa över skjuter upp den i"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "Hur länge Hoppa över skjuter upp aktiviteten nyckel för engångskod för den personen."
+  },
+  "postLogin.FIELDS.codeGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "dagar"
+  },
+  "postLogin.FIELDS.codeGraceDays.label": {
+    "en": "88e7a22e8c137354",
+    "text": "Nyckel för engångskod: tilldelad tid"
+  },
+  "postLogin.FIELDS.codeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "Räknas från den första inbjudan. När den har gått finns inget Hoppa över och inloggningen hålls tills personen har registrerat en nyckel. 0 är ingen tidsgräns."
+  },
+  "postLogin.FIELDS.lostTokenEnabled.label": {
+    "en": "2bc69b108e45ee0f",
+    "text": "Fråga efter en förlorad token"
+  },
+  "postLogin.FIELDS.lostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "AV SOM STANDARD. Be en person, efter att en förlorad maskinvarutoken lämnat hen utan nyckel eller PIV-certifikat, att registrera en ersättningsnyckel vid nästa inloggning."
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "dagar"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.label": {
+    "en": "244d3b5265ce67bb",
+    "text": "Ersättning för förlorad token: Hoppa över skjuter upp den i"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "Hur länge Hoppa över skjuter upp aktiviteten ersättning för förlorad token för den personen."
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "dagar"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.label": {
+    "en": "8691dc1358cda660",
+    "text": "Ersättning för förlorad token: tilldelad tid"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "Räknas från den första inbjudan. När den har gått finns inget Hoppa över och inloggningen hålls tills ersättningsnyckeln är registrerad. 0 är ingen tidsgräns."
+  },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
     "text": "Den här tjänstens klass för en profil för aktivitet efter inloggning: vad en person ombeds göra efter inloggningen. Namnges efter PROFILEN (`cn=default`, eller en namngiven profil som en applikation eller en grupp namnger)."
@@ -2222,6 +2286,30 @@
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
     "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "AV SOM STANDARD. Be personer vars enda andra faktor är en TOTP-, HOTP- eller Yubico OTP-kod att registrera en nyckel efter inloggningen."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "Hur länge Hoppa över skjuter upp aktiviteten nyckel för engångskod för den personen."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "Räknas från den första inbjudan. När den har gått finns inget Hoppa över och inloggningen hålls tills personen har registrerat en nyckel. 0 är ingen tidsgräns."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "AV SOM STANDARD. Be en person, efter att en förlorad maskinvarutoken lämnat hen utan nyckel eller PIV-certifikat, att registrera en ersättningsnyckel vid nästa inloggning."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "Hur länge Hoppa över skjuter upp aktiviteten ersättning för förlorad token för den personen."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "Räknas från den första inbjudan. När den har gått finns inget Hoppa över och inloggningen hålls tills ersättningsnyckeln är registrerad. 0 är ingen tidsgräns."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",

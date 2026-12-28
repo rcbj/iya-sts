@@ -65,11 +65,17 @@ function booked(engine, store) {
         return true;
       }
     },
+    kindOf: function () {
+      return 'ciba';
+    },
     ended: function () {
       return null;
     },
     covers: function () {
       return true;
+    },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
     },
     standing: function () {
       return engine;

@@ -61,6 +61,7 @@ try {
   appconfig = {};
 }
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_secret_store",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -153,14 +154,14 @@ async function test() {
 
   if (!usingVault) {
     // THE SKIP, AND IT NAMES WHAT IT SAW. See the header.
-    log.warn("SKIPPED: this service is not configured against a secret " +
-             "store — the key-encryption key provider is " +
-             JSON.stringify(key.provider) + " and the database password " +
-             "provider is " + JSON.stringify(database.passwordProvider) +
-             ". That is the memory and postgres modes, and a throwaway " +
-             "service with no compose stack; the dispatch mode and " +
-             "`docker compose up` are where this job has something to say.");
-    log.info("Test completed successfully.");
+    declineToRun(log, "this service is not configured against a secret " +
+                 "store — the key-encryption key provider is " +
+                 JSON.stringify(key.provider) + " and the database password " +
+                 "provider is " + JSON.stringify(database.passwordProvider) +
+                 ". That is the memory mode, and a throwaway service with " +
+                 "no compose stack; the modes with a database and " +
+                 "`docker compose up` are where this job has something to " +
+                 "say.");
     log.debug("Leaving test().");
     return;
   }

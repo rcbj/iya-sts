@@ -70,5 +70,7 @@
   "removeNote": "Différent d’une réinitialisation : réinitialiser annule une dérogation, ceci publie une ABSENCE.",
   "deleteHeading": "Supprimer ce serveur d’autorisation",
   "delete": "Supprimer",
-  "deleteNote": "Les deux URL continuent de répondre — avec le document propre à ce service — car un chemin non configuré a toujours été servi ainsi."
+  "deleteNote": "Les deux URL continuent de répondre — avec le document propre à ce service — car un chemin non configuré a toujours été servi ainsi.",
+  "defaultRole": "Le serveur d’autorisation par défaut du domaine est le fournisseur d’identité : il émet une assertion d’identité. Un serveur d’autorisation de ressource nommé en échange une.",
+  "realmDefault": "celui du domaine"
 }

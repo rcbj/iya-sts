@@ -264,10 +264,8 @@ class SensitiveValues {
         '".'] }, 'STS-ADMIN-0997');
     }
     const dn = String(stored.dn);
-    const realms = require('./realms');
     const admin = ctx && ctx.admin;
-    const sameRealm = !!admin && (!admin.realm ||
-                                  String(admin.realm) === realms.currentId());
+    const sameRealm = require('./caller_identity').isHere(admin);
     let own = false;
     if (sameRealm && admin) {
       const mine = ldap.locateEntry(String(admin.sub || admin.username ||

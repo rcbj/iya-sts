@@ -12,8 +12,8 @@
     "text": "keines. Keine objectClass wird erzwungen und kein Attribut gegen eine Syntax geprüft, sodass ein Eintrag beliebige Attribute tragen darf, die ein Client sendet. Ein echtes Verzeichnis würde das meiste davon ablehnen."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "wo das Protokoll, das die Anmeldedaten akzeptiert hat, sagt, WIE sie vorgelegt wurden — das ist heute der Anmeldebildschirm und sonst nichts, denn amr ist ein OIDC-Vokabular —, trägt der Eintrag außerdem authnMethod (jede Methode nach RFC 8176, die diese Person hier verwendet hat, angesammelt), mfaAuthenticated (TRUE oder FALSE für die JÜNGSTE Authentifizierung, jedes Mal überschrieben) und mfaLastAuthTime (wann eine Mehrfaktorauthentifizierung zuletzt stattfand, wird nie gelöscht). Das sind eigene Namen dieses Dienstes und kein Schema. Eine WebAuthn-Zeremonie nach einem Passwort schreibt TRUE; dieselbe Zeremonie passwortlos schreibt authnMethod hwk ohne pwd daneben und mfaAuthenticated FALSE, denn ein Faktor bleibt ein Faktor, so phishing-resistent er auch ist. NICHTS hier liest sie: kein Token trägt sie, und kein Endpunkt entscheidet irgendetwas anhand ihrer, genau wie eine Gruppe hier nichts gewährt — außer den zwei Gruppen, die entscheiden, wer die Admin-Konsole verwenden darf, was die eine Ausnahme irgendwo in diesem Verzeichnis ist und auf diese Konsole beschränkt bleibt."
+    "en": "c8f39456451771e1",
+    "text": "wo das Protokoll, das die Anmeldedaten akzeptiert hat, sagt, WIE sie vorgelegt wurden — das ist heute der Anmeldebildschirm und sonst nichts, denn amr ist ein OIDC-Vokabular —, trägt der Eintrag außerdem authnMethod (jede Methode nach RFC 8176, die diese Person hier verwendet hat, angesammelt), mfaAuthenticated (TRUE oder FALSE für die JÜNGSTE Authentifizierung, jedes Mal überschrieben) und mfaLastAuthTime (wann eine Mehrfaktorauthentifizierung zuletzt stattfand, wird nie gelöscht). Das sind eigene Namen dieses Dienstes und kein Schema. Eine WebAuthn-Zeremonie nach einem Passwort schreibt TRUE; dieselbe Zeremonie passwortlos schreibt authnMethod hwk ohne pwd daneben und mfaAuthenticated FALSE, denn ein Faktor bleibt ein Faktor, so phishing-resistent er auch ist. NICHTS hier liest sie: kein Token trägt sie, und kein Endpunkt entscheidet irgendetwas anhand ihrer, genau wie eine Gruppe hier nichts gewährt — außer den drei Gruppen, die entscheiden, wer die Admin-Konsole verwenden darf, was die eine Ausnahme irgendwo in diesem Verzeichnis ist und auf diese Konsole beschränkt bleibt."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -743,6 +743,10 @@
     "en": "7f51a7867c109eda",
     "text": "AUTHZEN-CALLBACK-WIEDERHOLUNG (#1202): eine registrierte Callback-URL und die Versuche und die Wartezeit, die authzen.callbackAttempts und authzen.callbackBackoffS für sie überschreiben. Der Wert ist die URL, dann attempts=N (1 bis 20), backoff=S (60 bis 86400) und subscribe, beliebig viele davon; subscribe (#2022, höchstens eine URL) macht die URL zu einem dauerhaften Abonnement jeder Zugriffsanfrage, die die Anwendung ohne Callback einreicht, solange authzen.accessRequestStandingCallbacks an ist. Die URL muss außerdem ein Wert von appAuthzenCallbackUri sein. Fehlt der Eintrag, verwendet diese URL die Einstellungen des Vertrauensbereichs. Gesetzt von einem Administrator, niemals vom Aufrufer."
   },
+  "applications.schema.attributes.appExtAuthzRule.what": {
+    "en": "620cef1dc73f37db",
+    "text": "EINE GATEWAY-REGEL (#3257): was eine Anfrage an diese Anwendung ist, wenn ein Gateway per externer Autorisierung (envoy.service.auth.v3) danach fragt. Ein JSON-Objekt {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"}: `path` ist ein Muster, in dem {name} ein Segment und ein abschließendes ** der Rest ist; `rpc` eine JSON-RPC-Methode eines POST und `tool` ein Werkzeug von tools/call; `query` allow lässt eine Query in der Anfrage zu; `action`, `type` und `id` sind die Aktion und die Ressource, nach denen AuthZEN gefragt wird, und `id` darf einen Namen aus dem Pfad oder {tool} wiederholen. Es gilt die spezifischste Regel. Eine Regel erlaubt nichts: Die Richtlinie antwortet. Eine Anfrage, für die es keine Regel gibt, wird abgelehnt."
+  },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
     "text": "RFC 9470 Abschnitt 3: die acr-Werte, die diese Anwendung als Ressourcenserver von der Authentifizierung hinter einem Zugriffstoken verlangt — durch Leerzeichen getrennt, der bevorzugteste zuerst. Ein Token, dessen acr keinen davon erfüllt, wird mit 401 insufficient_user_authentication herausgefordert, mit diesen als acr_values. Die Stufen 0 < 1 < mfa sind geordnet; hwk wird durch ein Passwort mit einem Sicherheitsschlüssel erfüllt; phr und phrh nur durch die phishing-resistente Authentifizierung, die sie benennen (#723); jeder andere Wert nur durch genau diesen acr. LEER verlangt nichts."
@@ -1140,8 +1144,8 @@
     "text": "DIE VERMITTLER, DIE DIESE ANWENDUNG AKZEPTIERT, als für jemand anderen handelnd, wenn sie das ZIEL einer Delegation ist — das ressourcenbasierte Analogon zu msDS-AllowedToActOnBehalfOfOtherIdentity von Kerberos, gesetzt am hinteren Ende. Ein Bezeichner der vermittelnden Anwendung je Wert."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "DIE PERSONEN, FÜR DIE DIESER VERMITTLER HANDELN DARF, als Gruppen-DNs: ein Subjekt muss Mitglied einer von ihnen sein. LEER BEDEUTET JEDER, der nicht geschützt ist — eine Person mit stsNotDelegated oder ein Mitglied der Liste Admin Read oder Admin Write der Konsole wird nie delegiert, was auch immer dies sagt."
+    "en": "72d3699bab0e7f66",
+    "text": "DIE PERSONEN, FÜR DIE DIESER VERMITTLER HANDELN DARF, als Gruppen-DNs: ein Subjekt muss Mitglied einer von ihnen sein. LEER BEDEUTET JEDER, der nicht geschützt ist — eine Person mit stsNotDelegated oder ein Mitglied der Liste Admin Read, Admin Write oder Security Administrator der Konsole wird nie delegiert, was auch immer dies sagt."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

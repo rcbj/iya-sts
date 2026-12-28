@@ -39,6 +39,26 @@ attribute names are in the [LDAP schema](ldap-schema.md) and the
 [directory model](data-model-directory.md). This page does not copy either
 list.
 
+## The directory objects
+
+An agent is one entry. The things around it are entries of their own, and
+a credential is a reference on the agent, not a second identity.
+
+[![The directory objects around one agent](agent-directory.svg)](agent-directory.svg)
+
+| Object | What it is | What it is not |
+|---|---|---|
+| Person | The owner, the sponsor, an operator, or a supervisor such as Dana | The agent |
+| Agent | The identity, under `ou=agents` | Its OAuth client, its certificate, or its SPIFFE ID |
+| Delegation | What a person passed on, under `ou=delegations` | A token, and not authority by itself |
+| Application | The OAuth client recorded as a credential | The agent |
+| Agent host | Where that client runs. A gateway is one | A permission to call a tool |
+| Platform registration | An outside issuer whose WAG or ID-JAG this realm redeems | A tenant, and not required when the person and the tool are in this realm |
+
+A person, a group, or an application is named by its entry. Renaming it
+does not move what it owns. Deleting it does not make a later entry of the
+same name the owner.
+
 ## Lifecycle
 
 An agent starts **pending**. Nothing moves it except an explicit act:
@@ -59,6 +79,8 @@ active. An ended agent can only go forward, from expired to revoked to
 terminated: an act that would record a weaker end is refused, so a terminated
 agent is never shown as merely expired. The act that ended an agent can be
 repeated, which finishes one that answered 503.
+
+[Object lifecycles](object-lifecycles.md#agent) has the diagram.
 
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
@@ -252,8 +274,9 @@ not the owner, the operator, the deputy, or the delegator. An LDAP client reads
 these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
 and the distinguished name it had. It can write an ordinary distinguished name.
 A name that nobody in the directory has is refused, so an owner is added before
-the agent. In a service of several cells, name a person in the cell they are
-homed in; the other cells show the stored reference and keep it.
+the agent. In a service of several cells an LDAP client names a person in the
+cell they are homed in; the console, the management API, and SCIM ask that
+cell ([People in other cells](#people-in-other-cells)).
 A restriction hold is on the person and not on their name, in the same way.
 
 | | Owner | Operator | Administrator |
@@ -288,6 +311,10 @@ answers:
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
 | `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
 | `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
+| `agentRegistrants` | `publisher` | Whose agents may [register themselves](agent-registration.md): `publisher`, `anyone` or `none` |
+| `supervisorAgentActions` | `read, suspend, resume, quarantine, releaseQuarantine, review` | What an [Agent Supervisor](agent-governance.md#the-agent-supervisor) may do to an agent. An act that is not one of these is never given |
+| `supervisorDelegationActions` | `read, suspend, resume` | What an Agent Supervisor may do to a delegation |
+| `supervisorHoldActions` | `read, place, restore` | What an Agent Supervisor may do about a hold |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -529,12 +556,10 @@ a person's approval does not replace it.
 - Only a token exchange takes an SVID as the actor. A GNAP or WS-Trust request
   that goes on from an agent's token rests on that agent's evidence, and one
   that begins a run there has none.
-- An agent that [runs with nobody
-  present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
+- An agent that [runs with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
   with its own credential and presents no SVID, so such a class is refused it.
 - The token is not bound to the SVID's key and carries no `cnf` for it. To bind
-  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound
-  token](oauth-security.md).
+  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound token](oauth-security.md).
 
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
@@ -556,7 +581,8 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
 `unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
 `releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
-[Governance of agents](agent-governance.md). The credential actions are
+[Governance of agents](agent-governance.md), and `registerSchema` under
+[What a request must hold](#what-a-request-must-hold). The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
@@ -581,6 +607,11 @@ second door to these acts, under the same rules; see
 [SCIM](scim.md#agents). **An agent can hold a credential about itself**, in a
 wallet, with `oid4vci.agentCredentials` on; it grants nothing. See
 [OpenID4VCI](oid4vci.md#credentials-about-agents). Both are off by default.
+A verifiable credential is issued for a person and, separately, for an
+agent. The identity credential is about a person. `AgentCredential` and
+`DelegationCredential` are about an agent and a delegation to one, and
+only when `oid4vci.agentCredentials` is on. They grant nothing. An
+identity assertion is not a verifiable credential.
 
 ## What an agent may do
 
@@ -622,8 +653,7 @@ agent's own client credentials, GNAP and WS-Trust. A client that is not an
 agent's is not asked about. An agent that asks for its own token acts for
 nobody, so it needs no delegation and no host. Its lifecycle, its workload
 evidence, its risk and a hold at any host it has still decide. **Once its
-sponsor has let it [run with nobody
-present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
+sponsor has let it [run with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
 token of its own**: the same request is decided on that delegation, and needs
 the host.
 
@@ -814,7 +844,7 @@ A registration is for one of two grants:
 | Grant | The assertion names | The registration also needs |
 |---|---|---|
 | Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
-| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is |
+| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is. On a Resource Authorization Server, that relationship is the one the server configured for the assertion's issuer, not the registration's |
 
 Each one has the issuer, its public keys (a JWKS or an https URL of one), and
 the scopes and audiences its agents may be given at most. When one issuer
@@ -829,7 +859,7 @@ and the operations the new agent's delegation lists.
 request needs.
 
 Only a **Security Administrator** registers, changes, suspends, resumes or
-removes a platform: on **Directory → Agent platforms**, or with
+removes a platform: on **Directory → Agents → Platforms**, or with
 `/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
 issuer and the tenant of a registration cannot be changed. A suspended
 registration matches no assertion. Registering, changing or resuming a `wag`
@@ -842,7 +872,9 @@ system. **An agent whose host is not known is refused.** The host is found
 from the OAuth client that asks for the token: exactly one host in the realm
 has to store that client id. A client on no host, or on two, is an agent
 with no host, and no token is issued about it. The same is asked of an
-AuthZEN evaluation whose subject is an agent.
+AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
+row of the agent's page names its host, or says that none is registered and
+leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
@@ -851,14 +883,31 @@ name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
 three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
-group that owns the host, changes its owners, operators and roles there. An
-operator sees the host and changes none of the three. A client id belongs to
+group that owns the host, changes its owners and operators there, and sees its
+roles. The owner changes the roles through `POST /account-api/agent-hosts/host`.
+An operator sees the host and changes none of the three. A client id belongs to
 one host: a second host that names it is refused, on any node, and so is one
 that names it at the same moment. The client can be named again once its host
 lets go of it or is deleted.
 
-`GET /admin-api/agent-hosts` lists the hosts with their session counters:
-`live` now, and `unique` over the host's life. `?host=<id>` is one host.
+`GET /admin-api/agent-hosts` answers a page of the hosts with their session
+counters: `live` now, and `unique` over the host's life. A page has 50 rows
+unless `per` asks for another number, 300 at most, and `page` is which one.
+`q` finds a host by the beginnings of words of its name or its client id, all
+of which have to match, or by its whole id. It does not find the middle of a
+word.
+
+`?host=<id>` is one host, with a page of its live `sessions` and one of the
+`agents` that run on it: those with an active or suspended credential of the
+host's client, or of an outside platform registered to run there.
+`sessionsPage` and `agentsPage` choose the page. `agents` is `null` when they
+could not be read, which is not the same as none. The `id` of a session is
+what `end-session` takes. It is no token and opens nothing.
+
+In the answer of `GET /admin-api/agents?agent=<id>`, `hosts` says where that
+agent runs: one row for each such credential, with the hosts registered for
+it. An empty list in a row means that no host is registered. `null` means that
+it could not be read.
 
 A realm holds at most 1000 hosts.
 
@@ -948,7 +997,7 @@ that is suspended stays suspended.
 An administrator scores an agent and marks one. **Only a Security Administrator
 takes a mark off.** The realm's `access-control` policy decides both, and each
 is audited. An owner or an operator cannot, and an agent never can.
-**Directory → Agent risk** (`/admin/agent-risk`) lists the agents that are
+**Directory → Agents → Risk** (`/admin/agent-risk`) lists the agents that are
 marked, and shows one agent's level with the acts.
 
 The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
@@ -1005,7 +1054,8 @@ the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
-once one succeeds. `check` answers whether an agent may proceed; a check that
+once one succeeds. `check` answers whether an agent may proceed on the host
+in `hostId`, or on the host of the hold in `holdId`, and not both; a check that
 names no user is refused while anybody is held on that host, and so is one
 that names a user the directory cannot identify.
 
@@ -1018,14 +1068,16 @@ platform.** `agent`, `delegation` and `platform` answer the holds at the hosts
 these run on, and those hosts. The answer says which holds the caller may
 lift and where they may place one.
 
-**Directory → Agent holds** in the console is that list, and it places and
+**Directory → Agents → Holds** in the console is that list, and it places and
 lifts holds. The page of an agent, of a delegation and of a platform leads
 to it. A hold leaves alone what the same agents do for somebody else, or on
 another host. To stop more, suspend the
 [delegation](agent-delegation.md#in-the-console), suspend or quarantine the
 agent, or suspend the [platform](#agent-platforms).
 
-An administrator places and lifts holds. So does an owner or an operator
+An administrator places and lifts holds. So does an
+[Agent Supervisor](agent-governance.md#the-agent-supervisor) in the user
+portal. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an
 administrator can take this away with the `ownerAgentHostActions` parameter
 of the access-control policy. An agent never does, whatever its token
@@ -1036,13 +1088,13 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and every administrator of the realm are told when a hold is placed
-and when it is lifted, by mail and under **Agent notifications** on the
+The person and the realm's Agent Supervisors, or every administrator where it
+has none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
 portal. Placing a hold that is already in place, and a refused request to lift
 one, tell nobody. A message that cannot be sent is recorded in the audit log
 as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
-days, and a person keeps their newest 200. At most 100 administrators are told
-of one hold.
+days, and a person keeps their newest 200. At most 100 supervisors or
+administrators are told of one hold.
 
 A realm holds at most 10000 holds. Lifted ones make room for new ones. When
 every one is still held, a new hold is refused until somebody lifts one: a
@@ -1066,8 +1118,7 @@ its expiry. No operation returns the link's token: it is in the message, and
 the service keeps its hash. Only an administrator, or the agent's owner or
 an operator, may offer one. The offer is in the audit log.
 
-The link opens the portal ([The workload-evidence
-page](user-facing-pages.md#the-workload-evidence-page)). It does not sign
+The link opens the portal ([The workload-evidence page](user-facing-pages.md#the-workload-evidence-page)). It does not sign
 the person in: they sign in as themselves, and have to be the person it was
 sent to and still the agent's owner, an operator or an administrator. The
 link works once and for fifteen minutes by the server's clock. Evidence that
@@ -1157,6 +1208,56 @@ process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
 
+### People in other cells
+
+An agent can be owned, sponsored, operated, or used by somebody who is homed in
+another cell. A person's entry is only in the cell they are homed in, so any
+other cell asks that cell when it checks the agent. It asks once for a request,
+also when a page lists many agents, and it does not keep the answer for the
+next one. Somebody who is disabled, or who is taken out of a group, at home has
+no more rights in the other cells from their next request on.
+
+* **What is asked.** Whether the person's account is enabled, and which of their
+  groups count: the groups that carry a role, that grant a right on agents, or
+  that own or operate an agent or a host. No attribute and no credential.
+* **The transfer rules apply.** A cell in another jurisdiction is told only
+  where the realm lists the transfer, for example `ca>us` in
+  `cells.permittedTransfers`, or where its own issuance policy allows it.
+* **When the home cell does not answer**, or its rules forbid the answer, the
+  request is refused as unavailable (HTTP 503) and can be sent again. Nobody is
+  reported as unknown for that reason. An audit record names the cause:
+  `STS-CELL-0219` for a cell that did not answer, and `STS-CELL-0220` for a
+  transfer that is not permitted. An agent can still be stopped by an
+  administrator who is homed in the cell that is asked.
+
+**Approvals.** A transaction that waits for a person stays in the cell the agent
+asked in, and the person answers it from the portal of their own cell. How that
+looks, and what the transfer rules change, is in
+[Agent approvals](agent-approvals.md#in-a-service-of-several-regions).
+
+**A transaction is one in the whole realm.** A transaction of a delegation is
+asked for once, approved once, and used for one token, whichever cells the agent
+asks in and however many tokens it asks with. The cells share a record of which
+transactions were asked for. It names the cell that has the request and holds
+digests, not what the transaction says.
+
+* **The same transaction in a second cell** is refused with `invalid_request`
+  (`STS-AGENT-0585`), also after it was used. The refusal changes nothing: the
+  request still waits, or is still approved, in the first cell. The
+  `error_description` says what to do: send the request again where it was first
+  asked for, or start a new transaction with another `transaction_id`.
+* **The same `transaction_id` with other contents** is refused as a mismatch
+  (`STS-AGENT-0491`) in every cell. An agent that has another execution session
+  in the second cell gets this answer too, because the session is part of what a
+  person approves.
+* **When the shared record cannot be read or written**, nobody is asked and
+  nothing is issued. The answer is `temporarily_unavailable` (HTTP 503) with
+  `STS-AGENT-0496`, and the same request can be sent again. A GNAP client gets
+  `request_denied` with HTTP 503 and can continue its grant.
+* **A standing approval** is used only in the cell where the person gave it. Its
+  runs are counted in the shared record, and a transaction that one of them was
+  used for is used in every cell.
+
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by
 a resume that raced it, and a credential recorded or activated meanwhile
@@ -1165,16 +1266,73 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 
-**Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
-The filter is a GET. Register, update, each lifecycle act, and the
+**Directory → Agents** is one page with a tab for the agents, their hosts, their
+delegations, the holds, the platforms, the standing approvals, the risk and
+the accountability record. Each tab has an address of its own, such as
+`/admin/agent-holds`, so a link to one opens it.
+
+The first tab draws the list and, with `?agent=<id>`, one agent, with tabs for
+its overview, its people, its credentials, what it may do, stopping and
+reviewing it, and its sessions and audit trail.
+The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
-credentials, its attestation digests and its newest sessions, with a link to
+credentials, its attestation digests, its
+[schemas](#what-a-request-must-hold) and its newest sessions, with a link to
 its [delegations](agent-delegation.md#in-the-console) and the forms for what
 binds it, a request for a new sponsor, the quarantine, a review and a shutdown
 drill. **The drill stops a live agent**, and the page says so before the button.
-**Agent accountability**, linked from the list, is the
+**Accountability** is the
 [accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
+
+### Registering an agent — `/admin/agents/new`
+
+**New agent**, above the list, opens the page. The **owner** and the
+**sponsor** are required and are marked. The operators, the deputy, the
+display name, the purpose, the description and the expiry can wait. The agent
+starts [pending](#lifecycle), and the page opens it. `GET
+/admin-api/agents/new` answers the same fields, each with whether the create
+refuses without it, and the create is `POST /admin-api/agents/create`.
+
+### Agent hosts in the console
+
+**Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
+search, and says of each whether it reports: a session of its client is live,
+one was, or none has been opened yet. The page of one host has a tab for its
+settings, the agents that run on it, its live sessions, its owners and
+operators, and its removal.
+
+**End** ends one session and revokes the tokens issued in it. **Delete the
+host** ends all of them and removes the holds at the host, and its agents are
+issued nothing until another host has their client. The button waits for a box
+to be ticked. A reader who may not write sees the hosts and no form.
+
+### Registering a host — `/admin/agent-hosts/new`
+
+**New agent host**, above the list, opens the page. The **name** and one
+**owner** are required. The OAuth client, the operators, the SPIFFE IDs and the
+roles can wait, but the agents of a client run on no host until a host names
+it. The page of an agent whose host is not registered leads here with the
+client filled in. `GET /admin-api/agent-hosts/new` answers the same fields,
+each with whether the create refuses without it, and the create is `POST
+/admin-api/agent-hosts/create`.
+
+### Choosing the people
+
+Every field that names somebody has a search, on this page, on the agent's
+own, on an agent host's and on an outside platform's. Type part of a name and press **Find**. The results come five at a time,
+and **Use** or **Add** puts one in the field. Nothing is written until the
+form is saved.
+
+| Field | Who it can name |
+|---|---|
+| Owner | One person, one group or one application |
+| Sponsor, deputy | One person |
+| Operators | People and groups |
+| Owners of a host | People and groups |
+
+A name that is not in the directory any more is shown with a note, and stays
+until another is chosen.
 
 ## Approving one transaction
 
@@ -1199,7 +1357,7 @@ of `authorization_details` (RFC 9396):
 | `transaction_id` | Required. The agent's own id, up to 128 characters |
 | `actions` | Required. The operation: a list of exactly one, up to 128 characters |
 | `identifier` | Required. The resource it acts on, up to 512 characters |
-| `details` | Optional. Up to 10 names, each with a text of up to 256 characters. The person sees them exactly as sent |
+| `details` | Up to 10 names, each with a text of up to 256 characters. The person sees them exactly as sent. A consequential operation that is no payment has to say why, in `reason`; see [the schemas](#what-a-request-must-hold) |
 | `payee`, `amount`, `currency` | For a payment, all three. The amount is a decimal number in a string |
 
 `actions` and `identifier` are RFC 9396's own common members, with its
@@ -1231,8 +1389,9 @@ agent repeats the same request until it is answered.
 | `access_denied` | It was denied, or its approval was withdrawn |
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
-| `invalid_authorization_details` | A transaction that is not whole, or that the delegation does not cover |
-| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+| `invalid_authorization_details` | A transaction that is not whole, that the delegation does not cover, or that is not what [its schema](#what-a-request-must-hold) says |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, a transaction that [another cell has](#people-in-other-cells), or one that holds [as many schema versions as it can](#limits) |
+| `temporarily_unavailable` (503) | It could not be read whether the transaction was already used, or the schemas could not be read. Nothing was issued or used up, and the same request can be sent again |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member
@@ -1270,3 +1429,119 @@ withdrawn until it is spent.
 A request waits for `agents.approvalLifetimeS` (one hour), at most twenty per
 delegation. The audit log records the request, the group it was put to, the
 answer, the expiry and the spend, each with who was asked and who answered.
+
+## What a request must hold
+
+Each agent's entry holds **JSON Schemas for its transactions**. A request that
+names a transaction is checked against the one for its operation before
+anybody is asked, and so is the answer this service gives. **Nobody has to
+supply them.** They are made when the agent is registered, and the answer to
+the registration does not mention them. `GET /admin-api/agents?agent=<id>` and
+the agent's page in the console show every version.
+
+| Use | What it describes | Checked |
+|---|---|---|
+| `request` | The transaction the agent names | Before a person is asked |
+| `issued` | The transaction the token carries | Before the approval is spent |
+| `pending` | The answer while a person is asked | Before a person is asked |
+| `result` | What a tool answers, when somebody registered it | Never: this service does not see it |
+
+An agent has one of each for every operation (`*`), and a `request` and an
+`issued` one for each operation its delegations name. A generated `request`
+schema names the operation, the resources of those delegations, and the
+members a transaction has. **A consequential operation has to say why**: either
+`details.reason` or the three members of a payment.
+
+**A schema only refuses.** Everything that is asked without one is asked as
+before: the delegation, the policy, a hold, the agent's lifecycle and the
+person. A request a schema accepts can still be refused by any of them.
+
+### Versions
+
+**A stored version is never changed or removed**, by the console, the
+management API, SCIM, LDAP or this service, whatever the role. A change is
+another version with the next number, and the newest one is what a new request
+is checked with. Each says who made it, when, and the digest of its content; a
+version that is not what its digest says makes every transaction of the agent
+unavailable.
+
+**A delegation makes the next version by itself** when it names an operation or
+a resource the newest does not, or makes an operation consequential. A
+resource that is no longer delegated stays in the schema and is refused by the
+delegation. After 32 resources, or 8 versions for one operation, the schema
+stops naming resources and the delegation alone says which.
+
+**A request that waits keeps the version it was checked with**, while its
+approval is pending and until it is spent. That never permits more than today:
+the delegation, the agent, its holds and the policy are read again at the
+moment the approval is spent, and one of them that refuses spends nothing.
+
+### A closer schema
+
+A [Security Administrator](security-administrator.md) can say what the details
+of an operation are, with an MCP tool's `inputSchema` or a schema of their own:
+
+```
+POST /admin-api/agents/registerSchema
+{ "id": "<agent>", "operation": "delete_record", "source": "mcp",
+  "schema": "{\"type\":\"object\",\"properties\":{\"count\":{\"type\":\"integer\",\"maximum\":50}},\"required\":[\"count\"]}" }
+```
+
+| Member | |
+|---|---|
+| `operation` | One a delegation of the agent names, or `*` |
+| `use` | `request`, the default, or `result` for a tool's `outputSchema` |
+| `source` | `administrator`, the default, or `mcp` |
+| `schema` | The schema of `details`, up to 16384 characters. Without one, only the reason becomes required |
+
+* **No detail it does not name is accepted** any more, except `reason`. Before
+  there is such a schema, the approval page shows the details under *nobody
+  described to this service*, so that the person does not take them for
+  checked.
+* A property is a text, a number, an integer or a boolean. A detail is always
+  sent as a text, and is read as what the schema says it is.
+* `$ref`, combinations such as `anyOf`, and a pattern that could take long are
+  refused, so checking a request never fetches anything and is short. A
+  property of another kind is left out where it is optional, and the whole
+  schema is refused where it is required.
+
+### An agent registered before there were schemas
+
+It gets its versions at its first transaction. **A missing reason is then
+only recorded** (`agent.schema.warned` in the audit log), so that an agent at
+work does not stop. The agent's page says so. Registering a version for the
+operation `*`, with no schema, makes it a refusal.
+
+### Limits
+
+One agent holds up to 256 versions for requests, 256 for answers, and 262144
+characters in all. These are fixed and no setting. **The last quarter is kept
+for versions that somebody registers**, so whoever delegates many operations to
+an agent cannot keep a stricter version out. **What is stored comes from the
+delegations and never from a request**: however many different transactions an
+agent names, it gets no further version by that.
+
+From 60 percent the agent's page and the log warn. Past 75 percent an operation
+that has its version goes on as before, and one that needs a new version is
+refused: with 409 by the management API, and with `invalid_request` by the
+token endpoint and by GNAP. No version is removed to make room.
+
+1. **Register a version for that operation** with `registerSchema`. It uses the
+   room that was kept. One for `*` needs room for a version of every operation
+   it changes.
+2. **When that room is used too, only another agent is left, and it starts from
+   nothing.** It has another id. The first agent's delegations, approvals,
+   standing approvals, credentials, risk and history stay with the first agent:
+   each delegation has to be granted again by whoever may grant it. The first
+   agent keeps working for the operations that have their version.
+
+### What is a standard's, and what is Iya-STS's
+
+| | |
+|---|---|
+| **Standard** | JSON Schema 2020-12, the language of every version. RFC 9396's `authorization_details`, with its `type`, `actions` and `identifier`, and its error `invalid_authorization_details`. MCP's `inputSchema` and `outputSchema`, which are JSON Schema |
+| **Iya-STS's own** | The type `agent_transaction` and its other members. The record a version is stored in: `operation`, `use`, `version`, `source`, `reason`, `at`, `by`, `digest` and `schema`. The attributes `stsAgentRequestSchema` and `stsAgentResponseSchema`, the rule about the reason, and the act `registerSchema` |
+
+No published standard says how the registration of an agent carries the
+schemas of its requests, so that part is built from what the registration and
+its delegations already say.

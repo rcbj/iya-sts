@@ -482,6 +482,15 @@ policy. rcbj's decisions on #186, each load-bearing:
   forwardable, so the policy's own protected-user refusal (`STS-KRB-0177`,
   `KDC_ERR_POLICY`) is no longer what a protected user meets at S4U2Proxy:
   the evidence refusal comes first.
+* **A SERVICE THAT HOLDS A CONSOLE ROLE IS A PROTECTED SUBJECT (#3283)**, as a
+  person in one of the roster groups is, and what cannot be read is protected
+  too (`common/CLAUDE.md` 3az). `isProtected()`'s third argument is the AS
+  exchange asking about the ticket of the principal's OWN sign-in: there a
+  service protected by its role alone keeps the forwardable ticket it needs
+  to act for users, and everywhere else (a forwarded TGT, S4U2Self, the ticket
+  S4U2Proxy issues, `mintTicket()`) it is protected. **What this KDC does not
+  decide**: that forwardable ticket can be referred to a trusted realm, and
+  whether it is forwarded there is that realm's KDC's to say.
 * **S4U_DELEGATION_INFO NAMES (#489).** Each transited service is written
   `SPN@REALM` and the S4U2proxyTarget is the bare SPN — what Samba
   (`samba_kdc_update_delegation_info_blob()`) and MIT
@@ -3504,12 +3513,13 @@ impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
   referral, and this realm's own suffix as the user part. A step naming two
   people REFUSES (`STS-KRB-0274`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) rather than
   falling through; nobody is `STS-KRB-0273`; a directory that threw is
-  `STS-KRB-0275`. The lookups are the key source's `peopleNamed()`, over the
-  directory hook `ldap/ldap_server.js` gives `krb5_person_keys.ts`, which
-  asks `certificateBindingHolders()` — the answer a certificate's UPN and
-  address get at sign-in. A UPN is not asked until the index backfill has
-  given every entry its `upn:` key (`common/certificate_binding.ts`'s
-  reason).
+  `STS-KRB-0275`, and so is a UPN index that is not complete yet: not known yet
+  is not "nobody". The lookups are the key source's
+  `peopleNamed()`, over the directory hook `ldap/ldap_server.js` gives
+  `krb5_person_keys.ts`, which asks `certificateBindingHolders()` — the answer a
+  certificate's UPN and address get at sign-in. A UPN is not asked until the
+  index backfill has given every entry its `upn:` key
+  (`common/certificate_binding.ts`'s reason).
 * **THE CANONICAL NAME IS WHAT IS ANSWERED.** The AS exchange goes on as the
   resolved person, over a COPY of the request that carries `REQUEST_BYTES`
   and `raw`, so FAST's and PKINIT's checksums are over what was sent. MIT

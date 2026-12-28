@@ -292,8 +292,7 @@ async function realDatabase(t) {
   log.debug("Entering realDatabase().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== F. skipped: STS_TEST_POSTGRES_URL names no database ' +
-               '(the in-process suite has none) ===');
+    t.skip('F', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving realDatabase(). Skipped.");
     return;
   }

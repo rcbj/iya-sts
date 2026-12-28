@@ -345,7 +345,7 @@ class AgentDrills {
     }
     // Whoever may run the drill may have it suspend and restore: the parts
     // are this service's own acts, in that person's name.
-    const by = { name: caller.name };
+    const by = { name: caller.name, realm: caller.realm, sub: caller.sub };
     const urn = 'urn:uuid:' + id;
     const rows = this.delegationsOf(urn);
     const credentials = view.credentials.filter((one: Json) =>

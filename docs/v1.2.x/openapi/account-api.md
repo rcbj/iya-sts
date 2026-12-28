@@ -11868,7 +11868,7 @@ Scope: `account:manage`.
 
 **Ask for your account to be deleted**
 
-Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later.
+Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later. The realm's last Security Administrator who can sign in is refused with 409, and nothing is changed (#3345).
 
 Scope: `account:manage`.
 
@@ -11956,7 +11956,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**409**: The directory did not store the request.
+**409**: The directory did not store the request, or the person is the last Security Administrator who can sign in.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

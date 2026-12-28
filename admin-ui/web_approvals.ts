@@ -21,10 +21,12 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
 const PAGE = '/admin/approvals';
+const REASON_MAX = 1024;
 
 /**
  * Draws Pending approvals from the answer of `GET /admin-api/approvals`.
@@ -64,8 +66,8 @@ class ApprovalsPage {
       return '<form method="post" action="' + PAGE + '" class="inline">' +
         '<input type="hidden" name="action" value="' + action + '">' +
         '<input type="hidden" name="id" value="' + esc(row.id) + '">' +
-        (withReason ? '<input type="text" name="reason" size="18" ' +
-          'placeholder="' + esc(t.text('consoleApprovals.reason')) + '"> '
+        (withReason ? '<label>' + t.html('consoleApprovals.reason') + ' ' +
+          ReasonField.control(action, t, { max: REASON_MAX }) + '</label> '
           : '') +
         '<button type="submit">' + label + '</button></form>';
     };
@@ -103,23 +105,26 @@ class ApprovalsPage {
         esc(row.operationId) + '</code> · <code>' + esc(row.id) +
         '</code></small><br>' + bodyOf(row) + '</td><td>' +
         esc(row.requester) + '<br><small>' + esc(row.authority) +
-        '</small></td><td><small>' + esc(row.createdAt) + '<br>' +
-        esc(row.expiresAt) + '</small></td><td><strong>' +
+        '</small></td><td><small>' +
+        esc(kit.instantText(row.createdAt)) + '<br>' +
+        esc(kit.instantText(row.expiresAt)) + '</small></td><td><strong>' +
         statusOf(row) + '</strong>' + (row.decidedBy
           ? '<br><small>' + t.html('consoleApprovals.by',
                                    { who: row.decidedBy }) + '</small>'
-          : '') + (row.reason ? '<br><small>' + esc(row.reason) +
+          : '') + (row.reason ? '<br><small>' +
+                   esc(ReasonField.said(row.reason, t)) +
                    '</small>' : '') + '</td><td>' + controls + '</td></tr>';
     }).join('');
     const held = '<h2 data-tab="held">' +
       t.html('consoleApprovals.heldHeading') + '</h2>' +
-      kit.frame('<table class="grid"><thead><tr><th>' +
+      kit.frame('<div class="wide"><table class="grid"><thead><tr><th>' +
       t.html('consoleApprovals.thAct') + '</th><th>' +
       t.html('consoleApprovals.thRequester') + '</th><th>' +
       t.html('consoleApprovals.thWhen') + '</th><th>' +
       t.html('consoleApprovals.thStatus') + '</th><th></th></tr></thead>' +
       '<tbody>' + (rows || '<tr><td colspan="5">' +
-      t.html('consoleApprovals.empty') + '</td></tr>') + '</tbody></table>');
+      t.html('consoleApprovals.empty') + '</td></tr>') +
+      '</tbody></table></div>');
     const table = '<h2 data-tab="table">' +
       t.html('consoleApprovals.tableHeading') + '</h2>' +
       kit.frame('<p>' + t.html('consoleApprovals.tableLead') + '</p>' +

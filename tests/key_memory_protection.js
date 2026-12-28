@@ -156,14 +156,14 @@ function checkTheReexec(t) {
             'A7b. a 1 MiB arena under the container\'s locked-memory limit ' +
             'is LOCKED, read from VmLck');
   } else {
-    t.log.info('A7b. skipped: no /proc/self/status on this platform');
+    t.skip('A7b', 'no /proc/self/status on this platform');
   }
   if (got.status.coreDumps.known) {
     t.check(got.status.coreDumps.disabled === true,
             'A8. RLIMIT_CORE is 0 after the restart (`ulimit -c 0`)',
             JSON.stringify(got.status.coreDumps));
   } else {
-    t.log.info('A8. skipped: no /proc/self/limits on this platform');
+    t.skip('A8', 'no /proc/self/limits on this platform');
   }
   log.debug("Leaving checkTheReexec().");
 }
@@ -308,7 +308,7 @@ async function checkStoredKeys(t, dir) {
               'D2. and is ZEROED when the record is purged, not only ' +
               'released');
     } else {
-      t.log.info('D. skipped: no refresh-token secret on this set');
+      t.skip('D', 'no refresh-token secret on this set');
     }
     config.clearOverride('keys.plaintextRetention');
 

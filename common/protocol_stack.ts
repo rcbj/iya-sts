@@ -367,6 +367,8 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_notices');
+    // What waits for a person, as their portal was told (#3322).
+    require('./attention');
     require('./agent_evidence_mail');
     // Why an agent was permitted or refused, for the same reason.
     require('../xacml/agent_explanations').registerJobs();
@@ -669,6 +671,12 @@ class ProtocolStack {
     this.build('portal/portal_agent_sponsorships',
                require('../portal/portal_agent_sponsorships'),
                'PortalAgentSponsorships');
+    this.build('portal/portal_agent_supervision',
+               require('../portal/portal_agent_supervision'),
+               'PortalAgentSupervision');
+    this.build('portal/portal_agent_people',
+               require('../portal/portal_agent_people'),
+               'PortalAgentPeople');
     this.build('portal/portal_agent_accountability',
                require('../portal/portal_agent_accountability'),
                'PortalAgentAccountability');
@@ -2286,6 +2294,10 @@ class ProtocolStack {
     // And re-homing's receiving half (#98 §8.8): `adopt-person`, the same
     // arrangement — a library whose install() registers one operation.
     require('./cell_rehome').install();
+    require('./cell_people').install();
+    // What waits here for an approver homed elsewhere, and their answer
+    // (#3259): three operations on the channel and no route.
+    require('./cell_approvals').install();
     // And the queue of what one cell owes another: its store is declared
     // before persistence starts, so a start takes up what was queued, and
     // its sweep is registered. No route, no slot.
@@ -2479,6 +2491,12 @@ class ProtocolStack {
     this.build('authzen/authzen', require('../authzen/authzen'),
                'AuthzenSurface');
     this.register(app, require('../authzen/authzen'), 'authzen/authzen');
+    // EXTERNAL AUTHORIZATION (#3257), the form gateways speak, over the
+    // surface just built: its one route, and `common/app.js` asks it for the
+    // realm and the bytes of a check.
+    this.build('authzen/ext_authz', require('../authzen/ext_authz'),
+               'ExtAuthz');
+    this.register(app, require('../authzen/ext_authz'), 'authzen/ext_authz');
 
     // GNAP (RFC 9635 + RFC 9767), 2026-09-12 — 23d. After `authn` (the resource
     // owner signs in through `beginAuthentication()`), after `oauth2` (the ID

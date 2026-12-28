@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+// The part of the external authorization protocol (gRPC,
+// envoy.service.auth.v3) that authzen/ext_authz.ts reads and writes: the
+// published names and field numbers, and none of the fields it does not use.
+// A field that is not here is skipped by the decoder. Two of them are asked
+// about by name in ext_authz_request.ts, so they are here to be refused.
+
+syntax = "proto3";
+
+package envoy.service.auth.v3;
+
+service Authorization {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+message CheckRequest {
+  AttributeContext attributes = 1;
+}
+
+// envoy.config.core.v3's.
+message SocketAddress {
+  string address = 2;
+}
+
+message Address {
+  SocketAddress socket_address = 1;
+}
+
+message AttributeContext {
+  message Peer {
+    Address address = 1;
+    string principal = 4;
+    // The peer's certificate, a URL-encoded PEM.
+    string certificate = 5;
+  }
+
+  message HttpRequest {
+    string id = 1;
+    string method = 2;
+    map<string, string> headers = 3;
+    string path = 4;
+    string host = 5;
+    string scheme = 6;
+    string query = 7;
+    string fragment = 8;
+    int64 size = 9;
+    string protocol = 10;
+    string body = 11;
+    bytes raw_body = 12;
+  }
+
+  message Request {
+    HttpRequest http = 2;
+  }
+
+  Peer source = 1;
+  Request request = 4;
+  map<string, string> context_extensions = 10;
+}
+
+message RpcStatus {
+  int32 code = 1;
+  string message = 2;
+}
+
+message HttpStatus {
+  int32 code = 1;
+}
+
+message HeaderValue {
+  string key = 1;
+  string value = 2;
+}
+
+message HeaderValueOption {
+  HeaderValue header = 1;
+}
+
+message DeniedHttpResponse {
+  HttpStatus status = 1;
+  repeated HeaderValueOption headers = 2;
+  string body = 3;
+}
+
+message OkHttpResponse {
+}
+
+message CheckResponse {
+  RpcStatus status = 1;
+  oneof http_response {
+    DeniedHttpResponse denied_response = 2;
+    OkHttpResponse ok_response = 3;
+  }
+}

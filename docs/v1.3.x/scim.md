@@ -194,7 +194,8 @@ asks — a Security Administrator included** (#2733). That covers:
 * a group that confers one of this service's own roles in the realm: the
   console's `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`;
   the groups named by `roles.remotePepGroup`, `roles.xacmlUserGroup`,
-  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`; and the groups the
+  `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and
+  `roles.agentSupervisorGroup`; and the groups the
   SSF and report roles list (seeded as `ssf-read`, `ssf-manage`,
   `report-users`, `report-admins`). A create, `PUT`, `PATCH` or `DELETE` of
   one is refused, and so is a `POST` or a rename whose `displayName` is one
@@ -216,6 +217,14 @@ treated as holding one.
 writes are allowed again, and the Security Administrator's group and the
 User of a person who holds that role still need a caller holding
 SECURITY_ADMIN (`403`, `STS-SCIM-0086`).
+
+**While [two-person approval](admin-console.md#two-person-approval) is on**
+(`admin.dualControl`), a write that would give somebody Admin Read, Admin Write
+or Security Administrator is refused with this setting off too: `403`, recorded
+as `STS-SCIM-0097`, with a detail that says to make the change on the console,
+where a second administrator approves it. Inside a Bulk the operation is refused
+alone. LDAP refuses the same change, and switching
+`scim.protectAdministrators` off then waits for a second administrator.
 
 ### Protected fields need ADMIN_WRITE
 
@@ -851,7 +860,8 @@ of this service's own roles (below).
   Security Administrator) or is its bootstrap administrator is never sent;
 * a group that confers one of this service's own roles — the console's
   three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`,
-  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the groups
+  `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and
+  `roles.agentSupervisorGroup`, and the groups
   the SSF and report roles list — is never sent, whatever `groupMode` says;
 * a group that is pushed leaves its administrator members out.
 

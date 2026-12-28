@@ -347,7 +347,7 @@ jobs:
         run: |
           docker run --rm --shm-size=2g \
             -e STS_TEST_SERVICE_URL= -e STS_LDAP_URL= \
-            -e STS_TEST_444 \
+            -e STS_TEST_444 -e STS_TEST_RUN_KIND=unit \
             -v "${PWD}/tests/report:/usr/src/sts/tests/report" \
             "ghcr.io/rcbj/iya-sts/iya-sts-tests:${IMAGE_TAG}" \
             node tests/tools/run-report.js --no-protocol --unit-concurrency=4 \

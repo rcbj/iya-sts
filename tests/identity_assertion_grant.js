@@ -16,6 +16,11 @@
 // 4. The key it is bound to has to be proven, and it is good once.
 // 5. The checks both kinds share: `workload_grant.js` has each of them.
 // 6. The person's delegation, the agent and the policy each decide.
+// 7. A Resource Authorization Server resolves the person on the federation
+//    relationship it configured, and applies its own policy after the realm
+//    has permitted the grant. The registration's link is not that person.
+//    Protected resource metadata is published only for a resource that
+//    server was configured with.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -171,6 +176,216 @@ function childMain() {
       back();
       await w.accepted('6. and it is issued once the delegation lists them',
         jag(), mine);
+
+      // --- 7. A Resource Authorization Server does not share the allow.
+      const OTHER = 'agk-ras-' + w.stamp;
+      w.must(w.federation.create({ fedId: OTHER,
+        fedRole: 'service-provider', fedProtocol: 'oidc',
+        fedPeer: issuer.issuer }), 'the resource federation');
+      const resource = { issuers: [{ issuer: issuer.issuer,
+        federation: OTHER }], policy: { scopes: [w.READ] } };
+      const wide = w.agent('wide');
+      w.delegate(w.alice, wide, { scopes: [w.READ, w.WRITE],
+        heldScopes: [w.READ, w.WRITE] });
+      const both = w.READ + ' ' + w.WRITE;
+      const wideJag = function (claims) {
+        return jag(Object.assign({ sub: 'person-wide',
+          client_id: wide.client, scope: both }, claims || {}));
+      };
+      const wideAsk = { clientId: wide.client, clientAuthenticated: true,
+        scope: both, resourceAs: resource };
+      const onlyPlatform = await w.refusedFor('7. a subject linked only ' +
+        'on the registration\'s federation', 'STS-AGENT-0622', jag(),
+      Object.assign({ resourceAs: resource }, mine));
+      note(onlyPlatform.error === 'access_denied',
+        '7. as access denied, not by the mail or the name',
+        onlyPlatform.error);
+      w.federation.writeFederationLink('alice-' + w.stamp,
+        w.load('federation/federation_links').linkValue(OTHER,
+          issuer.issuer, 'person-wide'), true);
+      const narrowed = await w.accepted('7. the Resource Authorization ' +
+        'Server keeps only the scope its own policy names', wideJag(),
+      wideAsk);
+      note(narrowed && narrowed.scope === w.READ &&
+        narrowed.scope.indexOf(w.WRITE) < 0,
+      '7. the realm would have allowed both', JSON.stringify(narrowed));
+      const denied = await w.refusedFor('7. and another server\'s policy ' +
+        'refuses the same person', 'STS-AGENT-0904', wideJag(),
+      Object.assign({}, wideAsk, { resourceAs: { issuers: resource.issuers,
+        policy: { deny: true } } }));
+      note(denied.error === 'access_denied', '7. as access denied',
+        denied.error);
+      await w.refusedFor('7. an issuer this server did not configure',
+        'STS-AGENT-0903', wideJag(), Object.assign({}, wideAsk,
+          { resourceAs: { issuers: [{ issuer: 'https://nope.example',
+            federation: OTHER }] } }));
+      await w.refusedFor('7. a mail address links nobody on this server',
+        'STS-AGENT-0622', wideJag({ sub: 'nobody-wide',
+          email: 'alice-' + w.stamp + '@example.test',
+          name: 'alice-' + w.stamp }), wideAsk);
+      const Servers = w.load('oauth-oidc/authorization_servers');
+      const serverId = ('ras' + String(w.stamp).replace(/[^a-z0-9]/gi, ''))
+        .slice(0, 32);
+      const made = Servers.create({ id: serverId, label: 'resource' });
+      const trust = 'trust-' + w.stamp;
+      const set = made.ok ? Servers.setMember(serverId,
+        'resource_authorization', { issuers: [{ issuer: issuer.issuer,
+          federation: trust }], policy: { scopes: [w.READ] } }) : made;
+      note(made.ok === true && set.ok === true &&
+        JSON.stringify(set).indexOf(trust) < 0 &&
+        !(set.profile && set.profile.overrides &&
+          set.profile.overrides.resource_authorization),
+      '7. the trust list is not in the published view',
+      JSON.stringify(set).slice(0, 400));
+      note(Servers.isResourceAuthorization(serverId) === true &&
+        Servers.issuesIdentityAssertion(serverId) === false &&
+        Servers.issuesIdentityAssertion('default') === true,
+      '7. a Resource Authorization Server redeems, and the default ' +
+        'server still issues', '');
+      const Grant = w.load('oauth-oidc/agent_platform_grant');
+      const idJag = 'urn:ietf:params:oauth:grant-profile:id-jag';
+      const off = Grant.grantProfiles(false) || [];
+      const on = Grant.grantProfiles(true) || [];
+      note(off.indexOf(idJag) < 0 && on.indexOf(idJag) >= 0,
+        '7. redemption is advertised only for a Resource Authorization ' +
+        'Server', JSON.stringify({ off: off, on: on }));
+      const bad = Servers.setMember(serverId, 'resource_authorization',
+        'nope');
+      note(bad.ok === false && w.load('common/error_codes').codeOf(bad) ===
+        'STS-ADMIN-1143', '7. a bad configuration is refused',
+      JSON.stringify(bad).slice(0, 300));
+      note(Servers.isResourceAuthorization(serverId) === true &&
+        Servers.protectedResourceIdentifiers(serverId).length === 0 &&
+        JSON.stringify(Servers.get(serverId)).indexOf(trust) < 0,
+      '7. a bad configuration publishes no protected resource', '');
+      const payroll = 'https://resource.example' +
+        (w.load('common/realms').currentPrefix() || '') + '/payroll';
+      const base = { issuers: [{ issuer: issuer.issuer, federation: trust }],
+        policy: { scopes: [w.READ] } };
+      const good = Servers.setMember(serverId, 'resource_authorization',
+        Object.assign({}, base, { protectedResources: [{
+          resource: payroll, scopes: ['notes.read'], bearerMethods: [],
+          resourceName: 'Payroll', authorizationDetailsTypes: [],
+          tlsClientCertificateBoundAccessTokens: false,
+          dpopBoundAccessTokensRequired: true }] }));
+      const found = Servers.findProtectedResource(payroll);
+      const doc = found ? Servers.protectedResourceDocument(found.entry,
+        'https://as.example/ras') : null;
+      const shown = JSON.stringify(good) + JSON.stringify(doc) +
+        JSON.stringify(Servers.get(serverId));
+      note(good.ok === true &&
+        Servers.protectedResourceIdentifiers(serverId).length === 1 &&
+        Servers.protectedResourceIdentifiers(serverId)[0] === payroll &&
+        found && found.profileId === serverId &&
+        found.entry.resource === payroll &&
+        doc.resource === payroll &&
+        doc.authorization_servers.length === 1 &&
+        doc.authorization_servers[0] === 'https://as.example/ras' &&
+        doc.scopes_supported.length === 1 &&
+        doc.scopes_supported[0] === 'notes.read' &&
+        doc.resource_name === 'Payroll' &&
+        doc.tls_client_certificate_bound_access_tokens === false &&
+        doc.dpop_bound_access_tokens_required === true &&
+        doc.bearer_methods_supported === undefined &&
+        doc.authorization_details_types_supported === undefined &&
+        doc.jwks_uri === undefined && doc.signed_metadata === undefined &&
+        Servers.findProtectedResource(payroll + '/other') === null &&
+        Servers.resourceAuthorization(serverId).issuers.length === 1 &&
+        Servers.issuesIdentityAssertion(serverId) === false &&
+        Servers.issuesIdentityAssertion('default') === true &&
+        shown.indexOf(trust) < 0 && shown.indexOf(issuer.issuer) < 0 &&
+        shown.indexOf(payroll) >= 0 &&
+        JSON.stringify(good).indexOf(payroll) < 0 &&
+        JSON.stringify(good).indexOf('resource_authorization') < 0,
+      '7. the configured resource is the only published document',
+      JSON.stringify(doc));
+      const codes = w.load('common/error_codes');
+      const still = function () {
+        const row = Servers.resourceAuthorization(serverId);
+        return !!(row && row.protectedResources &&
+          row.protectedResources.length === 1 &&
+          row.protectedResources[0].resource === payroll);
+      };
+      const refuse = function (label, value) {
+        const answer = Servers.setMember(serverId, 'resource_authorization',
+          value);
+        note(answer.ok === false && codes.codeOf(answer) ===
+          'STS-ADMIN-1144' && still() &&
+          JSON.stringify(answer).indexOf('STS-') < 0 &&
+          JSON.stringify(answer).indexOf('resource_authorization') < 0,
+        label, JSON.stringify(answer).slice(0, 240));
+      };
+      refuse('7. a resource that is not a URL is refused',
+        Object.assign({}, base, { protectedResources: [
+          { resource: 'not-a-url' }] }));
+      refuse('7. a fragment is refused', Object.assign({}, base, {
+        protectedResources: [{ resource: payroll + '#x' }] }));
+      refuse('7. a query is refused', Object.assign({}, base, {
+        protectedResources: [{ resource: payroll + '?a=1' }] }));
+      refuse('7. userinfo is refused', Object.assign({}, base, {
+        protectedResources: [{ resource: 'https://user:secret@' +
+          'resource.example/payroll' }] }));
+      refuse('7. a trailing slash is refused', Object.assign({}, base, {
+        protectedResources: [{ resource: payroll + '/' }] }));
+      refuse('7. a duplicate in the list is refused',
+        Object.assign({}, base, { protectedResources: [
+          { resource: payroll }, { resource: payroll }] }));
+      refuse('7. the well-known path is not a resource',
+        Object.assign({}, base, { protectedResources: [{ resource:
+          'https://resource.example' +
+          '/.well-known/oauth-protected-resource' }] }));
+      refuse('7. a protectedResources value that is not a list is refused',
+        Object.assign({}, base, { protectedResources: 'nope' }));
+      const otherId = ('rs2' + String(w.stamp).replace(/[^a-z0-9]/gi, ''))
+        .slice(0, 32);
+      const madeOther = Servers.create({ id: otherId, label: 'second' });
+      const owned = madeOther.ok ? Servers.setMember(otherId,
+        'resource_authorization', Object.assign({}, base, {
+          protectedResources: [{ resource: payroll }] })) : madeOther;
+      note(owned.ok === false && codes.codeOf(owned) === 'STS-ADMIN-1144' &&
+        still() && Servers.isResourceAuthorization(otherId) === false &&
+        JSON.stringify(owned).indexOf(serverId) >= 0 &&
+        JSON.stringify(owned).indexOf('resource_authorization') < 0,
+      '7. a second server cannot publish the same resource',
+      JSON.stringify(owned).slice(0, 240));
+      const member = 'protected_resources';
+      const blocked = [
+        Servers.setMember(serverId, member, ['https://as.example/x']),
+        Servers.removeMember(serverId, member),
+        Servers.resetMember(serverId, member)];
+      note(blocked.every(function (one) {
+        return one.ok === false && codes.codeOf(one) === 'STS-ADMIN-1145' &&
+          JSON.stringify(one).indexOf('STS-') < 0 &&
+          JSON.stringify(one).indexOf('resource_authorization') < 0;
+      }) && still() &&
+        !(Servers.get(serverId).overrides || {})[member] &&
+        (Servers.get(serverId).removed || []).indexOf(member) < 0,
+      '7. protected_resources is not a discovery member',
+      JSON.stringify(blocked[0]).slice(0, 240));
+      const none = Servers.setMember(serverId, 'resource_authorization',
+        Object.assign({}, base, { protectedResources: [] }));
+      const quiet = JSON.stringify(none);
+      note(none.ok === true &&
+        Servers.isResourceAuthorization(serverId) === true &&
+        Servers.protectedResourceIdentifiers(serverId).length === 0 &&
+        !Servers.resourceAuthorization(serverId).protectedResources &&
+        quiet.indexOf('resource_authorization') < 0 &&
+        quiet.indexOf(payroll) < 0 && quiet.indexOf(trust) < 0 &&
+        quiet.indexOf(issuer.issuer) < 0,
+      '7. an empty list keeps the role and publishes nothing', quiet);
+      const foreign = 'https://evil.example/payroll';
+      const held = Servers.setMember(serverId, 'resource_authorization',
+        Object.assign({}, base, { protectedResources: [
+          { resource: foreign }] }));
+      const stored = Servers.resourceAuthorization(serverId);
+      note(held.ok === true && stored.issuers[0].issuer === issuer.issuer &&
+        stored.protectedResources[0].resource === foreign &&
+        JSON.stringify(held).indexOf(foreign) < 0 &&
+        JSON.stringify(held).indexOf('resource_authorization') < 0 &&
+        JSON.stringify(held).indexOf(trust) < 0,
+      '7. a foreign resource is stored and not fetched',
+      JSON.stringify(held).slice(0, 240));
+
       w.delegations.revoke(row);
       const gone = await w.ask(jag(), mine);
       note(gone.ok === false && gone.error === 'access_denied',
@@ -183,5 +398,5 @@ module.exports = {
   name: 'identity_assertion_grant',
   describe: 'An identity assertion grant is valid only for its client, its ' +
     'linked person and a proven key (#3028)',
-  run: kit.child(childMain, 'agk-jag', 45)
+  run: kit.child(childMain, 'agk-jag', 57)
 };

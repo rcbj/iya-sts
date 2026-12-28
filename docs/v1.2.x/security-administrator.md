@@ -27,6 +27,11 @@ the service is another's.
   password, disable or delete them, clear a second factor, or issue a
   certificate in their name. Without this, somebody with Admin Write could
   reset a Security Administrator's password and sign in as them.
+* **Change what an application that holds the role authenticates with**, such
+  as `sts-api-client`: make, rotate, show or remove its secrets, issue or
+  revoke its certificates, change its keys, its authentication methods or its
+  `client_id`, or create or delete its entry. The rest of its entry stays with
+  Admin Write.
 
 XACML policies, fine-grained authorization, AuthZEN and delegation policy are
 not on this list. They stay with Admin Write.
@@ -76,6 +81,12 @@ deleting the last holder's own entry. An LDAP client is answered
 together take out the last two, only one of them is made. The other is
 refused, with `STS-ADMIN-1136` when it came from the same roster at the
 same moment, and can be retried a few seconds later.
+
+**Nor can they close their own account.** Where people may ask in the user
+portal for their account to be deleted (`selfService.accountDeletion`), the
+last Security Administrator who can sign in is refused, and nothing is
+changed. Grant the role to somebody else first. A holder whose account is
+disabled does not count as somebody who is left.
 
 Where [two-person approval](admin-console.md#two-person-approval)
 (`admin.dualControl`) is on in the realm, a grant of the role, and a revoke

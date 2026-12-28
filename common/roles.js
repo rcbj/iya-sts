@@ -431,6 +431,42 @@ const BUILT_IN = [
       });
     } },
   // -------------------------------------------------------------------------
+  // WHO SUPERVISES THE REALM'S AI AGENTS (#3271, 2026-12-24), AND THE FIFTH
+  // COMPUTED FROM A GROUP.
+  //
+  // PIV_KEY_RECOVERY's shape, for somebody with a business role and no
+  // console: it authorizes no permission, so no scope and no token carries
+  // it, and what a holder may do in the user portal is the access-control
+  // policy's (`xacml/agent_admin_rules.ts`, the standing `supervisor`).
+  // **ITS GROUP HAS NO DEFAULT NAME**, unlike the four above: an upgrade that
+  // brought one would give the role to the members of a group a realm
+  // already had under that name.
+  // -------------------------------------------------------------------------
+  { name: 'AGENT_SUPERVISOR',
+    // The group it is held through (#2733: kept out of SCIM), and the
+    // setting that names it (#3274).
+    groupOf: agentSupervisorGroupName,
+    groupSetting: 'roles.agentSupervisorGroup',
+    what: 'An Agent Supervisor: a person in the group named by ' +
+          '`roles.agentSupervisorGroup`, which is empty until an ' +
+          'administrator names one. In the user portal they place and ' +
+          'lift holds, suspend and resume an agent or a delegation, ' +
+          'quarantine and release an agent, and do the periodic review, ' +
+          'as the access-control policy allows. It gives no access to the ' +
+          'admin console and authorizes no permission.',
+    holds: function (who) {
+      log.debug("Entering holds().");
+      const wanted = agentSupervisorGroupName().toLowerCase();
+      if (!wanted || who.kind !== 'user') {
+        log.debug("Leaving holds().");
+        return false;
+      }
+      log.debug("Leaving holds().");
+      return (who.groups || []).some(function (one) {
+        return String(one).toLowerCase() === wanted;
+      });
+    } },
+  // -------------------------------------------------------------------------
   // THE NINTH AND TENTH: AN OWNER'S TWO ROLES (#607, 2026-10-13).
   //
   // rcbj: "A user that is an owner of these types of objects would be granted
@@ -547,6 +583,14 @@ function pivKeyRecoveryGroupName() {
   return String(config.value('roles.pivKeyRecoveryGroup') || '').trim();
 }
 
+// The group that makes Agent Supervisors (#3271), on the same terms: '' is
+// nobody, and is the default.
+function agentSupervisorGroupName() {
+  log.debug("Entering agentSupervisorGroupName().");
+  log.debug("Leaving agentSupervisorGroupName().");
+  return String(config.value('roles.agentSupervisorGroup') || '').trim();
+}
+
 // The group that grants AUTHZEN_PEPS (#563), on the same terms: '' closes
 // /access/v1 to every caller.
 function authzenPepGroupName() {
@@ -595,7 +639,8 @@ function isBuiltIn(name) {
 }
 
 // ---------------------------------------------------------------------------
-// THE TWO CONSOLE ROLES (#303, part B of #88, 2026-09-27).
+// THE CONSOLE ROLES (#303, part B of #88, 2026-09-27). SECURITY_ADMIN is the
+// third (#645), over `admin.securityGroup`, and the rest of this is true of it.
 //
 // ADMIN_READ and ADMIN_WRITE were BUILT-IN until today and were read off an
 // access token's scopes: a token carrying `admin:write` WAS Admin Write. That
@@ -606,7 +651,7 @@ function isBuiltIn(name) {
 // (`rolePermission`). The scope is what a client ASKS for; the role is what
 // lets it be issued.
 //
-// **THEY ARE CONFIGURED ROLES OVER THE CONSOLE'S TWO GROUPS, AND THE CONSOLE
+// **THEY ARE CONFIGURED ROLES OVER THE CONSOLE'S GROUPS, AND THE CONSOLE
 // ROSTER DECIDES WHICH PEOPLE HOLD THEM (rcbj's decision 4 on #88).** Their
 // groups are not stored: they are `admin.readGroup` and `admin.writeGroup`,
 // read when the entry is read — ADMIN_READ over both, because Admin Write
@@ -682,10 +727,10 @@ const CONSOLE_ROLES = [
           'permission.' }
 ];
 
-// The application the seed puts in both. The bootstrap client,
+// The application the seed puts in all three. The bootstrap client,
 // `common/applications.js`'s `sts-api-client` (#1139).
 /**
- * The application seeded as a member of both console roles: the bootstrap
+ * The application seeded as a member of the console roles: the bootstrap
  * client this service's own APIs are called as.
  */
 const CONSOLE_ROLE_APPLICATION = 'sts-api-client';
@@ -789,7 +834,8 @@ const NATIVE_ROLES = CONSOLE_ROLES.concat([
           'jobs the holder owns or is shared, as the access-control ' +
           'policy decides. A person holds it through this role\'s group, ' +
           'seeded as report-users, as a direct member, or on the console ' +
-          'roster (Admin Read or Admin Write); an application ' +
+          'roster (Admin Read, Admin Write or Security Administrator); an ' +
+          'application ' +
           'holds it as a member and is issued it on its own token, ' +
           'reaching only the definitions and jobs it defined. The ' +
           'bootstrap client, sts-api-client, is seeded a member.' },
@@ -891,6 +937,125 @@ function consoleRoleGroups(row) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// DOES THIS PARTY HOLD A CONSOLE ROLE (#3283): THE ONE QUESTION, asked by
+// whoever keeps a rule for administrators (`common/delegation_policy.ts`,
+// `common/credentials.ts`, `common/browser_devices.ts`,
+// `common/admin_device_requirement.ts`, and the management API and the
+// directory socket about an application that holds SECURITY_ADMIN). In the
+// ambient realm, by MEMBERSHIP: a person through the groups the settings
+// name, an application through the role's own list. Never through the open
+// console, which gives everybody every role while nobody has claimed it.
+//
+// **WHAT CANNOT BE READ IS A YES**: each of those callers adds a rule for a
+// holder, so not knowing adds it too. The one caller that needs the other
+// answer asks with `unread: 'throw'` and says why. A console role is seeded
+// in every realm and cannot be removed, so an entry that is not there was
+// not read either. A process with no directory has no register at all, and
+// nobody in it holds anything.
+//
+// COST: for an application, a read by name of each console role's entry and
+// a walk of the applications it lists: no other role, and no person or group
+// (a console role lists none). It has no index: the list is of the few
+// programs that administer the realm, and what bounds it is the size of one
+// directory entry. For a person, the group index `groupsOfUser()` reads, or
+// `groups` where the caller has them.
+// ---------------------------------------------------------------------------
+function consoleRoleEntry(name) {
+  log.debug("Entering consoleRoleEntry(). " + name);
+  // A directory slot filled by a test may have the listing alone.
+  const entry = typeof directory.roleEntry === 'function'
+    ? directory.roleEntry(name)
+    : directory.allRoles().filter(function (one) {
+      return one.name === name;
+    })[0];
+  if (!entry) {
+    log.debug("Leaving consoleRoleEntry(). Not there.");
+    throw new Error('the entry of ' + name + ' is not there');
+  }
+  log.debug("Leaving consoleRoleEntry().");
+  return entry;
+}
+
+/**
+ * Tells whether a person or an application holds a console role by
+ * membership, in the ambient realm. What cannot be read is a yes.
+ *
+ * @param kind - `application`, or anything else for a person
+ * @param name - the person's name; for an application its identifier and
+ *   its client_ids, as a list, since a role may name it by either
+ * @param options - `role`, one console role to ask about instead of any;
+ *   `groups`, the person's groups where the caller has read them, by cn;
+ *   `unread: 'throw'`, to be told that it cannot be read
+ * @returns true when they hold one
+ */
+function holdsConsoleRole(kind, name, options) {
+  log.debug("Entering holdsConsoleRole(). kind=" + kind);
+  const asked = options || {};
+  const names = trimmedValues([].concat(name == null ? [] : name));
+  const who = names[0] || '';
+  if (!who || !directory) {
+    log.debug("Leaving holdsConsoleRole(). Nobody, or no directory.");
+    return false;
+  }
+  const rows = CONSOLE_ROLES.filter(function (row) {
+    return !asked.role || row.name === asked.role;
+  });
+  let held = false;
+  try {
+    if (kind === 'application') {
+      held = rows.some(function (row) {
+        const listed = trimmedValues(DomainClasses.Role.fromEntry(
+          consoleRoleEntry(row.name).attributes || {}).memberApplications);
+        return names.some(function (one) {
+          return contains(listed, one);
+        });
+      });
+    } else {
+      const groups = asked.groups || directory.groupsOfUser(who) || [];
+      held = rows.some(function (row) {
+        return consoleRoleGroups(row).some(function (group) {
+          return contains(groups, group);
+        });
+      });
+    }
+  } catch (e) {
+    if (asked.unread === 'throw') {
+      log.debug("Leaving holdsConsoleRole(). Not read; the caller is told.");
+      throw e;
+    }
+    // Once a minute, whatever else is read meanwhile, not once per question.
+    const more = require('./log_interval').due('STS-XACML-0361');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-XACML-0361') + 'roles: whether "' + who +
+                '" holds a console role could not be read, and until it can ' +
+                'be, whoever is asked about is taken to hold one: ' +
+                ((e && e.message) || e) + more);
+    }
+    held = true;
+  }
+  log.debug("Leaving holdsConsoleRole(). " + held);
+  return held;
+}
+
+// A CLIENT NAMED ON A CONSOLE ROLE CONFERS NOTHING (#3283). `write()` refuses
+// one (STS-XACML-0089), and a value the entry holds all the same is left out
+// when it is read, as a person or a group on it is. Said once for each entry,
+// so that an administrator hears of it.
+const conferrersSaid = new Set();
+
+function noteConsoleConferrers(dn, name, clients) {
+  log.debug("Entering noteConsoleConferrers().");
+  if (clients.length && !conferrersSaid.has(dn)) {
+    conferrersSaid.add(dn);
+    log.warn(errorCodes.tag('STS-XACML-0362') + 'roles: the entry ' + dn +
+             ' names a client that confers ' + name + ' (roleConferredBy: ' +
+             clients.join(', ') + '). It confers nothing: a console role is ' +
+             'held by membership alone. Take the value off the entry.');
+  }
+  log.debug("Leaving noteConsoleConferrers().");
+}
+
 /**
  * Lists the built-in roles for a menu or a policy author.
  *
@@ -914,8 +1079,8 @@ let warnedAboutNoDirectory = false;
  * Fills the directory slot through which the register reads and writes
  * `ou=roles`; `ldap/ldap_server.js` fills it.
  *
- * @param hooks - the directory's role hooks (`allRoles`, `writeRole`,
- *   `deleteRole`, `groupsOfUser`, `ensureGroup`, and since #604
+ * @param hooks - the directory's role hooks (`allRoles`, `roleEntry`,
+ *   `writeRole`, `deleteRole`, `groupsOfUser`, `ensureGroup`, and since #604
  *   `resolveOwner`), or null
  */
 function setDirectory(hooks) {
@@ -1134,6 +1299,10 @@ function all() {
     // part of `<role>@<application>` before the separator, which is what a
     // token for that application carries and its requirement names.
     const application = role.roleApplication || '';
+    if (consoleRow) {
+      noteConsoleConferrers(entry.dn, entry.name,
+                            trimmedValues(role.roleConferredBy));
+    }
     return {
       name: entry.name,
       application: application,
@@ -1153,14 +1322,14 @@ function all() {
       memberTypes: trimmedValues(role.roleAllowedMemberType),
       description: role.description || '',
       // A console role's people and groups are the roster's, never stored:
-      // see THE TWO CONSOLE ROLES.
+      // see THE CONSOLE ROLES.
       users: consoleRow ? [] : trimmedValues(role.memberUsers),
       groups: consoleRow ? consoleRoleGroups(consoleRow)
                          : trimmedValues(role.memberGroups),
       applications: trimmedValues(role.memberApplications),
       // THE CLIENTS THAT CONFER IT (#454) on every person signing in
-      // through them.
-      conferredBy: trimmedValues(role.roleConferredBy),
+      // through them. None confers a console role (#3283).
+      conferredBy: consoleRow ? [] : trimmedValues(role.roleConferredBy),
       permissions: nativeRow ? [nativeRow.permission]
                              : trimmedValues(role.permissions),
       // WHO ANSWERS FOR IT (#604): the `owner` DNs as stored.
@@ -1331,11 +1500,11 @@ function write(name, record) {
                      }))) {
     log.debug('Leaving write(). A person or group on a console role.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is one of the console roles, and the ' +
                   'people who hold it are the console roster\'s: add them to ' +
-                  'the Admin Read or Admin Write group on /admin/rbac (or ' +
-                  'POST /admin-api/rbac/grant). Its groups are the settings ' +
-                  'admin.readGroup and admin.writeGroup, and two places ' +
+                  'its group on /admin/rbac (or ' +
+                  'POST /admin-api/rbac/grant). The groups are the settings ' +
+                  CONSOLE_GROUP_SETTINGS.join(', ') + ', and two places ' +
                   'granting one role would be two answers. An application ' +
                   'is added here.' }, 'STS-XACML-0075');
   }
@@ -1366,7 +1535,7 @@ function write(name, record) {
   if (consoleRow && memberTypes.length) {
     log.debug('Leaving write(). A console role cannot be restricted.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles: the ' +
+             why: '"' + name + '" is a console role: the ' +
                   'console roster grants it to people and the seed to the ' +
                   'management API\'s application, so it holds both kinds and ' +
                   'cannot be restricted to one.' }, 'STS-XACML-0083');
@@ -1393,7 +1562,7 @@ function write(name, record) {
   // describe-role or an add-member that dropped it would silently stop the
   // console's client conferring ADMIN_CONSOLE. Two kinds of role may not be
   // conferred: one only applications may hold (it is conferred on PEOPLE),
-  // and the two console roles, whose people are the roster's — the reason a
+  // and the console roles, whose people are the roster's — the reason a
   // person cannot be written onto them is the reason a client cannot hand
   // them out either.
   const before = read(name) || {};
@@ -1420,7 +1589,7 @@ function write(name, record) {
   if (conferredBy.length && consoleRow) {
     log.debug('Leaving write(). A console role conferred by a client.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is a console role, and the ' +
                   'people who hold it are the console roster\'s: a client ' +
                   'cannot confer it on everybody signing in through it. ' +
                   'Grant it on /admin/rbac.' }, 'STS-XACML-0089');
@@ -1825,7 +1994,7 @@ function setOwnerProtected(name, flag) {
 }
 
 // ---------------------------------------------------------------------------
-// SEEDING THE NATIVE ROLES (the two console roles, DEVICE_COMPLIANCE since
+// SEEDING THE NATIVE ROLES (the console roles, DEVICE_COMPLIANCE since
 // #309, and SSF_READ and SSF_MANAGE), in the AMBIENT realm —
 // `ldap_server.js` calls it where it seeds this process's own applications,
 // for the default realm at startup and inside each realm's builder, and
@@ -2780,8 +2949,8 @@ function renameOwner(from, to) {
 // of this service's own roles: the console's three (from the console
 // roster's settings), the group each group-held built-in is held through
 // (`groupOf` on its row: REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS,
-// PIV_KEY_RECOVERY, from their settings), and the groups each other native
-// role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
+// PIV_KEY_RECOVERY, AGENT_SUPERVISOR, from their settings), and the groups
+// each other native role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
 // on the role's entry, and its seeded names while the entry cannot be read).
 // ONE SOURCE, these tables: a role added to them is kept out with no second
 // list to remember. An operator's own roles (an application's `role@app`)
@@ -2870,6 +3039,7 @@ module.exports = {
   MEMBER_TYPES: MEMBER_TYPES,
   consoleRoleFor: consoleRoleFor,
   isConsoleRole: isConsoleRole,
+  holdsConsoleRole: holdsConsoleRole,
   NATIVE_ROLES: NATIVE_ROLES,
   // The two owner roles (#607): built in, each authorizing its permission.
   OWNER_ROLES: OWNER_ROLES,

@@ -140,7 +140,8 @@ async function realm() {
     };
     log.debug('Leaving reset().');
   };
-  // Whether an assertion is the client's own, for this realm.
+  // Whether an assertion is the client's own, for this realm. The lab
+  // signs one with ES384 (#3334).
   it.client = function (form) {
     log.debug('Entering client().');
     if (form.get('client_secret')) {
@@ -150,7 +151,7 @@ async function realm() {
     const parts = String(form.get('client_assertion')).split('.');
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
     const key = it.registered[form.get('client_id')];
-    const ok = !!key && crypto.verify('sha256',
+    const ok = !!key && crypto.verify('sha384',
       Buffer.from(parts[0] + '.' + parts[1]),
       { key: crypto.createPublicKey({ key: key, format: 'jwk' }),
         dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url')) &&

@@ -9,7 +9,7 @@
 // ADMIN ROLES, DRAWN FROM ITS VIEW ALONE (#446, 2026-10-05).
 //
 // Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
-// this console, the grants of its two roles, the person chooser and the forms
+// this console, the grants of its roles, the person chooser and the forms
 // that grant and revoke, and the settings.
 //
 // A `web_` MODULE, on `web_kit.ts`'s terms: it requires other `web_` modules
@@ -24,7 +24,7 @@ import SettingsForms = require('./web_settings');
 
 /**
  * Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
- * this console, the grants of its two roles, the person chooser and the forms
+ * this console, the grants of its roles, the person chooser and the forms
  * that grant and revoke, and the settings.
  *
  * A static utility class; it holds no state and takes no dependencies.
@@ -84,10 +84,8 @@ class RbacPage {
         '</td></tr>';
     }).join('');
 
-    // WHO CAN BE PICKED. `stats.userRows()` is who has authenticated and the
-    // directory is who has an entry; admin_rbac.js unions them, because a list
-    // built from either alone would silently omit half the people somebody
-    // wants to grant a role to.
+    // WHO CAN BE PICKED: the directory's people, each marked where they have
+    // signed in as well. A role is granted to nobody else (STS-ADMIN-0920).
     //
     // **IT WAS A `<select>` OF ALL OF THEM UNTIL 2026-09-13 AND IS A SEARCH
     // NOW**, for the reason /admin/delegation's person chooser stopped being

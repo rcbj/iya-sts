@@ -2,14 +2,15 @@
 # SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 # SPDX-License-Identifier: BUSL-1.1
 #
-# THE FOUR GATEWAYS' DIRECTORIES (#3028, section 19), made before any gateway
+# THE GATEWAYS' DIRECTORIES (#3028, section 19; #3257), made before any gateway
 # starts. Each is a volume of its own: the gateway mounts only its own, and
 # only to read. The runner writes there, as root, and a file takes the
 # directory's group, which is the group the gateway's image runs as.
 #
 # agentgateway watches its configuration file and has no shell to wait in, so
 # it starts on an empty one and reads the real one when its job writes it.
-# The other three wait for a file named `ready` (wait.sh).
+# So does the second one, which asks by external authorization.
+# The others wait for a file named `ready` (wait.sh).
 set -eu
 own()
 {
@@ -20,10 +21,16 @@ own agentgateway 65532
 own contextforge 10001
 own bifrost 0
 own obot 0
+own envoy 101
+own agentgatewaygrpc 65532
 cp "$(dirname "$0")/wait.sh" /gateways/contextforge/
 cp "$(dirname "$0")/wait.sh" /gateways/bifrost/
 cp "$(dirname "$0")/wait.sh" /gateways/obot/
-printf '{}\n' > /gateways/agentgateway/config.yaml
-chmod 0640 /gateways/agentgateway/config.yaml
+cp "$(dirname "$0")/wait.sh" /gateways/envoy/
+for name in agentgateway agentgatewaygrpc
+do
+  printf '{}\n' > "/gateways/${name}/config.yaml"
+  chmod 0640 "/gateways/${name}/config.yaml"
+done
 chmod 0750 /gateways/contextforge/wait.sh /gateways/bifrost/wait.sh \
-  /gateways/obot/wait.sh
+  /gateways/obot/wait.sh /gateways/envoy/wait.sh

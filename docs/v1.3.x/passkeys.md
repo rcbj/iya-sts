@@ -777,6 +777,12 @@ operator chooses it:
   `ML-DSA-44-Ed25519` (provisional COSE -57, -56, -55, -54 and -58). See
   [Hybrid (composite) passkeys](#hybrid-composite-passkeys).
 
+An RSA passkey and a webauthn-attestation certificate are held to
+`keys.peerRsaMinBits` in product while `webauthn.acceptRsa2048` is off.
+Turning that setting on restores RFC 8230's 2048, which is what Windows
+Hello and a TPM attestation key are. It is on in development. A key under
+2048 bits is refused either way. This service's own keys stay at 2048.
+
 On **Protocols → WebAuthn**, the Settings tab gives each algorithm a checkbox
 (offered or not) and a number (its place in the order). A passkey whose
 algorithm was not offered is refused at registration (`STS-AUTHN-0228`).
@@ -2171,6 +2177,7 @@ description of each is in [Configuration → WebAuthn](configuration.md#webauthn
 | `webauthn.allowedOrigins` | `STS_WEBAUTHN_ALLOWED_ORIGINS` | empty (derived from the address) |
 | `webauthn.u2fAppIds` | `STS_WEBAUTHN_U2F_APP_IDS` | empty (off) |
 | `webauthn.algorithms` | `STS_WEBAUTHN_ALGORITHMS` | `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`, in that order (#2438); every other algorithm may be ticked — untick `ES384` where certain browsers on Windows, which are incompatible with it, are in use
+| `webauthn.acceptRsa2048` | `STS_WEBAUTHN_ACCEPT_RSA2048` | `false` (`true` in development) |
 | `webauthn.insecureAlgorithms` | `STS_WEBAUTHN_INSECURE_ALGORITHMS` | `false` |
 | `webauthn.pqcOnly` | `STS_WEBAUTHN_PQC_ONLY` | `false` |
 | `webauthn.pqcAlongsideClassical` | `STS_WEBAUTHN_PQC_ALONGSIDE_CLASSICAL` | `false` |

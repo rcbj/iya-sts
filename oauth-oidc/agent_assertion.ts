@@ -103,8 +103,10 @@ class AgentAssertion {
   }
 
   /**
-   * Whether an RFC 8693 `requested_token_type` is one of the two grants. This
-   * service redeems them and issues neither.
+   * Whether an RFC 8693 `requested_token_type` is one of the two grants.
+   * A workload grant is redeemed and not issued. An identity assertion is
+   * issued by `identity_assertion_issue.ts` at a server that advertises
+   * issuance, and redeemed at the Resource Authorization Server.
    *
    * @param type - the token type asked for
    * @returns true for either
@@ -152,7 +154,9 @@ class AgentAssertion {
     let out: { code: string, sentence: string } | null = null;
     try {
       const agents = require('../common/agents');
-      if (agents.actorIsAgent({ name: '', sub: '', parties: parties })) {
+      if (agents.actorIsAgent({ name: '', kind: '', sub: '', clientId: '',
+        realm: require('../common/realms').currentId(),
+        parties: parties })) {
         out = { code: 'STS-AGENT-0601', sentence: NAMES_AGENT };
       } else if (input.clientId) {
         const owner = agents.agentForOauthClient(String(input.clientId));

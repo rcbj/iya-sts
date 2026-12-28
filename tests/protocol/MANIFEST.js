@@ -291,6 +291,24 @@ const JOBS = [
   // One realm, which the runner removes when it passed.
   { file: 'sts_agent_holds_console.js',  browser: true, local: true,
     timeoutMs: 600000 },
+  // PROTOCOLS → XACML (#3028), in Chrome: what a field names is searched for,
+  // in a template, a rule, an AuthZEN caller's scope, a decision and a
+  // refused form. `local: true`: the page is ours. One realm, which the
+  // runner removes when it passed.
+  { file: 'sts_xacml_fields_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
+  // DIRECTORY → AGENTS → HOSTS (#3271), in Chrome: from an agent whose host
+  // nobody registered to the host, its session, a change and its end.
+  // `local: true`: the page is ours. One realm, which the runner removes
+  // when it passed.
+  { file: 'sts_agent_hosts_console.js',  browser: true, local: true,
+    timeoutMs: 600000 },
+  // THE AGENT SUPERVISOR (#3271), in Chrome: two of them suspend, review,
+  // quarantine and release an agent and lift a hold in the user portal, and
+  // the second of two at once is told who was first. `local: true`: the role
+  // is ours. One realm, which the runner removes when it passed.
+  { file: 'sts_agent_supervision.js',    browser: true, local: true,
+    timeoutMs: 600000 },
   // AN ACT THAT A SIGN-IN INTERRUPTS (#3028), in Chrome: the session ends
   // elsewhere, and the console and the reports application say what was not
   // sent, with a choice back in its own form and in no other. One realm,
@@ -330,9 +348,13 @@ const JOBS = [
   // over, and the audit log says that two processes were asked. `local:
   // true`: the register is ours. The realm is removed.
   { file: 'sts_agent_approval_nodes.js', browser: false, local: true },
+  // THE SAME APPROVAL ASKED FOR OVER CIBA (#3322), at every node at once: one
+  // request to answer, one answer, one token. `local: true`: the register is
+  // ours. The realm is removed.
+  { file: 'sts_agent_ciba_approval.js',  browser: false, local: true },
   // WHO IS MAILED THAT A REQUEST WAITS (#3028), read in the suite's mail
   // catcher: the person, then the backup group in its turn, once each, with
-  // no link and no token. It skips itself without MAILPIT_API_URL. `local:
+  // a link to the page and no token. It skips itself without MAILPIT_API_URL. `local:
   // true`: the register is ours. The realm is removed.
   { file: 'sts_agent_approval_mail.js',  browser: false, local: true },
   // WHO ANSWERS FOR AN AGENT AND WHAT STOPS IT (#3028, section 23): its
@@ -431,7 +453,16 @@ const JOBS = [
   // names a local agent. `local: true`: the registration is ours. The realm
   // is removed.
   { file: 'sts_agent_platform.js',       browser: false, local: true },
+  // AN AGENT REGISTERS ITSELF (#3309): RFC 7591 and one extension member.
+  // `local: true`: the extension is ours. The realm is removed.
+  { file: 'sts_agent_registration.js',   browser: false, local: true },
   { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // AN ID-JAG IS REDEEMED AT THE RESOURCE AUTHORIZATION SERVER WHOSE
+  // ISSUER IS ITS AUDIENCE (#3028, 2026-12-26). The default server issues
+  // and does not decide the API. Two Resource Authorization Servers in
+  // one realm do not share an allow. `local: true`: the profile is ours.
+  // The realm is removed.
+  { file: 'sts_agent_resource_as.js',    browser: false, local: true },
   // The same between two realms, one of which trusts the other's keys.
   { file: 'sts_agent_federation.js',     browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
@@ -461,6 +492,21 @@ const JOBS = [
   // it off, and a person with no role sees nothing. `local: true`: the page
   // is ours. The realm is removed.
   { file: 'sts_agent_risk_console.js',   browser: true, local: true },
+  // THE AGENTS PAGE OF THE CONSOLE AND OF THE PORTAL, IN CHROME (#3272,
+  // #3256): the tabs and their old addresses, an agent registered with its
+  // people found by a search, one agent's tabs, the portal's tabs by what a
+  // person has, what was typed outliving a look at another tab, and a narrow
+  // window. `local: true`: the pages are ours. The realm is removed.
+  { file: 'sts_agent_pages.js',          browser: true, local: true },
+  // WHERE A REASON IS CHOSEN IN A TABLE (#3322): the list and its table keep
+  // to their section, in a normal and a narrow window, in English and in
+  // German; and the agent pages draw a time as the console does.
+  // `local: true`: the pages are ours. The realm is removed.
+  { file: 'sts_reason_control.js',       browser: true, local: true },
+  // WHAT AN AGENT'S REQUESTS MUST HOLD (#3267): the versioned schemas on its
+  // entry, made with no act of anybody, a tool's own beside them, and nobody
+  // who may change one. In a realm of its own. `local: true`: the act is ours.
+  { file: 'sts_agent_schemas.js',        browser: false, local: true },
   // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
   // fifteen minutes, and an agent in quarantine counted against its
   // platform's limit once its place is no longer held. In a service the job
@@ -1431,6 +1477,11 @@ const JOBS = [
   // ALFA, the doors, the batch and the metadata, in a realm of its own.
   // `local: true`: the API is ours.
   { file: 'sts_authzen.js',              browser: false },
+  // EXTERNAL AUTHORIZATION (#3257): the gRPC method gateways call, asked on
+  // the service's own port with a certificate the realm issued: the ready
+  // rules of an MCP server, every refusal, one approved call and two hundred
+  // at once. `local: true`: the API is ours. The realm is removed.
+  { file: 'sts_authzen_ext_authz.js',    browser: false, local: true },
   // APPLICATION-SCOPED FINE-GRAINED AUTHORIZATION OVER HTTP (#564 P6): the
   // default policy (never root, withheld from the pull), the switch and its
   // coverage refusal, the token and authorization endpoints, the exchange
@@ -1703,6 +1754,7 @@ const JOBS = [
   { file: 'sts_paranoid_pki_settings.js', browser: false, local: true,
     exclusive: true },
   { file: 'sts_paranoid_pki_console.js', browser: true, local: true },
+  { file: 'sts_console_first_press.js', browser: true, local: true },
   { file: 'sts_paranoid_pki_tls.js', browser: false, local: true,
     exclusive: true },
   { file: 'sts_paranoid_pki_outbound.js', browser: false, local: true },
@@ -1914,6 +1966,16 @@ const JOBS = [
   // product stack. schemathesis_kit.js holds the PLAN and the run.
   { file: 'sts_schemathesis.js',         browser: false, local: true,
     timeoutMs: 21600000, exclusive: true },
+  // CREDENTIAL-LEVEL NEGATIVE AUTHENTICATION FUZZING (#2248): a second kit
+  // builds and mutates credentials with the repository's protocol helpers,
+  // presents them at each consuming surface on the same isolated product
+  // stack, and checks both the refusal and its operator audit record. The
+  // OAuth/OIDC access, ID and refresh token families, the SAML 1.1 and
+  // 2.0 assertion families, the GNAP access-token family and the Kerberos
+  // AP-REQ and KDC doors are live. One fuzz-base lane runs it so CI does
+  // not duplicate the credential work four times.
+  { file: 'sts_credential_fuzz.js',       browser: false, local: true,
+    timeoutMs: 21600000, exclusive: true },
   // THE W3C VERIFIABLE CREDENTIALS AND DID TEST SUITES (#194-#199,
   // 2026-09-26): each Working Group suite, pinned and installed in the tests
   // image by tests/vc-suites/fetch-suites.sh, run against the W3C VC API
@@ -2109,6 +2171,12 @@ const JOBS = [
     agentGateway: 'bifrost', timeoutMs: 900000 },
   { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
     agentGateway: 'obot', timeoutMs: 900000 },
+  // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured
+  // as the documentation says, in front of one MCP server.
+  { file: 'sts_ext_authz_envoy.js', browser: false, local: true,
+    agentGateway: 'envoy', timeoutMs: 600000 },
+  { file: 'sts_ext_authz_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgatewaygrpc', timeoutMs: 600000 },
   // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
   // real pages in a browser, agents, services and a model provider in the
   // companion, and this service, over the companion's own gateway and each
@@ -2206,6 +2274,12 @@ const JOBS = [
   // delegate search's Choose posts into the realm and names the delegate.
   // Its default-realm console user is removed in a `finally`.
   { file: 'sts_realm_late_forms.js', browser: true, local: true },
+  // A SETTING THAT IS A LIST, EDITED IN THE CONSOLE, IN A BROWSER (#3256):
+  // the box that finds a setting, a line added and removed from the
+  // keyboard, the mark for what is not saved, the text a Save stores, an
+  // entry the editor cannot read, an old address, a narrow window and
+  // Arabic. A throwaway realm.
+  { file: 'sts_setting_entries_console.js', browser: true, local: true },
   // EVERY SAML 2.0, SAML 1.1, WS-TRUST AND WS-FEDERATION DOCUMENT THIS
   // SERVICE EMITS, AGAINST THE PUBLISHED OASIS AND W3C XML SCHEMAS (#188,
   // 2026-09-24): metadata, Responses on every binding, the ArtifactResponse,
@@ -2405,6 +2479,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #3279: with two-person approval on, LDAP and SCIM give nobody an
+  // administrator role, in a development and a product realm.
+  { file: 'sts_dual_control_directory.js', browser: false, local: true },
   // A policy, a group and a person each deleted, made again under the name
   // and changed at once (#3327): over several workers and nodes.
   { file: 'sts_directory_made_again.js', browser: false, local: true },
@@ -3692,6 +3769,10 @@ const JOBS = [
   //                           deleted only when both cells answer (it cuts
   //                           and restores the link, so it runs before
   //                           sts_cells_unreachable.js)
+  //   sts_cells_agents.js     an agent whose owner is homed at B, asked for
+  //                           at A: refused by the transfer rule, then
+  //                           registered, approved, used, held and
+  //                           withdrawn (#3259)
   //   sts_cells_unreachable.js  cell B cut off from A (tests/tools/
   //                           cell_link.js): fail-closed refuses a refresh,
   //                           a sign-in and a bind; fail-open refreshes a
@@ -3709,6 +3790,7 @@ const JOBS = [
   { file: 'sts_cells_ldap.js',           browser: false },
   { file: 'sts_cells_kerberos.js',       browser: false },
   { file: 'sts_cells_scim_client.js',    browser: false },
+  { file: 'sts_cells_agents.js',         browser: false },
   { file: 'sts_cells_unreachable.js',    browser: false },
   // ---------------------------------------------------------------------
   // LAST, ALL THREE OF THEM, AND THE ORDER IS THE WHOLE OF WHY IT IS SAFE
@@ -3812,6 +3894,10 @@ const HELPERS = [
 // names it; the list is the record, not a gate that reports it GONE
 // upstream.
 const LOCAL_HELPERS = [
+  // Which jobs may skip in which kind of run (#3423); the runner reads it,
+  // and tests/expected_skips.js holds it to this file. A job that declines
+  // somewhere owes it a line.
+  'EXPECTED_SKIPS.js',
   // D12 (#444, phase 5): the plumbing of the six OAuth wire jobs above —
   // throwaway realms, applications and a person through /admin-api, a
   // cookie-keeping browser, the sign-in and consent screens through
@@ -3890,6 +3976,24 @@ const LOCAL_HELPERS = [
   // from (#568): the static portal signs in as the public client
   // `sts-user-portal` and draws every page from `/account-api`.
   'portal_signin.js',
+  // #2248's credential-level OAuth adapter: issue JWT / opaque access, ID and
+  // refresh credentials through the portal, then send mutations and read the
+  // audit through an independently signed-in console session.
+  'credential_fuzz_oauth.js',
+  // #2248's SAML adapter: RFC 7522 bearer assertions, the SAML 1.1 token
+  // exchange, and both federation assertion-consumer doors.
+  'credential_fuzz_saml.js',
+  // #2248's GNAP adapter: a jwt-signed access token at POST /gnap/introspect.
+  // An inactive answer is HTTP 200 {active:false}; the adapter maps that to
+  // a refusal and reads STS-GNAP-0547 (or a more specific ended code) on
+  // the audit.
+  'credential_fuzz_gnap.js',
+  // #2248's Kerberos adapter: a service ticket at GET /authn/spnego and
+  // a TGS-REQ on TCP 88. The KDC has no replay cache, so that vector is
+  // the acceptor's only.
+  'credential_fuzz_kerberos.js',
+  // #2248's credential family, mutation and refusal/audit contract.
+  'credential_fuzz_kit.js',
   // The reporting application's sign-in (#1299): a DPoP-bound
   // `report:use report:admin` token for the public client `sts-report`, for
   // the Schemathesis auth proxy. There is no other report-api sign-in helper.
@@ -4029,6 +4133,10 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // The realm, the policy and the gateway of the two external authorization
+  // jobs' (#3257), and what they do with a real one.
+  'ext_authz_kit.js',
+  'ext_authz_gateway_kit.js',
   // A SERVICE AN AGENT JOB STARTS ITSELF, WITH A CLOCK IT MOVES (#3028). Not
   // a job.
   'agent_own_service_kit.js',

@@ -793,8 +793,8 @@ function run(t) {
               'again ONCE, and both sign after it', JSON.stringify(s));
     }
   } else {
-    t.check(true, 'SKIPPED, NOT PASSED: no SoftHSM2 here, so the reconnect ' +
-                  'was held only to the fake module');
+    t.skip('SoftHSM2', 'it is not installed here, so ' +
+           'the reconnect was held only to the fake module');
   }
   log.debug('Leaving run().');
 }

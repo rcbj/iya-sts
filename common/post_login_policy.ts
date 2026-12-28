@@ -189,6 +189,13 @@ interface PostLoginProfile {
   pivTrigger: string;
   pivRenewDays: number;
   pivTarget: string;
+  // #2013 U8 and U9: independent switches and skip/grace windows.
+  codeEnabled: boolean;
+  codeSnoozeDays: number;
+  codeGraceDays: number;
+  lostTokenEnabled: boolean;
+  lostTokenSnoozeDays: number;
+  lostTokenGraceDays: number;
   [field: string]: any;
 }
 
@@ -979,6 +986,25 @@ class PostLoginPolicy {
           : SENTENCES.noGrace,
         rules.pivTarget === 'rekey' ? SENTENCES.pivTargetRekey
                                     : SENTENCES.pivSuperseded);
+    }
+    if (rules.codeEnabled === true) {
+      out.push('a person whose only second factor is TOTP, HOTP or Yubico ' +
+        'OTP is asked to register a passkey after signing in',
+        fill(SENTENCES.snooze, { days: String(rules.codeSnoozeDays) }),
+        Number(rules.codeGraceDays) > 0
+          ? fill(SENTENCES.grace, { days: String(rules.codeGraceDays) })
+          : SENTENCES.noGrace);
+    }
+    if (rules.lostTokenEnabled === true) {
+      out.push('a person whose hardware token loss left them without a ' +
+        'passkey or PIV certificate is asked to register a replacement ' +
+        'passkey after signing in',
+        fill(SENTENCES.snooze,
+             { days: String(rules.lostTokenSnoozeDays) }),
+        Number(rules.lostTokenGraceDays) > 0
+          ? fill(SENTENCES.grace,
+             { days: String(rules.lostTokenGraceDays) })
+          : SENTENCES.noGrace);
     }
     if (rules.name !== DEFAULT_PROFILE) {
       out.unshift(fill(SENTENCES.appliesTo, {

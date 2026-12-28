@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- Drawn by tests/tools/lifecycle_diagrams.js. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 284" width="520" height="284"
+     font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
+     aria-labelledby="title desc">
+  <title id="title">The lifecycle of an OpenID Federation subordinate</title>
+  <desc id="desc">Registered to Suspended: suspend. Suspended to Registered: reinstate. Registered to Revoked: revoke. Revoked to Registered: register. Suspended to Revoked: revoke.</desc>
+  <style>
+    .box { fill: #ffffff; stroke: #33475b; stroke-width: 1.5; }
+    .start { fill: #e8f0fb; stroke: #1f5fbf; stroke-width: 2; }
+    .end { fill: #eceff2; stroke: #33475b; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .name { font-weight: bold; fill: #1b2733; }
+    .act, .text { fill: #1b2733; font-size: 13px; }
+    .line { stroke: #33475b; stroke-width: 1.5; }
+    .head { fill: #33475b; }
+  </style>
+  <rect width="520" height="284" fill="#ffffff"/>
+  <text class="name" x="28" y="32">The lifecycle of an OpenID Federation subordinate</text>
+  <line class="line" x1="174.0" y1="70.0" x2="310.0" y2="70.0"/>
+  <polygon class="head" points="310.0,70.0 301.0,74.5 301.0,65.5"/>
+  <text class="act" x="242.0" y="63.0" text-anchor="middle">suspend</text>
+  <line class="line" x1="310.0" y1="90.0" x2="174.0" y2="90.0"/>
+  <polygon class="head" points="174.0,90.0 183.0,85.5 183.0,94.5"/>
+  <text class="act" x="242.0" y="106.0" text-anchor="middle">reinstate</text>
+  <line class="line" x1="113.0" y1="102.0" x2="113.0" y2="182.0"/>
+  <polygon class="head" points="113.0,182.0 108.5,173.0 117.5,173.0"/>
+  <text class="act" x="120.0" y="147.0" text-anchor="start">revoke</text>
+  <line class="line" x1="89.0" y1="182.0" x2="89.0" y2="102.0"/>
+  <polygon class="head" points="89.0,102.0 93.5,111.0 84.5,111.0"/>
+  <text class="act" x="82.0" y="147.0" text-anchor="end">register</text>
+  <line class="line" x1="333.0" y1="102.0" x2="151.0" y2="182.0"/>
+  <polygon class="head" points="151.0,182.0 157.5,174.3 161.1,182.5"/>
+  <text class="act" x="250.0" y="156.0" text-anchor="start">revoke</text>
+  <rect class="start" x="28" y="58" width="146" height="44" rx="6"/>
+  <text class="name" x="101" y="85" text-anchor="middle">Registered</text>
+  <rect class="box" x="310" y="58" width="146" height="44" rx="6"/>
+  <text class="name" x="383" y="85" text-anchor="middle">Suspended</text>
+  <rect class="box" x="28" y="182" width="146" height="44" rx="6"/>
+  <text class="name" x="101" y="209" text-anchor="middle">Revoked</text>
+  <rect class="start" x="28" y="249" width="20" height="14" rx="3"/>
+  <text class="text" x="55" y="261">can be the first state</text>
+</svg>

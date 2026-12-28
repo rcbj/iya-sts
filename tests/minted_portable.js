@@ -12,8 +12,8 @@
 //      every MariaDB spelling of `minted_queries.js` and `session_queries.js`,
 //      compiled for MariaDB, carries none of PostgreSQL's syntax; and the
 //      PostgreSQL text of those two modules is what it was.
-//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a schema of the
-//      test's own, made by the driver's open() and dropped), the driver under
+//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a database of the
+//      test's own, its schema made by the driver's open()), the driver under
 //      `persistence.sqlDialect=portable`, so the library runs on the
 //      reference engine.
 //   C. AGAINST A REAL MARIADB (STS_TEST_MARIADB_URL; a database of the
@@ -45,6 +45,8 @@ const sqlDialect = require('../persistence/sql_dialect');
 const mintedPortable = require('../persistence/minted_portable');
 const mintedQueries = require('../persistence/minted_queries');
 const sessionQueries = require('../persistence/session_queries');
+
+const { onDatabase } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'minted_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -156,7 +158,11 @@ function opsOver(dialect, runner) {
 // Every query name of the two builder modules, with arguments of each shape.
 const MINTED_NAMES = [
   ['minted.read', ['h', 'r', 'k']], ['minted.page', ['h', 'r', '', 1]],
-  ['minted.byIndex', ['h', 'r', 'i']], ['minted.newest', ['h', 'r', 1, 5]],
+  ['minted.byIndex', ['h', 'r', 'i']],
+  ['minted.byIndex', ['h', 'r', 'i', 5, 'k']],
+  ['minted.byIndexBoth', ['h', 'r', 'i', 'j', 5]],
+  ['minted.byIndexBoth', ['h', 'r', 'i', 'j', 5, 'k']],
+  ['minted.newest', ['h', 'r', 1, 5]],
   ['minted.count', ['h', 'r', 1]], ['minted.estimate', ['h', 'r']]
 ];
 const SESSION_NAMES = [
@@ -670,6 +676,45 @@ async function contracts(t, label, url, engine, sql) {
                               '\'test.ix\'');
     const byIndex = await a.mintedQuery('minted.byIndex',
                                         ['test.ix', 'r1', 'ix2']);
+    // TWO KEYS AT ONCE (#2614): the rows filed under both, the first
+    // key's others left out, and a limit kept.
+    const row2 = function (key, lookups) {
+      return Object.assign({}, ix, { handle: 'test.both', key: key,
+                                     body: 'b-' + key, lookups: lookups });
+    };
+    await b.saveMinted([row2('k1', ['p', 'c']), row2('k2', ['p', 'd']),
+                        row2('k3', ['q', 'c']), row2('k4', ['c', 'p'])], []);
+    const askBoth = async function (one, other, limit) {
+      return (await a.mintedQuery('minted.byIndexBoth',
+        ['test.both', 'r1', one, other].concat(limit || [])))
+        .map(function (row) {
+          return row.key + '=' + row.body;
+        }).join();
+    };
+    const both = [await askBoth('p', 'c'), await askBoth('c', 'p'),
+                  await askBoth('p', 'none'), await askBoth('p', 'c', 1)];
+    t.check(both.join('|') === 'k1=b-k1,k4=b-k4|k1=b-k1,k4=b-k4||k1=b-k1',
+            label + '7a. minted.byIndexBoth answers the rows filed under ' +
+            'both keys, whichever is asked first, and no more than its limit',
+            JSON.stringify(both));
+    // EVERY ROW, A PAGE AT A TIME: each question after the last key.
+    const walked = [await askBoth('p', 'c', [1, 'k1']),
+                    await askBoth('p', 'c', [1, 'k4'])];
+    const pages = [];
+    for (let after = ''; pages.length < 5;) {
+      const page = await a.mintedQuery('minted.byIndex',
+                                       ['test.both', 'r1', 'c', 2, after]);
+      pages.push(page.map(function (row) {
+        return row.key;
+      }).join('+'));
+      if (page.length < 2) {
+        break;
+      }
+      after = page[1].key;
+    }
+    t.check(walked.join('|') === 'k4=b-k4|' && pages.join('|') === 'k1+k3|k4',
+            label + '7b. both index questions go on after a key, and end',
+            JSON.stringify([walked, pages]));
     const newest = await a.mintedQuery('minted.newest',
                                        ['test.ix', 'r1', Date.now(), 10]);
     const count = await a.mintedQuery('minted.count',
@@ -835,6 +880,7 @@ async function contracts(t, label, url, engine, sql) {
     // ---- two drivers, overlapping keys, at once --------------------------
     const flushes = [];
     let failed = 0;
+    const reasons = [];
     const racer = function (driver, n) {
       const ups = [];
       const dels = [];
@@ -854,18 +900,32 @@ async function contracts(t, label, url, engine, sql) {
       return driver.saveMinted(ups, dels).catch(function (e) {
         log.debug("Caught in racer(): " + ((e && e.message) || e));
         failed++;
+        reasons.push(((e && e.code) || '') + ' ' + ((e && e.message) || e));
       });
     };
-    for (let n = 0; n < 24; n++) {
-      flushes.push(racer(n % 2 ? a : b, n));
-    }
+    // FOUR AT A TIME A DRIVER, as many as its pool holds (`POOL_FLOOR`), so a
+    // flush never waits for a connection: the wait has a limit of its own
+    // (`persistence.poolWaitMs`), and each deadlock keeps connections for the
+    // second PostgreSQL takes to find it (#3425). The service sends at most
+    // two minted flushes at once from one process.
+    const LANES = require('../persistence/properties').POOL_FLOOR;
+    [b, a].forEach(function (driver, odd) {
+      for (let lane = 0; lane < LANES; lane++) {
+        flushes.push((async function () {
+          for (let n = odd + 2 * lane; n < 24; n += 2 * LANES) {
+            await racer(driver, n);
+          }
+        })());
+      }
+    });
     await Promise.all(flushes);
     const raced = await sql('SELECT count(*) AS n FROM sts_minted WHERE ' +
                             'handle IN (\'test.race\', \'test.plain\')');
     t.check(failed === 0 && Number(raced.rows[0].n) > 0,
-            label + '15. TWENTY-FOUR CONCURRENT FLUSHES FROM TWO DRIVERS ' +
-            'OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
-            failed + ' failed, ' + raced.rows[0].n + ' row(s)');
+            label + '15. TWENTY-FOUR FLUSHES FROM TWO DRIVERS, EIGHT AT ' +
+            'ONCE, OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
+            failed + ' failed, ' + raced.rows[0].n + ' row(s)' +
+            (failed ? ': ' + reasons.join('; ') : ''));
     const purged = await a.purgeMinted(future);
     t.check(purged > 0, label + '16. purgeMinted removes every row written ' +
             'before the instant', String(purged));
@@ -904,13 +964,13 @@ async function againstPostgres(t) {
   log.debug("Entering againstPostgres().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== B. skipped: STS_TEST_POSTGRES_URL names no database ===');
+    t.skip('B', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving againstPostgres(). Skipped.");
     return;
   }
   t.log.info('=== B. the driver, portable, against a real PostgreSQL ===');
   const knexStore = require('../persistence/knex_store');
-  const schema = 'minted_portable_' + process.pid;
+  const scratch = 'minted_portable_' + process.pid;
   // VERIFIED, through the driver's own reading of a connection string
   // (`dialOptions()`): the chain and the host name, against the CA file
   // STS_TEST_POSTGRES_CA names (`tests/bulk_import.js`'s variable) or, with
@@ -925,20 +985,30 @@ async function againstPostgres(t) {
   const admin = knexStore.openConnection({
     connectionString: dial.connectionString, ssl: dial.ssl });
   await admin.connect();
-  await admin.query('CREATE SCHEMA ' + schema);
-  const scoped = url + (url.indexOf('?') >= 0 ? '&' : '?') +
-    'options=' + encodeURIComponent('-c search_path=' + schema);
+  // A DATABASE OF ITS OWN, as C has, and not a schema (#3425). `open()` makes
+  // `pg_trgm` IF NOT EXISTS, which is once a DATABASE: where it was already
+  // in `public`, as `postgres/schema.sql` leaves it, a search_path of the
+  // scratch schema alone could not see its operator class. With `public` on
+  // the path as well, open() would find the stack's own tables there.
+  await admin.query('CREATE DATABASE ' + scratch);
+  const scoped = onDatabase(url, scratch);
+  let own = null;
   try {
     const opener = driverFor(scoped, 'postgres');
     await opener.open();
     await opener.close();
+    own = knexStore.openConnection({
+      connectionString: onDatabase(dial.connectionString, scratch),
+      ssl: dial.ssl });
+    await own.connect();
     await contracts(t, 'B', scoped, 'postgres', function (text) {
-      return admin.query('SET search_path = ' + schema).then(function () {
-        return admin.query(text);
-      });
+      return own.query(text);
     });
   } finally {
-    await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
+    if (own) {
+      await own.end();
+    }
+    await admin.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
     await admin.end();
   }
   log.debug("Leaving againstPostgres().");
@@ -948,7 +1018,7 @@ async function againstMariadb(t) {
   log.debug("Entering againstMariadb().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== C. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('C', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving againstMariadb(). Skipped.");
     return;
   }
@@ -959,7 +1029,7 @@ async function againstMariadb(t) {
   const admin = knexStore.openConnection({ connectionString: url });
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  const scoped = onDatabase(url, scratch);
   const pool = knexStore.openPool({ connectionString: scoped }, { max: 2 });
   try {
     for (const object of schemaMariadb.SCHEMA_OBJECTS) {
@@ -993,6 +1063,9 @@ async function run(t) {
       require('../common/keystore').reset();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  } else {
+    t.skip('B, C', 'STS_TEST_POSTGRES_URL and STS_TEST_MARIADB_URL name no ' +
+           'database');
   }
   log.debug("Leaving run().");
 }

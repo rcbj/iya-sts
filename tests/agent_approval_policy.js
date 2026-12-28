@@ -15,6 +15,7 @@
 //      policy decides it
 //   B  a fact the policy reads changes the answer
 //   C  an agent has the policy it names, and none where that one is gone
+//   D  how strong an approval is does not depend on what a realm stores
 //   E  who names an agent's policy, and that it is a security change
 //   F  a realm advertises `agent_transaction` once an agent has a client
 // ===========================================================================
@@ -23,10 +24,12 @@ delete process.env.CONFIG_FILE;
 
 const world = require('./tools/agent_authz_world');
 const agents = require('../common/agents');
+const approvals = require('../common/agent_approvals');
 const details = require('../oauth-oidc/authorization_details');
 const errorCodes = require('../common/error_codes');
 const security = require('../common/security_operations');
 const standing = require('../common/agent_standing');
+const boundary = require('../xacml/agent_boundary');
 
 const log = require('bunyan').createLogger({ name: 'agent_approval_policy',
   level: process.env.LOG_LEVEL || 'info' });
@@ -144,6 +147,70 @@ function inRealm(t, k) {
   log.debug('Leaving inRealm().');
 }
 
+// The realm holds policies from before the rule `approval-strength`, and ones
+// an administrator changed. The boundary is this service's own and is asked
+// beside them.
+async function strength(t, k) {
+  log.debug('Entering strength().');
+  const w = world.ready(k, { approval: 'ciba' });
+  const older = boundary.build();
+  older.rules = older.rules.filter(function (rule) {
+    return !/:rule:approval(-strength)?$/.test(rule.id);
+  });
+  const permits = Object.assign({}, older, {
+    rules: older.rules.slice(-1) });
+  const named = function (policy, id) {
+    return k.xml.writePolicy(Object.assign({}, policy, { id: id }));
+  };
+  const own = older.id;
+  const authz = k.store.read(k.policy.POLICY_NAME);
+  // What each case stores: an entry's name, its text and whether it is a root.
+  const cases = {
+    'as the realm was made': [],
+    'the boundary of an older version, under its own id':
+      [['agent-boundary', named(older, own), true]],
+    'one that permits everything, under that id':
+      [['agent-boundary', named(permits, own), true]],
+    'an agent policy that permits everything':
+      [[k.policy.POLICY_NAME, named(permits, own + '-edited'), false]]
+  };
+  for (const what of Object.keys(cases)) {
+    cases[what].forEach(function (one) {
+      world.must(k.store.write(one[0], one[1], { enabled: true,
+        isRoot: one[2], security: true }), 'policy');
+    });
+    const before = cases[what].map(function (one) {
+      return k.store.read(one[0]).document;
+    });
+    const settle = function (id, kind) {
+      return approvals.settle({ agentId: w.agent.urn,
+        relationshipId: w.relationship, sessionId: w.session,
+        scopes: ['openid'], audiences: [world.RESOURCE],
+        transaction: { transaction_id: id, actions: ['read'],
+          identifier: world.RESOURCE },
+        approval: kind, subject: w.owner.dn, risk: 'LOW',
+        refusal: function () {
+          return null;
+        } });
+    };
+    const id = 'strength-' + what;
+    await settle(id, 'ciba');
+    const waits = approvals.waitingFor(w.owner.name)[0] || {};
+    const given = await approvals.answer(waits.id, w.owner.name, true, {});
+    t.equal(given.state, 'approved', 'D. ' + what + ': it is approved');
+    refused(t, await settle(id, 'webauthn'), 'STS-AGENT-0745',
+      'D. ' + what + ': given as ciba, it is not spent as webauthn');
+    t.equal((await settle(id, 'ciba')).ok, true,
+      'D. ' + what + ': and is spent as what it is');
+    t.equal(JSON.stringify(cases[what].map(function (one) {
+      return k.store.read(one[0]).document;
+    })), JSON.stringify(before), 'D. ' + what + ': which rewrote nothing');
+  }
+  world.must(k.store.write(k.policy.POLICY_NAME, authz.document,
+    { enabled: true, isRoot: false, security: true }), 'policy');
+  log.debug('Leaving strength().');
+}
+
 function advertised(t, k) {
   log.debug('Entering advertised().');
   const before = details.typesSupported();
@@ -165,6 +232,9 @@ async function run(t) {
   const k = world.registers();
   await world.inRealm(k, 'polstand', function () {
     inRealm(t, k);
+  });
+  await world.inRealm(k, 'polstrength', function () {
+    return strength(t, k);
   });
   await world.inRealm(k, 'poltypes', function () {
     advertised(t, k);

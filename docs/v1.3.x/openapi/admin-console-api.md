@@ -13,7 +13,7 @@ The operations that exist to draw the console. They are not the management API, 
 
 The management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.
 
-**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.
+**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.
 
 **Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.
 
@@ -80,6 +80,7 @@ Scope: `admin:console`.
 | `gate.roles` | list |  |  |
 | `gate.roles[]` | string |  |  |
 | `gate.security` | boolean |  |  |
+| `gate.securityGroup` | string, or null |  |  |
 | `gate.session` | boolean |  |  |
 | `gate.username` | string |  |  |
 | `gate.windowOpens` | boolean |  |  |
@@ -317,6 +318,8 @@ Scope: `admin:console`.
 | `fields[].declaration` | boolean |  |  |
 | `fields[].described` | object |  |  |
 | `fields[].described.appconfigPath` | string |  |  |
+| `fields[].described.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `fields[].described.csvAliases[]` | string |  |  |
 | `fields[].described.csvValueNotes` | map |  | A sentence per value of the row. |
 | `fields[].described.csvValueNotes.{key}` | string |  |  |
 | `fields[].described.csvValues` | list |  |  |
@@ -326,6 +329,23 @@ Scope: `admin:console`.
 | `fields[].described.description` | string |  |  |
 | `fields[].described.editRefusal` | string, or null |  |  |
 | `fields[].described.editable` | boolean |  |  |
+| `fields[].described.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `fields[].described.entries.key` | object |  |  |
+| `fields[].described.entries.key.kind` | string |  |  |
+| `fields[].described.entries.key.label` | string |  |  |
+| `fields[].described.entries.key.suggestions` | list |  |  |
+| `fields[].described.entries.key.suggestions[]` | string |  |  |
+| `fields[].described.entries.repeated` | string |  |  |
+| `fields[].described.entries.separator` | string |  |  |
+| `fields[].described.entries.sign` | string |  |  |
+| `fields[].described.entries.value` | object |  |  |
+| `fields[].described.entries.value.above` | number |  |  |
+| `fields[].described.entries.value.kind` | string |  |  |
+| `fields[].described.entries.value.label` | string |  |  |
+| `fields[].described.entries.value.optional` | boolean |  |  |
+| `fields[].described.entries.value.unit` | string |  |  |
+| `fields[].described.entries.value.values` | list |  |  |
+| `fields[].described.entries.value.values[]` | string |  |  |
 | `fields[].described.enumValues` | list |  |  |
 | `fields[].described.enumValues[]` | string |  |  |
 | `fields[].described.env` | string, or null |  |  |
@@ -800,6 +820,8 @@ Scope: `admin:console`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | A sentence per value of the row. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -809,6 +831,23 @@ Scope: `admin:console`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string, or null |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string, or null |  |  |
@@ -2814,6 +2853,7 @@ Scope: `admin:console`.
 | `groupsPage` | query | integer |  | Which page of `groups` to return, clamped as `page` is. |
 | `groupGrantsPage` | query | integer |  | Which page of `groupGrants` to return, clamped as `page` is. |
 | `groupPermissionsPage` | query | integer |  | Which page of `groupPermissions` to return, clamped as `page` is. |
+| `rows` | query | one of `all`, `shown` |  | `shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -3163,7 +3203,7 @@ As `application/json`:
 | `users[].tokens.other` | integer |  |  |
 | `users[].tokens.revoked` | integer |  |  |
 | `users[].tokens.valid` | integer |  |  |
-| `usersComplete` | boolean |  |  |
+| `usersComplete` | boolean |  | Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody. |
 
 As `image/svg+xml`.
 

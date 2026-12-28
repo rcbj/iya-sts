@@ -280,8 +280,8 @@
     "text": "AuthZEN"
   },
   "listeners.applications.authzen.what": {
-    "en": "26f176a9b231df2f",
-    "text": "AuthZEN Authorization API：以 XACML 引擎進行的存取評估，及其中繼資料文件。"
+    "en": "e9b66d18bb89f8bd",
+    "text": "AuthZEN Authorization API：以 XACML 引擎進行的存取評估、其中繼資料文件，以及閘道的外部授權檢查。"
   },
   "listeners.applications.uma.label": {
     "en": "6d9ae1cf94d49aa6",

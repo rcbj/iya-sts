@@ -140,6 +140,9 @@ const APPLICATIONS = [
     prefixes: ['/oauth2', '/authn-api/consent', '/status-lists',
                '/.well-known/openid-configuration',
                '/.well-known/oauth-authorization-server',
+               // A configured resource's metadata (#3028). The `/*` route
+               // is this prefix with the resource path after it.
+               '/.well-known/oauth-protected-resource',
                '/.well-known/webfinger'],
     exact: [] },
   { id: 'saml2', label: 'SAML 2.0', session: true,
@@ -192,8 +195,10 @@ const APPLICATIONS = [
   // carry one without the other.
   { id: 'authzen', label: 'AuthZEN',
     what: 'The AuthZEN Authorization API: access evaluations over the ' +
-          'XACML engine, and its metadata document.',
-    prefixes: ['/access/v1', '/.well-known/authzen-configuration'],
+          'XACML engine, its metadata document, and a gateway\'s ' +
+          'external authorization check.',
+    prefixes: ['/access/v1', '/.well-known/authzen-configuration',
+               '/envoy.service.auth.v3.Authorization'],
     exact: [] },
   // USER-MANAGED ACCESS 2.0 (#1168): the protection API, the claims
   // interaction page and, per realm, the discovery document. A family of

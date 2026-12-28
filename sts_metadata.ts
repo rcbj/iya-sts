@@ -668,6 +668,16 @@ const SPECS: Spec[] = [
               'policy actions, paged and not transitive. Missing: ' +
               'per-result obligations in a search, and the OAuth profile, ' +
               'still a draft.' },
+  { id: 'ext-authz', name: 'External authorization, envoy.service.auth.v3',
+    where: 'The Envoy project',
+    url: 'https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/auth/' +
+         'v3/external_auth.proto',
+    coverage: 'partial: the gRPC method Authorization/Check about an HTTP ' +
+              'request, one uncompressed message, each asked as an AuthZEN ' +
+              'evaluation. A yes changes nothing in the request, and a no ' +
+              'has a status, a JSON body and, on 401, a challenge. Missing: ' +
+              'the plain HTTP form, headers added or removed on a yes, ' +
+              'dynamic metadata, and connections that are not HTTP.' },
   { id: 'authzen-arap',
     name: 'AuthZEN Access Request and Approval Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -1952,13 +1962,19 @@ const SPECS: Spec[] = [
               'statement is this service\'s answer to a closed endpoint.' },
   { id: 'rfc9728', name: 'RFC 9728 — OAuth 2.0 Protected Resource Metadata',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9728',
-    coverage: 'partial: CONSUMED, not published. /admin/applications/new ' +
-              'reads a protected resource\'s metadata document — pasted, ' +
-              'uploaded or fetched from a URL — checks every section 2 member ' +
-              'and section 3.3\'s resource match, and creates an application ' +
-              'from it. This service publishes no protected resource metadata ' +
-              'of its own, does not read a WWW-Authenticate resource_metadata ' +
-              'parameter (section 5), and does not verify signed_metadata.' },
+    coverage: 'partial: CONSUMED, and published only for a resource an ' +
+              'administrator configured on a Resource Authorization Server. ' +
+              '/admin/applications/new reads a protected resource\'s ' +
+              'metadata document — pasted, uploaded or fetched from a URL — ' +
+              'checks every section 2 member and section 3.3\'s resource ' +
+              'match, and creates an application from it. This service does ' +
+              'not publish a document for every audience. A Resource ' +
+              'Authorization Server publishes one at ' +
+              '/.well-known/oauth-protected-resource, for a resource it was ' +
+              'configured with, and names those resources in ' +
+              'protected_resources. It does not read a WWW-Authenticate ' +
+              'resource_metadata parameter (section 5), and does not verify ' +
+              'signed_metadata.' },
   { id: 'rfc7592', name: 'RFC 7592 — Dynamic Client Registration Management',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc7592',
     coverage: 'full for the three operations: read, update and delete a ' +
@@ -4430,6 +4446,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'authzen:evaluate, or both — and must hold AUTHZEN_PEPS and be ' +
           'scoped to the application it asks about. A denial is 200 false; ' +
           'a fault the PDP reached is a 500, never false.' },
+  { path: '/envoy.service.auth.v3.Authorization/Check', group: 'AuthZEN',
+    name: 'A gateway\'s external authorization check (gRPC)',
+    specs: ['ext-authz', 'authzen10'],
+    what: 'The gRPC method Envoy and other gateways call about each HTTP ' +
+          'request they hold, on this listener, off by default ' +
+          '(authzen.extAuthz). The realm is the one that issued the ' +
+          'gateway\'s client certificate, or the one in the path. The ' +
+          'gateway is admitted as at /access/v1; the request\'s access ' +
+          'token says who asks; the application\'s gateway rules ' +
+          '(appExtAuthzRule) say which action on which resource it is; and ' +
+          'the AuthZEN evaluation answers. A request that no rule is for, ' +
+          'or that two programs could read differently, is refused.' },
   { path: '/access/v1/evaluations', group: 'AuthZEN',
     name: 'A batch of access evaluations',
     specs: ['authzen10'],
@@ -6568,8 +6596,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'process — state, pid, socket, starts, failures, last exit and ' +
           'last error, and the allowed address ranges in product mode. ' +
           'admin:read and read-only: the settings are config/set, and who ' +
-          'may use the debugger is the two console roles. Answered by the ' +
-          'front process, which is the only one holding the listener. ' +
+          'may use the debugger is whoever holds Admin Read, Admin Write or ' +
+          'Security Administrator. ' +
+          'Answered by the front process, which is the only one holding the ' +
+          'listener. ' +
           'Mirrors GET /admin/debugger.' },
   { path: '/admin-api/database', group: 'Management API',
     name: 'PostgreSQL metrics and schema statistics', specs: [],
@@ -6829,9 +6859,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'is the drill-down. A process with no directory answers 200 with ' +
           'directory:false and a group that is not there with found:false, ' +
           'because both are answers rather than errors. A GROUP HERE GRANTS ' +
-          'NOTHING, with two exceptions: no endpoint decides anything on a ' +
-          'group, and the only two that do are admin.readGroup and ' +
-          'admin.writeGroup, which say who may use the console. A token CAN ' +
+          'NOTHING, with three exceptions: no endpoint decides anything on a ' +
+          'group, and the only three that do are admin.readGroup, ' +
+          'admin.writeGroup and admin.securityGroup, which say who may use ' +
+          'the console. A token CAN ' +
           'carry one — groups.claim is on by default — and carrying a fact ' +
           'is not acting on one. Mirrors GET /admin/groups.' },
   { path: '/admin-api/groups/:action', group: 'Management API',
@@ -6861,7 +6892,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'back-link of the groups that list them (#1622), no client may ' +
           'write it, and it grants nothing of its own. REMOVING a member ' +
           'is not here — it is an ' +
-          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
+          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the three ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',
     name: 'Recovery code settings',
@@ -6988,9 +7019,9 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/rbac', group: 'Management API', name: 'Admin console ' +
       'roles',
     specs: ['rfc4511', 'rfc4514', 'rfc4519'],
-    what: 'NON-SPEC. The two console roles with every grant, the four ' +
+    what: 'NON-SPEC. The three console roles with every grant, the four ' +
           'settings behind the gate, and who the CALLER is. The roles are ' +
-          'two ordinary directory groups, so this and an ldapsearch answer ' +
+          'three ordinary directory groups, so this and an ldapsearch answer ' +
           'about the same entries. Mirrors GET /admin/rbac.' },
   { path: '/admin-api/rbac/:action', group: 'Management API', name: 'Admin ' +
       'role actions',
@@ -7004,7 +7035,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'all. IT WAS UNGATED ENTIRELY until ' +
           '2026-09-09, and the consequence was worth stating and is now ' +
           'closed: anybody who could reach this port could grant themselves ' +
-          'both roles. Granting a role somebody already holds, or revoking ' +
+          'every role. Granting a role somebody already holds, or revoking ' +
           'one they do not, answers 200 with changed:false. A role is ' +
           'granted only to a person who exists: a name with no directory ' +
           'entry is refused and nothing is written, so that a person ' +
@@ -7878,6 +7909,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-operations', group: 'Management API',
+    name: 'Agent operations', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The operations this realm has named for its ' +
+          'agents, each with its class and whether it is forbidden. ' +
+          'Mirrors GET /admin/agents.' },
+  { path: '/admin-api/agents/new', group: 'Management API',
+    name: 'New agent form', specs: ['openapi'],
+    what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +
+          'each field of the create and whether the create refuses without ' +
+          'it — the owner and the sponsor are required, the rest are not. ' +
+          'IT REGISTERS NOTHING: the create is POST ' +
+          '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
@@ -8022,32 +8065,42 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
-          'and their session counters. ?host= is one host. Mirrors ' +
-          'GET /admin/agent-hosts.' },
+    what: 'NON-SPEC (#3028). A page of the hosts this realm\'s agents run ' +
+          'on, found by ?q=, and their session counters. ?host= is one ' +
+          'host, with its live sessions and the agents that run on it. ' +
+          'Mirrors GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/new', group: 'Management API',
+    name: 'New agent host form', specs: ['openapi'],
+    what: 'NON-SPEC (#3271). What an agent host may be created with, as ' +
+          'JSON: each field of the create and whether the create refuses ' +
+          'without it — the name and an owner are required, the rest are ' +
+          'not. IT CREATES NOTHING: the create is POST ' +
+          '/admin-api/agent-hosts/create. Mirrors GET ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/create', group: 'Management API',
     name: 'Create an agent host', specs: ['openapi'],
     effect: 'creates an agent host',
     what: 'NON-SPEC (#3028). An administrator names the owners and ' +
           'operators, each a person or a group in the directory. ' +
-          'Mirrors POST /admin/agent-hosts/create.' },
+          'Mirrors POST /admin/agent-hosts and POST ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/update', group: 'Management API',
     name: 'Change an agent host', specs: ['openapi'],
     effect: 'changes an agent host',
     what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
-          'Mirrors POST /admin/agent-hosts/update.' },
+          'Mirrors POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/delete', group: 'Management API',
     name: 'Delete an agent host', specs: ['openapi'],
     effect: 'deletes an agent host',
     what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
           'and its agents are refused for want of a host. Mirrors ' +
-          'POST /admin/agent-hosts/delete.' },
+          'POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',
     what: 'NON-SPEC (#3028). The ended session still counts ' +
           'among the unique sessions. Mirrors POST ' +
-          '/admin/agent-hosts/end-session.' },
+          '/admin/agent-hosts.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
     what: 'NON-SPEC (#3028). One page of the restriction holds ' +
@@ -8984,7 +9037,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'consequence, stated rather than buried: anybody who can reach ' +
           'this port can configure a signing certificate this service will ' +
           'then believe. That is not a new hole — the same caller can ' +
-          'already grant itself both admin roles and mint a token for any ' +
+          'already grant itself every admin role and mint a token for any ' +
           'username — but it is the sharpest form of it.' },
   { path: '/admin-api/saml2', group: 'Management API',
     name: 'SAML 2.0 identity provider',
@@ -9849,6 +9902,26 @@ const ENDPOINTS: EndpointEntry[] = [
           '[realm/<id>][/<server>] and answered INSIDE that realm (#119), so ' +
           'a realm\'s document names the realm\'s issuer and keys; anything ' +
           'else is a 404 and creates no server.' },
+  { path: '/.well-known/oauth-protected-resource',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Protected Resource Metadata',
+    specs: ['rfc9728', 'rfc8414'],
+    what: 'RFC 9728 section 3, for a resource identifier with no path. ' +
+          'Served only when an administrator configured that resource on a ' +
+          'Resource Authorization Server in this realm. application/json, ' +
+          'Cache-Control: no-store. Absent, the path is a 404 and nothing ' +
+          'is published for any other audience.' },
+  { path: '/.well-known/oauth-protected-resource/*',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Protected Resource Metadata (a resource path)',
+    specs: ['rfc9728', 'rfc8414'],
+    what: 'RFC 9728 section 3 inserts ' +
+          '/.well-known/oauth-protected-resource before the resource path, ' +
+          'including a realm prefix. The returned resource member is that ' +
+          'identifier. Served only for a resource an administrator ' +
+          'configured on a Resource Authorization Server in the realm the ' +
+          'path names. A query does not choose the document. Absent, the ' +
+          'path is a 404.' },
   { path: '/.well-known/webfinger', group: 'OAuth 2.0 / OIDC',
     name: 'WebFinger issuer discovery', specs: ['oidc-discovery', 'rfc7033'],
     what: 'OpenID Connect Discovery section 2 (#119): the issuer for an ' +
@@ -11287,7 +11360,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'unapproved_software_statement. The client_id prefix, the random ' +
           'sizes and ' +
           'client_secret_expires_at are settings ' +
-          '(oauth2.registeredClientIdPrefix and its neighbours).' },
+          '(oauth2.registeredClientIdPrefix and its neighbours). While ' +
+          'agents.registrationSponsor names a person, the member ' +
+          'agent_registration, an extension of this service, registers an ' +
+          'AI agent with the client: both or neither, the agent pending and ' +
+          'owned by that person.' },
   { path: '/oauth2/register/:client_id', group: 'OAuth 2.0 / OIDC',
     name: 'Registered client management', specs: ['rfc7592', 'rfc6750'],
     what: 'Read, update or delete a registered client, guarded by its ' +
@@ -12011,7 +12088,7 @@ const PROTOCOLS: Protocol[] = [
           'other browser page here is for somebody else — the sign-in screen ' +
           'is a step in another protocol\'s flow, the consent screen asks ' +
           'one question and leaves, /admin is for an operator and is gated ' +
-          'on two roles. This is where a person sees what this identity ' +
+          'on three roles. This is where a person sees what this identity ' +
           'provider knows about them and changes how they authenticate: ' +
           'their password, and their security keys and whether each is a ' +
           'primary credential or a second factor. It is a SEPARATE ' +
@@ -13005,9 +13082,11 @@ class StsMetadata {
    * Builds `/admin/sts-metadata`'s answer.
    *
    * @param base - this service's base URL
+   * @param shown - whether `endpoints` is left out: `rows` lists the same
+   *   paths, and the page draws those (#3398)
    * @returns the metadata and what the page draws beside it
    */
-  pageJson(base) {
+  pageJson(base, shown = false) {
     const { log, config, authorizationServers } = this.deps;
     log.debug("Entering StsMetadata.pageJson().");
     const report = this.describeEndpoints();
@@ -13021,6 +13100,9 @@ class StsMetadata {
       defaultServerId: authorizationServers.DEFAULT_ID,
       groupOrder: GROUP_ORDER
     });
+    if (shown) {
+      Reflect.deleteProperty(json, 'endpoints');
+    }
     log.debug("Leaving StsMetadata.pageJson(). " + report.rows.length +
               " endpoint(s).");
     return json;

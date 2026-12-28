@@ -139,7 +139,8 @@ class CommonProperties {
   // common/cell_channel.ts
   static readonly CHECK_MS = 60 * 60 * 1000;
   // How long an operation another cell asked waits to have read what its own
-  // cell has stored. Shorter than anybody waits for its answer.
+  // cell has stored. The cell that asked waits `cells.relayTimeoutMs`: with
+  // that set below this, it has given up before a slow read is.
   static readonly CELL_CATCH_UP_MS = 2000;
   // common/cell_channel.ts
   static readonly MAX_OP_BYTES = 1024 * 1024;
@@ -318,6 +319,25 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_schemas.ts: the values of each of an agent's two schema
+  // attributes and their characters together, when a warning of either is
+  // given, one schema a caller registers, and how deep and how many members
+  static readonly AGENT_SCHEMA_MAX = 256;
+  static readonly AGENT_SCHEMA_TOTAL_MAX = 262144;
+  static readonly AGENT_SCHEMA_WARN_PERCENT = 60;
+  // Where the versions made for a delegation stop
+  static readonly AGENT_SCHEMA_GENERATED_PERCENT = 75;
+  static readonly AGENT_SCHEMA_TEXT_MAX = 16384;
+  // The resources one generated schema names, and how many versions of one
+  // operation are generated before the delegation alone says which.
+  static readonly AGENT_SCHEMA_RESOURCES = 32;
+  static readonly AGENT_SCHEMA_CLOSED_VERSIONS = 8;
+  // Compiled schemas a process keeps
+  static readonly AGENT_SCHEMA_CACHE = 256;
+  // How often and how long, in milliseconds, a request waits for another
+  // one that is storing a version of the same agent
+  static readonly AGENT_SCHEMA_WAIT_MS = 100;
+  static readonly AGENT_SCHEMA_WAITS = 50;
   // common/agent_delegations.ts: values in one list of a delegation, and the
   // length of one, as the portal's model has them
   static readonly AGENT_DELEGATION_LIST_MAX = 64;
@@ -444,6 +464,8 @@ class CommonProperties {
   static readonly LINGER_IDLE_MS = 5000;
   // common/loop_slices.js
   static readonly SLICE = 500;
+  // common/loop_slices.js: how long eachInTime() holds the loop at a time
+  static readonly TURN_MS = 10;
   // common/mail_factor.ts: the shared window of emailed-factor failures
   static readonly MAIL_FAILURE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   // common/mail.ts
@@ -666,6 +688,8 @@ class CommonProperties {
 
   /** The most rows a full agent register drops at one write (#3028). */
   static readonly AGENT_STORE_BATCH = 100;
+  // common/agent_approvals.ts: how many states of one waiting call are good.
+  static readonly AGENT_CALL_TICKETS = 8;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others
@@ -927,6 +951,23 @@ class CommonProperties {
   // is counted here only, so a flood cannot queue the store's few
   // connections in front of every other door's count
   static readonly SHARED_COUNTS_IN_FLIGHT = 16;
+  // common/cell_people.ts: how many people one question asks a cell about,
+  // how many one request asks for, how often it looks again for whom an
+  // answer led to, how deep a body is read for names, and how long a name is
+  static readonly CELL_PEOPLE_BATCH = 250;
+  static readonly CELL_PEOPLE_MAX = 1000;
+  static readonly CELL_PEOPLE_ROUNDS = 3;
+  static readonly CELL_PEOPLE_DEPTH = 8;
+  static readonly CELL_PEOPLE_NAME = 1024;
+  // common/cell_approvals.ts: how long the list of what waits for a person
+  // waits for the other cells, how many requests and how many standing
+  // approvals one of them may answer with, how much of a clock's difference
+  // between two cells is none, and how long a tag that stands for a cell is
+  static readonly CELL_APPROVALS_ANSWER_MS = 3000;
+  static readonly CELL_APPROVALS_ROWS = 100;
+  static readonly CELL_APPROVALS_STANDING = 50;
+  static readonly CELL_APPROVALS_SKEW_S = 60;
+  static readonly CELL_APPROVALS_TAG = 22;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js

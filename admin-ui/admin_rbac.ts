@@ -8,8 +8,9 @@
 // ---------------------------------------------------------------------------
 // WHO MAY USE THE ADMIN CONSOLE, AND WHAT THEY MAY DO ON IT.
 //
-// Two roles — **Admin Read** and **Admin Write** — and one rule about them:
-// WRITE IMPLIES READ. A role that could post a form to a page it was not
+// Three roles — **Admin Read**, **Admin Write** and, below, **Security
+// Administrator** — and one rule about the first two: WRITE IMPLIES READ. A
+// role that could post a form to a page it was not
 // allowed to look at would be a trap rather than a permission, and somebody
 // would eventually be granted it on purpose.
 //
@@ -25,10 +26,11 @@
 // on #645) — a Security Administrator grants it in a realm explicitly.
 //
 // ---------------------------------------------------------------------------
-// THE ROLES ARE TWO ORDINARY GROUPS IN THE EMBEDDED DIRECTORY.
+// THE ROLES ARE THREE ORDINARY GROUPS IN THE EMBEDDED DIRECTORY.
 //
-// `cn=admin-read,ou=groups` and `cn=admin-write,ou=groups` by default, both
-// renameable (`admin.readGroup`, `admin.writeGroup`). They are not a store of
+// `cn=admin-read,ou=groups`, `cn=admin-write,ou=groups` and
+// `cn=security-admin,ou=groups` by default, each renameable (`admin.readGroup`,
+// `admin.writeGroup`, `admin.securityGroup`). They are not a store of
 // this console's own, and that was the first decision made here.
 //
 // The reason is the one-store rule this service follows everywhere it has been
@@ -52,10 +54,10 @@
 // "A group here grants nothing" is written in README.md, in three CLAUDE.md
 // files, in `sts_metadata.js`, on `/admin/groups` itself and in
 // `group_claims.js`. It is STILL true of every other group and it is still true
-// of these two everywhere except this console: no token's scopes change, no
+// of these three everywhere except this console: no token's scopes change, no
 // assertion gains an attribute, no protocol endpoint reads them, and a member
 // of `admin-write` has exactly the same access to `/oauth2/token` as anybody
-// else. What changed is that ONE surface — `/admin` — now reads two named
+// else. What changed is that ONE surface — `/admin` — now reads three named
 // groups. Every place that sentence appears has been qualified rather than
 // deleted, because deleting it would leave a reader believing that adding
 // somebody to `cn=developers` changed what their token could do.
@@ -69,19 +71,20 @@
 // signing in would help.
 //
 // So a window is open while nobody has taken charge, and anybody who signs in
-// holds BOTH roles in it, with a banner on every page that says so. SINCE
+// holds the roles its bootstrap administrator holds, with a banner on every
+// page that says so. SINCE
 // 2026-09-13 what closes it is the BOOTSTRAP ADMINISTRATOR's first console
 // sign-in (see `seedBootstrapAdministrator()` below, and
 // `admin-ui/CLAUDE.md` 8a) rather than the first grant, which locked out an
 // operator who granted themselves Admin Read alone. Where no bootstrap account
 // was seeded (an in-process test that never runs `server.js`) the older rule
-// still applies: open while neither role group has a member.
+// still applies: open while no role group has a member.
 // `admin.openWhenEmpty` turns the window off for somebody who wants the locked
 // case; the way back in from it is `POST /admin-api/rbac/grant`, with an
 // access token carrying `admin:write`.
 //
 // **AND IT IS A DEVELOPMENT WINDOW ONLY, SINCE 2026-09-22 (#103).** In product
-// mode the window never opens (`mode.opensConsoleToAnyone()`): it gave both
+// mode the window never opens (`mode.opensConsoleToAnyone()`): it gave those
 // roles to anybody who could sign in BY ANY METHOD — a federation partner
 // asserting a name, a certificate a trusted CA issued, a wallet, a Kerberos
 // ticket — for as long as the operator took to arrive. What is left in product
@@ -166,7 +169,7 @@ import InstanceSlot = require('../common/instance_slot');
 // A ROSTER PER REALM (2026-09-14, ticket #32), AND THE DEFAULT REALM'S IS STILL
 // THE SERVICE'S.
 //
-// Until that day there was ONE roster — the default realm's two groups — and
+// Until that day there was ONE roster — the default realm's groups — and
 // the prose said a per-realm one would let anybody who can create a realm
 // administer the service. rcbj asked for per-realm administrators with the
 // default realm's roster kept as the SUPER administrator over every realm, and
@@ -182,9 +185,9 @@ import InstanceSlot = require('../common/instance_slot');
 // for the call through the slot's `forRealm()`.
 // ---------------------------------------------------------------------------
 
-// The two roles. An array rather than two constants because everything below
-// walks it — the screen, the API, the JSON view, the decision — and a third
-// role, if there is ever one, should cost one row rather than six edits.
+// The three roles. An array rather than two constants because everything below
+// walks it — the screen, the API, the JSON view, the decision — and the third
+// role (#645) cost one row rather than six edits.
 //
 // `implies` is what makes WRITE IMPLY READ a property of the table rather than
 // an `if` somewhere: `rolesOf()` expands it, so a page asking "may this person
@@ -226,8 +229,8 @@ const ROLE_IDS = ROLES.map(function (role) {
   return role.id;
 });
 
-// THE ROLES NAMESPACE'S PART OF THIS MODULE (#543 phase 2b): the two console
-// roles' labels and sentences, which `/admin-api/rbac` carries as
+// THE ROLES NAMESPACE'S PART OF THIS MODULE (#543 phase 2b): the console roles'
+// labels and sentences, which `/admin-api/rbac` carries as
 // `roleChoices`.
 /** The routes whose answers carry this module's roles prose. */
 const PROSE_ROUTES = ['/admin-api/rbac'];
@@ -287,7 +290,7 @@ interface AdminRbacDeps {
 }
 
 /**
- * Who may use the admin console and what they may do on it: the two roles as
+ * Who may use the admin console and what they may do on it: the three roles as
  * ordinary groups in the embedded directory, the bootstrap administrator, and
  * the grant and revoke acts.
  */
@@ -544,7 +547,7 @@ class AdminRbac {
     const cn = self.groupCnFor(role);
     // Every member of this shape is present on EVERY branch, including the two
     // that return early. A role whose group does not exist used to come back
-    // without a count at all, so a caller walking both roles hit an
+    // without a count at all, so a caller walking the roles hit an
     // undefined on one of them — the sort of asymmetry that is invisible until
     // something iterates.
     const out: any = { role: role.id, label: role.label, what: role.what,
@@ -654,7 +657,8 @@ class AdminRbac {
   //
   // A new instance has ONE account that administers it:
   // `admin.bootstrapUsername` (default `admin`) in the DEFAULT realm, a member
-  // of both console roles, whose password must be changed at its first sign-in
+  // of Admin Read and Admin Write, and here of Security Administrator, whose
+  // password must be changed at its first sign-in
   // (`pwdReset`, enforced by `authn/authn.ts`). Development accepts any
   // password for it, as for anybody; product mode's first password is the
   // generated one `credentials.bootstrap()` prints once.
@@ -664,8 +668,8 @@ class AdminRbac {
   // by something that cannot happen by accident. It replaced "open while nobody
   // holds a role" because that rule closed on the FIRST GRANT: an operator who
   // granted themselves only Admin Read locked themselves out of every write,
-  // with nobody left who could undo it from the console. Seeding both roles
-  // onto one named account and closing on THAT account's arrival means the
+  // with nobody left who could undo it from the console. Seeding the roles onto
+  // one named account and closing on THAT account's arrival means the
   // first thing to close the door is the administrator walking through it.
   //
   // Three facts, all on the account's own entry (`ldap_server.js`'s
@@ -765,15 +769,15 @@ class AdminRbac {
   // exactly as it is, including if somebody took its roles away. And a roster
   // that already names somebody ELSE when the account is first marked is a
   // service that was already administered before this existed: the account is
-  // made and given both roles, as asked, and the window is recorded as closed
+  // made and given its roles, as asked, and the window is recorded as closed
   // at once rather than re-opening the console to everybody on an upgrade.
   //
   // `pwdReset` is set only on an account this call CREATED — an existing entry
   // was somebody's before, and forcing a change on it is not this step's call.
   // ---------------------------------------------------------------------------
   /**
-   * Creates the bootstrap administrator once, at startup, and grants it both
-   * console roles.
+   * Creates the bootstrap administrator once, at startup, and grants it Admin
+   * Read and Admin Write, and in the default realm Security Administrator.
    *
    * It never undoes an operator: an account whose window has closed is left as
    * it is, and a roster that already names somebody else closes the window at
@@ -848,7 +852,7 @@ class AdminRbac {
     if (failed.length) {
       log.error(errorCodes.tag('STS-ADMIN-0706') + 'admin_rbac: the ' +
                 'bootstrap administrator "' + name + '" could not be given ' +
-                'both console roles: ' + failed.map(function (one) {
+                'Admin Read and Admin Write: ' + failed.map(function (one) {
                   return (one.errors || []).join(' ');
                 }).join(' '));
     }
@@ -872,8 +876,9 @@ class AdminRbac {
       summary: 'The bootstrap administrator "' + name + '" was ' +
                (created ? 'created and ' : '') +
                (failed.length
-                 ? 'given ' + (2 - failed.length) + ' of the 2 console roles'
-                 : 'given both console roles') +
+                 ? 'given ' + (2 - failed.length) + ' of Admin Read and ' +
+                                                    'Admin Write'
+                 : 'given Admin Read and Admin Write') +
                (closedAtOnce
                  ? '; the console was already administered, so it ' +
                    'is not opened to everybody' : ''),
@@ -1097,7 +1102,7 @@ class AdminRbac {
     log.info('admin_rbac: the bootstrap administrator "' + name + '" of the "' +
              self.boundRealmId() + '" realm signed in to the console. That ' +
              'realm\'s roster is enforced from now on: only members of its ' +
-             'two role groups may use it.');
+             'role groups may use it.');
     log.debug("Leaving AdminRbac.closeBootstrapWindow(). Closed.");
     return true;
   }
@@ -1214,7 +1219,7 @@ class AdminRbac {
     //
     // **SINCE 2026-09-13 IT IS ABOUT THE BOOTSTRAP ADMINISTRATOR, NOT THE EMPTY
     // ROSTER, wherever one was seeded.** `seedBootstrapAdministrator()` puts
-    // `admin.bootstrapUsername` in both groups at startup, so the roster is
+    // `admin.bootstrapUsername` in its role groups at startup, so the roster is
     // never empty on a service started through server.js — and the console
     // stays open to every signed-in person until THAT account first signs in to
     // it (`noteConsoleSignIn()`), after which the roster is enforced for good.
@@ -1459,6 +1464,26 @@ class AdminRbac {
   }
 
   /**
+   * Lists every name a group of the bound realm answers to: the one given,
+   * its DN, and each cn it holds or is named by.
+   *
+   * @param group - the group's cn or DN
+   * @returns the names, as they are written
+   */
+  namesOfGroup(group): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.namesOfGroup().");
+    const entry = this.groupEntryNamed(group);
+    const out = [String(group === undefined || group === null ? '' : group),
+                 String((entry && entry.dn) || '')]
+      .concat(this.valuesOn(entry, 'cn'))
+      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
+      .concat(SecurityOperations.rdnNames(group, 'cn'));
+    log.debug("Leaving AdminRbac.namesOfGroup().");
+    return out;
+  }
+
+  /**
    * Lists the console roles a group, named by its cn or its DN, is the group
    * of in the bound realm, as `rolesOf()` reads one: by its DN or its cn.
    *
@@ -1469,20 +1494,32 @@ class AdminRbac {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminRbac.rolesOfGroupNamed().");
-    const entry = self.groupEntryNamed(group);
     const out = [];
-    [String(group === undefined || group === null ? '' : group),
-     String((entry && entry.dn) || '')]
-      .concat(self.valuesOn(entry, 'cn'))
-      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
-      .concat(SecurityOperations.rdnNames(group, 'cn'))
-      .forEach(function (name) {
-        const role = self.roleOfGroup(name);
-        if (role && out.indexOf(role) < 0) {
-          out.push(role);
-        }
-      });
+    self.namesOfGroup(group).forEach(function (name) {
+      const role = self.roleOfGroup(name);
+      if (role && out.indexOf(role) < 0) {
+        out.push(role);
+      }
+    });
     log.debug("Leaving AdminRbac.rolesOfGroupNamed(). " + out.join(', '));
+    return out;
+  }
+
+  /**
+   * Returns the members of a group, named by its cn or its DN, in the bound
+   * realm: each value as the group holds it, lower case and in order.
+   *
+   * @param group - the group's cn or DN
+   * @returns the members; empty where there is no such group
+   */
+  membersOfGroupNamed(group) {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.membersOfGroupNamed().");
+    const entry = this.groupEntryNamed(group);
+    const out = ((entry && entry.members) || []).map(function (one) {
+      return String(one.value || one.dn || '').trim().toLowerCase();
+    }).sort();
+    log.debug("Leaving AdminRbac.membersOfGroupNamed(). " + out.length);
     return out;
   }
 
@@ -1755,9 +1792,9 @@ class AdminRbac {
                       (written.created ? ' The group did not exist and was ' +
                                          'created.' : '') +
                       (wasEmpty ? ' This was the FIRST grant, so the ' +
-                                  'roster is now enforced: whoever is not ' +
-                                  'in one of ' +
-                                  'these two groups can no longer use this ' +
+                                  'roster is now enforced: whoever is not in ' +
+                                  'one of the console\'s role groups can no ' +
+                                  'longer use this ' +
                                   'console.' : '') };
   }
 
@@ -2002,23 +2039,17 @@ class AdminRbac {
   // WHO CAN BE CHOSEN, for the screen's person search (a `<select>` until
   // 2026-09-13; `admin-ui/CLAUDE.md` says why it is a search pane now).
   //
-  // Two sources, unioned, and the difference between them is the difference
-  // this console keeps straight everywhere: the DIRECTORY holds whoever
-  // somebody wrote an entry for, and the console's user list holds whoever has
-  // actually presented a credential. A person can be in either and not the
-  // other, and a picker built from one of them alone would silently refuse to
-  // offer half the people somebody wants to grant a role to.
-  //
-  // It is not a whitelist. A name that is in neither list can still be granted
-  // a role by typing it, because the interesting case for a mock — grant the
-  // role BEFORE the person first signs in, then watch them arrive with it — is
-  // exactly the one that is in neither.
+  // THE DIRECTORY'S PEOPLE, each marked where the console has also seen them
+  // sign in. Until 2026-12-24 a name that had only been SEEN was offered as
+  // well. A role is granted only to a person who exists (STS-ADMIN-0920), so
+  // that offered a control whose one answer is a refusal: a client that got a
+  // token by its own credentials is such a name, and stays one after it is
+  // deleted. The two larger ways of building this list (a register on demand,
+  // a windowed directory) already offered the directory's people alone.
   // ---------------------------------------------------------------------------
   /**
-   * Lists the people who can be chosen on the role screen's search: the union
-   * of the directory's people and the people the console has seen authenticate.
-   *
-   * It is not a whitelist; a name in neither list can still be typed.
+   * Lists the people who can be chosen on the role screen's search: the
+   * directory's, since a role is granted to nobody else.
    * @param seen - the names the console's user list holds
    * @returns one row per name, sorted, marking which source holds it
    */
@@ -2076,7 +2107,12 @@ class AdminRbac {
         add(eq > 0 ? rdn.slice(eq + 1) : '', 'inDirectory');
       });
     }
-    (seen || []).forEach(function (key) { add(key, 'seen'); });
+    (seen || []).forEach(function (key) {
+      if (!directory ||
+          out.has(String(key == null ? '' : key).trim().toLowerCase())) {
+        add(key, 'seen');
+      }
+    });
 
     const rows = Array.from(out.values()).filter(function (row) {
       // A name that cannot be spelt in a DN cannot be granted a role, so
@@ -2292,6 +2328,8 @@ class AdminRbac {
       groupValues: this.bound(this.groupValues, 2),
       isSecurityGroup: this.bound(this.isSecurityGroup, 1),
       rolesOfGroupNamed: this.bound(this.rolesOfGroupNamed, 1),
+      namesOfGroup: this.bound(this.namesOfGroup, 1),
+      membersOfGroupNamed: this.bound(this.membersOfGroupNamed, 1),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
       revokeOnce: this.inContextRealm(this.revokeOnce),
@@ -2391,6 +2429,9 @@ export = {
   groupValues: wrapped('groupValues'),
   isSecurityGroup: wrapped('isSecurityGroup'),
   rolesOfGroupNamed: wrapped('rolesOfGroupNamed'),
+  namesOfGroup: wrapped('namesOfGroup'),
+  // #3279: what a held change of a role's group is judged by.
+  membersOfGroupNamed: wrapped('membersOfGroupNamed'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
   // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.

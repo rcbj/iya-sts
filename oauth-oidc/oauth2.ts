@@ -149,6 +149,7 @@ import clientAuth = require('./client_auth');
 import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
 import AgentPlatformGrant = require('./agent_platform_grant');
+import IdentityAssertionIssue = require('./identity_assertion_issue');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -1730,6 +1731,12 @@ class OAuth2Server {
                 error + '" is not declared in the model ' +
                 '(models/oauth/oauth_members.tsp).');
     }
+    // WHAT MAY BE ASKED AGAIN SAYS WHEN (#3312): a client that took the 503
+    // for a refusal would give up a refresh token that is still good.
+    if (status === HttpStatus.SERVICE_UNAVAILABLE &&
+        error === 'temporarily_unavailable' && !res.get('Retry-After')) {
+      res.set('Retry-After', String(OauthOidcProperties.RETRY_AFTER_S));
+    }
     // error-code: none — the wrapper's trace line, not a call to it.
     log.debug("Leaving OAuth2Server.oauthError(). (oauth2.ts)");
     // error-code: none — every caller marks its own condition first.
@@ -2091,10 +2098,24 @@ class OAuth2Server {
         // UMA 2.0's grant (#1168), CONDITIONAL for CIBA's reason: only while
         // the UMA family filled its slot and uma.enabled is on in the realm.
         .concat(umaGate.offered() ? [umaGate.GRANT_TYPE] : []),
-      // The profiles of RFC 7523's grant an agent platform is registered for
-      // (#3028). Absent with none registered: neither would be accepted.
+      // The profiles of RFC 7523's grant this authorization server redeems
+      // (#3028). A workload grant is advertised wherever a platform is
+      // registered for it. An identity assertion is advertised only by a
+      // Resource Authorization Server: registering a platform is not the
+      // same as this server being the one that redeems. Absent when the
+      // JWT bearer grant is off, so the document does not promise a grant
+      // the token endpoint refuses, and absent when nothing is redeemed.
       authorization_grant_profiles_supported: assertionGrant.enabled()
-        ? AgentPlatformGrant.profiles() : undefined,
+        ? AgentPlatformGrant.grantProfiles(
+          authorizationServers.isResourceAuthorization(profileId))
+        : undefined,
+      // Draft section 7.1: the identity provider advertises that it ISSUES
+      // an identity assertion. A named Resource Authorization Server
+      // redeems and does not issue, so it does not say so. The trust list
+      // is not a member of this document.
+      identity_chaining_requested_token_types_supported:
+        authorizationServers.issuesIdentityAssertion(profileId)
+          ? ['urn:ietf:params:oauth:token-type:id-jag'] : undefined,
       // RFC 7521 section 4.1 and OpenID Connect Core section 9's spelling of
       // the same thing: what a client_assertion_type may say. It is published
       // for the GRANT as well as for client authentication, because the one
@@ -2147,7 +2168,8 @@ class OAuth2Server {
       // only where there is a TLS handshake to read a certificate from.
       token_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       // Every algorithm the shared verifier accepts, which since 2026-08-28 is
       // every one in the table: client_auth.js verifies through
@@ -2178,7 +2200,8 @@ class OAuth2Server {
       // authenticated a caller there at all.
       revocation_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       revocation_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2196,7 +2219,8 @@ class OAuth2Server {
       // authenticated a caller there at all.
       introspection_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       introspection_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2283,6 +2307,10 @@ class OAuth2Server {
     // endpoint, the endpoint is advertised — see registrationReachable().
     if (!self.registrationReachable()) {
       delete metadata.registration_endpoint;
+    } else {
+      // Our extension member, where the realm takes it (#3309).
+      Object.assign(metadata,
+        require('../common/agent_registration').advertised());
     }
     // RFC 9126: NO PAR ENDPOINT IS ADVERTISED WHERE IT IS SWITCHED OFF, for the
     // registration endpoint's reason one block up. Section 5 makes the member's
@@ -2406,8 +2434,47 @@ class OAuth2Server {
       return metadata;
     }
     authorizationServers.apply(metadata, self.profileOf(req));
+    // RFC 9728 section 4, after the profile, so an override or a removal
+    // cannot replace the list. Only the resources this profile was
+    // configured with, and only those whose origin is this response's.
+    // Absent when there are none: an empty array is not the member.
+    delete (metadata as Json).protected_resources;
+    const published = self.publishedProtectedResources(req);
+    if (published.length) {
+      (metadata as Json).protected_resources = published;
+    }
     log.debug("Leaving OAuth2Server.asMetadata().");
     return metadata;
+  }
+
+  // Resource identifiers this profile publishes that a client of THIS
+  // response can fetch here. A foreign origin is configuration, not a
+  // pointer at another host.
+  private publishedProtectedResources(req: Req): string[] {
+    const { log, baseUrlOf, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.publishedProtectedResources().");
+    const ids = authorizationServers.protectedResourceIdentifiers(
+      this.profileOf(req));
+    let origin = '';
+    try {
+      origin = new URL(baseUrlOf(req)).origin;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.publishedProtectedResources(): " +
+                ((e && e.message) || e));
+      origin = '';
+    }
+    const out = ids.filter(function (one: string): boolean {
+      try {
+        return !!origin && new URL(one).origin === origin;
+      } catch (err) {
+        log.debug("Caught in OAuth2Server.publishedProtectedResources(): " +
+                  ((err && err.message) || err));
+        return false;
+      }
+    });
+    log.debug("Leaving OAuth2Server.publishedProtectedResources(). " +
+              out.length);
+    return out;
   }
 
   // Which authorization server profile this request selected. The two discovery
@@ -3359,6 +3426,97 @@ class OAuth2Server {
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
     log.debug("Leaving OAuth2Server.sendAsMetadata().");
+  }
+
+  // -------------------------------------------------------------------------
+  // RFC 9728 SECTION 3 — PROTECTED RESOURCE METADATA (#3028).
+  //
+  // Published only for a resource an administrator configured on a
+  // Resource Authorization Server. The URL is the insertion form: the
+  // well-known segment between the host and the resource path, so a
+  // realm's resource is `/.well-known/oauth-protected-resource/realm/<id>/…`
+  // and arrives here with the default realm still ambient. The identifier
+  // is rebuilt from `baseUrlOf` after that realm is entered. It is not
+  // read from a query, a body or a header, and nothing is fetched.
+  // A path that names no configured resource is Express's 404, the same
+  // answer as a discovery path that names nothing (STS-OAUTH-0594).
+  // -------------------------------------------------------------------------
+  private protectedResourceMetadata(req: Req, res: Res, next: Json,
+                                    suffix: unknown): any {
+    const { log, errorCodes, realms } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.protectedResourceMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata()." +
+                " Redirected.");
+      return;
+    }
+    const raw = String(suffix || '').replace(/^\/+|\/+$/g, '');
+    const segments = raw ? raw.split('/') : [];
+    if (segments.some(function (one: string): boolean {
+      return one === '' || one === '.' || one === '..';
+    })) {
+      errorCodes.mark(res, 'STS-OAUTH-1058');
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata(). A dot.");
+      next();
+      return;
+    }
+    let realm = realms.current();
+    let rest = segments;
+    if (realms.isDefault() && segments[0] === 'realm' &&
+        segments.length >= 2) {
+      const named = realms.get(segments[1]);
+      if (named && segments[1] !== realms.DEFAULT_ID) {
+        realm = named;
+        rest = segments.slice(2);
+      }
+    }
+    const answer = function () {
+      return self.sendProtectedResourceMetadata(req, res, next, rest);
+    };
+    if (realm === realms.current()) {
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata(). Here.");
+      return realms.run(realm, answer);
+    }
+    log.debug("Leaving OAuth2Server.protectedResourceMetadata().");
+    return self.deps.runInPreparedRealm(realm, answer)
+      .catch(function (e: any) {
+        // The realm could not be prepared. Fail the request, as the
+        // discovery path does, rather than answer from the realm that
+        // is still ambient.
+        log.debug("Caught in OAuth2Server.protectedResourceMetadata(): " +
+                  ((e && e.message) || e));
+        next(e);
+      });
+  }
+
+  // The document, once the realm that would store the resource is ambient.
+  private sendProtectedResourceMetadata(req: Req, res: Res, next: Json,
+                                        rest: string[]): void {
+    const { log, errorCodes, baseUrlOf, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.sendProtectedResourceMetadata().");
+    const path = rest.join('/');
+    const base = baseUrlOf(req);
+    const identifier = base + (path ? '/' + path : '');
+    const found = authorizationServers.findProtectedResource(identifier);
+    const profileId = found && found.profileId;
+    const at = base + (profileId &&
+      profileId !== authorizationServers.DEFAULT_ID ? '/' + profileId : '');
+    const doc = found
+      ? authorizationServers.protectedResourceDocument(found.entry,
+        this.issuerOf(at)) : null;
+    if (!doc || doc.resource !== identifier) {
+      errorCodes.mark(res, 'STS-OAUTH-1058');
+      log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata()." +
+                " None.");
+      next();
+      return;
+    }
+    res.status(HttpStatus.OK)
+       .type('application/json')
+       .set('Cache-Control', 'no-store')
+       .send(JSON.stringify(doc, null, 2));
+    log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata().");
   }
 
   // ---------------------------------------------------------------------------
@@ -9090,7 +9248,10 @@ class OAuth2Server {
           hostIds: hostId === undefined ? undefined : [hostId],
           grant: String(body.grant || body.kind),
           scopes: checked.scopes, audiences: checked.audiences,
-          resources: body.resources || []
+          resources: body.resources || [],
+          // Only a request for an approval names one (#3322).
+          ...(body.transaction ? { settles: true,
+                                   transaction: body.transaction } : {})
         });
       if (!granted || granted.ok !== true) {
         const refused = this.agentGrantRefused(granted);
@@ -9113,6 +9274,7 @@ class OAuth2Server {
         scopes: granted.scopes,
         audiences: granted.audiences,
         operations: granted.operations,
+        risk: granted.risk, asks: granted.asks === true,
         stsAgent: stsFromMap || String(checked.stsAgent || '')
       };
       log.debug("Leaving OAuth2Server.applyAgentGrant().");
@@ -9175,7 +9337,8 @@ class OAuth2Server {
         resources: input.resources,
         holderJkt: input.jkt,
         holderRequired: !!input.jkt,
-        agentSession: input.agentSession
+        agentSession: input.agentSession,
+        transaction: input.transaction
       });
     if (granted.refused === true) {
       log.debug("Leaving OAuth2Server.agentPersonGrant(). Refused.");
@@ -9186,6 +9349,7 @@ class OAuth2Server {
       String(input.clientId), granted.claims.relationshipId);
     const out = {
       refused: false,
+      granted: granted,
       options: {
         ...granted.claims,
         act: act,
@@ -9201,6 +9365,116 @@ class OAuth2Server {
       }
     };
     log.debug("Leaving OAuth2Server.agentPersonGrant(). Granted.");
+    return out;
+  }
+
+  /**
+   * The approval an agent asks for over CIBA (#3322). It is the exchange's
+   * own question about the exchange's own record: the first call asks a
+   * person, and the one after the answer spends it. The token is for that one
+   * transaction, and carries no ID Token: a backup approver may have
+   * answered, so nothing was proved about the person's sign-in.
+   *
+   * @param input - `base`, `clientId`, `username`, `scope`, `resources`,
+   *   `jkt`, `agentSession`, `transaction`, the checked `agent_transaction`,
+   *   `chosen`, whether this service chose the session, `settled`, whether
+   *   the approval was spent when it was asked for, and `mayMint`
+   * @returns a promise of `{ refused: false, options }`, or of `{ refused:
+   *   true, code, error, sentence, bound }`; `bound` names what a pending
+   *   approval waits on
+   */
+  private async agentApprovalGrant(input: Json): Promise<Json> {
+    const { log, config } = this.deps;
+    log.debug("Entering OAuth2Server.agentApprovalGrant().");
+    const entry = input.transaction;
+    const scope = String(input.scope || '').split(/\s+/)
+      .filter(function (one) {
+        return one && one !== 'openid';
+      }).join(' ');
+    const asked = this.agentPersonGrant(Object.assign({}, input, {
+      grant: 'urn:openid:params:grant-type:ciba', scope: scope,
+      details: null, transaction: { operation: entry.actions[0],
+        resource: entry.identifier, id: entry.transaction_id } }));
+    if (asked.refused || !asked.granted) {
+      log.debug("Leaving OAuth2Server.agentApprovalGrant(). Refused.");
+      return asked.refused
+        ? Object.assign({ error: 'access_denied' }, asked)
+        : { refused: true, code: 'STS-AGENT-0873',
+            error: 'invalid_authorization_details',
+            sentence: 'Only an agent\'s own client may ask for the approval ' +
+                      'of an agent_transaction.' };
+    }
+    const claims = asked.granted.claims;
+    const options: Json = Object.assign({}, asked.options, {
+      operations: entry.actions.slice(), authorization_details: [entry],
+      agentBinding: undefined, withRefresh: false,
+      lifetimeCapS: Number(config.value('agents.approvedTokenLifetimeS')) });
+    const bound = { relationshipId: claims.relationshipId,
+                    sessionId: claims.sessionId,
+                    transactionId: entry.transaction_id };
+    const held = require('../common/agent_delegations').liveById(
+      claims.relationshipId);
+    const finished: Json = { agentId: claims.actor, skip: false,
+      refused: false, sessionId: claims.sessionId, scope: options.scope,
+      audiences: asked.granted.audiences, risk: asked.granted.risk,
+      operations: asked.granted.operations };
+    let out: Json = held.ok !== true
+      ? { refused: true, code: 'STS-AGENT-0105', sentence: AGENT_UNDELEGATED }
+      : finished;
+    if (held.ok === true && input.settled !== true) {
+      if (asked.granted.asks || require('../common/agent_approvals')
+        .requiresApproval(held.relationship)) {
+        out = await this.settleTokenExchangeApproval({
+          clientId: input.clientId, details: [entry],
+          grant: 'urn:openid:params:grant-type:ciba',
+          mayMint: function (): void {
+            if (input.mayMint) {
+              input.mayMint(options);
+            }
+          } }, held.relationship, finished, input.chosen === true);
+      }
+      // One that needs nobody's approval is not asked for here.
+      out = this.withoutStrayTransaction(out, [entry]);
+    }
+    log.debug("Leaving OAuth2Server.agentApprovalGrant(). " + out.refused);
+    return out.refused === true
+      ? Object.assign({}, out, { bound: bound,
+          error: out.error || 'invalid_authorization_details' })
+      : { refused: false, options: options, bound: bound };
+  }
+
+  /**
+   * The `agent_transaction` a backchannel request names, where it names one.
+   * Details of other types are not read here, as they never were.
+   *
+   * @param raw - `authorization_details`: text, or a signed request's array
+   * @returns `{}` for none, `{ entry }`, or `{ error }`
+   */
+  private cibaTransaction(raw: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.cibaTransaction().");
+    const approvals = require('../common/agent_approvals');
+    const type = approvals.constructor.TYPE;
+    let list: Json = raw;
+    try {
+      list = typeof raw === 'string' && raw ? JSON.parse(raw) : raw;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.cibaTransaction(): " +
+                ((e && e.message) || e));
+      list = null;
+    }
+    const all: Json[] = Array.isArray(list) ? list : [];
+    let out: Json = {};
+    if (all.some(function (one) {
+      return !!one && one.type === type;
+    })) {
+      const read = all.length === 1 ? approvals.readTransaction(all[0])
+        : { error: 'An ' + type + ' is asked for alone: one request, one ' +
+                   'approval.' };
+      out = read.error ? { error: read.error }
+        : { entry: Object.assign({ type: type }, read.transaction) };
+    }
+    log.debug("Leaving OAuth2Server.cibaTransaction(). " + !!out.entry);
     return out;
   }
 
@@ -18264,7 +18538,7 @@ class OAuth2Server {
     // 400: invalid_client is the one OAuth error RFC 6749 section 5.2 gives
     // that status, and a client_secret_basic caller needs the WWW-Authenticate
     // header to know what to retry with.
-    const clientAuth = await bcp.checkClientAuthentication({
+    const clientPolicy = await bcp.checkClientAuthentication({
       clientId: String(client.client_id || ''),
       clientSecret: client.client_secret,
       assertion: client.assertion,
@@ -18279,7 +18553,7 @@ class OAuth2Server {
       issuer: self.issuerOf(base),
       registered: registeredClient
     });
-    if (!clientAuth.ok) {
+    if (!clientPolicy.ok) {
       if (/^Basic\s+/i.test(req.headers['authorization'] || '')) {
         res.set('WWW-Authenticate', self.basicChallenge());
       }
@@ -18291,13 +18565,13 @@ class OAuth2Server {
       }
       log.debug("Leaving the token endpoint. RFC 9700 mode refused the " +
                 "client (" +
-                clientAuth.requirement + ").");
-      errorCodes.mark(res, clientAuth.errorCode || 'STS-OAUTH-0137');
+                clientPolicy.requirement + ").");
+      errorCodes.mark(res, clientPolicy.errorCode || 'STS-OAUTH-0137');
       log.debug("Leaving OAuth2Server.tokenGrant().");
       // 401 unless the verifier chose otherwise (#229's 400
       // `use_attestation_challenge`).
-      return self.oauthError(res, clientAuth.status || 401, clientAuth.error,
-                             clientAuth.description);
+      return self.oauthError(res, clientPolicy.status || 401,
+                             clientPolicy.error, clientPolicy.description);
     }
 
     // OAUTH 2.1 — THE CLIENT'S ENTRY, before this request is recorded against
@@ -18670,6 +18944,22 @@ class OAuth2Server {
       errorCodes.mark(res, fapiAuth.errorCode || 'STS-OAUTH-0580');
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return self.oauthError(res, 401, fapiAuth.error, fapiAuth.description);
+    }
+    // ASVS 5.0.0 10.4.16 (#3477): a public-key method, beside FAPI rather
+    // than inside it, so the setting holds with FAPI off. The four named
+    // public clients are the exemption.
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
+      clientObservation.method, client.client_id);
+    if (pkAuth) {
+      if (presented.basic) {
+        res.set('WWW-Authenticate', self.basicChallenge());
+      }
+      log.debug("Leaving the token endpoint. Public-key client " +
+                "authentication refused " +
+                (clientObservation.method || '(none)') + ".");
+      errorCodes.mark(res, pkAuth.errorCode || 'STS-OAUTH-1057');
+      log.debug("Leaving OAuth2Server.tokenGrant().");
+      return self.oauthError(res, 401, pkAuth.error, pkAuth.description);
     }
     // RFC 7591 SECTION 2 (#120, in every mode, rcbj's decision): a client
     // that DECLARED its grant_types is held to them — by registering them or,
@@ -20649,6 +20939,12 @@ class OAuth2Server {
           scope: String(body.scope || ''), resources: requestedResources,
           details: requestedDetails, agentSession: body.agent_session,
           jkt: dpopJkt, x5t: mtls.presentedThumbprint(req) || '',
+          // This server's own trust and policy, or null when it is not a
+          // Resource Authorization Server. The realm's allow is not
+          // inherited by passing nothing: a server that is one narrows or
+          // refuses after the realm has permitted.
+          resourceAs: authorizationServers.resourceAuthorization(
+            self.profileOf(req)),
           request: req });
         if (redeemed.ok === false) {
           errorCodes.mark(res, redeemed.code);
@@ -21130,15 +21426,42 @@ class OAuth2Server {
                           cibaGrantGone.description);
       }
       const cibaPlan = record.grantManagement || null;
-      const agentCiba = self.agentPersonGrant({ base: base, grant: grant,
-        clientId: String(client.client_id || ''),
-        username: record.username,
-        scope: cibaPlan ? cibaPlan.scope : record.scope,
-        resources: [], jkt: dpopJkt, agentSession: body.agent_session });
+      const mintedFor = function (options: Json): Json {
+        return {
+          jkt: dpopJkt, user: person, client_id: client.client_id,
+          scope: cibaPlan ? cibaPlan.scope : record.scope,
+          auth_time: record.approval.authTime,
+          amr: record.approval.amr, acr: record.approval.acr || undefined,
+          // THE SIGN-ON SESSION THE PERSON APPROVED ON (#239), so its end
+          // revokes these tokens' refresh token as it does every grant's.
+          session_id: record.approval.sessionId || undefined,
+          grant: 'ciba',
+          grant_id: cibaPlan ? cibaPlan.id : undefined,
+          grant_gen: cibaPlan ? cibaPlan.gen : undefined,
+          ...options
+        };
+      };
+      const approvalAsked = record.agentApproval || null;
+      const agentCiba = approvalAsked && person
+        ? await self.agentApprovalGrant({ base: base,
+          clientId: String(client.client_id || ''),
+          username: record.username, scope: record.scope,
+          resources: approvalAsked.resources, jkt: dpopJkt,
+          transaction: approvalAsked.transaction,
+          agentSession: approvalAsked.agentSession,
+          settled: approvalAsked.settled,
+          mayMint: function (options: Json): void {
+            mayMint(mintedFor(options));
+          } })
+        : self.agentPersonGrant({ base: base, grant: grant,
+          clientId: String(client.client_id || ''),
+          username: record.username,
+          scope: cibaPlan ? cibaPlan.scope : record.scope,
+          resources: [], jkt: dpopJkt, agentSession: body.agent_session });
       if (agentCiba.refused) {
         log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: no delegation.");
-        return cibaRefuse(agentCiba.code, 'invalid_grant',
-                          agentCiba.sentence);
+        return cibaRefuse(agentCiba.code, approvalAsked
+          ? agentCiba.error : 'invalid_grant', agentCiba.sentence);
       }
       if (!person || !(await ciba.redeem(record))) {
         log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: redeemed " +
@@ -21146,19 +21469,7 @@ class OAuth2Server {
         return cibaRefuse('STS-OAUTH-0660', 'invalid_grant', 'The tokens ' +
                           'for this request have already been issued.');
       }
-      const cibaIssued = await issue({
-        jkt: dpopJkt, user: person, client_id: client.client_id,
-        scope: cibaPlan ? cibaPlan.scope : record.scope,
-        auth_time: record.approval.authTime,
-        amr: record.approval.amr, acr: record.approval.acr || undefined,
-        // THE SIGN-ON SESSION THE PERSON APPROVED ON (#239), so its end
-        // revokes these tokens' refresh token as it does every grant's.
-        session_id: record.approval.sessionId || undefined,
-        grant: 'ciba',
-        grant_id: cibaPlan ? cibaPlan.id : undefined,
-        grant_gen: cibaPlan ? cibaPlan.gen : undefined,
-        ...agentCiba.options
-      });
+      const cibaIssued = await issue(mintedFor(agentCiba.options));
       self.deps.grantManagement.apply(cibaPlan);
       log.debug("Leaving OAuth2Server.tokenGrant(). CIBA tokens issued.");
       return respond(cibaIssued);
@@ -21333,15 +21644,48 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_request',
                                typeProblem.description);
       }
-      // A WAG AND AN ID-JAG ARE REDEEMED HERE AND NEVER ISSUED (#3028). Asked
-      // for one, this used to answer with an access token.
+      // A WAG IS REDEEMED AND NEVER ISSUED (#3028). An ID-JAG is issued
+      // only by a server that advertises issuance, and the assertion is
+      // not itself an access decision: the Resource Authorization Server
+      // decides that at redemption. Asked for one, this used to answer
+      // with an access token.
       if (AgentAssertion.isGrantType(body.requested_token_type)) {
-        errorCodes.mark(res, 'STS-AGENT-0603');
-        log.debug("Leaving OAuth2Server.tokenGrant(). An agent grant asked " +
-                  "for.");
-        return self.oauthError(res, 400, 'invalid_request',
-                               'This authorization server does not issue ' +
-                               'that requested_token_type.');
+        const asked = String(body.requested_token_type || '').trim();
+        if (asked !== 'urn:ietf:params:oauth:token-type:id-jag') {
+          errorCodes.mark(res, 'STS-AGENT-0603');
+          log.debug("Leaving OAuth2Server.tokenGrant(). A workload " +
+                    "grant was asked for.");
+          return self.oauthError(res, 400, 'invalid_request',
+                                 'This authorization server does not ' +
+                                 'issue a workload authorization grant.');
+        }
+        const made = IdentityAssertionIssue.issue({
+          profileId: self.profileOf(req), issuer: self.issuerOf(base),
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          audiences: bodyValues(req, body, 'audience'),
+          resources: requestedResources, scope: String(body.scope || ''),
+          subjectToken: subjectToken,
+          subjectTokenType: String(body.subject_token_type || '').trim(),
+          algorithm: self.accessTokenAlg(req),
+          dpopJkt: dpopJkt || '',
+          sessionLive: function (sid: string): boolean {
+            const held = authn.sessionById(String(sid || ''));
+            return !!held && !authn.sessionEnded(held);
+          }
+        });
+        if (made.ok === false) {
+          errorCodes.mark(res, made.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). No identity " +
+                    "assertion.");
+          // error-code: none — identity_assertion_issue.ts's own, marked
+          // above.
+          return self.oauthError(res, made.status, made.error,
+                                 made.sentence);
+        }
+        log.debug("Leaving OAuth2Server.tokenGrant(). An identity " +
+                  "assertion.");
+        return respond(made.response);
       }
       // NOR IS EITHER A TOKEN TO EXCHANGE: each is redeemed at its own grant.
       // Asked in both modes, because development reads a token it cannot
@@ -22459,7 +22803,8 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
           // error-code: none — the projection's code was marked above
-          return self.oauthError(res, 400,
+          return self.oauthError(res, projected.error ===
+            'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
         }
@@ -22671,7 +23016,8 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
           // error-code: none — the projection's code was marked above
-          return self.oauthError(res, 400,
+          return self.oauthError(res, projected.error ===
+            'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
         }
@@ -23451,6 +23797,18 @@ class OAuth2Server {
                 "client's authentication method.");
       return refuse(401, fapiAuth.error, fapiAuth.description,
                     fapiAuth.errorCode,
+                    presented.basic ?
+                      { 'WWW-Authenticate': self.basicChallenge() } : null);
+    }
+    // The same public-key rule as the token endpoint (#3477). A push is
+    // client authentication, and a shared secret there is the same secret.
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
+      observation.method, clientId);
+    if (pkAuth) {
+      log.debug("Leaving OAuth2Server.parRequest(). Public-key client " +
+                "authentication refused " +
+                (observation.method || '(none)') + ".");
+      return refuse(401, pkAuth.error, pkAuth.description, pkAuth.errorCode,
                     presented.basic ?
                       { 'WWW-Authenticate': self.basicChallenge() } : null);
     }
@@ -24243,6 +24601,18 @@ class OAuth2Server {
       // under. `STS-OAUTH-0194` is the observation that says exactly that and
       // nothing else: a known entry declaring `none`.
       if (opts.allowPublic && observed.errorCode === 'STS-OAUTH-0194') {
+        // A public client RFC 7009 and RFC 8628 let through is still held
+        // to the public-key rule (#3477). The four named clients pass.
+        const pkPublic = clientAuth.publicKeyAuthenticationRefusal('none',
+                                                                   clientId);
+        if (pkPublic) {
+          log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
+                    "Public-key client authentication refused " + clientId +
+                    ".");
+          errorCodes.mark(res, pkPublic.errorCode || 'STS-OAUTH-1057');
+          self.oauthError(res, 401, pkPublic.error, pkPublic.description);
+          return { ok: false };
+        }
         log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
                   "Public client " + clientId + ", identified by its " +
                   "client_id.");
@@ -24283,6 +24653,19 @@ class OAuth2Server {
       // error-code: none — marked on the line above, with the caller's code.
       self.oauthError(res, refusal.status, 'invalid_client',
                       refusal.description);
+      return { ok: false };
+    }
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(observed.method,
+                                                             clientId);
+    if (pkAuth) {
+      if (presented.basic) {
+        res.set('WWW-Authenticate', self.basicChallenge());
+      }
+      log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
+                "Public-key client authentication refused " +
+                (observed.method || '(none)') + ".");
+      errorCodes.mark(res, pkAuth.errorCode || 'STS-OAUTH-1057');
+      self.oauthError(res, 401, pkAuth.error, pkAuth.description);
       return { ok: false };
     }
     const racedOut = await self.settleSecretSuccess(req, clientId, presented,
@@ -24766,7 +25149,7 @@ class OAuth2Server {
   }
 
   private async backchannelAuthentication(req: Req, res: Res): Promise<Json> {
-    const { log, parseBody, validation, errorCodes, applications, ciba, fapi,
+    const { log, parseBody, bodyValues, validation, errorCodes, applications, ciba, fapi,
             stepUp } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.backchannelAuthentication().");
@@ -25019,6 +25402,51 @@ class OAuth2Server {
       return refuse(grantPlan.refusal.code, 400, grantPlan.refusal.error,
                     grantPlan.refusal.description);
     }
+    // AN AGENT ASKS FOR AN APPROVAL (#3322). The approval's own record is
+    // made, or found, first; this request then waits for its answer.
+    const named = self.cibaTransaction(params.authorization_details);
+    if (named.error) {
+      log.debug("Leaving OAuth2Server.backchannelAuthentication(). The " +
+                "transaction.");
+      return refuse('STS-AGENT-0873', 400, 'invalid_authorization_details',
+                    named.error);
+    }
+    let agentApproval: Json = null;
+    if (named.entry) {
+      const wanted = self.parseResourceIndicators(params === body
+        ? bodyValues(req, body, 'resource') : params.resource);
+      if (wanted.error) {
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
+                  "Resource.");
+        return refuse('STS-OAUTH-0154', 400, 'invalid_target', wanted.error);
+      }
+      const chosen = !params.agent_session;
+      const settled = await self.agentApprovalGrant({ base: base,
+        clientId: clientId, username: hinted.username, scope: scope,
+        resources: wanted.resources, jkt: '', transaction: named.entry,
+        agentSession: String(params.agent_session || ''), chosen: chosen });
+      if (settled.refused && settled.error !== 'authorization_pending') {
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). No " +
+                  "approval to ask for.");
+        return refuse(settled.code, settled.error === 'access_denied' ? 403
+          : 400, settled.error, settled.sentence);
+      }
+      agentApproval = {
+        waitsMs: settled.refused ? require('../common/agent_approvals')
+          .waitsFor(settled.bound) : 0,
+        ask: { transaction: named.entry, resources: wanted.resources,
+               relationshipId: settled.bound.relationshipId,
+               agentSession: settled.bound.sessionId,
+               settled: !settled.refused } };
+      if (settled.refused && !agentApproval.waitsMs) {
+        // It is being written at another node at this moment.
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). Being " +
+                  "asked elsewhere.");
+        return refuse(settled.code, 503, 'temporarily_unavailable',
+                      'This approval is being asked for. Send the request ' +
+                      'again.');
+      }
+    }
     const acrValues = params.acr_values
       ? (stepUp.parseAcrValues(String(params.acr_values)).values || []) : [];
     const made = ciba.create({
@@ -25031,12 +25459,22 @@ class OAuth2Server {
       bindingMessage: binding, mode: registered.mode,
       notificationToken: notification,
       notificationEndpoint: registered.endpoint,
-      requestedExpiry: expiry, base: base
+      requestedExpiry: expiry, base: base, agentApproval: agentApproval
     });
     if (!made.ok) {
       log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
                 made.code);
       return refuse(made.code, 403, made.error, made.description);
+    }
+    if (agentApproval && agentApproval.waitsMs) {
+      const state = require('../common/agent_approvals').follow({
+        relationshipId: agentApproval.ask.relationshipId,
+        transactionId: named.entry.transaction_id }, made.record.key, binding);
+      if (state === 'approved' || state === 'denied') {
+        await ciba.approvalAnswered(made.record.key, state === 'approved');
+      }
+    } else if (agentApproval) {
+      await ciba.notifyAnswered(made.stored);
     }
     const acknowledgement: Json = { auth_req_id: made.record.id,
                                     expires_in: made.expiresIn };
@@ -25210,6 +25648,9 @@ class OAuth2Server {
   async cibaPushTokens(record: Json): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.cibaPushTokens().");
+    // The request this runs in is the person's, and not the client's (#3259).
+    await require('../common/cell_people').prepare({
+      clients: [record.clientId] });
     const user = this.provisionedPerson(record.username);
     if (!user) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). Nobody.");
@@ -25229,10 +25670,16 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
     }
-    const agentPush = this.agentPersonGrant({ base: record.base,
-      grant: 'urn:openid:params:grant-type:ciba',
-      clientId: record.clientId, username: record.username,
-      scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
+    const asked = record.agentApproval || null;
+    const agentPush = asked ? await this.agentApprovalGrant({
+      base: record.base, clientId: record.clientId,
+      username: record.username, scope: record.scope,
+      resources: asked.resources, jkt: '', transaction: asked.transaction,
+      agentSession: asked.agentSession, settled: asked.settled })
+      : this.agentPersonGrant({ base: record.base,
+        grant: 'urn:openid:params:grant-type:ciba',
+        clientId: record.clientId, username: record.username,
+        scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
     if (agentPush.refused) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). No delegation.");
       throw errorCodes.mark(new Error(agentPush.sentence), agentPush.code);
@@ -26261,6 +26708,19 @@ class OAuth2Server {
       return self.oauthError(res, 400, registrationCheck.error,
                         registrationCheck.description);
     }
+    // THE CLIENT OF AN AGENT THAT REGISTERS ITSELF (#3309): one extension
+    // member, and nothing changes for a registration without it.
+    const agentRegistration = require('../common/agent_registration');
+    const forAgent = agentRegistration.asked(metadata);
+    const agentRefused = forAgent &&
+      agentRegistration.refusal(metadata, resolved.statement);
+    if (agentRefused) {
+      errorCodes.mark(res, agentRefused.errorCode);
+      log.debug("Leaving OAuth2Server.registerClient(). No agent.");
+      // error-code: none — marked above, with the refusal's own code.
+      return self.oauthError(res, agentRefused.status, agentRefused.error,
+                             agentRefused.description);
+    }
     // The prefix and both sizes are settings since 2026-09-12; the defaults are
     // the literals that were here. The secret and the registration access token
     // share a size because both ARE secrets and neither is weaker than the
@@ -26268,14 +26728,20 @@ class OAuth2Server {
     const secretBytes = Number(config.value('oauth2.registeredSecretBytes'));
     const clientId = String(config.value('oauth2.registeredClientIdPrefix') ||
                             '') +
-                     randomId(Number(
-                       config.value('oauth2.registeredClientIdBytes')) || 8);
+                     ((forAgent && agentRegistration.AgentRegistration
+                       .instance(metadata, resolved.statement)) ||
+                      randomId(Number(
+                        config.value('oauth2.registeredClientIdBytes')) || 8));
     // The management URI names the authorization server the client
     // registered at (#120): `/{id}/oauth2/register/{client_id}` for a named
     // one, which is where its RFC 7592 routes are.
     const record = self.clientRecord(self.asBaseOf(req), metadata, clientId,
                                      randomId(secretBytes),
                                      randomId(secretBytes));
+    if (forAgent) {
+      log.debug("Leaving OAuth2Server.registerClient(). For an agent.");
+      return self.registerAgentClient(res, record, resolved.statement);
+    }
     // Into the directory, under ou=applications. The response below is composed
     // from `record` rather than read back, because the two are the same object
     // and a read-back would only be able to differ.
@@ -26299,6 +26765,46 @@ class OAuth2Server {
               clientId +
               ".");
     log.debug("Leaving OAuth2Server.registerClient().");
+  }
+
+  /**
+   * Stores the client of an agent that registers itself, with the pending
+   * agent that holds it, and answers (#3309).
+   *
+   * @param res - the response
+   * @param record - the client's registration
+   * @param statement - the software statement as it was resolved, or null
+   * @returns a promise of the answer
+   */
+  private async registerAgentClient(res: Res, record: Json,
+                                    statement: Json): Promise<Json> {
+    const { log, applications, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.registerAgentClient().");
+    const agentRegistration = require('../common/agent_registration');
+    const member = agentRegistration.AgentRegistration.MEMBER;
+    const made = await agentRegistration.make({ metadata: record,
+      clientId: record.client_id,
+      store: function (agentId: string): Json {
+        record[member] = Object.assign({}, record[member],
+                                       { agent_id: agentId });
+        return applications.register(record.client_id, record,
+                                     { softwareStatement: statement });
+      } });
+    if (!made.ok) {
+      errorCodes.mark(res, made.errorCode);
+      log.debug("Leaving OAuth2Server.registerAgentClient(). Refused.");
+      // error-code: none — marked above, with the refusal's own code.
+      return this.oauthError(res, made.status, made.error, made.description);
+    }
+    // The state is said once and not stored: it changes, and the
+    // registration does not.
+    const answer = Object.assign({}, record, { [member]:
+      Object.assign({}, record[member], { agent_status: 'pending' }) });
+    res.status(HttpStatus.CREATED).type('application/json')
+       .set('Cache-Control', 'no-store')
+       .send(JSON.stringify(answer, null, 2));
+    log.debug("Leaving OAuth2Server.registerAgentClient().");
+    return undefined;
   }
 
   private withRegisteredClient(req: Req, res: Res, handler: Json): Json {
@@ -26549,7 +27055,9 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.agentRegistrationRefusal(). " + act);
     const refused = require('../common/agent_stewards').applicationRefusal({
       actor: { name: '', kind: 'application', sub: '',
-        clientId: String(record.client_id), parties: [] },
+        clientId: String(record.client_id), parties: [],
+        // A registration access token is of the realm it is presented in.
+        realm: require('../common/realms').currentId() },
       name: String(record.client_id), act: act, door: 'registration' });
     if (!refused) {
       log.debug("Leaving OAuth2Server.agentRegistrationRefusal(). None.");
@@ -26789,6 +27297,19 @@ class OAuth2Server {
       // `[realm/<id>][/<server>]` (#119) — see issuerPathTarget().
       return self.discoveryForPath(req, res, next, req.params[0],
                                    self.sendAsMetadata.bind(self));
+    });
+
+    // RFC 9728 section 3. Off until a Resource Authorization Server is
+    // configured with the resource the path names. The inserted form is
+    // the only one registered: a realm prefix is part of the resource
+    // path and is entered in the handler, not by app.js.
+    app.get('/.well-known/oauth-protected-resource',
+            function (req, res, next) {
+      return self.protectedResourceMetadata(req, res, next, '');
+    });
+    app.get('/.well-known/oauth-protected-resource/*',
+            function (req, res, next) {
+      return self.protectedResourceMetadata(req, res, next, req.params[0]);
     });
 
     // WebFinger (#119): at the host root, answering for every realm.

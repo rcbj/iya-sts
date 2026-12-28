@@ -978,6 +978,12 @@ Scope: `admin:read`.
 | `postLogin.profile.activity[]` | string, or number, or boolean, or null |  |  |
 | `postLogin.profile.attestation` | list, or string, or number, or boolean, or null |  |  |
 | `postLogin.profile.attestation[]` | string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeEnabled[]` | string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.codeSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `postLogin.profile.description` | string |  |  |
 | `postLogin.profile.dn` | string |  |  |
 | `postLogin.profile.enabled` | list, or string, or number, or boolean, or null |  |  |
@@ -987,6 +993,12 @@ Scope: `admin:read`.
 | `postLogin.profile.graceDays` | list, or string, or number, or boolean, or null |  |  |
 | `postLogin.profile.graceDays[]` | string, or number, or boolean, or null |  |  |
 | `postLogin.profile.inherited` | boolean |  |  |
+| `postLogin.profile.lostTokenEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.lostTokenEnabled[]` | string, or number, or boolean, or null |  |  |
+| `postLogin.profile.lostTokenGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.lostTokenGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `postLogin.profile.lostTokenSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `postLogin.profile.lostTokenSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `postLogin.profile.mailEnabled` | list, or string, or number, or boolean, or null |  |  |
 | `postLogin.profile.mailEnabled[]` | string, or number, or boolean, or null |  |  |
 | `postLogin.profile.mailGraceDays` | list, or string, or number, or boolean, or null |  |  |
@@ -2309,6 +2321,12 @@ Scope: `admin:write`.
 | `profile.activity[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestation` | list, or string, or number, or boolean, or null |  |  |
 | `profile.attestation[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.description` | string |  |  |
 | `profile.dn` | string |  |  |
 | `profile.enabled` | list, or string, or number, or boolean, or null |  |  |
@@ -2318,6 +2336,12 @@ Scope: `admin:write`.
 | `profile.graceDays` | list, or string, or number, or boolean, or null |  |  |
 | `profile.graceDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.inherited` | boolean |  |  |
+| `profile.lostTokenEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled` | list, or string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailGraceDays` | list, or string, or number, or boolean, or null |  |  |
@@ -2378,6 +2402,12 @@ Scope: `admin:write`.
 | `profile.activity[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestation` | list, or string, or number, or boolean, or null |  |  |
 | `profile.attestation[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.description` | string |  |  |
 | `profile.dn` | string |  |  |
 | `profile.enabled` | list, or string, or number, or boolean, or null |  |  |
@@ -2387,6 +2417,12 @@ Scope: `admin:write`.
 | `profile.graceDays` | list, or string, or number, or boolean, or null |  |  |
 | `profile.graceDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.inherited` | boolean |  |  |
+| `profile.lostTokenEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled` | list, or string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailGraceDays` | list, or string, or number, or boolean, or null |  |  |
@@ -2712,7 +2748,7 @@ Scope: `admin:write`.
 | `rememberedBrowserSkipsSecondFactor` | boolean, or string | yes | OFF BY DEFAULT. On, a person signing in on a browser they chose to remember is not asked for their second factor again within the period below of last giving it on that browser. NEVER at the admin console, the user portal or the protocol debugger; never for an administrator; never while the sign-in's risk is medium or higher; and the sign-in is then ONE factor to every relying party — amr ["pwd"] and acr "1", as a password alone — so an application asking for "mfa" is refused it. The browser is recognised by a bearer cookie: whoever copies the cookie skips the second factor too, until the copy is caught. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false. |
 | `requireAttestedHardware` | one of `no`, `always` |  | #2031. `no`: no requirement beyond the mechanism rows. `always`: a session starts only where the credential that completed the sign-in (a passkey, a security key, a certificate or a smart card) is on an active hardware token whose attestation the register recorded; the default realm's built-in administrator is exempt. Default `no`; a save that leaves it out keeps the profile's current value. |
 | `requireSecondFactor` | one of `if-held`, `always` | yes | `if-held`: a person is asked for a second factor when they hold one (or their entry says stsMfaRequired). `always`: everybody in this realm is, and somebody who holds none is sent to enrol one at their next sign-in. This replaced authn.mfaRequired. There is no "never": a held factor is always asked for. Default `if-held`. |
-| `requireSecondFactorForAdministrators` | one of `if-held`, `offer`, `always` | yes | For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is. Default `offer`. |
+| `requireSecondFactorForAdministrators` | one of `if-held`, `offer`, `always` | yes | For anybody holding a console role (Admin Read, Admin Write or Security Administrator) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is. Default `offer`. |
 | `securityKeySecondFactor` | boolean, or string | yes | Any passkey (WebAuthn credential) the person holds, asked for after a first factor. A passkey has no role: this row says, at each sign-in, whether any of them may be a second factor in this realm, unless the second factors of the authentication policy an application names (appAuthnPolicy) say otherwise. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true. |
 | `smartCardCardAuthPrimary` | boolean, or string |  | A PIV card authentication (slot 9e) certificate, whose key works without a PIN; a smart card too, so `smartCardPrimary` must also be on (#2031). `true`, `false`, or `follow`: while the profile stores no value it follows the piv.cardAuthSignIn setting (false by default). Default `follow`; a save that leaves it out keeps what the profile has now. |
 | `smartCardPrimary` | boolean, or string |  | A smart card (PIV/CAC) certificate: an attested PIV key, a certificate enrolled here under a PIV slot profile, an outside card mapped by its card UUID, or one under a certSignIn.profiles profile marked smartCard (#2031). `true`, `false`, or `follow`: while the profile stores no value it follows `certificatePrimary`, and `follow` keeps it so. Default `follow`; a save that leaves it out keeps what the profile has now, following included, so a client written before it is not refused and changes nothing. |
@@ -3447,7 +3483,11 @@ Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING 
 
 **The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks for a post-quantum subject key in a signature slot and does not ask for slot 9d; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.
 
-**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.
+**The one-time-code passkey (#2013) is a block of its own**, off by default with its own switch: `codeEnabled` asks a person whose only second factor is a TOTP, HOTP or Yubico OTP code to register a passkey after signing in, and it has its own `codeSnoozeDays` and `codeGraceDays`.
+
+**The lost-token replacement (#2013) is a block of its own** too, off by default with its own switch: `lostTokenEnabled` asks a person after a hardware-token loss left them without a passkey or PIV certificate to register a replacement passkey at their next sign-in, and it has its own `lostTokenSnoozeDays` and `lostTokenGraceDays`.
+
+**Every field is required**, except the mail-encryption, PIV re-issue, one-time-code passkey and lost-token replacement blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.
 
 **Mirrors** `POST /admin/policies` on the admin console.
 
@@ -3466,9 +3506,15 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `activity` | one of `pqc-passkey-migration` | yes | What is asked. pqc-passkey-migration: a person holding a passkey made with a classical algorithm is asked to register a post-quantum (ML-DSA) passkey. Whether the classical passkey is replaced in place or kept beside it is the method's to say (below). Nobody is asked where the realm offers no ML-DSA algorithm at registration (the default webauthn.algorithms does). Default `pqc-passkey-migration`. |
 | `attestation` | one of `any`, `post-quantum` | yes | any: its key algorithm is ML-DSA. post-quantum: its key algorithm is ML-DSA AND its recorded attestation was signed with post-quantum algorithms throughout; a passkey with a classical attestation, or none recorded, does not count, and its holder is asked for one that does. Default `any`. |
+| `codeEnabled` | boolean, or string |  | OFF BY DEFAULT. The one-time-code passkey (#2013): a person whose only second factor is a TOTP, HOTP or Yubico OTP code is asked to register a passkey. Left out, the profile's stored value stays. |
+| `codeGraceDays` | integer, or string |  | The one-time-code passkey's allotted time from the first invitation; 0 is no deadline. Between 0 and 3650. Left out, the stored value stays. |
+| `codeSnoozeDays` | integer, or string |  | How long Skip puts the one-time-code passkey activity off. Between 1 and 90. Left out, the stored value stays. |
 | `description` | string |  | What the profile is for, for the next person. Optional. |
 | `enabled` | boolean, or string | yes | OFF BY DEFAULT. On, every person this profile reaches who is due the activity below is asked to do it after signing in, before they are sent back to the application. A named profile with this off EXCLUDES whoever it is selected for: the members of the groups naming it, and a sign-in to an application naming it. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false. |
 | `graceDays` | integer, or string | yes | Counted from the person's FIRST invitation. When it has passed, Skip is gone and the sign-in is held — no session is started — until the activity is done. 0 is no deadline: it can always be skipped. Between 0 and 3650. Default 0. |
+| `lostTokenEnabled` | boolean, or string |  | OFF BY DEFAULT. The lost-token replacement (#2013): a person whose hardware-token loss left them without a passkey or PIV certificate is asked to register a replacement passkey. Left out, the stored value stays. |
+| `lostTokenGraceDays` | integer, or string |  | The lost-token replacement's allotted time from the first invitation; 0 is no deadline. Between 0 and 3650. Left out, the stored value stays. |
+| `lostTokenSnoozeDays` | integer, or string |  | How long Skip puts the lost-token replacement off. Between 1 and 90. Left out, the stored value stays. |
 | `mailEnabled` | boolean, or string |  | OFF BY DEFAULT. The mail-encryption activity (#2009): a person whose mail is encrypted to a classical key is asked to register a post-quantum one. Left out, the profile's stored value stays. |
 | `mailGraceDays` | integer, or string |  | The mail-encryption activity's allotted time from the first invitation; 0 is no deadline. Between 0 and 3650. Left out, the stored value stays. |
 | `mailKeepClassical` | integer, or string |  | Days a replaced classical OpenPGP key is kept beside the post-quantum one; 0 removes it at once. Between 0 and 3650. Left out, the stored value stays. |
@@ -3505,6 +3551,12 @@ Scope: `admin:write`.
 | `profile.activity[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestation` | list, or string, or number, or boolean, or null |  |  |
 | `profile.attestation[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.description` | string |  |  |
 | `profile.dn` | string |  |  |
 | `profile.enabled` | list, or string, or number, or boolean, or null |  |  |
@@ -3514,6 +3566,12 @@ Scope: `admin:write`.
 | `profile.graceDays` | list, or string, or number, or boolean, or null |  |  |
 | `profile.graceDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.inherited` | boolean |  |  |
+| `profile.lostTokenEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled` | list, or string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailGraceDays` | list, or string, or number, or boolean, or null |  |  |
@@ -3574,6 +3632,12 @@ Scope: `admin:write`.
 | `profile.activity[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestation` | list, or string, or number, or boolean, or null |  |  |
 | `profile.attestation[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.codeSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.description` | string |  |  |
 | `profile.dn` | string |  |  |
 | `profile.enabled` | list, or string, or number, or boolean, or null |  |  |
@@ -3583,6 +3647,12 @@ Scope: `admin:write`.
 | `profile.graceDays` | list, or string, or number, or boolean, or null |  |  |
 | `profile.graceDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.inherited` | boolean |  |  |
+| `profile.lostTokenEnabled` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenEnabled[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenGraceDays[]` | string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays` | list, or string, or number, or boolean, or null |  |  |
+| `profile.lostTokenSnoozeDays[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled` | list, or string, or number, or boolean, or null |  |  |
 | `profile.mailEnabled[]` | string, or number, or boolean, or null |  |  |
 | `profile.mailGraceDays` | list, or string, or number, or boolean, or null |  |  |

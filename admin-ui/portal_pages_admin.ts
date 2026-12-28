@@ -26,6 +26,7 @@ import admin = require('./admin');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import PortalKit = require('../portal/web_portal_kit');
+import PortalAgentTabs = require('../portal/web_agent_tabs');
 import PortalShell = require('../portal/web_portal_shell');
 
 type Json = any;
@@ -55,7 +56,7 @@ class PortalPagesAdmin {
 
   /**
    * The user portal's sidebar, in the column's order, for the page to
-   * draw. `NAV` is not changed.
+   * draw, with the tabs of Agents after it. `NAV` is not changed.
    *
    * @returns the sections, each `{ key, title, what, pages }`
    */
@@ -66,7 +67,12 @@ class PortalPagesAdmin {
         key: section.key,
         title: section.title,
         what: section.what,
-        pages: (section.items || []).map(function (item: Json): Json {
+        // The tabs of Agents have a switch each, as pages do (#3272).
+        pages: (section.items || []).reduce(function (all: Json[],
+                                                      item: Json): Json[] {
+          return all.concat(item, item.path === PortalAgentTabs.HOME
+            ? PortalAgentTabs.TABS : []);
+        }, []).map(function (item: Json): Json {
           return {
             key: PortalShell.offerKeyOf(item.path),
             path: item.path,

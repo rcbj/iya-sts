@@ -135,7 +135,8 @@ function childMain() {
         '0. precondition: the entries', JSON.stringify([ready, bound, host]));
 
       const actorOf = function (id, clientId) {
-        return { name: id, sub: '', clientId: clientId || '', parties: [] };
+        return { name: id, sub: '', clientId: clientId || '',
+          realm: 'default', parties: [] };
       };
       const said = function (answer) {
         return answer ? errorCodes.codeOf(answer) : 'Permit';
@@ -255,7 +256,8 @@ function childMain() {
       const at = function (route, body, id) {
         return said(api.stewardRefusalOf({ body: JSON.stringify(body),
           headers: { 'content-type': 'application/json' } }, route,
-        { name: id || lower, kind: 'person', sub: '', clientId: '' }, {}));
+        { name: id || lower, kind: 'person', sub: '', clientId: '',
+          realm: 'default' }, {}));
       };
       const mine = 'aoc-mine';
       [['/applications/set', { application: mine }],

@@ -88,6 +88,28 @@ function twoPeople(t, k, w) {
   const theirs = world.grant(k, bob.dn, w.agent.urn);
   const urn = w.agent.urn;
   says(t, world.ask(k, urn), 'STS-AGENT-0438', '3. neither is named');
+  // One of them, or both, cannot be decided: that is not "the other one".
+  const deps = k.decision.AgentDecision.defaultDeps();
+  const verdicts = deps.verdicts;
+  const unsure = function (ids) {
+    deps.verdicts = { ACTION: verdicts.ACTION, ask: function (asked) {
+      return asked.action === verdicts.ACTION.STAND &&
+        ids.indexOf(asked.about.facts.relationshipId) >= 0
+        ? { ok: false, refused: { reason: 'unknown', why: 'the test',
+                                  code: 'STS-AGENT-0123' } }
+        : verdicts.ask(asked);
+    } };
+    return world.ask(k, urn, {
+      decision: new k.decision.AgentDecision(deps) });
+  };
+  [[[theirs.id], 'one, and the other covers the call'],
+    [[w.relationship], 'the first, and the second covers it'],
+    [[theirs.id, w.relationship], 'both']].forEach(function (row) {
+    const got = unsure(row[0]);
+    t.check(got && got.permit === false && got.undecided === true &&
+      got.code === 'STS-AGENT-0442', '3. not decided: ' + row[1],
+    JSON.stringify(got));
+  });
   says(t, world.ask(k, urn, { named: { delegation: theirs.id } }),
     'STS-AGENT-0441', '3. a session of the other one is not this one\'s');
   const session = world.session(k, urn, theirs.id);

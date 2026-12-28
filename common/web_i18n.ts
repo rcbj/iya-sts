@@ -50,6 +50,7 @@
 import WebLocale = require('./web_locale');
 import webMessages = require('./web_messages');
 import HttpStatus = require('./http_status');
+import WebRead = require('./web_read');
 
 type Json = any;
 
@@ -174,7 +175,7 @@ class WebI18n {
    */
   async fetchJson(path: string): Promise<Json> {
     try {
-      const res = await this.env.fetch(this.page.url(path),
+      const res = await WebRead.send(this.env, this.page.url(path),
         { headers: { 'Accept': 'application/json' } });
       if (!res || res.status !== HttpStatus.OK) {
         return null;

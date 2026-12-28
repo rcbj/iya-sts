@@ -612,8 +612,8 @@
     "text": "Cuenta del administrador inicial"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "El nombre de usuario del administrador inicial (2026-09-13), en el dominio PREDETERMINADO y, desde el 2026-09-14, en cada dominio de confianza, donde administra solo ese dominio: se crea al arrancar si no existe, es miembro de ambos roles de consola, se le obliga a cambiar su contraseña en su primer inicio de sesión y no se puede eliminar ni renombrar. Hasta que inicie sesión por primera vez en /admin, cualquier persona que haya iniciado sesión puede usar la consola (admin.openWhenEmpty). En desarrollo cualquier contraseña le permite iniciar sesión, como a todos. EN MODO PRODUCTO es también quien recibe una contraseña generada cuando arranca este servicio y NADIE en el dominio tiene una credencial; el nombre y esa contraseña se escriben una sola vez en el archivo bootstrap-admin-password de persistence.dataDir, legible solo por este servicio (el registro indica dónde, y solo los incluye él mismo con admin.logBootstrapPassword activado), y son la única forma de entrar en un despliegue nuevo en modo producto. La contraseña generada nunca se escribe donde alguien ya tiene una credencial, así que no puede sobrescribir una contraseña. El cambio obligatorio solo se aplica a una cuenta que este paso CREÓ — una cuenta existente con este nombre conserva su contraseña y solo recibe los dos roles. El archivo de un dominio de confianza añade a ese nombre un guion y el id del dominio. Un arranque posterior elimina un archivo en cuanto la contraseña que contiene ya no abre su cuenta."
+    "en": "6307aa52bc53cbe7",
+    "text": "El nombre de usuario del administrador inicial (2026-09-13), en el dominio PREDETERMINADO y, desde el 2026-09-14, en cada dominio de confianza, donde administra solo ese dominio: se crea al arrancar si no existe, es miembro de Admin Read y Admin Write (y, en el dominio predeterminado, de Security Administrator), se le obliga a cambiar su contraseña en su primer inicio de sesión y no se puede eliminar ni renombrar. Hasta que inicie sesión por primera vez en /admin, cualquier persona que haya iniciado sesión puede usar la consola (admin.openWhenEmpty). En desarrollo cualquier contraseña le permite iniciar sesión, como a todos. EN MODO PRODUCTO es también quien recibe una contraseña generada cuando arranca este servicio y NADIE en el dominio tiene una credencial; el nombre y esa contraseña se escriben una sola vez en el archivo bootstrap-admin-password de persistence.dataDir, legible solo por este servicio (el registro indica dónde, y solo los incluye él mismo con admin.logBootstrapPassword activado), y son la única forma de entrar en un despliegue nuevo en modo producto. La contraseña generada nunca se escribe donde alguien ya tiene una credencial, así que no puede sobrescribir una contraseña. El cambio obligatorio solo se aplica a una cuenta que este paso CREÓ — una cuenta existente con este nombre conserva su contraseña y solo recibe los roles. El archivo de un dominio de confianza añade a ese nombre un guion y el id del dominio. Un arranque posterior elimina un archivo en cuanto la contraseña que contiene ya no abre su cuenta."
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (provisional) · poscuántico híbrido: ML-DSA-44 y Ed25519, ambos verificados (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Usar algoritmos inseguros (solo desarrollo)"
@@ -2100,7 +2108,7 @@
     "text": "Clave RSA más pequeña que puede tener una nueva clave de un tercero (bits)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "La clave RSA más pequeña que este dominio acepta de otro: un JWS (una aserción de cliente, una prueba DPoP, un objeto de solicitud, el ID Token de un socio), una firma de mensaje HTTP, un certificado en el que se apoya (un certificado de cliente TLS o PKINIT, una tarjeta inteligente, un ancla de almacén de confianza) y el grupo Diffie-Hellman de RFC 3526 más pequeño que ofrece PKINIT. Una clave ya registrada cuando 1.2.0 se ejecutó por primera vez se conserva en 2048 mientras keys.peerRsaHonourGrandfathered esté activado. El modo producto usa 3072 por defecto (NIST SP 800-57: unos 128 bits de seguridad) y el modo desarrollo 2048, el mínimo de RFC 7518 y RFC 8230; en modo producto no se acepta nada por debajo de 2048. Una instalación actualizada desde 1.1.x conserva 2048 (el script de actualización lo guarda) hasta que un operador lo aumente. Las passkeys de WebAuthn (COSE) no están incluidas: RFC 8230 las mantiene en 2048, y las claves de atestación de Windows Hello y TPM son RSA-2048. Las firmas XML tienen su propio mínimo, saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "Si almacenar un certificado externo en una persona o una aplicación (add-certificate, en la consola o en /admin-api) rechaza uno cuya clave RSA esté por debajo de keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, los mínimos que encuentra en un inicio de sesión con certificado y en una solicitud WS-Trust firmada. Activado de forma predeterminada, para que no se almacene un certificado cuyo uso se rechazaría siempre. Desactivado, se almacena como antes, y cada uso lo sigue rechazando. Un certificado ya almacenado nunca se vuelve a evaluar."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -3492,7 +3508,7 @@
     "text": "Emitir solo tokens de acceso restringidos al remitente"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "DESACTIVADO DE FORMA PREDETERMINADA, y pensado para quedarse así salvo que todos los clientes del dominio puedan vincular sus tokens (ASVS 5.0.0 10.3.5 y 10.4.14, #2183). Activado, el endpoint de token emite un token de acceso solo a una solicitud que lo vincule: una prueba DPoP (RFC 9449) o el certificado de cliente de la conexión (RFC 8705), cualquiera de los dos, para cada tipo de concesión. El endpoint de autorización rechaza un response_type que emitiría un token en el navegador (`token` implícito e híbrido), que nunca podría vincularse. Un cliente que no envía ninguno se rechaza con invalid_dpop_proof nombrando este ajuste. Las dos filas anteriores rechazan un token sin vincular en los recursos; esta se niega a emitirlo."
   },
   "oauth2.openRegistration|label": {
@@ -4254,6 +4270,14 @@
   "oauth2.cibaMaxPendingPerPerson|description": {
     "en": "e0322c6bd77e8642",
     "text": "Cuántas solicitudes de autenticación por canal secundario pueden esperar a una persona a la vez; las demás se rechazan con access_denied, para que ningún cliente pueda inundar la página de solicitudes de inicio de sesión de alguien."
+  },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA avisa a la persona por correo"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Si una persona recibe un correo electrónico, con un enlace a su página de solicitudes de inicio de sesión, cuando la espera una solicitud de autenticación por canal secundario (#3322). Requiere que el correo esté configurado. Desactivado de forma predeterminada. El portal de usuario que tenga abierto lo indica en cualquier caso, y la solicitud de aprobación de un agente se envía por correo sea cual sea este valor."
   },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
@@ -5307,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "Cuánto puede esperar una clave EAB emitida en la consola, mediante /admin-api o en el portal de usuario antes de vincular una cuenta. Cada una vincula una cuenta y ninguna otra."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "Ejecutar el servidor EST"
@@ -5672,16 +5704,16 @@
     "text": "Caché del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo obtiene en cada solicitud que necesita una clave. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS)."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo conserva un segundo. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS). Cada proceso de este servicio guarda su propia copia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervalo de nueva obtención del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud."
+    "en": "e50612cd379bbda6",
+    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud. Cada proceso de este servicio cuenta este tiempo por su cuenta."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -5728,7 +5760,7 @@
     "text": "Exigir pushed authorization requests"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "La política global de RFC 9126 sección 4: el endpoint de autorización rechaza, con invalid_request y un 400 en este servidor, toda solicitud que no lleve un request_uri emitido por este servicio en /oauth2/par. Se publica como require_pushed_authorization_requests. DESACTIVADO de forma predeterminada, porque se rechazaría a todo cliente que envía una solicitud de autorización plana. Un cliente puede exigirse lo mismo con oauthRequirePushedAuthorizationRequests en su entrada (require_pushed_authorization_requests en el registro), y el perfil de un servidor de autorización con nombre puede publicarlo."
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5736,8 +5768,16 @@
     "text": "Aceptar authorization_details solo en una solicitud enviada por PAR"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "DESACTIVADO DE FORMA PREDETERMINADA (ASVS 5.0.0 10.4.15, #2185). Activado, el endpoint de autorización rechaza, con invalid_request y un 400 en este servidor, una solicitud que lleva authorization_details de RFC 9396 y no llegó mediante un request_uri emitido en /oauth2/par, de modo que una solicitud de autorización enriquecida nunca viaja en la dirección del navegador. También se rechaza un objeto de solicitud firmado pasado por valor: también viaja en el navegador. Una solicitud sin authorization_details no se ve afectada; la fila anterior hace que toda solicitud sea enviada por PAR."
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -5976,8 +6016,8 @@
     "text": "Rol Admin Read"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "El cn del grupo del directorio cuyos miembros pueden LEER la consola — cada página, y cada lectura de /admin-api de la que se construye. Es un grupo normal bajo ou=groups, así que un ldapmodify, un PATCH de SCIM y la pantalla /admin/rbac son tres puertas hacia la misma pertenencia. El grupo no tiene por qué existir: mientras NINGUNO de los dos grupos de rol tenga un miembro, admin.openWhenEmpty decide qué ocurre."
+    "en": "3debe4fb81c61ae8",
+    "text": "El cn del grupo del directorio cuyos miembros pueden LEER la consola — cada página, y cada lectura de /admin-api de la que se construye. Es un grupo normal bajo ou=groups, así que un ldapmodify, un PATCH de SCIM y la pantalla /admin/rbac son tres puertas hacia la misma pertenencia. El grupo no tiene por qué existir: mientras NINGUNO de los tres grupos de rol tenga un miembro, admin.openWhenEmpty decide qué ocurre."
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -6084,8 +6124,8 @@
     "text": "Abierta hasta que inicie sesión el administrador inicial"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los dos grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los dos grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene ambos roles y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de ambos roles. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
+    "en": "ca41e4c616e92fa1",
+    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los tres grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los tres grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene los roles de la consola (los tres en el dominio predeterminado, Admin Read y Admin Write en un dominio de confianza) y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de Admin Read y Admin Write, y en el dominio predeterminado también de Security Administrator. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -6520,7 +6560,7 @@
     "text": "Seguir aceptando las claves RSA registradas antes del mínimo"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "Si la clave RSA de un socio por debajo de saml.xmlSignatureMinRsaBits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (protegida por antigüedad, STS-SAML-0122) sigue verificando firmas XML. Una clave registrada después se rechaza diga lo que diga este ajuste. Activado por defecto durante 1.2.x; 1.3.0 lo desactiva, así que añada el resumen de cada clave protegida a saml.xmlSignatureRsaExemptKeys para conservarla."
   },
   "saml.organizationName|label": {
@@ -8484,7 +8524,7 @@
     "text": "Formatos de credencial del inicio de sesión con billetera"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "Los formatos de credencial que pide un inicio de sesión con billetera, por orden de preferencia: una consulta de credencial DCQL por cada uno, y un conjunto de credenciales que indica que cualquiera sirve. Cada uno inicia sesión solo con una prueba reciente del titular — un Key Binding JWT, un VP JWT, una prueba Data Integrity o una firma de dispositivo mdoc — para esta solicitud. Los nombres desconocidos se ignoran; ninguno significa los cuatro. Una billetera que solo responde la primera consulta que lee responde en el primer formato de aquí. Un mso_mdoc inicia la sesión de alguien solo si lo emitió este dominio."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -9228,16 +9268,16 @@
     "text": "Atributos que una persona puede leer de otras personas"
   },
   "ldap.directoryReadableAttributes|description": {
-    "en": "44bf1dfcca2f496c",
-    "text": "En modo PRODUCTO, los atributos que una conexión enlazada como una persona puede leer en las entradas de OTRAS personas, separados por comas y comparados sin distinguir mayúsculas de minúsculas; un filtro de búsqueda puede ver estos y nada más de ellas. Vacío (el predeterminado) significa solo uno mismo: otra persona no está en absoluto en el directorio hasta donde esa conexión puede saber, y una búsqueda base de su DN responde noSuchObject. ADVERTENCIA — ampliar esto expone a cada persona del dominio ante todas las demás: «objectClass,cn,displayName,uid,mail» es una libreta de direcciones y entrega a cualquiera con una contraseña la lista completa de nombres de usuario y direcciones para hacer phishing o adivinar contraseñas; telephoneNumber, title y el resto son datos personales; memberOf y employeeType le dicen quiénes son los administradores. Las credenciales nunca son legibles diga lo que diga esto. Los administradores (Admin Read o Admin Write) leen todo lo que está en su ámbito. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "fb3bbb61fb5271ac",
+    "text": "En modo PRODUCTO, los atributos que una conexión enlazada como una persona puede leer en las entradas de OTRAS personas, separados por comas y comparados sin distinguir mayúsculas de minúsculas; un filtro de búsqueda puede ver estos y nada más de ellas. Vacío (el predeterminado) significa solo uno mismo: otra persona no está en absoluto en el directorio hasta donde esa conexión puede saber, y una búsqueda base de su DN responde noSuchObject. ADVERTENCIA — ampliar esto expone a cada persona del dominio ante todas las demás: «objectClass,cn,displayName,uid,mail» es una libreta de direcciones y entrega a cualquiera con una contraseña la lista completa de nombres de usuario y direcciones para hacer phishing o adivinar contraseñas; telephoneNumber, title y el resto son datos personales; memberOf y employeeType le dicen quiénes son los administradores. Las credenciales nunca son legibles diga lo que diga esto. Los administradores (Admin Read, Admin Write o Security Administrator) leen todo lo que está en su ámbito. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "ldap.groupMembersReadable|label": {
     "en": "e783b307bdc43106",
     "text": "Los miembros pueden leer la lista de miembros de su grupo"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup, admin.securityGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9332,8 @@
     "text": "Rechazar escrituras SCIM de administradores"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup y roles.pivKeyRecoveryGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup y roles.agentSupervisorGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -9782,6 +9822,30 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "El cuerpo más grande que acepta POST /access/v1/evaluations. Por encima, todo el lote se rechaza con 400 antes de leerlo. El límite de cuerpo propio del servicio (5 MB) es el techo."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Responder a las comprobaciones de autorización externa de una pasarela"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Si está activado, el listener principal responde al método gRPC envoy.service.auth.v3.Authorization/Check, que Envoy y otras pasarelas llaman por cada solicitud que tienen. Cada comprobación se convierte en una evaluación AuthZEN, nombrada por las reglas de pasarela de la aplicación (appExtAuthzRule), y la deciden las mismas políticas. La pasarela se autentica como un llamante de AuthZEN. Desactivado, el método responde UNIMPLEMENTED."
+  },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Dejar en espera una llamada que necesita aprobación"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Si está activado, no se rechaza la llamada a una herramienta que hace un agente, por la que pregunta una pasarela y que una persona debe aprobar: se pregunta a la persona y se indica al agente que vuelva a enviar la llamada (MCP 2026-07-28, «input required»). La aprobación vale solo para esa llamada y una sola vez. Un agente que usa una versión anterior de MCP se rechaza como antes."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Mayor comprobación de autorización externa (bytes)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "El mayor mensaje que puede ser la comprobación de una pasarela. Contiene las cabeceras de la solicitud comprobada y, si la pasarela lo envía, su cuerpo. Por encima de este tamaño, la comprobación se rechaza y no se lee; fije el límite de cuerpo de la propia pasarela por debajo de este valor."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -10976,7 +11040,7 @@
     "text": "Aceptar los metadatos de FIDO firmados con RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "Somete la firma del BLOB FIDO MDS3, y la clave de su certificado de firma, al mínimo RSA de 2048 bits de la RFC 7518 en lugar de a `keys.peerRsaMinBits` (#3005). FIDO firma el BLOB con una clave RSA-2048, y ningún despliegue elige ese tamaño: activado — el valor predeterminado — el BLOB real se carga en modo producto, cuyo mínimo para un par es 3072. Desactivado, se somete a `keys.peerRsaMinBits`, y el BLOB actual de FIDO se rechaza. Una clave de menos de 2048 bits se rechaza en ambos casos, y todas las demás comprobaciones de la cadena se hacen como antes."
   },
   "risk.mdsUrl|label": {
@@ -11427,6 +11491,14 @@
     "en": "801616eea12559a5",
     "text": "El grupo del directorio cuyos miembros tienen el rol integrado PIV_KEY_RECOVERY (#1955), que la política de control de acceso exige, junto con Admin Write, para recuperar la clave piv-key-management en custodia de otra persona (piv.keyEscrow). Esa clave descifra el correo de la persona, por lo que nadie tiene el rol hasta que un administrador lo añade al grupo. Vacío no permite a nadie recuperar la clave de otra persona; el titular recupera la suya en el portal."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupo de supervisores de agentes"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "El grupo del directorio cuyos miembros son los supervisores de agentes de este realm (#3271), por ejemplo agent-supervisors. En el portal de usuario ponen y levantan retenciones, suspenden y reanudan un agente o una delegación, ponen un agente en cuarentena y lo liberan, y hacen la revisión periódica, según permita la política de control de acceso. No tienen acceso a la consola de administración. Se les avisa de las retenciones, de la cuarentena y de las revisiones pendientes en lugar de a los administradores. Vacío, el valor predeterminado, es nadie: los administradores hacen esto y reciben los avisos."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "Grupo que concede el rol AUTHZEN_PEPS"
@@ -11656,8 +11728,8 @@
     "text": "Grupos en cuyo nombre nunca se actúa"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read y Admin Write de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read, Admin Write y Security Administrator de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -11672,8 +11744,8 @@
     "text": "Permitir que /logout nombre a otra persona"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "Si GET|POST /logout respeta un parámetro `username` que nombra a alguien distinto de quien nombra la cookie de sesión. ACTIVADO por defecto, y EN MODO DESARROLLO no concede nada que no fuera ya cierto: allí no se comprueba ninguna contraseña en ninguna pantalla de inicio de sesión, así que cualquiera que pueda alcanzar este puerto ya puede CONVERTIRSE en esa persona con una sola solicitud y cerrar su propia sesión. Lo que aporta es una prueba sin interfaz — el inventario y la finalización se pueden manejar sin navegador y sin cookie. **EN MODO PRODUCTO SE IGNORA**: allí se verifica una contraseña, así que nombrar a otra persona permitiría a un llamante anónimo finalizar las sesiones de cualquiera y revocar sus tokens, y /logout nombra solo al llamante con sesión iniciada diga lo que diga esto. DESACTIVARLO hace que /logout actúe solo sobre la propia sesión del llamante y responda 403 a una solicitud que nombre otro nombre; /admin/logout y /admin-api/logout no se ven afectados, porque son la puerta del operador y están detrás de los dos roles de la consola."
+    "en": "fa98949a98fdfd30",
+    "text": "Si GET|POST /logout respeta un parámetro `username` que nombra a alguien distinto de quien nombra la cookie de sesión. ACTIVADO por defecto, y EN MODO DESARROLLO no concede nada que no fuera ya cierto: allí no se comprueba ninguna contraseña en ninguna pantalla de inicio de sesión, así que cualquiera que pueda alcanzar este puerto ya puede CONVERTIRSE en esa persona con una sola solicitud y cerrar su propia sesión. Lo que aporta es una prueba sin interfaz — el inventario y la finalización se pueden manejar sin navegador y sin cookie. **EN MODO PRODUCTO SE IGNORA**: allí se verifica una contraseña, así que nombrar a otra persona permitiría a un llamante anónimo finalizar las sesiones de cualquiera y revocar sus tokens, y /logout nombra solo al llamante con sesión iniciada diga lo que diga esto. DESACTIVARLO hace que /logout actúe solo sobre la propia sesión del llamante y responda 403 a una solicitud que nombre otro nombre; /admin/logout y /admin-api/logout no se ven afectados, porque son la puerta del operador y están detrás de los roles de la consola."
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",
@@ -14503,6 +14575,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Mostrar Agentes"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Mostrar Aprobaciones de agentes"
@@ -14540,6 +14620,14 @@
     "text": "Mostrar Patrocinio de agentes"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Mostrar Supervisión de agentes"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
@@ -14958,6 +15046,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "El nombre de usuario de la única persona que lee y firma el registro de responsabilidad de los agentes del dominio en el portal de usuario. Vacío, el valor predeterminado, nadie lo firma. No da ningún derecho sobre un agente. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Persona que responde por los agentes que se registran solos"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "El nombre de usuario del propietario y patrocinador de cada agente de IA que se registra por sí mismo en el punto de registro de clientes con el miembro agent_registration. Vacío, el valor predeterminado, ningún agente se registra por sí mismo y el miembro no se entiende. Un agente así queda pendiente y no puede hacer nada hasta que su propietario o un administrador lo active. La política de control de acceso dice qué agentes pueden registrarse. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Máximo de agentes registrados en espera"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Cuántos agentes que se registraron por sí mismos pueden estar pendientes a la vez. Superado ese número, se rechaza el registro hasta que algunos se activen o se terminen."
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

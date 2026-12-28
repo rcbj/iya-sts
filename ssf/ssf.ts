@@ -2189,8 +2189,8 @@ class SharedSignals {
           : (!config.value('ssf.internalReceivers')
             ? 'ssf.internalReceivers is off' : '');
       },
-      run: function () {
-        return receivers.pollAll();
+      run: function (ctx: any) {
+        return receivers.pollAll(ctx);
       }
     });
     log.debug('Leaving SharedSignals.scheduleInternalPoll(). On the ' +
@@ -4037,6 +4037,44 @@ class SharedSignals {
     });
   }
 
+  /**
+   * Tells one person's open portal that something waits for them, or no
+   * longer does (#3322): this service's own `attention` event on the user
+   * portal's stream and on no other, whoever else asked for its type.
+   *
+   * @param asked - `sub`, the person's subject; `kind` and `state`, of
+   *   `common/attention.ts`
+   * @returns a promise of `{ sent, why }`
+   */
+  async askAttention(asked: Json): Promise<Json> {
+    const { log, events, streams, receivers } = this.deps;
+    log.debug('Entering SharedSignals.askAttention(). ' + asked.kind);
+    if (!this.enabled() || !receivers.enabled()) {
+      log.debug('Leaving SharedSignals.askAttention(). Off.');
+      return { sent: 0, why: 'Shared Signals or the portal\'s receiver is ' +
+                             'off' };
+    }
+    const record = receivers.streamFor('user-portal');
+    if (record) {
+      receivers.askForAnnouncements(receivers.surfaceOf('user-portal'),
+                                    record, events.ATTENTION);
+    }
+    if (!record || record.status === 'disabled' ||
+        !streams.deliversEvent(record, events.ATTENTION)) {
+      log.debug('Leaving SharedSignals.askAttention(). No stream.');
+      return { sent: 0, why: 'the portal\'s stream does not take it' };
+    }
+    const payload = events.EVENT_BY_URI[events.ATTENTION].generate({
+      kind: asked.kind, state: asked.state });
+    const report: Json = await this.transmit(record, { txn: this.newTxn(),
+      uri: events.ATTENTION, payload: payload, toe: payload.event_timestamp,
+      subject: { format: 'iss_sub', iss: this.issuerFor(null),
+                 sub: String(asked.sub) } });
+    log.debug('Leaving SharedSignals.askAttention().');
+    return { sent: report && report.ok ? 1 : 0,
+             why: (report && report.why) || '' };
+  }
+
   // ---------------------------------------------------------------------------
   // AN ANNOUNCEMENT TO THE PEOPLE SIGNED IN (#1086) — this service's own
   // `announcement` event, from Server configuration → Broadcast Announcement
@@ -5552,7 +5590,7 @@ class SharedSignals {
       return Promise.resolve({ sent: 0, streams: 0, why: 'no stream' });
     }
     log.debug('Leaving SharedSignals.claimsAutoEmit(). Deciding.');
-    return Promise.resolve().then(() => {
+    return Promise.resolve().then(async () => {
       // THE REGISTER BEFORE THE DIRECTORY: whether anything live carries the
       // person's claims is a scan of what was issued, while which claims
       // moved can need their groups — and the group index this very write
@@ -5563,8 +5601,10 @@ class SharedSignals {
       const sub = subjectForName(username) || username;
       // A fan-out has already listed the person from the same register
       // (claimsFanOut()); asking again would walk it once per holder.
+      // The read yields, so the answer is a promise: a promise is never
+      // "no", and treating it as the answer would send the event anyway.
       if (asked.liveChecked !== true &&
-          !stats.holdsLiveIssuance(username, sub)) {
+          !(await stats.holdsLiveIssuance(username, sub))) {
         log.debug('caep: ' + username + ' holds nothing live, so no ' +
                   'token-claims-change is considered.');
         return { sent: 0, streams: 0, why: 'nothing live' };
@@ -6930,6 +6970,7 @@ export = {
   caepAutoEmit: slot.forward('caepAutoEmit'),
   signingKeyRotated: slot.forward('signingKeyRotated'),
   broadcastAnnouncement: slot.forward('broadcastAnnouncement'),
+  askAttention: slot.forward('askAttention'),
   kerberosTicketsInvalidated: slot.forward('kerberosTicketsInvalidated'),
   serviceKeyChanged: slot.forward('serviceKeyChanged'),
   // What an embedded remote PEP pulls moved (#2028).

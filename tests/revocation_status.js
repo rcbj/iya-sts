@@ -873,8 +873,7 @@ async function theForeignCrl(t, fixture, realmId) {
       fs.rmSync(scratch, { recursive: true, force: true });
     }
   } else {
-    t.log.warn('openssl is not installed; the independent CRL reading was ' +
-               'not run');
+    t.skip('the independent CRL reading', 'no openssl here');
   }
   log.debug("Leaving theForeignCrl().");
   return { root: root, issuing: issuing, good: good, revoked: revokedLeaf };

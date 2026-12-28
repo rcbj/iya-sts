@@ -7,8 +7,9 @@
 // tests/sender_constraint_issuance.js — AN OPTION TO ISSUE ONLY
 // SENDER-CONSTRAINED ACCESS TOKENS (#2183, ASVS 5.0.0 10.3.5, 10.4.14).
 //
-// `oauth2.accessTokenRequireSenderConstraint`, OFF by default (rcbj: a policy
-// option, never the default). The decisions: off refuses nothing; on refuses
+// `oauth2.accessTokenRequireSenderConstraint`, on in product and off in
+// development (#3477). The in-process suite sets the environment to false,
+// under a test's own override. The decisions: off refuses nothing; on refuses
 // a request that binds nothing and lets either binding through; the browser's
 // token is refused on. Then the token endpoint itself, in a child (requiring
 // the stack registers its routes on the shared app): a client-credentials
@@ -97,16 +98,22 @@ if (process.env[CHILD]) {
 
 module.exports = {
   name: 'sender_constraint_issuance',
-  describe: 'oauth2.accessTokenRequireSenderConstraint: off by default; on, ' +
-            'no unbound access token is minted (#2183)',
+  describe: 'oauth2.accessTokenRequireSenderConstraint: on in product; ' +
+            'no unbound access token is minted (#2183, #3477)',
   run: async function (t) {
     const config = require('../common/config');
     const sc = require('../oauth-oidc/sender_constraints');
     const row = config.SETTINGS.filter(function (one) {
       return one.key === SETTING;
     })[0];
-    t.check(row && row.dflt === false && row.runtime === true,
-            'the option exists, off by default, per realm');
+    t.check(row && row.runtime === true && row.derived === true &&
+            typeof row.dflt === 'function',
+            'the option exists, derived, per realm');
+    config.setOverride('global.mode', 'development');
+    t.check(row.dflt() === false, 'development leaves it off');
+    config.setOverride('global.mode', 'product');
+    t.check(row.dflt() === true, 'product turns it on');
+    config.clearOverride('global.mode');
     t.check(sc.accessTokenIssuanceRefusal({ grant: 'client_credentials' }) ===
             null && sc.browserAccessTokenRefusal() === null,
             'off, nothing is refused');

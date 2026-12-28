@@ -9,7 +9,8 @@
 // WHAT A REALM ADMINISTRATOR MAY NOT REACH (2026-09-14, ticket #32).
 //
 // A trust realm has an administrator roster of its own since #32 — its own
-// `cn=admin-read` and `cn=admin-write` — beside the DEFAULT realm's, which is
+// `cn=admin-read`, `cn=admin-write` and `cn=security-admin` — beside the
+// DEFAULT realm's, which is
 // the SERVICE roster and administers everything. rcbj's rule for the realm
 // roster is that its members are CONFINED to their realm: every page and action
 // about the realm they signed in through, and nothing that belongs to the whole

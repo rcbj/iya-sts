@@ -78,6 +78,7 @@ const APPLICATION_CALLBACK_CONFIG = 'appAuthzenCallbackConfig';
 
 // The most callback URLs one caller may have registered.
 import AuthzenProperties = require('./properties');
+import CallerIdentity = require('../common/caller_identity');
 const MAX_CALLBACKS = AuthzenProperties.MAX_CALLBACKS;
 
 // The most access requests the tab lists.
@@ -123,6 +124,7 @@ interface AdminDeps {
   applications: any;
   realms: any;
   loadConsole(): any;
+  loadRbac(): any;
   loadCaller(): any;
   // The Access Request and Approval Profile (#1180), lazily: it requires
   // this module back for the directory and a caller's callbacks.
@@ -164,6 +166,11 @@ class AuthzenAdmin {
         log.debug("Entering loadConsole().");
         log.debug("Leaving loadConsole().");
         return require('../admin-ui/admin');
+      },
+      loadRbac: function (): any {
+        log.debug("Entering loadRbac().");
+        log.debug("Leaving loadRbac().");
+        return require('../admin-ui/admin_rbac');
       },
       loadCaller: function (): any {
         log.debug("Entering loadCaller().");
@@ -569,6 +576,15 @@ class AuthzenAdmin {
       }
       let addedMember = false;
       if (!state.member) {
+        // NEVER INTO AN ADMINISTRATOR ROLE'S GROUP (#3279): enabling an
+        // application makes nobody an administrator.
+        if (self.deps.loadRbac().rolesOfGroupNamed(authzenGroup,
+              self.deps.realms.currentId()).length) {
+          fail(holder, 'roles.authzenPepGroup names a group that holds an ' +
+                       'administrator role, so nobody is added to it here. ' +
+                       'Name a group of its own.');
+          return;
+        }
         let added: any = null;
         try {
           added = directory ? directory.addMember(authzenGroup, candidate.dn,
@@ -1228,7 +1244,12 @@ class AuthzenAdmin {
       out = requests.cancelByAdministratorOnce(id, String(who.actor));
     } else {
       out = requests.decideOnce(id, action.replace(/-access-request$/, ''),
-                            { username: String(who.actor),
+                            { username: who.caller
+                                ? CallerIdentity.principal(who.caller)
+                                : String(who.actor),
+                              label: who.caller
+                                ? CallerIdentity.label(who.caller) : '',
+                              actor: String(who.actor),
                               door: 'admin-api',
                               roles: Array.isArray(who.roles)
                                 ? who.roles.map(String) : [] });

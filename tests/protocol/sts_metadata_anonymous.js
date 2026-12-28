@@ -1292,6 +1292,17 @@ const WELL_KNOWN_ELSEWHERE = {
   "/.well-known/openid-configuration/*": "the inserted-path form, section 4",
   "/.well-known/oauth-authorization-server/*": "the inserted-path form, " +
                                                "section 4",
+  // RFC 9728. Off until an administrator configures a resource on a
+  // Resource Authorization Server. A stranger gets 404. The configured
+  // document is read by tests/protocol/sts_agent_resource_as.js.
+  "/.well-known/oauth-protected-resource":
+    "off until a Resource Authorization Server is configured with a " +
+    "resource whose identifier has no path; a stranger gets 404, and " +
+    "sts_agent_resource_as.js reads the document when one is configured.",
+  "/.well-known/oauth-protected-resource/*":
+    "the resource path, RFC 9728 section 3, including a realm prefix " +
+    "inserted before the well-known segment; 404 until that resource is " +
+    "configured, and sts_agent_resource_as.js fetches it then.",
   "/*/.well-known/openid-configuration": "the issuer-path form, section 4",
   "/.well-known/openid-credential-issuer/*":
     "the inserted-path form, section 4",

@@ -38,6 +38,14 @@
 // store that cannot be asked refuses. Withdrawing an approval takes the
 // SPEND's claim, so either the payment went out or it was withdrawn.
 //
+// ONE TRANSACTION, ACROSS THE CELLS (#3282). A request stays in the cell it
+// was asked for in, but the claim to ask for it and the claim to spend it
+// are in the store that every cell shares, and so are the runs of a standing
+// approval. The claim says which cell has the request and a digest of what it
+// names, so another cell answers "asked for in another region", or that it
+// is not the same transaction, and asks nobody. A run of a standing approval
+// takes the first claim only: its request is written as spent.
+//
 // WHO WAS ASKED IS ON THE ROW, and only they may answer; whether they still
 // may is read again when the answer arrives (`agent_approvers.ts`).
 //
@@ -52,14 +60,19 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
 import config = require('./config');
+import CommonProperties = require('./properties');
 import AgentStore = require('./agent_store');
 import AgentApprovers = require('./agent_approvers');
+import CallerIdentity = require('./caller_identity');
 import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
 const TYPE = 'agent_transaction';
+
+// The longest operation, and the longest name, a message carries.
+const MAILED_CHARS = 80;
 
 // `actions` and `identifier` are RFC 9396 section 2.2's own members.
 const MEMBERS = ['type', 'transaction_id', 'actions', 'identifier',
@@ -92,6 +105,10 @@ const EXPIRED = 'Nobody approved the transaction in time.';
 
 const SPENT = 'That approval was already spent.';
 
+const ELSEWHERE = 'The transaction was asked for in another region of the ' +
+  'service. Send the request again where it was first asked for, or start a ' +
+  'new transaction with another transaction_id.';
+
 const UNCONFIRMED = 'The approval could not be confirmed unused.';
 
 const NOBODY = 'There is nobody who can approve the transaction.';
@@ -106,6 +123,12 @@ const NOT_YOURS = 'No such request is waiting for you.';
 const ANSWERED = 'That request has already been answered.';
 
 const ENDED = 'That request has ended.';
+
+const WEAKER = 'The delegation asks for a stronger approval than the one ' +
+  'given. Name the transaction under a new transaction_id.';
+
+const STRONGER = 'The delegation asks for a stronger sign-in now. Sign in ' +
+  'again to answer.';
 
 const UNSAVED = 'The answer could not be recorded. Try again.';
 
@@ -144,6 +167,8 @@ interface Bound {
 }
 
 interface Asked extends Bound {
+  /** What `agent_schemas.check()` answered. `settle()` adds it. */
+  checked?: Json;
   /** `ciba` or `webauthn`, as the relationship says. */
   approval: string;
   /** Whom the agent acts for, as the register names them. */
@@ -154,6 +179,10 @@ interface Asked extends Bound {
   hostId?: string;
   /** The request named no session, so this service chose the one it has. */
   sessionChosen?: boolean;
+  /** A call that waits (`agent_held_calls.ts`): what tells it from others,
+   *  and the state its caller was given. */
+  call?: string;
+  ticket?: string;
   /** Says why nobody may be asked for this, or null. */
   mayAsk?(): Json;
   /** Says why the agent may not act now, or null. Read, never awaited. */
@@ -184,14 +213,33 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The kind it was approved as, which is `approval` where it is absent. */
+  given?: string;
+  /** The call that waits for it, and the newest states its caller was given,
+   *  each its time and its hash. */
+  call?: string;
+  tickets?: string[];
+  /** The CIBA request that waits for the answer, by its key (#3322). */
+  ciba?: string;
+  /** What the client said in its `binding_message`. */
+  message?: string;
+  /** The versions it was checked with (#3267), which a waiting one keeps. */
+  schemas?: Json;
+  /** The details no schema says anything of. */
+  unchecked?: string[];
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
+
+const TICKETS = CommonProperties.AGENT_CALL_TICKETS;
 
 const APPROVAL_ROWS = {
   persist: 'agents.approvals',
   indexBy: function (row: ApprovalRow): string[] {
     const keys = ['id:' + row.id, 'hash:' + row.hash];
+    if (row.call) {
+      keys.push('call:' + row.call);
+    }
     if (row.state === 'pending') {
       keys.push('pending', 'pending:' + row.relationshipId);
     }
@@ -210,6 +258,10 @@ const APPROVAL_ROWS = {
     } else if (mine.id !== theirs.id) {
       // Two nodes wrote the first request at once. One of them stays.
       out = mine.id < theirs.id ? mine : theirs;
+    }
+    if (mine.id === theirs.id && (mine.tickets || theirs.tickets)) {
+      out = Object.assign({}, out, { tickets: AgentStore.union(
+        mine.tickets || [], theirs.tickets || []).sort().slice(-TICKETS) });
     }
     if (mine.id === theirs.id && out.state === 'pending') {
       out = Object.assign({}, out, {
@@ -231,6 +283,7 @@ interface ApprovalDeps {
   log: typeof helpers.log;
   store: AgentStore<ApprovalRow>;
   claims: { claim(opts: Json): Promise<Json>;
+            digestOf(scope: string, value: string): string;
             release(handle: Json): Promise<Json> };
   approvers: Pick<typeof AgentApprovers,
                   'of' | 'available' | 'memberOf' | 'members' | 'agents' |
@@ -239,8 +292,12 @@ interface ApprovalDeps {
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
   ended(row: ApprovalRow): Json;
+  /** The kind of approval a delegation asks for now, or '' if unreadable. */
+  kindOf(relationshipId: string): string;
   /** The standing approvals (`agent_standing.ts`). */
   standing(): Json;
+  /** The schemas on the agent's entry (`agent_schemas.ts`). */
+  schemas(): Json;
   /** Whether the delegation covers one operation on one resource. */
   covers(relationshipId: string, operation: string,
          resource: string): boolean;
@@ -249,6 +306,10 @@ interface ApprovalDeps {
   /** Asks the access-control policy (`agent_administration.ts`). */
   administration(): Json;
   mail(): Json;
+  // Tells people who may be homed in another cell.
+  cells(): Json;
+  /** This cell's id, or '' in a service of one. */
+  here(): string;
   audit(): Json;
   scheduler(): Json;
 }
@@ -273,8 +334,11 @@ class AgentApprovals {
 
   static readonly ANSWER_SCOPE = 'agent-approval-answer';
 
-  /** The claim one request is made under, so two nodes make one. */
+  /** The claim a transaction is asked for under, once in the realm. */
   static readonly ASK_SCOPE = 'agent-approval-ask';
+
+  /** The claim on putting one request to the group. */
+  static readonly WIDEN_SCOPE = 'agent-approval-widen';
 
   /** The scheduler job. */
   static readonly JOB = JOB;
@@ -293,6 +357,10 @@ class AgentApprovals {
   static readonly CODE_UNSAVED = 'STS-AGENT-0501';
   static readonly CODE_ENDED = 'STS-AGENT-0502';
   static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
+
+  static readonly CODE_WEAKER = 'STS-AGENT-0745';
+  static readonly CODE_UNREAD = 'STS-AGENT-0746';
+  static readonly CODE_ELSEWHERE = 'STS-AGENT-0585';
 
   static readonly CODE_NOT_ENDED_BY = 'STS-AGENT-0515';
 
@@ -338,8 +406,16 @@ class AgentApprovals {
           resource: string): boolean {
         return AgentApprovals.coversNow(relationshipId, operation, resource);
       },
+      kindOf: function (relationshipId: string): string {
+        const read = require('./agent_delegations').read(relationshipId);
+        return read && read.ok === true
+          ? String(read.relationship.approval || '') : '';
+      },
       standing: function (): Json {
         return require('./agent_standing');
+      },
+      schemas: function (): Json {
+        return require('./agent_schemas');
       },
       sessions: function (): Json {
         return require('./agent_sessions');
@@ -349,6 +425,12 @@ class AgentApprovals {
       },
       mail: function (): Json {
         return require('./mail');
+      },
+      cells: function (): Json {
+        return require('./cell_approvals');
+      },
+      here: function (): string {
+        return require('./cells').id();
       },
       audit: function (): Json {
         return require('./audit');
@@ -395,6 +477,65 @@ class AgentApprovals {
       questions: [{ operation: operation, resource: resource }] }).ok;
     helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether an approval given as one kind is enough, as the policy says it
+   * (`xacml/agent_boundary.ts`, `approval-strength`).
+   *
+   * @param given - the kind it was given as
+   * @param needed - every kind that is asked for
+   * @returns true only where the policy permits it
+   */
+  accepts(given: unknown, needed: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.accepts().");
+    const verdict = require('../xacml/agent_verdicts').acceptsApproval(
+      String(given || ''), needed);
+    log.debug("Leaving AgentApprovals.accepts(). " + (verdict.ok ||
+      verdict.refused.why));
+    return verdict.ok === true;
+  }
+
+  // The kind the delegation asks for now, or '' where it cannot be read.
+  private kindNow(relationshipId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindNow().");
+    let kind = '';
+    try {
+      kind = require('../xacml/agent_boundary')
+        .strongest([this.deps.kindOf(relationshipId)]);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.kindNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.kindNow(). " + kind);
+    return kind;
+  }
+
+  // The kind an approval is asked for as: the stronger of the request's and
+  // the delegation's. '' where the delegation cannot be read.
+  private needed(relationshipId: string, asked: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.needed().");
+    const now = this.kindNow(relationshipId);
+    const out = now ? require('../xacml/agent_boundary')
+      .strongest([now, asked]) : '';
+    log.debug("Leaving AgentApprovals.needed(). " + out);
+    return out;
+  }
+
+  // Why an approval of one kind cannot be used for a transaction, or null.
+  private kindRefusal(given: unknown, asked: Asked): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindRefusal().");
+    const now = this.kindNow(asked.relationshipId);
+    const out = !now
+      ? this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED)
+      : (this.accepts(given, [asked.approval, now]) ? null
+        : this.refuse(AgentApprovals.CODE_WEAKER, WEAKER, 'invalid_grant'));
+    log.debug("Leaving AgentApprovals.kindRefusal(). " + !!out);
+    return out;
   }
 
   /**
@@ -556,12 +697,14 @@ class AgentApprovals {
     const at = now();
     const yes = !!asked && typeof q.transactionHash === 'string' &&
       q.transactionHash !== '' &&
-      store.keys('hash:' + q.transactionHash).some(function (key) {
+      store.keys('hash:' + q.transactionHash).some((key) => {
         const row = store.get(key);
         const held = row ? party(row.agentId) : null;
         return !!row && !!held && held.identity === asked.identity &&
           row.relationshipId === q.relationshipId &&
-          ((row.state === 'approved' && row.expiresAt > at) ||
+          ((row.state === 'approved' && row.expiresAt > at &&
+            this.accepts(row.given, [row.approval,
+              this.kindNow(row.relationshipId)])) ||
            (row.state === 'spent' && row.goodUntil > at));
       });
     log.debug("Leaving AgentApprovals.isApproved(). " + yes);
@@ -601,7 +744,8 @@ class AgentApprovals {
    *
    * @param query - `relationshipId` and `agentId`, with `transactionId` or
    *   `approvalId`, and `sessionId` where the caller knows it
-   * @returns `{ approvalId, standingId, transaction }`, or null
+   * @returns `{ approvalId, standingId, transaction, scopes, audiences,
+   *   goodUntil }`, or null
    */
   evidence(query: Json): Json {
     const { log, store, now } = this.deps;
@@ -625,7 +769,46 @@ class AgentApprovals {
     }
     log.debug("Leaving AgentApprovals.evidence(). " + good);
     return good ? { approvalId: row.id, standingId: row.standingId || '',
-      transaction: Object.assign({}, row.transaction) } : null;
+      transaction: Object.assign({}, row.transaction),
+      scopes: row.scopes.slice(), audiences: row.audiences.slice(),
+      goodUntil: row.goodUntil } : null;
+  }
+
+  /**
+   * The newest request made for a call that waits.
+   *
+   * @param call - what tells the call from others
+   * @returns the request's row, or null
+   */
+  forCall(call: string): ApprovalRow | null {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.forCall().");
+    const rows = store.keys('call:' + call).map(function (key) {
+      return store.get(key);
+    }).filter(function (row): row is ApprovalRow {
+      return !!row;
+    }).sort(function (a, b) {
+      return b.askedAt - a.askedAt || (a.id < b.id ? -1 : 1);
+    });
+    log.debug("Leaving AgentApprovals.forCall(). " + rows.length);
+    return rows[0] || null;
+  }
+
+  /**
+   * Records another state that the caller of a waiting call was given. The
+   * newest are kept.
+   *
+   * @param key - the request's key
+   * @param ticket - the state's time and hash
+   */
+  addTicket(key: string, ticket: string): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.addTicket().");
+    store.change(key, function (copy) {
+      copy.tickets = (copy.tickets || []).concat([ticket]).sort()
+        .slice(-TICKETS);
+    });
+    log.debug("Leaving AgentApprovals.addTicket().");
   }
 
   /**
@@ -660,6 +843,18 @@ class AgentApprovals {
     return out;
   }
 
+  // The versions a row's request was judged by, or null where the row is of
+  // another request, or of none.
+  private versionsOf(row: ApprovalRow | null | undefined, hash: string,
+      asked: Asked): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentApprovals.versionsOf().");
+    const same = !!row && row.expiresAt + RETAIN_MS > now() &&
+      (row.hash === hash || this.elsewhere(row, asked));
+    log.debug("Leaving AgentApprovals.versionsOf(). " + same);
+    return (same && row!.schemas) || null;
+  }
+
   // The refusal of a request whose row was written for other facts.
   private otherwise(row: ApprovalRow, asked: Asked): Json {
     const { log } = this.deps;
@@ -682,6 +877,63 @@ class AgentApprovals {
       error: error || 'invalid_request' }, code);
     log.debug("Leaving AgentApprovals.refuse().");
     return out;
+  }
+
+  /**
+   * Ties a CIBA request to the approval it waits for, so that the answer is
+   * sent to its client. The latest one is told; an earlier one can poll.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @param key - the CIBA request's key
+   * @param message - its `binding_message`, or ''
+   * @returns the approval's state, for an answer that came first
+   */
+  follow(bound: Json, key: string, message: string): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.follow().");
+    const row = stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url');
+    const held = store.get(row);
+    if (held && held.state === 'pending') {
+      store.change(row, function (copy) {
+        copy.ciba = key;
+        copy.message = message || copy.message || '';
+      });
+    }
+    log.debug("Leaving AgentApprovals.follow(). " + !!held);
+    return held ? held.state : '';
+  }
+
+  /**
+   * What became of an approval a CIBA request waits for.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @returns `approved`, `denied`, or '' while nobody answered
+   */
+  answerOf(bound: Json): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.answerOf().");
+    const row = store.get(stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url'));
+    const state = row ? row.state : '';
+    log.debug("Leaving AgentApprovals.answerOf(). " + state);
+    return state === 'approved' || state === 'denied' ? state : '';
+  }
+
+  /**
+   * How long what an approval request asks for still waits.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @returns the milliseconds left, or 0
+   */
+  waitsFor(bound: Json): number {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.waitsFor().");
+    const row = store.get(stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url'));
+    log.debug("Leaving AgentApprovals.waitsFor().");
+    return row && row.state === 'pending'
+      ? Math.max(0, row.expiresAt - now()) : 0;
   }
 
   // One audit row about a request: what it was, and never a credential.
@@ -709,21 +961,54 @@ class AgentApprovals {
     log.debug("Leaving AgentApprovals.record().");
   }
 
-  // Tells people that something waits, and which agents ask, by the names
-  // they are registered under. The message does not say what: the transaction
-  // is shown only to somebody who signed in.
-  private notify(row: ApprovalRow, people: string[]): void {
+  // The operation, and the application it is on by its registered name, for a
+  // message: one line, shortened. The resource itself is not in it, because
+  // an agent wrote it and a mail program would make a link of an address.
+  private asksFor(row: ApprovalRow): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.asksFor().");
+    let named = '';
+    try {
+      const applications = require('./applications');
+      [row.transaction.identifier].concat(row.audiences).forEach(
+        function (one) {
+          const known = named ? null : applications.forAudience(one);
+          named = named || String((known && known.name) || '');
+        });
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.asksFor(): " +
+                ((e && (e as Error).message) || e));
+    }
+    const out = [row.transaction.actions[0], named].filter(Boolean)
+      .map(function (one) {
+        const line = String(one).replace(/[\s\p{C}]+/gu, ' ').trim();
+        return line.length > MAILED_CHARS
+          ? line.slice(0, MAILED_CHARS - 1) + '…' : line;
+      }).join(' – ');
+    log.debug("Leaving AgentApprovals.asksFor().");
+    return out;
+  }
+
+  // Tells people that something waits, which agents ask, by the names they
+  // are registered under, and for what in one line. The details are shown
+  // only to somebody who signed in, and the link is the page.
+  // Somebody homed in another cell is told by their home (#3259).
+  private async notify(row: ApprovalRow, people: string[]): Promise<void> {
     const { log } = this.deps;
     const mail = this.deps.mail();
     const approvers = this.deps.approvers;
     log.debug("Entering AgentApprovals.notify(). " + people.length);
+    // In the portal they have open, and by mail where they have none.
+    require('./attention').ask(people, 'agent-approval');
     const agents = row.agents.map(function (one) {
       return approvers.nameOf(one) || one;
     }).join(' > ');
-    people.forEach(function (username) {
+    const asks = this.asksFor(row);
+    await this.deps.cells().tell(row, people, function (username: string) {
       // It never throws, and a person with no address still has the queue.
       mail.send({ username: username, template: 'agent-approval-waiting',
-                  values: { user: username, agents: agents },
+                  values: { user: username, agents: agents, asks: asks },
+                  links: { link: '/portal/agent-approvals' },
                   dedupKey: 'agent-approval:' +
                   row.id, via: 'agent-approval', actor: '' });
     });
@@ -735,13 +1020,14 @@ class AgentApprovals {
    * decided everything else about the token first, so an approval is not
    * spent on a request that would have been refused anyway.
    *
-   * @param asked - what the token would be issued for
+   * @param request - what the token would be issued for
    * @returns a promise of `{ ok: true, approvalId }` once and only once, or
    *   a refusal carrying the token endpoint's `error`
    */
-  async settle(asked: Asked): Promise<Json> {
+  async settle(request: Asked): Promise<Json> {
     const { log, store, now } = this.deps;
     log.debug("Entering AgentApprovals.settle().");
+    let asked = request;
     const hash = this.transactionHash(asked);
     if (!hash) {
       log.debug("Leaving AgentApprovals.settle(). Incomplete.");
@@ -761,6 +1047,23 @@ class AgentApprovals {
     }
     const key = stsCrypto.digest('sha256', JSON.stringify(
       [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
+    // The agent's own schemas come after every check above, so they can only
+    // refuse more. One that waits is held to the versions it was asked with,
+    // also where it was asked while this waited.
+    let kept = this.versionsOf(store.get(key), hash, asked);
+    let checked: Json;
+    let judged: string;
+    do {
+      judged = JSON.stringify(kept);
+      checked = await this.deps.schemas().check(asked.agentId,
+                                                asked.transaction, kept);
+      kept = this.versionsOf(store.get(key), hash, asked);
+    } while (kept && JSON.stringify(kept) !== judged);
+    if (checked.ok !== true) {
+      log.debug("Leaving AgentApprovals.settle(). Not what its schema says.");
+      return checked;
+    }
+    asked = Object.assign({}, asked, { checked: checked });
     const row = store.get(key);
     let out: Json;
     if (!row || row.expiresAt + RETAIN_MS <= now()) {
@@ -843,7 +1146,8 @@ class AgentApprovals {
       ok: false,
       code: String(errorCodes.codeOf(settled) ||
                    AgentApprovals.CODE_UNCONFIRMED),
-      error: String((settled && settled.error) || 'invalid_request'),
+      error: String((settled || { error: 'temporarily_unavailable' })
+        .error || 'invalid_request'),
       sentence: String((settled && settled.errors && settled.errors[0]) ||
                        UNCONFIRMED)
     };
@@ -886,11 +1190,22 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Full.");
       return this.refuse(AgentApprovals.CODE_FULL, FULL);
     }
-    const who = approvers.of(asked.relationshipId);
-    const first = who.person && approvers.available(who.person)
-      ? [who.person] : [];
-    const people = first.length || !who.group ? first
-      : await approvers.members(who.group);
+    let who: Json = null;
+    let first: string[] = [];
+    let people: string[] = [];
+    try {
+      who = approvers.of(asked.relationshipId);
+      first = who.person && approvers.available(who.person)
+        ? [who.person] : [];
+      people = first.length || !who.group ? first
+        : await approvers.members(who.group);
+    } catch (e) {
+      // Nobody is asked in the place of somebody who may well be there.
+      log.debug("Caught in AgentApprovals.ask(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.ask(). Unreadable.");
+      return this.refuse(AgentApprovals.CODE_UNREAD, UNCONFIRMED);
+    }
     if (!people.length) {
       log.debug("Leaving AgentApprovals.ask(). Nobody.");
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
@@ -901,15 +1216,12 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
       return before;
     }
-    // Another node may be asking at this moment. One of the two writes the
-    // request, tells the people and is counted.
-    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key);
+    // Another node or cell may be asking at this moment. One of them writes
+    // the request, tells the people and is counted.
+    const claimed = await this.claimTransaction(key, hash);
     if (claimed.ok !== true) {
       log.debug("Leaving AgentApprovals.ask(). Not claimed.");
-      return claimed.reason === 'used'
-        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                      'authorization_pending')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      return claimed.refused;
     }
     const meanwhile = this.askedAlready(key, hash, at, asked);
     if (meanwhile) {
@@ -930,13 +1242,19 @@ class AgentApprovals {
       widened: !first.length, askedAt: at,
       widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
       state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
-      hostId: asked.hostId || '', standingId: ''
+      hostId: asked.hostId || '', standingId: '',
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
+    if (asked.call) {
+      row.call = asked.call;
+      row.tickets = asked.ticket ? [asked.ticket] : [];
+    }
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
     require('./agent_metrics').record('approvalsRequested', asked.agentId);
-    this.notify(row, people);
+    await this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
   }
@@ -961,7 +1279,8 @@ class AgentApprovals {
 
   /**
    * Puts a request to the group once the first part of its time has passed
-   * without an answer.
+   * without an answer, or once the person can give none. Where the directory
+   * cannot say, it stays where it is until the next time.
    *
    * @param key - the row's key
    * @returns a promise of whether anybody was added
@@ -970,13 +1289,21 @@ class AgentApprovals {
     const { log, store, now, approvers } = this.deps;
     log.debug("Entering AgentApprovals.widen().");
     const row = store.get(key);
-    if (!row || row.state !== 'pending' || row.widened || !row.group ||
-        row.expiresAt <= now() ||
-        (row.widenAt > now() && approvers.available(row.person))) {
-      log.debug("Leaving AgentApprovals.widen(). Not now.");
+    let people: string[] = [];
+    try {
+      if (!row || row.state !== 'pending' || row.widened || !row.group ||
+          row.expiresAt <= now() ||
+          (row.widenAt > now() && approvers.available(row.person))) {
+        log.debug("Leaving AgentApprovals.widen(). Not now.");
+        return false;
+      }
+      people = await approvers.members(row.group);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.widen(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.widen(). Unreadable.");
       return false;
     }
-    const people = await approvers.members(row.group);
     const held = store.get(key);
     if (!held || held.state !== 'pending' || held.widened) {
       log.debug("Leaving AgentApprovals.widen(). Answered meanwhile.");
@@ -985,13 +1312,20 @@ class AgentApprovals {
     const added = people.filter(function (one) {
       return held.asked.indexOf(one) < 0;
     });
+    // One node puts it to the group and tells them; the job of another, or
+    // the agent's next request there, may be doing the same.
+    if ((await this.claim(AgentApprovals.WIDEN_SCOPE, key)).ok !== true ||
+        (store.get(key) || held).widened) {
+      log.debug("Leaving AgentApprovals.widen(). Another does it.");
+      return false;
+    }
     const written = store.change(key, function (copy) {
       copy.asked = AgentStore.union(copy.asked, people).sort();
       copy.widened = true;
     }) as ApprovalRow;
     this.record(written, 'agent.approval.escalated', '', 'success',
       'A transaction nobody answered was put to a group.');
-    this.notify(written, added);
+    await this.notify(written, added);
     log.debug("Leaving AgentApprovals.widen(). " + added.length);
     return added.length > 0;
   }
@@ -1012,12 +1346,13 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.spend(). Not claimed.");
       return claimed.reason === 'used'
         ? this.refuse(AgentApprovals.CODE_SPENT, SPENT, 'invalid_grant')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+        : this.unconfirmed();
     }
     const row = store.get(key);
     const refused = !row || row.hash !== hash
       ? this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH)
-      : (this.stateRefusal(row) || asked.refusal());
+      : (this.stateRefusal(row) || asked.refusal() ||
+         this.kindRefusal(row.given, asked));
     if (refused) {
       // A hold placed while the claim was asked for: nothing was issued, so
       // the approval is still there when the hold is lifted.
@@ -1038,8 +1373,8 @@ class AgentApprovals {
   }
 
   // Spends a transaction a standing approval covers, by the claim every
-  // transaction is spent by. Null is a transaction none covers: the person
-  // is asked.
+  // transaction is asked for under. Null is a transaction none covers: the
+  // person is asked.
   private async repeat(key: string, hash: string, asked: Asked):
       Promise<Json> {
     const { log, store, now, claims: claimStore, setting } = this.deps;
@@ -1051,27 +1386,23 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.repeat(). " + (id ? 'Held.' : 'No.'));
       return before;
     }
-    const claimed = await this.claim(AgentApprovals.SPEND_SCOPE, key);
+    const claimed = await this.claimTransaction(key, hash);
     if (claimed.ok !== true) {
       log.debug("Leaving AgentApprovals.repeat(). Not claimed.");
-      // Another request has it and has not written its row yet. The next
-      // one reads what became of it.
-      return claimed.reason === 'used'
-        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                      'authorization_pending')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      return claimed.refused;
     }
     const run = await standing.take(id);
     const held = store.get(key);
     let refused: Json = null;
     if (run.ok !== true && run.reason === 'store') {
-      refused = this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      refused = this.unconfirmed();
     } else if (held && held.expiresAt + RETAIN_MS > now()) {
       // It was put to a person meanwhile, and is theirs to answer.
       refused = this.stateRefusal(held) || this.refuse(
         AgentApprovals.CODE_PENDING, PENDING, 'authorization_pending');
     } else {
-      refused = asked.refusal();
+      refused = asked.refusal() ||
+        (run.ok === true ? this.kindRefusal(run.given, asked) : null);
     }
     if (refused || run.ok !== true) {
       await claimStore.release(claimed.handle);
@@ -1092,9 +1423,15 @@ class AgentApprovals {
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
       state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
-      hostId: asked.hostId || '', standingId: id
+      hostId: asked.hostId || '', standingId: id, given: run.given,
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
+    if (asked.call) {
+      row.call = asked.call;
+      row.tickets = asked.ticket ? [asked.ticket] : [];
+    }
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     standing.ran(id, asked);
     this.record(row, 'agent.approval.spent', row.agentId, 'success',
       'Run ' + run.run + ' of a standing approval was issued one token.');
@@ -1102,8 +1439,54 @@ class AgentApprovals {
     return { ok: true, approvalId: row.id, standingId: id, run: run.run };
   }
 
+  // The refusal where the store that has the claims could not be asked.
+  private unconfirmed(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.unconfirmed().");
+    log.debug("Leaving AgentApprovals.unconfirmed().");
+    return this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED,
+                       'temporarily_unavailable');
+  }
+
+  // The claim on one transaction of a delegation, once in the realm. Where
+  // somebody has it, `refused` says what is known of theirs.
+  private async claimTransaction(key: string, hash: string): Promise<Json> {
+    const { log, claims: claimStore } = this.deps;
+    log.debug("Entering AgentApprovals.claimTransaction().");
+    const here = this.deps.here();
+    const contents = claimStore.digestOf('agent-approval-contents', hash);
+    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key,
+                                     here + '|' + contents);
+    if (claimed.ok === true) {
+      log.debug("Leaving AgentApprovals.claimTransaction(). Claimed.");
+      return claimed;
+    }
+    // A store in memory is one process's and names no holder.
+    const held = String((claimed.existing && claimed.existing.origin) || '')
+      .split('|');
+    const known = held.length === 2;
+    let refused: Json;
+    if (claimed.reason !== 'used') {
+      refused = this.unconfirmed();
+    } else if (known && held[1] !== contents) {
+      refused = this.refuse(AgentApprovals.CODE_MISMATCH, held[0] === here
+        ? MISMATCH : MISMATCH + ' ' + ELSEWHERE);
+    } else if (known && held[0] !== here) {
+      refused = this.refuse(AgentApprovals.CODE_ELSEWHERE, ELSEWHERE);
+    } else {
+      // Another request here has it and has not written its row yet, or this
+      // node has not heard. The next one reads what became of it.
+      refused = this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                            'authorization_pending');
+    }
+    log.debug("Leaving AgentApprovals.claimTransaction(). Not claimed.");
+    return { ok: false, refused: refused };
+  }
+
   // A one-time claim on a row, given back if the operation is rolled back.
-  private async claim(scope: string, key: string): Promise<Json> {
+  // `holder` is what another claimant is told of this one.
+  private async claim(scope: string, key: string, holder?: string):
+      Promise<Json> {
     const { log, store, now, claims: claimStore } = this.deps;
     log.debug("Entering AgentApprovals.claim(). " + scope);
     const row = store.get(key);
@@ -1113,8 +1496,9 @@ class AgentApprovals {
       this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
     let out: Json;
     try {
-      out = await claimStore.claim({ scope: scope, value: key,
-                                     ttlMs: Math.max(1, until - now()) });
+      out = await claimStore.claim(Object.assign({ scope: scope, value: key,
+        ttlMs: Math.max(1, until - now()) },
+      holder ? { origin: holder } : {}));
     } catch (e) {
       log.debug("Caught in AgentApprovals.claim(): " +
         ((e && (e as Error).message) || e));
@@ -1136,8 +1520,11 @@ class AgentApprovals {
     const { log, now } = this.deps;
     log.debug("Entering AgentApprovals.answerable().");
     const row = this.rowOf(id);
+    const relations = row ? this.relationsNow(row, username) : [];
     let refused: Json = null;
-    if (!row || !this.relationsTo(row, username).length) {
+    if (!relations) {
+      refused = this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    } else if (!row || !relations.length) {
       refused = this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
     } else if (row.state === 'expired' || row.expiresAt <= now()) {
       refused = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
@@ -1216,6 +1603,8 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). No standing approval.");
       return terms;
     }
+    // The kind the policy was asked about, just before this.
+    const kind = this.needed(found.row.relationshipId, found.row.approval);
     const key = found.row.key;
     const claimed = await this.claim(was === 'approved'
       ? AgentApprovals.SPEND_SCOPE : AgentApprovals.ANSWER_SCOPE, key);
@@ -1233,6 +1622,14 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). Changed meanwhile.");
       return again.refused || this.refuse(AgentApprovals.CODE_ENDED, ENDED);
     }
+    const strong = approve ? this.needed(again.row.relationshipId,
+                                         again.row.approval) : kind;
+    if (approve && !this.accepts(kind, [strong])) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Another kind now.");
+      return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
+        : this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    }
     const state: State = approve ? 'approved'
       : (was === 'approved' ? 'cancelled' : 'denied');
     const written = store.change(key, function (copy) {
@@ -1240,6 +1637,9 @@ class AgentApprovals {
       copy.answeredBy = username;
       copy.answeredAt = now();
       copy.amr = ((facts && facts.amr) || []).map(String);
+      if (approve) {
+        copy.given = kind;
+      }
     }) as ApprovalRow;
     this.record(written, 'agent.approval.' + state, username,
       approve ? 'success' : 'refused', username + ' ' +
@@ -1253,6 +1653,12 @@ class AgentApprovals {
       // What was let repeat with it goes with it.
       await standing.withdrawn(written.id, username);
     }
+    require('./attention').settled(written.asked, 'agent-approval');
+    if (written.ciba && was === 'pending') {
+      // The client that asked over CIBA is told. It never rejects.
+      await require('../oauth-oidc/ciba').approvalAnswered(written.ciba,
+                                                           approve);
+    }
     const out: Json = { ok: true, state: state, standing: given };
     if (!approve && facts && facts.endSession === true) {
       out.sessionEnded = this.endSession(written, username,
@@ -1265,8 +1671,9 @@ class AgentApprovals {
   /**
    * Asks the access-control policy whether a person may answer a request:
    * who asks, whether they are one of its approvers now, what became of it,
-   * and how they signed in. `answer()` reads the request again under its
-   * claim, so what was decided here still holds when it is written.
+   * how they signed in, and the stronger of the kind of approval asked for
+   * and the one the delegation says now. `answer()` reads the request again
+   * under its claim, so what was decided here still holds when it is written.
    *
    * @param id - the request
    * @param caller - who asks, as `agent_administration.ts` describes them
@@ -1281,17 +1688,24 @@ class AgentApprovals {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.refusalOf(). " + act);
     const row = this.rowOf(id);
-    const relations = row ? this.relationsTo(row, caller.name) : [];
+    const username = CallerIdentity.nameHere(caller);
+    const known = row ? this.relationsNow(row, username) : [];
+    const relations = known || [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
-    const over = relations.length
-      ? this.answerable(id, caller.name).refused : null;
+    const needed = row ? this.needed(row.relationshipId, row.approval) : '';
+    const over = !known
+      ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED)
+      : !relations.length ? null
+      : (this.answerable(id, username).refused ||
+         (act === 'approve' && !needed
+           ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED) : null));
     const out = over || this.deps.administration().decide({
       kind: 'agent-approval', id: row ? row.id : '',
       act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'
         : act,
       caller: caller, relations: relations, state: row ? [row.state] : [],
-      approval: row ? row.approval : undefined, signIn: signIn });
+      approval: row ? needed || row.approval : undefined, signIn: signIn });
     log.debug("Leaving AgentApprovals.refusalOf(). " + !out);
     return out;
   }
@@ -1306,6 +1720,21 @@ class AgentApprovals {
     return key ? store.get(key) : null;
   }
 
+  // `relationsTo()`, or null where the directory cannot be read.
+  private relationsNow(row: ApprovalRow, username: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.relationsNow().");
+    let out: string[] | null = null;
+    try {
+      out = this.relationsTo(row, username);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.relationsNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.relationsNow(). " + !!out);
+    return out;
+  }
+
   // `approver` for somebody the request was put to, whom the register and
   // the directory still name.
   private relationsTo(row: ApprovalRow, username: string): string[] {
@@ -1314,7 +1743,7 @@ class AgentApprovals {
     const who = String(username || '').toLowerCase();
     const yes = !!who && row.asked.some(function (one) {
       return one.toLowerCase() === who;
-    }) && approvers.available(username) && this.stillApprover(row, username);
+    }) && this.stillApprover(row, username) && approvers.available(username);
     log.debug("Leaving AgentApprovals.relationsTo(). " + yes);
     return yes ? ['approver'] : [];
   }
@@ -1390,14 +1819,17 @@ class AgentApprovals {
       id: row.id, state: row.state, agentId: row.agentId,
       relationshipId: row.relationshipId, sessionId: row.sessionId,
       agents: row.agents.slice(),
-      subject: row.subject, approval: row.approval,
+      subject: row.subject,
+      approval: this.needed(row.relationshipId, row.approval) || row.approval,
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,
       details: Object.keys(t.details || {}).map(function (name) {
-        return { name: name, value: t.details[name] };
+        return { name: name, value: t.details[name],
+                 checked: !!row.unchecked && row.unchecked.indexOf(name) < 0 };
       }),
       ...(t.payee ? { payee: t.payee, amount: t.amount,
                       currency: t.currency } : {}),
+      ...(row.message ? { message: row.message } : {}),
       scopes: row.scopes.slice(), audiences: row.audiences.slice(),
       risk: row.risk, answeredBy: row.answeredBy,
       at: new Date(row.askedAt).toISOString(),
@@ -1432,7 +1864,7 @@ class AgentApprovals {
    * One whose delegation, agent or session has ended is not among them.
    *
    * @param username - the person
-   * @returns the requests
+   * @returns the requests; it throws where the directory cannot be read
    */
   waitingFor(username: string): Json[] {
     const { log, store } = this.deps;
@@ -1442,7 +1874,13 @@ class AgentApprovals {
     const rows = (who ? store.keys('asked:' + who) : [])
       .map(function (key) {
         const row = store.get(key);
-        return row ? self.answerable(row.id, username).row : null;
+        const found = row ? self.answerable(row.id, username) : null;
+        if (found && errorCodes.codeOf(found.refused) ===
+            AgentApprovals.CODE_UNREAD) {
+          // A page without it would say that nothing waits.
+          throw new Error('whom a request waits for could not be read');
+        }
+        return found ? found.row : null;
       }).filter(function (row): row is ApprovalRow {
         return !!row && !self.deps.ended(row);
       }).sort(function (a, b) {
@@ -1452,6 +1890,20 @@ class AgentApprovals {
     return rows.map(function (row) {
       return self.view(row);
     });
+  }
+
+  /**
+   * Whether any request here was put to a person, answered or not.
+   *
+   * @param username - the person
+   * @returns true when one was
+   */
+  anyFor(username: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.anyFor().");
+    const who = String(username || '').toLowerCase();
+    log.debug("Leaving AgentApprovals.anyFor().");
+    return !!who && store.keys('asked:' + who).length > 0;
   }
 
   /**

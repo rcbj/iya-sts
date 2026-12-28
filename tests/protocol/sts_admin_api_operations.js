@@ -143,6 +143,7 @@ try {
   appconfig = {};
 }
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_admin_api_operations",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -5541,6 +5542,7 @@ function agentRows() {
       "agent-standing/restore", "agent-standing/schedule"],
     "sts_agent_txn_token.js": ["agent-standing/revoke"],
     "sts_agent_client_tokens_console.js": ["agents/clientTokens"],
+    "sts_agent_schemas.js": ["agents/registerSchema"],
     "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
       "agent-risk/compromise", "agent-risk/clearCompromise"],
     "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
@@ -6206,7 +6208,7 @@ async function test() {
   log.debug("Entering test().");
   log.info("Driving every operation of the management API at " + rootApi);
   if (!(await theServiceIsThere())) {
-    log.info("Skipped: no STS mock at " + base + ".");
+    declineToRun(log, "no service answered at " + base + ".");
     log.debug("Leaving test(). Skipped.");
     return;
   }

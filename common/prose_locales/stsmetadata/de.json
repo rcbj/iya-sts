@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial: die Access Evaluation API (Abschnitt 6), entschieden von der XACML-Engine gegen die Wurzelrichtlinie des Vertrauensbereichs über einen Attributkatalog je Vertrauensbereich, mit X-Request-ID und der Challenge aus Abschnitt 11.3, die Access Evaluations API (Abschnitt 7) mit ihren drei Semantiken und die PDP-Metadaten (Abschnitt 9) in beiden Formen, signed_metadata eingeschlossen, der Entwurf Obligations Profile für einen PEP, der die Typen deklariert, sowie die drei Search APIs (Abschnitt 8) über die eigenen Personen, Anwendungen, APIs, Delegationsbeziehungen und Richtlinienaktionen dieses Dienstes, seitenweise und nicht transitiv. Es fehlt: Obligations je Ergebnis in einer Suche und das OAuth-Profil, noch ein Entwurf."
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: die gRPC-Methode Authorization/Check über eine HTTP-Anfrage, eine unkomprimierte Nachricht, jeweils als AuthZEN-Auswertung gestellt. Ein Ja ändert nichts an der Anfrage; ein Nein hat einen Status, einen JSON-Body und bei 401 eine Challenge. Es fehlen: die reine HTTP-Form, bei einem Ja hinzugefügte oder entfernte Header, dynamische Metadaten und Verbindungen, die nicht HTTP sind."
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial: die anforderbare Ablehnung (context.access_request, evaluation_id, evaluated_at, reason), wo die Richtlinie des Realms ein Deny mit dem Advice access-request kennzeichnet, per Wert gebunden durch ein binding_token, das dieser Realm signiert (Inline-Claims und binding_hash), und per Referenz aus dem Ablehnungseintrag; die Einreichung mit Idempotency-Key, 201 oder 202 und einem Task Handle; der Statusendpunkt der Aufgabe mit Retry-After; der Abbruch per POST oder DELETE; die sechs Status; der Abschlussmodus reevaluate, approval.id im vertrauenswürdigen Zustand aufgelöst, approval.state ausgestellt und geprüft, wobei die Suche weiterhin nötig ist, und die Genehmigung, die die Richtlinie als vertrauenswürdige Fakten erreicht; next_action und die fünf Gründe; jeder Problemtyp; das Metadatenmitglied, jwks_uri und die Fähigkeit; request_schema_url auf einer anforderbaren Ablehnung, das JSON Schema gleichen Ursprungs der optionalen Ergänzungen der Einreichung; display auf einer anforderbaren Ablehnung und auf einem Task Handle, die eigenen Worte des Advice oder die des Dienstes in der verlangten Sprache, solange authzen.accessRequestDisplay an ist; form_url, das gehostete Formular des Portals, auf dem das Subjekt der Ablehnung sie einreicht, und links.ticket, solange authzen.accessRequestForm an ist. Es fehlt: nichts vom Basisprofil; die eigene Notiz jedes Begleiters sagt, was ihm fehlt."
@@ -368,7 +372,7 @@
     "text": "full: registriert einen Client, gibt seine Anmeldedaten und ein Registration Access Token zurück; eine Software Statement (Abschnitt 2.3) wird gegen den Schlüssel dieses Vertrauensbereichs oder den eines deklarierten Herausgebers geprüft, ihre Claims haben Vorrang und sie wird unverändert zurückgegeben, beide Statement-Fehler aus Abschnitt 3.2.2 werden zurückgegeben, und die Konsole sowie /admin-api stellen Statements als dieser Vertrauensbereich aus. Der registrierte Scope (Abschnitt 2) ist die Liste, die dem Client ausgestellt werden darf (oauthAllowedScope), und wird zurückgegeben; eine Registrierung darf die eigenen geschützten Scopes dieses Dienstes nicht deklarieren. Die Vorgaben aus Abschnitt 2 werden angewandt, gespeichert und zurückgegeben (client_secret_basic, authorization_code, code), grant_types und response_types werden gegeneinander geprüft und an den Token- und Autorisierungsendpunkten ERZWUNGEN, jwks und jwks_uri zusammen werden abgelehnt, und eine jwks_uri wird unter der ausgehenden Richtlinie geholt und zwischengespeichert (#120). Ein Initial Access Token (Abschnitt 3) wird nicht ausgestellt; eine vertrauenswürdige Software Statement ist die Antwort dieses Dienstes auf einen geschlossenen Endpunkt."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial: KONSUMIERT, nicht veröffentlicht. /admin/applications/new liest das Metadatendokument einer geschützten Ressource — eingefügt, hochgeladen oder von einer URL geholt —, prüft jedes Mitglied aus Abschnitt 2 und die Übereinstimmung der Ressource aus Abschnitt 3.3 und legt daraus eine Anwendung an. Dieser Dienst veröffentlicht keine eigenen Metadaten geschützter Ressourcen, liest keinen Parameter resource_metadata aus WWW-Authenticate (Abschnitt 5) und prüft signed_metadata nicht."
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST eines Subjekts, einer Aktion, einer Ressource und eines Kontexts von AuthZEN; Antwort decision true oder false. Entschieden von der XACML-Engine gegen die ROOT-Richtlinie des Vertrauensbereichs, mit protocol = authzen in der Anfrage. Eine Eigenschaft erreicht die Richtlinie nur durch den Attributkatalog des Vertrauensbereichs, und eine nicht deklarierte ist in jedem Modus ein 400. Der AUFRUFER authentifiziert sich über authzen.callerAuthentication — standardmäßig ein Client-Zertifikat, ein Zugriffstoken, das authzen:evaluate trägt, oder beides — und muss AUTHZEN_PEPS innehaben und auf die Anwendung beschränkt sein, nach der er fragt. Eine Ablehnung ist 200 false; ein Fehler, den der PDP erreicht, ist ein 500, niemals false."
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Die gRPC-Methode, die Envoy und andere Gateways zu jeder ihnen vorliegenden HTTP-Anfrage aufrufen, auf diesem Listener, standardmäßig ausgeschaltet (authzen.extAuthz). Der Realm ist derjenige, der das Client-Zertifikat des Gateways ausgestellt hat, oder der im Pfad. Das Gateway wird wie bei /access/v1 zugelassen; das Zugriffstoken der Anfrage sagt, wer fragt; die Gateway-Regeln der Anwendung (appExtAuthzRule) sagen, welche Aktion auf welcher Ressource es ist; und die AuthZEN-Auswertung antwortet. Eine Anfrage, für die es keine Regel gibt oder die zwei Programme verschieden lesen könnten, wird abgelehnt."
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1920,8 +1928,8 @@
     "text": "KEINE SPEZIFIKATION. Alles, was /admin/secrets zeichnet, als JSON: `secrets` — ein Feld je Geheimnis mit dem Anbieter, dem Ort, dem Feld, ob es den Ort des anderen Geheimnisses teilt, `lastRead` und seinen eigenen Prüfungen — und `stores`, ein Feld je SPEICHER statt je Geheimnis, weil zwei an einem Ort gehaltene Geheimnisse dessen Zustand teilen. **EINE FEHLGESCHLAGENE PRÜFUNG IST EIN FELD UND KEINE ABWESENHEIT**, mit ok:false und dem HTTP-Status des Speichers in `status`, und hier SOLLEN die Hälfte von ihnen fehlschlagen: die Identität, die dieser Dienst hält, ist an zwei Lesepfade gebunden, sodass ein 403 gegen alles andere die Nur-Lese-Richtlinie ist, die greift. **NICHTS IN DER ANTWORT IST EIN GEHEIMNIS UND NICHTS DARIN STAMMT AUS DEM LESEN EINES SOLCHEN** — jede Prüfung ist ein Lesen von Metadaten, und common/secrets.js löscht eine Verbotsliste von Feldnamen aus dem, was ein Anbieter antwortet, bevor es dieses Modul verlässt. admin:read, und daneben gibt es bewusst kein Schreiben. Spiegelt GET /admin/secrets."
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "KEINE SPEZIFIKATION. Alles, was /admin/debugger zeichnet, als JSON: `embedded` und die Einstellung und der Modus, die es entschieden haben, der `port` des Listeners und ob er `listening` ist, der Client, der Ressourcenserver, die Berechtigung und ihre Audience sowie unter `api` der Kindprozess — Zustand, pid, Socket, Starts, Fehlschläge, letzter Exit und letzter Fehler und die erlaubten Adressbereiche im Produktmodus. admin:read und nur lesend: die Einstellungen sind config/set, und wer den Debugger verwenden darf, sind die zwei Konsolenrollen. Beantwortet vom Frontprozess, der als einziger den Listener hält. Spiegelt GET /admin/debugger."
+    "en": "ce1d51c59a710df9",
+    "text": "KEINE SPEZIFIKATION. Alles, was /admin/debugger zeichnet, als JSON: `embedded` und die Einstellung und der Modus, die es entschieden haben, der `port` des Listeners und ob er `listening` ist, der Client, der Ressourcenserver, die Berechtigung und ihre Audience sowie unter `api` der Kindprozess — Zustand, pid, Socket, Starts, Fehlschläge, letzter Exit und letzter Fehler und die erlaubten Adressbereiche im Produktmodus. admin:read und nur lesend: die Einstellungen sind config/set, und wer den Debugger verwenden darf, ist, wer Admin Read, Admin Write oder Security Administrator hat. Beantwortet vom Frontprozess, der als einziger den Listener hält. Spiegelt GET /admin/debugger."
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2060,12 +2068,12 @@
     "text": "legt einen Eintrag unter ou=users im eingebetteten LDAP-Verzeichnis an und setzt die mitgegebenen Anmeldedaten oder stellt sie aus"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit zwei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen zwei, die es tun, sind admin.readGroup und admin.writeGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit drei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen drei, die es tun, sind admin.readGroup, admin.writeGroup und admin.securityGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "Pfad KEINE SPEZIFIKATION über das eingebettete Verzeichnis, und NEU AM 2026-09-06 — bis dahin konnte diese API eine PERSON in das Verzeichnis setzen und hatte keinen Weg, sie in eine GRUPPE zu setzen, sodass die einzigen zwei Türen zu einer Gruppe hier ein ldapadd auf dem rohen Socket und POST /scim/v2/Groups waren. ZWEI URLs hinter dem Muster. create setzt ein groupOfNames auf cn=<name>,ou=groups, sodass es nach BEIDEN Regeln, die /admin/groups anwendet, als Gruppe zählt; der Name wird der cn UND der RDN, sodass einer, der ein Zeichen trägt, das RFC 4514 Abschnitt 2.4 in einem DN reserviert, ABGELEHNT statt per Escape versehen wird, genau wie ein Benutzername. Mitglieder dürfen angegeben werden, und jedes darf ein Benutzername oder ein beliebiger DN sein, da eine Gruppe eine andere Gruppe halten kann. add-member schreibt EINEN Wert auf eine bestehende Gruppe und ist IDEMPOTENT — jemand, der schon aufgeführt ist, antwortet ok mit changed:false statt mit einem Fehler — und es legt die Gruppe nicht als Nebenwirkung an, weil ein Tippfehler in einem Namen dann eine neue Gruppe wäre. EIN MITGLIED, DAS NICHTS BENENNT, WIRD ABGELEHNT: das Verzeichnis hält Gruppenmitgliedschaften in beiden Richtungen auf Einträge, die existieren, sodass ein Löschen einen DN aus jeder Gruppe entfernt und ein Schreiben keinen hinzufügen darf, der nichts benennt. Das memberOf der PERSON folgt von selbst: Es ist der Rückverweis des Verzeichnisses auf die Gruppen, die sie aufführen (#1622), kein Client darf es schreiben, und es gewährt von sich aus nichts. Ein Mitglied zu ENTFERNEN ist hier nicht — das ist ein ldapmodify, ein PATCH von SCIM oder POST /admin-api/rbac für die zwei Gruppen, die die Konsole gewähren. Spiegelt POST /admin/groups."
+    "en": "d1177ec960033701",
+    "text": "Pfad KEINE SPEZIFIKATION über das eingebettete Verzeichnis, und NEU AM 2026-09-06 — bis dahin konnte diese API eine PERSON in das Verzeichnis setzen und hatte keinen Weg, sie in eine GRUPPE zu setzen, sodass die einzigen zwei Türen zu einer Gruppe hier ein ldapadd auf dem rohen Socket und POST /scim/v2/Groups waren. ZWEI URLs hinter dem Muster. create setzt ein groupOfNames auf cn=<name>,ou=groups, sodass es nach BEIDEN Regeln, die /admin/groups anwendet, als Gruppe zählt; der Name wird der cn UND der RDN, sodass einer, der ein Zeichen trägt, das RFC 4514 Abschnitt 2.4 in einem DN reserviert, ABGELEHNT statt per Escape versehen wird, genau wie ein Benutzername. Mitglieder dürfen angegeben werden, und jedes darf ein Benutzername oder ein beliebiger DN sein, da eine Gruppe eine andere Gruppe halten kann. add-member schreibt EINEN Wert auf eine bestehende Gruppe und ist IDEMPOTENT — jemand, der schon aufgeführt ist, antwortet ok mit changed:false statt mit einem Fehler — und es legt die Gruppe nicht als Nebenwirkung an, weil ein Tippfehler in einem Namen dann eine neue Gruppe wäre. EIN MITGLIED, DAS NICHTS BENENNT, WIRD ABGELEHNT: das Verzeichnis hält Gruppenmitgliedschaften in beiden Richtungen auf Einträge, die existieren, sodass ein Löschen einen DN aus jeder Gruppe entfernt und ein Schreiben keinen hinzufügen darf, der nichts benennt. Das memberOf der PERSON folgt von selbst: Es ist der Rückverweis des Verzeichnisses auf die Gruppen, die sie aufführen (#1622), kein Client darf es schreiben, und es gewährt von sich aus nichts. Ein Mitglied zu ENTFERNEN ist hier nicht — das ist ein ldapmodify, ein PATCH von SCIM oder POST /admin-api/rbac für die drei Gruppen, die die Konsole gewähren. Spiegelt POST /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2120,12 +2128,12 @@
     "text": "löscht eine Authentifikator-Einrichtung oder entfernt einen Sicherheitsschlüssel"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "KEINE SPEZIFIKATION. Die zwei Konsolenrollen mit jedem Grant, die vier Einstellungen hinter der Schranke und wer der AUFRUFER ist. Die Rollen sind zwei gewöhnliche Gruppen des Verzeichnisses, sodass dies und ein ldapsearch dieselben Einträge beantworten. Spiegelt GET /admin/rbac."
+    "en": "92f79b1e3d0a0a9a",
+    "text": "KEINE SPEZIFIKATION. Die drei Konsolenrollen mit jedem Grant, die vier Einstellungen hinter der Schranke und wer der AUFRUFER ist. Die Rollen sind drei gewöhnliche Gruppen des Verzeichnisses, sodass dies und ein ldapsearch dieselben Einträge beantworten. Spiegelt GET /admin/rbac."
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "KEINE SPEZIFIKATION. Zwei URLs hinter einem Muster: grant und revoke. SIE NIMMT ANDERE ANMELDEDATEN ALS DIE KONSOLE, DEREN ZUGANG SIE GEWÄHRT — ein Access Token mit admin:write statt einer Sitzung der Konsole — und das ist der Weg zurück hinein, wenn sich niemand mit einer Rolle anmelden kann, ein Zustand, aus dem kein Browser die Konsole überhaupt erreichen kann. SIE WAR BIS ZUM 2026-09-09 VÖLLIG OHNE ZUGANGSKONTROLLE, und die Folge war der Aussage wert und ist jetzt geschlossen: wer diesen Port erreichen konnte, konnte sich beide Rollen selbst gewähren. Eine Rolle zu gewähren, die jemand schon hält, oder eine zu widerrufen, die er nicht hält, antwortet 200 mit changed:false. Eine Rolle wird nur einer Person gewährt, die existiert: ein Name ohne Eintrag im Verzeichnis wird abgelehnt, und es wird nichts geschrieben, sodass eine später unter diesem Namen angelegte Person nichts erbt. Spiegelt POST /admin/rbac."
+    "en": "eb5aff09b48699b6",
+    "text": "KEINE SPEZIFIKATION. Zwei URLs hinter einem Muster: grant und revoke. SIE NIMMT ANDERE ANMELDEDATEN ALS DIE KONSOLE, DEREN ZUGANG SIE GEWÄHRT — ein Access Token mit admin:write statt einer Sitzung der Konsole — und das ist der Weg zurück hinein, wenn sich niemand mit einer Rolle anmelden kann, ein Zustand, aus dem kein Browser die Konsole überhaupt erreichen kann. SIE WAR BIS ZUM 2026-09-09 VÖLLIG OHNE ZUGANGSKONTROLLE, und die Folge war der Aussage wert und ist jetzt geschlossen: wer diesen Port erreichen konnte, konnte sich jede Rolle selbst gewähren. Eine Rolle zu gewähren, die jemand schon hält, oder eine zu widerrufen, die er nicht hält, antwortet 200 mit changed:false. Eine Rolle wird nur einer Person gewährt, die existiert: ein Name ohne Eintrag im Verzeichnis wird abgelehnt, und es wird nichts geschrieben, sodass eine später unter diesem Namen angelegte Person nichts erbt. Spiegelt POST /admin/rbac."
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -2495,6 +2503,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Was Verzeichnis → Agenten zeigt: die Agenten, die dieser Bereich registriert hat, jeder ein eigener Eintrag unter ou=agents, seitenweise und gefiltert nach einer Teilzeichenkette, einem Lebenszyklus und einem Eigentümer. Ein Agent ist keine Person, kein Client, kein Dienstkonto und kein Gerät. Eine Id ist ein Agent. Spiegelt GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "NICHT SPEZIFIZIERT (#3028). Die Vorgänge, die dieser Vertrauensbereich für seine Agenten benannt hat, jeder mit seiner Klasse und der Angabe, ob er verboten ist. Entspricht GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "NICHT SPEZIFIZIERT (#3256). Womit ein Agent registriert werden kann, als JSON: jedes Feld des Anlegens und ob das Anlegen ohne es abgelehnt wird — Eigentümer und Sponsor sind erforderlich, der Rest nicht. ES REGISTRIERT NICHTS: Das Anlegen ist POST /admin-api/agents/create. Entspricht GET /admin/agents/new."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Wie viele gültige Zugriffs- und Aktualisierungstoken das Aufzeichnen eines OAuth-Clients für einen Agenten widerrufen würde und bei wie vielen Personen, nur als Zahlen. Die Konsole fragt dies ab, bevor sie einen aufzeichnet, mit dem Scope, den das Aufzeichnen erfordert. Es ändert nichts. Spiegelt POST /admin/agents."
@@ -2628,36 +2644,40 @@
     "text": "vergibt einem Agenten einen Score oder setzt oder entfernt die Kompromittierungsmarkierung"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028). Die Hosts, auf denen die Agenten dieses Vertrauensbereichs laufen, und ihre Sitzungszähler. ?host= ist ein einzelner Host. Spiegelt GET /admin/agent-hosts."
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028). Eine Seite der Hosts, auf denen die Agenten dieses Vertrauensbereichs laufen, gefunden mit ?q=, und ihre Sitzungszähler. ?host= ist ein einzelner Host mit seinen aktiven Sitzungen und den Agenten, die darauf laufen. Spiegelt GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "NICHT SPEZIFIZIERT (#3271). Womit ein Agentenhost angelegt werden kann, als JSON: jedes Feld des Anlegens und ob das Anlegen ohne es abgelehnt wird — der Name und ein Eigentümer sind erforderlich, der Rest nicht. ES LEGT NICHTS AN: Das Anlegen ist POST /admin-api/agent-hosts/create. Entspricht GET /admin/agent-hosts/new."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028). Ein Administrator benennt die Eigentümer und Betreiber, jeweils eine Person oder eine Gruppe im Verzeichnis. Spiegelt POST /admin/agent-hosts/create."
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028). Ein Administrator benennt die Eigentümer und Betreiber, jeweils eine Person oder eine Gruppe im Verzeichnis. Spiegelt POST /admin/agent-hosts und POST /admin/agent-hosts/new."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "erstellt einen Agentenhost"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028). Der letzte Eigentümer kann nicht entfernt werden. Spiegelt POST /admin/agent-hosts/update."
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028). Der letzte Eigentümer kann nicht entfernt werden. Spiegelt POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "ändert einen Agentenhost"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028). Seine Sitzungen und Sperren werden mit ihm gelöscht, und seine Agenten werden mangels Host abgelehnt. Spiegelt POST /admin/agent-hosts/delete."
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028). Seine Sitzungen und Sperren werden mit ihm gelöscht, und seine Agenten werden mangels Host abgelehnt. Spiegelt POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "löscht einen Agentenhost"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028). Die beendete Sitzung zählt weiterhin zu den eindeutigen Sitzungen. Spiegelt POST /admin/agent-hosts/end-session."
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028). Die beendete Sitzung zählt weiterhin zu den eindeutigen Sitzungen. Spiegelt POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",
@@ -3064,8 +3084,8 @@
     "text": "NON-SPEC. Jede Föderationsbeziehung in beiden Richtungen, mit den Feldern, die jede noch braucht, bevor sie funktionieren kann — abgelesen von derselben Regel je Protokoll, die der Endpunkt anwendet, sodass ein Aufrufer die eigene Konfiguration prüfen kann, ohne sie neu zu implementieren. Spiegelt GET /admin/federation. fedClientSecret wird nie zurückgegeben; das ist keine Sicherheitsgrenze und wird nicht als eine ausgegeben, denn ein ldapsearch zeigt es — es ist diese API, die kein zweiter Weg sein soll, Anmeldedaten, die dem Dienst eines anderen gehören, aus diesem Prozess zu lesen."
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "NON-SPEC. create, set, add-value, remove-value, enable, disable, rotate-key, delete und die Shared Signals-Handlungen des Partners (signals-discover, -create-stream, -read-stream, -update-stream, -delete-stream, -set-status, -add-subject, -remove-subject, -verify, -poll-now und -unblock, #373) — durch Aufruf von federationAction(), derselben Funktion, an die die Konsole sendet. **So konfiguriert ein Test einen Föderationspartner ganz ohne Browser**, und nur so lässt sich diese Funktion automatisch ausüben. Die ehrliche Folge, ausgesprochen statt vergraben: Wer diesen Port erreichen kann, kann ein Signaturzertifikat konfigurieren, dem dieser Dienst dann glauben wird. Das ist keine neue Lücke — derselbe Aufrufer kann sich bereits beide Administratorrollen geben und ein Token für jeden Benutzernamen prägen —, aber es ist ihre schärfste Form."
+    "en": "1b8afa10b8db0053",
+    "text": "NON-SPEC. create, set, add-value, remove-value, enable, disable, rotate-key, delete und die Shared Signals-Handlungen des Partners (signals-discover, -create-stream, -read-stream, -update-stream, -delete-stream, -set-status, -add-subject, -remove-subject, -verify, -poll-now und -unblock, #373) — durch Aufruf von federationAction(), derselben Funktion, an die die Konsole sendet. **So konfiguriert ein Test einen Föderationspartner ganz ohne Browser**, und nur so lässt sich diese Funktion automatisch ausüben. Die ehrliche Folge, ausgesprochen statt vergraben: Wer diesen Port erreichen kann, kann ein Signaturzertifikat konfigurieren, dem dieser Dienst dann glauben wird. Das ist keine neue Lücke — derselbe Aufrufer kann sich bereits jede Administratorrolle geben und ein Token für jeden Benutzernamen prägen —, aber es ist ihre schärfste Form."
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4148,8 +4168,8 @@
     "text": "Ein Gerätegeheimnis für Native SSO wird ebenfalls widerrufen (#130). Ein Widerruf, der wirkt: die Introspection meldet danach inactive. Der Client authentifiziert sich (in der Entwicklung nur, wenn er Anmeldedaten vorlegt), widerruft nur seine eigenen Token, und ein Refresh-Token nimmt seinen Grant mit."
   },
   "stsmetadata.endpoints./oauth2/register.what": {
-    "en": "2a1a65e6a8ada54e",
-    "text": "Registriert einen Client und gibt seine Anmeldedaten sowie ein Registrierungs-Access-Token zurück. Die Registrierung IST der Anwendungseintrag unter ou=applications — es gibt keinen zweiten Speicher —, sodass /admin/applications und eine ldapsearch denselben Client sehen. Im RFC-9700-Modus LEHNT sie Metadaten AB, die die anderen Endpunkte im Einsatz ablehnen würden: den password-Grant (Abschnitt 2.4), jeden Response Type, der token nennt, und den Implicit Grant, es sei denn, id_token oder code id_token braucht ihn (2.1.2, was ein Administrator je Vertrauensbereich mit oauth2.allowImplicitTokenResponses ausnehmen darf), und eine http-Redirect-URI außerhalb des Loopbacks (2.6), jeweils mit invalid_client_metadata und dem Abschnitt. Eine Berechtigung aufzuzeichnen, die der Token-Endpunkt immer ablehnen wird, ist das Versprechen des Discovery-Dokuments, in der Gegenrichtung gebrochen. DER PRODUKTMODUS SCHLIESST IHN (403), es sei denn, oauth2.openRegistration ist eingeschaltet — oder die Registrierung trägt eine Software Statement, der dieser Vertrauensbereich vertraut, und oauth2.softwareStatementOpensRegistration ist eingeschaltet; dann bleibt registration_endpoint bekannt gegeben. Ist keines von beiden der Fall, verlässt er beide Discovery-Dokumente, und eine Anwendung wird unter /admin oder /admin-api angelegt. EINE SOFTWARE STATEMENT (RFC 7591 Abschnitt 2.3) wird vor jeder anderen Prüfung der Metadaten verifiziert: ausgestellt von diesem Vertrauensbereich (typisiert als software-statement+jwt) oder von einer Anwendung, die den Aussteller in oauthSoftwareStatementIssuer deklariert; die Claims einer vertrauenswürdigen haben Vorrang, und sie wird unverändert zurückgespiegelt; andernfalls invalid_software_statement oder unapproved_software_statement. Das client_id-Präfix, die Zufallsgrößen und client_secret_expires_at sind Einstellungen (oauth2.registeredClientIdPrefix und seine Nachbarn)."
+    "en": "019bcd1f1ea62c77",
+    "text": "Registriert einen Client und gibt seine Anmeldedaten sowie ein Registrierungs-Access-Token zurück. Die Registrierung IST der Anwendungseintrag unter ou=applications — es gibt keinen zweiten Speicher —, sodass /admin/applications und eine ldapsearch denselben Client sehen. Im RFC-9700-Modus LEHNT sie Metadaten AB, die die anderen Endpunkte im Einsatz ablehnen würden: den password-Grant (Abschnitt 2.4), jeden Response Type, der token nennt, und den Implicit Grant, es sei denn, id_token oder code id_token braucht ihn (2.1.2, was ein Administrator je Vertrauensbereich mit oauth2.allowImplicitTokenResponses ausnehmen darf), und eine http-Redirect-URI außerhalb des Loopbacks (2.6), jeweils mit invalid_client_metadata und dem Abschnitt. Eine Berechtigung aufzuzeichnen, die der Token-Endpunkt immer ablehnen wird, ist das Versprechen des Discovery-Dokuments, in der Gegenrichtung gebrochen. DER PRODUKTMODUS SCHLIESST IHN (403), es sei denn, oauth2.openRegistration ist eingeschaltet — oder die Registrierung trägt eine Software Statement, der dieser Vertrauensbereich vertraut, und oauth2.softwareStatementOpensRegistration ist eingeschaltet; dann bleibt registration_endpoint bekannt gegeben. Ist keines von beiden der Fall, verlässt er beide Discovery-Dokumente, und eine Anwendung wird unter /admin oder /admin-api angelegt. EINE SOFTWARE STATEMENT (RFC 7591 Abschnitt 2.3) wird vor jeder anderen Prüfung der Metadaten verifiziert: ausgestellt von diesem Vertrauensbereich (typisiert als software-statement+jwt) oder von einer Anwendung, die den Aussteller in oauthSoftwareStatementIssuer deklariert; die Claims einer vertrauenswürdigen haben Vorrang, und sie wird unverändert zurückgespiegelt; andernfalls invalid_software_statement oder unapproved_software_statement. Das client_id-Präfix, die Zufallsgrößen und client_secret_expires_at sind Einstellungen (oauth2.registeredClientIdPrefix und seine Nachbarn). Solange agents.registrationSponsor eine Person nennt, registriert das Element agent_registration, eine Erweiterung dieses Dienstes, zusammen mit dem Client einen KI-Agenten: beide oder keinen; der Agent ist ausstehend und gehört dieser Person."
   },
   "stsmetadata.endpoints./oauth2/register/:client_id.what": {
     "en": "53b9b1f559379ceb",
@@ -4624,8 +4644,8 @@
     "text": "Ein Authorization Server und OpenID Provider: alle fünf Grants, PKCE, DPoP, Introspection, Widerruf, dynamische Registrierung, UserInfo und eine vom RP eingeleitete Abmeldung, mit so vielen benannten Authorization Servern, wie verlangt wurden. Der Modus RFC 9700 schaltet die Ablehnungen des BCP ein, und der Modus OAuth 2.1 (draft-ietf-oauth-v2-1-16) schaltet diese ein und fügt eigene hinzu."
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "KEIN PROTOKOLL, und es hat eine Karte, weil diese Seite eine Endpunktgruppe meldet, die keine Karte beansprucht — das ist die Regel, die eine neue Familie davon abhält, unangekündigt anzukommen, und es lohnt sich, den Preis hier zu zahlen, statt die Regel bedingt zu machen. DIE ERSTE OBERFLÄCHE IN DIESEM DIENST, DIE DER PERSON GEHÖRT, DIE SIE BETRACHTET: jede andere Browserseite hier ist für jemand anderen — der Anmeldungsbildschirm ist ein Schritt im Ablauf eines anderen Protokolls, der Einwilligungsbildschirm stellt eine Frage und geht, /admin ist für einen Betreiber und durch zwei Rollen geschützt. Hier sieht eine Person, was dieser Identity Provider über sie weiß, und ändert, wie sie sich authentifiziert: ihr Passwort sowie ihre Sicherheitsschlüssel und ob jeder ein primäres Anmeldedatum oder ein zweiter Faktor ist. Es ist eine GETRENNTE ANWENDUNG von der Admin-Konsole und teilt mit ihr nichts außer der Anmeldungssitzung am Authorization Server dieses Dienstes: jeder ist ein öffentlicher OAuth-Client (hier sts-user-portal), der sein eigenes DPoP-gebundenes Token im Speicher hält. /portal/activate ist seine unauthentifizierte Hälfte, wo jemand, der über /admin-api oder SCIM bereitgestellt wurde, einen einmaligen, zeitlich begrenzten Aktivierungslink einlöst, um Anmeldedaten einzurichten — im Ruhezustand wie ein Passwort gehasht, ratenbegrenzt, eingelöst, wenn die Einrichtung endet, und nicht, wenn der Link geöffnet wird, und es meldet niemals jemanden an. SEIT #568 IST ES EINE STATISCHE ANWENDUNG über /account-api, der Account-API-Gruppe unten: eine Operation je Seite und je Formular, die Person immer das Subject des Tokens, beschrieben durch ihr eigenes OpenAPI-Dokument."
+    "en": "79ba8296456a1fbd",
+    "text": "KEIN PROTOKOLL, und es hat eine Karte, weil diese Seite eine Endpunktgruppe meldet, die keine Karte beansprucht — das ist die Regel, die eine neue Familie davon abhält, unangekündigt anzukommen, und es lohnt sich, den Preis hier zu zahlen, statt die Regel bedingt zu machen. DIE ERSTE OBERFLÄCHE IN DIESEM DIENST, DIE DER PERSON GEHÖRT, DIE SIE BETRACHTET: jede andere Browserseite hier ist für jemand anderen — der Anmeldungsbildschirm ist ein Schritt im Ablauf eines anderen Protokolls, der Einwilligungsbildschirm stellt eine Frage und geht, /admin ist für einen Betreiber und durch drei Rollen geschützt. Hier sieht eine Person, was dieser Identity Provider über sie weiß, und ändert, wie sie sich authentifiziert: ihr Passwort sowie ihre Sicherheitsschlüssel und ob jeder ein primäres Anmeldedatum oder ein zweiter Faktor ist. Es ist eine GETRENNTE ANWENDUNG von der Admin-Konsole und teilt mit ihr nichts außer der Anmeldungssitzung am Authorization Server dieses Dienstes: jeder ist ein öffentlicher OAuth-Client (hier sts-user-portal), der sein eigenes DPoP-gebundenes Token im Speicher hält. /portal/activate ist seine unauthentifizierte Hälfte, wo jemand, der über /admin-api oder SCIM bereitgestellt wurde, einen einmaligen, zeitlich begrenzten Aktivierungslink einlöst, um Anmeldedaten einzurichten — im Ruhezustand wie ein Passwort gehasht, ratenbegrenzt, eingelöst, wenn die Einrichtung endet, und nicht, wenn der Link geöffnet wird, und es meldet niemals jemanden an. SEIT #568 IST ES EINE STATISCHE ANWENDUNG über /account-api, der Account-API-Gruppe unten: eine Operation je Seite und je Formular, die Person immer das Subject des Tokens, beschrieben durch ihr eigenes OpenAPI-Dokument."
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",
@@ -4806,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "ein Parameter"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

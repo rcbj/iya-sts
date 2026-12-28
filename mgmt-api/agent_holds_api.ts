@@ -102,6 +102,12 @@ const HOSTS_MAX = 50;
 
 const NO_USER = 'No such user.';
 
+const HOST_ALONE = 'Name the agent host in hostId alone. A holdId names a ' +
+  'hold that is there already.';
+
+const ONE_OF_THEM = 'Name the agent host in hostId, or a hold in holdId, and ' +
+  'not both. A hold says which host it is on.';
+
 const LIST_PATH = '/admin-api/agent-holds';
 
 const PLACE_PATH = '/admin-api/agent-holds/place';
@@ -264,18 +270,21 @@ class AgentHoldsApi {
   }
 
   /**
-   * The host a write is about: the stored hold's for a restore, and
-   * otherwise the one the body names.
+   * The host a write changes, which is the host the policy is asked about:
+   * the stored hold's for a restore or a check that names one, and the
+   * body's `hostId` for a hold that is placed.
    *
+   * @param action - place, restore or check
    * @param body - the parsed body
    * @returns the host's id, or empty
    */
-  hostOf(body: Json): string {
+  hostOf(action: string, body: Json): string {
     const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.hostOf().");
+    log.debug("Entering AgentHoldsApi.hostOf(). " + action);
     const given = body && typeof body === 'object' ? body : {};
-    let host = typeof given.hostId === 'string' ? given.hostId.trim() : '';
-    if (given.holdId !== undefined) {
+    let host = typeof given.hostId === 'string' && action !== 'restore'
+      ? given.hostId.trim() : '';
+    if (action !== 'place' && given.holdId !== undefined) {
       const held = this.deps.loadHolds().get(given.holdId);
       host = held && held.ok === true ? String(held.hold.hostId) : '';
     }
@@ -359,12 +368,16 @@ class AgentHoldsApi {
         reason: AgentDoor.reasonOf(body)
       }, actor);
     } else {
-      result = holds.check({
+      // A check that names a hold is of the host that hold is on.
+      const held = body.holdId === undefined ? null : holds.get(body.holdId);
+      const hostId = held && held.ok === true ? held.hold.hostId
+        : body.hostId;
+      result = held && held.ok !== true ? held : holds.check({
         agentId: body.agentId,
         userId: body.userId,
         holdId: body.holdId,
-        hostId: body.hostId,
-        hosts: this.hostList(body.hostId)
+        hostId: hostId,
+        hosts: this.hostList(hostId)
       });
     }
     log.debug("Leaving AgentHoldsApi.ask().");
@@ -478,6 +491,7 @@ class AgentHoldsApi {
     log.debug("Leaving AgentHoldsApi.pageOf(). " + found.total);
     return { ok: true, holds: holds, total: found.total, filter: filter,
       hosts: hosts, person: where.person,
+      hostsMore: (where.hosts || []).length > HOSTS_MAX,
       // The offset is this module's, and JSON leaves out what is undefined.
       paging: Object.assign(agents.pageOf(query, found.total),
                             { noun: '', offset: undefined }) };
@@ -563,7 +577,7 @@ class AgentHoldsApi {
     try {
       const parsed = this.deps.parseBody(req);
       const body = parsed && typeof parsed === 'object' ? parsed : {};
-      const host = this.hostOf(body);
+      const host = this.hostOf(action, body);
       const self = this;
       const caller = this.deps.door.admit(req, res, { kind: 'agent-hold',
         id: host, act: action, stewards: true,
@@ -583,14 +597,24 @@ class AgentHoldsApi {
         log.debug("Leaving AgentHoldsApi.perform(). Reason.");
         return;
       }
-      const result = await this.ask(action, body, caller.name);
+      if (body.holdId !== undefined && (action === 'place' ||
+          (action === 'check' && body.hostId !== undefined))) {
+        this.deps.errorCodes.mark(res, 'STS-AGENT-0744');
+        this.sendJson(res, HttpStatus.BAD_REQUEST,
+          { ok: false, errors: [action === 'place' ? HOST_ALONE
+            : ONE_OF_THEM] });
+        log.debug("Leaving AgentHoldsApi.perform(). It names a hold.");
+        return;
+      }
+      const actor = String(caller.name || '');
+      const result = await this.ask(action, body, actor);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
         log.debug("Leaving AgentHoldsApi.perform(). Refused.");
         return;
       }
       if (action === 'place' || action === 'restore') {
-        this.recorded(caller.name, action, result.hold);
+        this.recorded(actor, action, result.hold);
       }
       this.sendJson(res, HttpStatus.OK, result);
       log.debug("Leaving AgentHoldsApi.perform().");

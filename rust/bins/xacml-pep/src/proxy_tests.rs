@@ -3734,9 +3734,8 @@ async fn the_pages_incident_id_finds_the_log_line() {
 // ===== BEFORE THE FIRST CONFIGURATION: TRY AGAIN LATER ====================
 
 /// The lines `Sync::note_waiting()` writes when the state is first met.
-fn waiting_announced() -> usize {
-    proxy::logged::holding("has received no configuration since it started")
-        .len()
+fn waiting_announced(h: &Harness) -> usize {
+    usize::from(h.sync.waiting_announced())
 }
 
 /// NOT CONFIGURED YET IS NOT "PAGE NOT FOUND" (rcbj, 2026-11-15). After a
@@ -3788,7 +3787,7 @@ async fn before_its_first_configuration_the_proxy_says_try_again_later() {
     }
     assert_eq!(hits(&h), 0, "nothing reached the application");
     // Nine requests, one line saying so — not nine.
-    assert_eq!(waiting_announced(), 1);
+    assert_eq!(waiting_announced(&h), 1);
     // The first configuration: the routes answer.
     let cert = String::from_utf8(h.saml_signer.1.to_pem().unwrap()).unwrap();
     h.sync.receive_proxy(
@@ -3830,7 +3829,7 @@ async fn before_its_first_configuration_the_proxy_says_try_again_later() {
     assert_eq!(r.status(), 404);
     let body: Value = r.json().await.unwrap();
     assert_eq!(body["error"], "not_found");
-    assert_eq!(waiting_announced(), 1, "no 0118 after the first answer");
+    assert_eq!(waiting_announced(&h), 1, "no 0118 after the first answer");
 }
 
 /// A FIRST answer that is empty is an answer: 404 from the start, never

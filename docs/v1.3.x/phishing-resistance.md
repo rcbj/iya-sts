@@ -345,13 +345,15 @@ being used from somewhere else. A bound token is useless without the
 client's private key.
 
 **What iya-sts does:** it binds a token to a DPoP key (`cnf.jkt`) or to the
-client certificate (`cnf["x5t#S256"]`) when the client asks. Neither mode
-requires a binding. These settings do, and every one is **off by default**
-(**Protocols → OAuth 2.0 / OIDC**, `/admin/oauth2`):
+client certificate (`cnf["x5t#S256"]`) when the client asks. In product,
+`oauth2.accessTokenRequireSenderConstraint` requires one of those bindings
+before an access token is issued, and a resource refuses a presented token
+bound to neither. Development leaves that off. The other settings stay off
+unless set (**Protocols → OAuth 2.0 / OIDC**, `/admin/oauth2`):
 
 | Setting | What it requires |
 |---|---|
-| `oauth2.accessTokenRequireSenderConstraint` | the token endpoint issues an access token only to a request that binds it, by DPoP or the connection's certificate; the authorization endpoint refuses `response_type=token` |
+| `oauth2.accessTokenRequireSenderConstraint` | on in product: the token endpoint issues an access token only to a request that binds it, by DPoP or the connection's certificate, and a resource refuses a token bound to neither; the authorization endpoint refuses `response_type=token` |
 | `oauth2.accessTokenRequireDpop`, `oauth2.accessTokenRequireMtls` | every protected resource refuses an access token that is not bound and proved |
 | `oauth2.refreshTokenRequireDpop`, `oauth2.refreshTokenRequireMtls` | no refresh token without the binding |
 
@@ -368,7 +370,7 @@ way to the sign-in, or from capturing the response on its way back.
 
 | Defence | Specification | What iya-sts does | How to turn it on or require it | Detail |
 |---|---|---|---|---|
-| Pushed authorization requests | RFC 9126 | the request goes from the client to `/oauth2/par` over the back channel, and the browser carries only a short-lived `request_uri` | on by default (`oauth2.pushedAuthorizationRequests`); require it with `oauth2.requirePushedAuthorizationRequests` (realm) or `oauthRequirePushedAuthorizationRequests` (client) | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
+| Pushed authorization requests | RFC 9126 | the request goes from the client to `/oauth2/par` over the back channel, and the browser carries only a short-lived `request_uri` | the endpoint is on by default (`oauth2.pushedAuthorizationRequests`); product requires every request to be pushed (`oauth2.requirePushedAuthorizationRequests`); a client can ask the same with `oauthRequirePushedAuthorizationRequests` | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
 | Signed request objects | RFC 9101 (JAR) | verifies the request object's signature with the client's keys; a `request_uri` is fetched only when registered | `oauth2.requireSignedRequestObject` (realm, default `false`) or the client's `oauthRequireSignedRequestObject`; product mode refuses `alg: none` | [Request objects](configure-oidc-flows.md#request-objects-jar) |
 | Signed authorization responses | JARM | `response_mode=jwt` and its variants, in every mode | the client asks for it | [Response modes](configure-oidc-flows.md#response-modes-query-fragment-form_post-jarm) |
 | `iss` in the authorization response | RFC 9207 | `iss` on every authorization response, errors included, published as `authorization_response_iss_parameter_supported` | always on | [OAuth 2.0 and OpenID Connect](oauth-oidc.md) |
@@ -411,8 +413,8 @@ in front of them. Approving is a separate click. See
 | stop account recovery bypassing the passkey | passkey policy `recoveryAssurance` = `not-weaker` or `operator-only` | [Account recovery](passkeys.md#losing-a-passkey-and-account-recovery) |
 | let people sign in with a smart card | see the guide's recipes | [Smart-card guide](smart-cards-guide.md) |
 | stop a stolen session cookie working elsewhere | `authn.deviceBoundSessions` | [Sessions](sessions.md#binding-the-cookie-to-the-browser-device-bound-session-credentials) |
-| stop a stolen access token working elsewhere | `oauth2.accessTokenRequireSenderConstraint`, or the DPoP and mTLS settings | [Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--six-settings) |
-| keep the authorization request out of the browser | `oauth2.requirePushedAuthorizationRequests` | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
+| stop a stolen access token working elsewhere | `oauth2.accessTokenRequireSenderConstraint` (on in product), or the DPoP and mTLS settings | [Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--six-settings) |
+| keep the authorization request out of the browser | `oauth2.requirePushedAuthorizationRequests` (on in product) | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
 | tell people about an unusual sign-in | `mail.signInAlerts`, with a mail transport | [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in) |
 
 ## What is not built yet, and why

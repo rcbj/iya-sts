@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} of these {all} cannot be changed while this service runs.</strong> They are shown with their inputs disabled and the reason beside each, rather than hidden: they were consumed by the time this service was listening — a bound socket, a certificate's names, the Kerberos principal database and its long-term keys, the directory's base DN — and accepting a change to one would do nothing and read as having worked.",
   "forms.overridden": "{n} of these has a runtime override in force: ",
   "forms.overriddenEnd": ". Each row's Reset puts it back to the value its file or environment variable gives it.",
-  "forms.tail": " holds the whole table — every setting this service has, whichever page edits it — and the rows that belong to no protocol. The same settings over JSON are at <code>{path}?format=json</code> and <code>GET /admin-api/config</code>; the four actions are <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> and <code>/reset-all</code>."
+  "forms.tail": " holds the whole table — every setting this service has, whichever page edits it — and the rows that belong to no protocol. The same settings over JSON are at <code>{path}?format=json</code> and <code>GET /admin-api/config</code>; the four actions are <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> and <code>/reset-all</code>.",
+  "entries.asStored": "As stored",
+  "entries.unread": "This editor cannot read the entry, so it is shown as it is stored and kept as it is.",
+  "entries.laterIdle": "This entry has no effect: an earlier one with the same name counts.",
+  "entries.earlierIdle": "This entry has no effect: a later one with the same name counts.",
+  "entries.entry": "Entry {n}",
+  "entries.remove": "Remove",
+  "entries.removeEntry": "Remove entry {n}",
+  "entries.choose": "(choose)",
+  "entries.optional": "(optional)",
+  "entries.none": "No entries.",
+  "entries.add": "Add an entry",
+  "boxes.legend": "Tick what applies.",
+  "boxes.outside": "not one of the known values",
+  "unsaved": "not saved",
+  "nothingChanged": "No setting was changed, so nothing was saved."
 }

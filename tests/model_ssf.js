@@ -70,9 +70,9 @@ async function buildCheck(t) {
   t.check(lib.checkSsf(generated).length === 0,
           'A. the generated Shared Signals model is clean',
           lib.checkSsf(generated).join('; '));
-  t.check(generated.events.length === 38 && generated.formats.length === 11,
-          'A. it holds thirty-eight event types (#2028, #2022, #3028) ' +
-          'and eleven formats',
+  t.check(generated.events.length === 39 && generated.formats.length === 11,
+          'A. it holds thirty-nine event types (#2028, #2022, #3028, ' +
+          '#3322) and eleven formats',
           generated.events.length + ', ' + generated.formats.length);
   const refused = function (what, pattern, change) {
     const broken = copy();

@@ -2,6 +2,7 @@
 title: "A signing key in an HSM: recovering from a lost device no longer disturbs calls in progress"
 kind: fixed
 issue: 2794
+pr: 3284
 ---
 
 When the connection to a hardware security module (HSM) is lost, the service

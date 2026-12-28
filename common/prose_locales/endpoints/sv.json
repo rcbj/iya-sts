@@ -75,6 +75,10 @@
     "en": "5cd6a5386c4d1353",
     "text": "En åtkomstutvärdering"
   },
+  "endpoints.route./envoy.service.auth.v3.Authorization/Check.name": {
+    "en": "a40a04d19ab91593",
+    "text": "En gateways externa auktoriseringskontroll (gRPC)"
+  },
   "endpoints.route./access/v1/evaluations.name": {
     "en": "71ce33d985a6eced",
     "text": "En batch av åtkomstutvärderingar"
@@ -1427,6 +1431,14 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "Agenternas åtgärder"
+  },
+  "endpoints.route./admin-api/agents/new.name": {
+    "en": "c3794e3cb2a81806",
+    "text": "Formulär för ny agent"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "Token som en klient skulle förlora"
@@ -1502,6 +1514,10 @@
   "endpoints.route./admin-api/agent-hosts.name": {
     "en": "cee7dfa862b82044",
     "text": "Agentvärdar"
+  },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "Formulär för ny agentvärd"
   },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",
@@ -3034,5 +3050,13 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS (ett klientcertifikat begärs, krävs aldrig)"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
   }
 }

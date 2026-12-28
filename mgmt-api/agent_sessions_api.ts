@@ -524,8 +524,8 @@ class AgentSessionsApi {
         log.debug("Leaving AgentSessionsApi.open(). Refused.");
         return;
       }
-      this.recorded(caller.name, 'agent.session.opened',
-        result.session);
+      const actor = String(caller.name || '');
+      this.recorded(actor, 'agent.session.opened', result.session);
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
         session: this.actingIn(result.session)
@@ -577,8 +577,8 @@ class AgentSessionsApi {
         log.debug("Leaving AgentSessionsApi.terminate(). Refused.");
         return;
       }
-      this.recorded(caller.name, 'agent.session.terminated',
-        result.session);
+      const actor = String(caller.name || '');
+      this.recorded(actor, 'agent.session.terminated', result.session);
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
         session: this.actingIn(result.session)

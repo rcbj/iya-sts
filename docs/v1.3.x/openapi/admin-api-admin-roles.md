@@ -737,13 +737,13 @@ Scope: `admin:write`.
 
 **Who may use the admin console, and how the gate is set**
 
-The two roles — **Admin Read** and **Admin Write** — with every grant, the settings behind the gate, and who the CALLER is (`you`).
+The three roles — **Admin Read**, **Admin Write** and **Security Administrator** — with every grant, the settings behind the gate, and who the CALLER is (`you`).
 
-The roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.
+The roles are three ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.
 
-**WRITE IMPLIES READ.** A member of the write group does not also need the read group.
+**WRITE IMPLIES READ, and so does Security Administrator**, which does not imply write. A member of either group does not also need the read group.
 
-**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of both groups at startup. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds both roles; a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NEITHER group has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.
+**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of the read and write groups at startup, and in the default realm of the Security Administrator group too. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds the console roles (all three in the default realm, Admin Read and Admin Write in a trust realm); a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NONE of the groups has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.
 
 `enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.
 
@@ -892,6 +892,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -901,6 +903,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `settings.groups[].settings[].env` | list, or string |  |  |
@@ -978,7 +997,7 @@ Adds them to the role's group as a `member`, creating the group if this is the f
 
 Granting a role somebody already holds answers 200 with `changed: false` rather than 400, so a script that grants on every run does not fail on its second one.
 
-**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds both roles; the moment one grant exists, everybody not in one of the two groups is refused at every page of the console. Grant yourself first.
+**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds the console roles; the moment one grant exists, everybody not in one of the three groups is refused at every page of the console. Grant yourself first.
 
 **Mirrors** `POST /admin/rbac` on the admin console.
 

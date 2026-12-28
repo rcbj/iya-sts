@@ -1014,7 +1014,7 @@ const ACTIONS = [
   //
   // It is written by the four doors onto the roster and not only by the
   // console: the RBAC screen, POST /admin-api/rbac, and — because the roles ARE
-  // two ordinary directory groups — an ldapmodify or a SCIM PATCH, which also
+  // three ordinary directory groups — an ldapmodify or a SCIM PATCH, which also
   // write a `group.update` row of their own through the directory funnel. One
   // act, two rows, at two layers: the same shape as everything else here, and
   // the page above says so.
@@ -1025,8 +1025,8 @@ const ACTIONS = [
   // was made an administrator would be worth nothing.
   { action: 'admin.role.change', category: 'admin',
     label: 'An admin console role was granted or taken away' },
-  // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): seeded at startup with both
-  // roles, and its first console sign-in, which ends the window in which every
+  // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): seeded at startup with its roles,
+  // and its first console sign-in, which ends the window in which every
   // signed-in person may use the console. `detail.event` says which.
   { action: 'admin.console.bootstrap', category: 'admin',
     label: 'The bootstrap administrator was seeded, or first signed in to ' +
@@ -1282,6 +1282,8 @@ const ACTIONS = [
     label: 'Decisions about agents were removed before their time' },
   { action: 'agent.review', category: 'admin',
     label: 'An agent and its delegations were reviewed' },
+  { action: 'agent.supervision', category: 'admin',
+    label: 'An Agent Supervisor acted' },
   { action: 'agent.review.due', category: 'admin',
     label: 'The review of an agent is due' },
   { action: 'agent.accountability.signed', category: 'admin',
@@ -1298,6 +1300,8 @@ const ACTIONS = [
   { action: 'agent.credential', category: 'admin',
     label: 'An AI agent\'s credential was issued, rotated or ' +
            'changed' },
+  { action: 'agent.register', category: 'admin',
+    label: 'An AI agent registered itself and waits to be activated' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
   { action: 'agent.risk.assessed', category: 'admin',
@@ -1352,6 +1356,15 @@ const ACTIONS = [
     label: 'An agent was held on a host' },
   { action: 'agent.hold.restored', category: 'admin',
     label: 'An agent hold was lifted' },
+  // THE SCHEMAS ON AN AGENT'S ENTRY (#3267).
+  { action: 'agent.schema.registered', category: 'admin',
+    label: 'Versions of an agent\'s schemas were stored' },
+  { action: 'agent.schema.refused', category: 'admin',
+    label: 'Versions of an agent\'s schemas were not stored' },
+  { action: 'agent.schema.checked', category: 'authentication',
+    label: 'An agent\'s transaction was checked with its schemas' },
+  { action: 'agent.schema.warned', category: 'authentication',
+    label: 'An agent\'s transaction did not say why, which was recorded' },
   { action: 'agent.approval.requested', category: 'authentication',
     label: 'An agent asked a person to approve a transaction' },
   { action: 'agent.approval.escalated', category: 'authentication',
@@ -1390,6 +1403,12 @@ const ACTIONS = [
     label: 'A write to an agent hold was refused' },
   { action: 'agent.risk.administration.refused', category: 'admin',
     label: 'A write to the risk of an agent was refused' },
+  // THE TWO SEARCHES BEHIND THE PORTAL'S AGENT FORMS (#3322): answered,
+  // refused or failed, as `portal.delegation.search` is.
+  { action: 'agent.people.search', category: 'authentication',
+    label: 'A person searched for somebody to name on an agent page' },
+  { action: 'agent.groups.search', category: 'authentication',
+    label: 'A person searched for a group to ask in their place' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',
@@ -3058,6 +3077,24 @@ function sessionDetail(info) {
   return copy;
 }
 
+// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539). A row is in the log of
+// the realm it is about, and says `actorRealm` in its detail where the actor
+// is of another. Read off the caller the gate verified, and only where the
+// row's actor IS that caller.
+function actorRealmOf(info) {
+  log.debug("Entering actorRealmOf().");
+  const req = ambientRequest();
+  const res = req && req.res;
+  const caller = (info && info.caller) ||
+    (res && res.locals && res.locals.apiCaller);
+  const realm = String((caller && caller.realm) || '');
+  const other = !!realm && !!(info && info.actor) &&
+    String(info.actor) === String(caller.name || '') &&
+    realm !== realms.currentId();
+  log.debug("Leaving actorRealmOf(). " + other);
+  return other ? realm : '';
+}
+
 // What `record()` stores. A string the caller passed, and that
 // `sessionDetail()` did not turn into an object, stays today's reading:
 // the summary, or `note` beside one.
@@ -3065,12 +3102,19 @@ function storedDetail(info) {
   log.debug("Entering storedDetail().");
   const given = info ? info.detail : undefined;
   const attached = sessionDetail(info);
+  const realm = actorRealmOf(info);
   if (typeof given === 'string' && attached === given) {
     const out = info.summary ? detailOf({ note: given }) : {};
+    if (realm) {
+      out.actorRealm = realm;
+    }
     log.debug("Leaving storedDetail(). A sentence.");
     return out;
   }
   const out = detailOf(attached);
+  if (realm) {
+    out.actorRealm = realm;
+  }
   log.debug("Leaving storedDetail().");
   return out;
 }
@@ -3707,6 +3751,8 @@ function recordHttp(req, res, detail) {
               statusOutcome,
     errorCode: errorCode,
     actor: actor,
+    // For `actorRealm`: `finish` may run outside the request's context.
+    caller: caller || undefined,
     target: path,
     channel: 'http',
     // Named from the request rather than left to the ambient source: a

@@ -1098,7 +1098,13 @@ was not in the log. So `SyncQuery.query()` tells `thread_activity.ts`
 and STS-STORE-0192 ends with the window's count, total and the five kinds
 that waited longest. Reads that add up to the block were the database;
 reads that do not leave computation, which `ssf/CLAUDE.md`'s per-run line
-of the poll then splits by step.
+of the poll then splits by step. **It was both, and is fixed (2026-12-24)**:
+`ssf/CLAUDE.md`, *The poll held a request worker for up to 28 s*. A wait
+counted here includes no unsealing: the rows a `minted.byIndex` answers are
+opened after it, two AES decryptions each, and the asynchronous door
+(`onDemandByIndexAsync()`) opens them a slice at a time
+(`loop_slices.eachInTime()`). `minted.byIndexBoth` answers the rows filed
+under two keys, walking the first key's: give it the narrower one first.
 
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
@@ -4009,9 +4015,9 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   or `entryParams()` writes is owed here too**; `tests/bulk_import.js` D1
   opens rows and recomputes their columns, and A5 pins the order.
 * **A LIVE `stsPseudonym` IS A NAME IN THAT LOAD (#644).** Its shape is the
-  writer's. An email-shaped value is refused when another accepted record's
-  mail folds to it. The import does not call `writePseudonyms()`.
-  `tests/bulk_import.js` A holds the shape.
+  writer's. An email-shaped value is refused when the mail of an entry, or of
+  a record accepted earlier in the file, folds to it. The import does not
+  call `writePseudonyms()`. `tests/bulk_import.js` A holds the shape.
 * **THE CHECK IS THREE STATEMENTS A BATCH, NEVER A CORRELATED EXISTS A ROW.**
   The first version guarded the insert with `EXISTS (… name_keys @>
   jsonb_build_array(x))` per row; the planner prices jsonb containment at a
@@ -4028,7 +4034,41 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   by every probe (25.8 s for 5,000 probes at 25,000 entries, 13 ms merged),
   so it is merged after every batch where permitted (`namePendingMerger()`;
   schema 18 has `fastupdate = off` and nothing to merge).
-* **ONE TRANSACTION A BATCH, COMMITTED UNDER THE REALM'S IMPORT LOCK** —
+* **THE FIRST LOOK IS ONE SNAPSHOT (#3429, 2026-12-24)**: `REPEATABLE READ
+  READ ONLY`. Its three statements under READ COMMITTED each saw their own
+  moment, so a person another import committed between them was absent by DN
+  and held by name, and was reported as taken (STS-LDAP-0160, exit 3) while
+  present. `tests/bulk_import.js` D8 makes it happen; D9 and D10 compare
+  every stored row with both files after many races.
+* **A REFUSED RECORD HOLDS NOTHING, AND THE BATCH SIZE CHANGES NOBODY
+  (#3434, 2026-12-25).** The names within a batch were claimed before the
+  store was asked, so a record the store then refused kept out a later one
+  nobody conflicted with, and the reason named a person who was not in the
+  directory. Now the store is asked about every record first and `decide()`
+  walks them in the file's order, as if each were a batch of its own; only an
+  ACCEPTED record holds its DN, names and addresses. That supposes every
+  accepted record is committed, which only another import can prevent; so
+  `settle()` walks them again under the lock. A record whose holder was lost
+  there is OPEN, and so is every record behind an open one, inserted or not
+  (`DROP_OWN` takes it out), and one whose mail an open one uses as a name:
+  they go to another round (`commitRound()`), so a later record never beats
+  an earlier one of its file. **A chain costs no
+  rounds** (1,000 records in one batch: one round, E13); a round more is
+  needed only after one in which another import took a name, and that record
+  is settled by it. **A
+  reason names only an entry that is there**: an accepted record's once it is
+  committed, or the store's, asked before the batch's own rows can be seen
+  (`settleStored()`), since a LATER record may be imported under a name of
+  the refused one. The ceiling cuts in the file's order. An
+  address used as a name is held against EARLIER records' mail only: a batch
+  of one never saw a later one. `tests/bulk_import.js` E10 to E14 and D11.
+* **A BATCH IS ONE TRANSACTION, OR ONE A ROUND** where another import took a
+  name meanwhile (above), so a fault in a later round leaves the earlier
+  rounds of the batch committed. `committedThrough`, and the `--skip` the
+  error names, move only when the whole batch is settled: they are the last
+  record of the batch BEFORE. Running again from there is safe, since what
+  was committed is counted as present (`tests/bulk_import.js` E14).
+* **EVERY ROUND IS COMMITTED UNDER THE REALM'S IMPORT LOCK** —
   `pg_advisory_xact_lock(629, hashtext(realm))` — taken AFTER the insert,
   held through the authoritative check to the commit (see *THE INSERT AND
   THE SEAL ARE OUTSIDE THE LOCK*, below). The insert is `INSERT … SELECT
@@ -4770,6 +4810,26 @@ memory mode, development, and every in-process test.
   callback answering `false` ends `scanAsync()`'s walk (#1110): the reports
   application's `postLoginProgress` source stops at its limit or its time
   budget without paging the rest of the store.
+
+**WHAT AN ON-DEMAND STORE HOLDS IS INDEXED, FROM THE FIRST QUESTION ASKED OF
+IT (#2614, 2026-12-24).** `lookup()` and its kin answer the store's rows and
+the held ones, and found the held ones by walking the whole cache: 70 ms a
+question over 20,000 tokens. `DemandMap` (`common/realms.js`) files what is
+held once a lookup asks, and keeps that through every write and eviction. A
+store still held WHOLE is walked as before (#823). `tests/on_demand_store.js`,
+D15.
+
+**ONE QUESTION ANSWERS A BOUNDED NUMBER OF ROWS, SO A CALLER THAT NEEDS THEM
+ALL ASKS AGAIN (#2614).** `minted.byIndex` and `minted.byIndexBoth` answer in
+the order of the key column, a range of the index table's own primary key, and
+take the last key read as a cursor. The bodies are sealed, so the store cannot
+leave out rows a caller has dealt with; the cursor passes each of them once.
+`lookupPageAsync()` (`common/realms.js`) is that for a realm's map: a page of
+`PAGE_LIMIT`, `next`, and how many rows would not open; `also` names a second
+index key. The synchronous `lookup()` answers at most `BY_INDEX_LIMIT`:
+strictly asked, a full answer throws as one that could not all be read, and
+`lookup(key, must, true)` asks to the end, standing still for each question.
+`tests/on_demand_store.js` D16 to D18, `tests/minted_portable.js` 7a and 7b.
 
 **A PER-ORIGIN STORE ON DEMAND (#1001, 2026-10-27).** `admin_stats.users`
 is the first store that is both `merge: 'own'` and `onDemand`, and the reader

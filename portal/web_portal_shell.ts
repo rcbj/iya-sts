@@ -37,6 +37,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import AgentTabs = require('./web_agent_tabs');
 import DocLinks = require('../common/web_doc_links');
 import WebAccounts = require('../common/web_accounts');
 import WebNavSections = require('../common/web_nav_sections');
@@ -51,7 +52,9 @@ type Json = any;
 const REFRESH_KEPT = ['page', 'per', 'stepup', 'gnapstepup', 'enrolled',
                       // `named` (#470's nickname prompt) went 2026-10-28.
                       // The DID `/portal/self-issued/did` shows (2026-10-20).
-                      'subject'];
+                      'subject',
+                      // Whose approvals the page shows (#3259).
+                      'region'];
 
 /**
  * The portal's frame. A static utility class; it holds no state.
@@ -142,6 +145,9 @@ class PortalShell {
     if (listed.indexOf(active) >= 0) {
       return active;
     }
+    if (AgentTabs.of(active)) {
+      return AgentTabs.HOME;
+    }
     return listed.filter(function (path: string): boolean {
       return path !== kit.BASE && String(active).indexOf(path + '/') === 0;
     }).sort(function (a: string, b: string): number {
@@ -192,6 +198,7 @@ class PortalShell {
       'agent-hosts': 'agentHosts',
       'agent-delegations': 'agentDelegations',
       'agent-sponsorships': 'agentSponsorships',
+      'agent-supervision': 'agentSupervision',
       'claim-sources': 'claimSources',
       'connected-accounts': 'connectedAccounts',
       'claim-languages': 'claimLanguages',
@@ -296,7 +303,8 @@ class PortalShell {
           items: section.items.map(function (item: Json): string {
             // A SPAN AND NOT A LINK for the page that is open, and
             // `aria-current` for a screen reader.
-            if (item.path === active) {
+            const tab = item.path === AgentTabs.HOME && AgentTabs.of(active);
+            if (item.path === active || (tab && tab.path === active)) {
               return '<li><span class="here" aria-current="page">' +
                 label(item) + '</span></li>';
             }

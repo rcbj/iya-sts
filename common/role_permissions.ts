@@ -20,9 +20,10 @@
 // 1).** Two kinds:
 //
 //   * NATIVE permissions of this service, named in its own convention rather
-//     than as base + name (rcbj's decision 1 on #303): `admin:read` and
-//     `admin:write`, authorized by the two console roles ADMIN_READ and
-//     ADMIN_WRITE, `ssf.read` and `ssf.manage`, authorized by the
+//     than as base + name (rcbj's decision 1 on #303): `admin:read`,
+//     `admin:write` and `admin:security`, authorized by the console roles
+//     ADMIN_READ, ADMIN_WRITE and SECURITY_ADMIN, `ssf.read` and `ssf.manage`,
+//     authorized by the
 //     ordinary native roles SSF_READ and SSF_MANAGE, and since #1030
 //     `report:use` and `report:admin`, authorized by REPORT_USE and
 //     REPORT_ADMIN. Always gated — the management API, the transmitter and
@@ -490,7 +491,7 @@ class RolePermissions {
             }
           });
           if (!roster.read) {
-            why = name + ' holds neither Admin Read nor Admin Write on the ' +
+            why = name + ' holds no role on the ' +
                   'console roster of the realm "' + realms.currentId() + '"';
           } else if (!roster.write) {
             why = name + ' holds Admin Read but not Admin Write on the ' +

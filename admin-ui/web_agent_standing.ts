@@ -28,7 +28,7 @@ const PAGE = '/admin/agent-standing';
 const REVIEWED = ['error', 'risk'];
 
 /**
- * Draws Directory → Standing approvals from its view.
+ * Draws Directory → Agents → Standing approvals from its view.
  */
 class AgentStandingPage {
   /**
@@ -128,9 +128,11 @@ class AgentStandingPage {
       '</code></a></td><td>' + esc(row.operation) + '<br><code>' +
       esc(row.resource) + '</code></td><td>' +
       AgentStandingPage.limits(t, row) + '</td><td>' + esc(row.chosenBy) +
-      '<br>' + esc(row.at) + '</td><td>' + esc(String(row.runs)) + ' / ' +
-      esc(String(row.maxRuns)) + '</td><td>' + esc(row.endsAt) +
-      '</td><td>' + t.html('consoleAgentStanding.state', {
+      '<br>' + esc(WebKit.instantText(row.at)) + '</td><td>' +
+      esc(String(row.runs)) + ' / ' +
+      esc(String(row.maxRuns)) + '</td><td>' + 
+      esc(WebKit.instantText(row.endsAt)) + '</td><td>' +
+      t.html('consoleAgentStanding.state', {
         state: String(row.state === 'ended' ? row.reason : row.state) }) +
       '</td>' + (write ? '<td>' + AgentStandingPage.acts(t, row) + '</td>'
         : '') + '</tr>';
@@ -159,13 +161,13 @@ class AgentStandingPage {
         return '<th>' + t.html('consoleAgentStanding.head', { name: name }) +
           '</th>';
       }).join('');
-    const table = '<table class="grid"><caption>' +
+    const table = '<div class="wide"><table class="grid"><caption>' +
       t.html('consoleAgentStanding.page') + '</caption><thead><tr>' + heads +
       '</tr></thead><tbody>' + (rows.map(function (row: Json): string {
         return AgentStandingPage.row(t, row, c.write === true);
       }).join('') || '<tr><td colspan="' + (c.write ? 8 : 7) + '">' +
         t.html('consoleAgentStanding.empty') + '</td></tr>') +
-      '</tbody></table>';
+      '</tbody></table></div>';
     return WebKit.note(t.html('consoleAgentStanding.lead')) +
       WebKit.frame(nav.head + table + nav.foot);
   }

@@ -73,6 +73,7 @@
 
 import WebPage = require('./web_page');
 import WebSafeDom = require('./web_safe_dom');
+import WebAnnouncements = require('./web_announcements');
 import WebI18n = require('./web_i18n');
 import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
@@ -354,9 +355,9 @@ class WebSurface extends WebPage {
     // browser's language (`common/web_footer.ts`); none where the shell
     // drew none.
     const footer = WebFooter.drawnIn(doc, this.t);
-    WebSafeDom.render(doc.body,
+    WebAnnouncements.across(doc, () => WebSafeDom.render(doc.body,
       WebSurface.realmLinks(
-      WebSurface.brandHeader(brand) + framed, this.prefix) + footer);
+      WebSurface.brandHeader(brand) + framed, this.prefix) + footer));
     this.drawnAt = this.env.location.pathname + this.env.location.search;
     this.targetFragment();
     // A PAGE AFTER THE FIRST follows an act or a navigation, which may have
@@ -445,13 +446,14 @@ class WebSurface extends WebPage {
    *
    * @param title - what went wrong
    * @param detail - the detail
+   * @param more - optional; markup drawn after the detail
    * @returns nothing
    */
-  drawProblem(title: string, detail: string): void {
+  drawProblem(title: string, detail: string, more?: string): void {
     const ctx = this.context(this.pageQuery());
     this.put(title, '<div class="card"><h1>' + WebSurface.esc(title) +
-      '</h1><div class="err">' + WebSurface.esc(detail) + '</div></div>',
-      ctx);
+      '</h1><div class="err">' + WebSurface.esc(detail) + '</div>' +
+      (more || '') + '</div>', ctx);
   }
 
   /**
@@ -787,13 +789,13 @@ class WebSurface extends WebPage {
             self.drawnAt) {
           return;
         }
-        self.route();
+        self.open();
       });
     }
     // THE BROWSER'S ACCOUNTS (#561), before the first page: their words are
     // loaded with the page's where the list is on.
     await this.loadAccounts();
-    await this.route();
+    await this.open();
   }
 
   /**

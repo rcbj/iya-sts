@@ -223,7 +223,7 @@ exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.3.x/del
   asking the same question: `appDelegationSemantics` (impersonation must be in
   the CLIENT's set — empty is delegation only), `appAllowedToDelegateTo`,
   `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `stsNotDelegated` /
-  `appNotDelegated`, `delegation.protectedGroups`, the console roster.
+  `appNotDelegated`, `delegation.protectedGroups`, a console role.
   `gnapSkipInteraction` now means what its name says — the client may skip the
   PAGE — and no longer means it may act for anybody.
 * **The parties.** Impersonation: actor the client, subject the person the
@@ -1102,7 +1102,7 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | 0200–0299 | HTTP message signatures, Content-Digest, proofs |
 | 0300–0399 | access rights and the token formats |
 | 0400–0499 | the resource-owner pages; 0410–0412 an act on `/gnap-api` refused at its binding (#578) |
-| 0500–0599 | the RS-facing endpoints, and the demonstration resource server (0550–0553, retired by #593) |
+| 0500–0599 | the RS-facing endpoints (0547: introspection answered inactive, recorded on the audit and not sent; a more specific code is kept when the token's owner, client or agent delegation already named one), and the demonstration resource server (0550–0553, retired by #593) |
 | 0600–0649 | the push finish |
 | 0650–0699 | the console, the monitor, application entries |
 | 0700–0709 | signals |

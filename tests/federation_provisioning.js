@@ -497,6 +497,61 @@ function childMain() {
     });
 
     // =======================================================================
+    // 7d. A NAME AN ADMINISTRATOR ROLE HOLDS ALREADY, while two-person
+    // approval is on in the service provider's realm (#3279): the first
+    // sign-in creates nobody and is answered as somebody not provisioned.
+    // A group lists nothing that is not there, so the name is put on it as
+    // an older store holds one.
+    // =======================================================================
+    realms.run(realms.DEFAULT_REALM, function () {
+      return ldap.createUser('fp-named', {});
+    });
+    const namedName = createdName('fp-named');
+    const listedNow = await inSp(function () {
+      const dn = ldap.groupDnFor(config.value('admin.readGroup'));
+      if (!ldap.readGroupEntry(dn)) {
+        ldap.createGroup(config.value('admin.readGroup'), { members: [] });
+      }
+      const group = ldap.readGroupEntry(dn);
+      const put = function (members) {
+        ldap.adoptEntry(group.dn, Object.assign({}, group.attributes,
+                                                { member: members }), 'test');
+      };
+      const was = [].concat(group.attributes.member || []);
+      put(was.concat('uid=' + namedName + ',' + ldap.usersDn()));
+      config.setOverride('admin.dualControl', 'true');
+      return { put: put, was: was };
+    });
+    const namedCodes = function () {
+      return audit.list().filter(function (event) {
+        return event.errorCode === 'STS-LDAP-0311';
+      }).length;
+    };
+    r = await federatedSignIn('fp-named');
+    const namedThen = await inSp(function () {
+      return { entry: entryOf(namedName), codes: namedCodes() };
+    });
+    note(r.status === HttpStatus.FORBIDDEN &&
+         /not been provisioned/.test(r.text) && !/STS-/.test(r.text) &&
+         !namedThen.entry && namedThen.codes > 0,
+         '7d. TWO-PERSON APPROVAL: a first sign-in creates nobody under a ' +
+         'name an administrator role holds already; it is a 403 and ' +
+         'STS-LDAP-0311 in the audit log',
+         r.status + ' ' + !!namedThen.entry + ' ' + namedThen.codes + ' ' +
+         r.text.replace(/\s+/g, ' ').slice(0, 200));
+    await inSp(function () {
+      listedNow.put(listedNow.was);
+    });
+    r = await federatedSignIn('fp-named');
+    const namedAfter = await inSp(function () {
+      config.clearOverride('admin.dualControl');
+      return entryOf(namedName);
+    });
+    note(r.status === HttpStatus.OK && !!namedAfter,
+         '7e. and signs in once the name is off the role', r.status + ' ' +
+         !!namedAfter);
+
+    // =======================================================================
     // 8. GROUP MEMBERSHIP FROM THE TOKEN (#358). A group this relationship
     // creates is joined and marked. The console's admin-write is not joined
     // and is audited STS-FED-0164: it grants something by being held, and

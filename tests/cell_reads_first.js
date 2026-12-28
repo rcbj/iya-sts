@@ -47,15 +47,16 @@ const NO_READ = ['adopt-pushed-request', 'adopt-session', 'cell-ping',
   'cluster-summary', 'gnap-grant-moved', 'kdc-message',
   'projection-write-guarded'];
 
-const READS = ['acme-held', 'adopt-person', 'conditional-access-signal',
-  'directory-people', 'drop-pushed-request', 'federation-link-home',
-  'federation-partner-signout', 'federation-provider-notification',
-  'fetch-attributes', 'gnap-locate', 'gnap-return-grant',
-  'gnap-surrender-grant', 'kerberos-client-standing', 'ldap-bind',
-  'person-did-document',
-  'projection-write', 'refresh-projection', 'revoke-subject',
-  'saml-session-holder', 'scim-client-act', 'scim-client-group-share',
-  'scim-client-summary', 'subject-state'];
+const READS = ['acme-held', 'adopt-person', 'agent-approval-answer',
+  'agent-approval-notice', 'agent-approvals-waiting',
+  'conditional-access-signal', 'directory-people', 'drop-pushed-request',
+  'federation-link-home', 'federation-partner-signout',
+  'federation-provider-notification', 'fetch-attributes', 'gnap-locate',
+  'gnap-return-grant', 'gnap-surrender-grant', 'kerberos-client-standing',
+  'ldap-bind', 'person-did-document', 'person-standing', 'projection-write',
+  'refresh-projection', 'revoke-subject', 'saml-session-holder',
+  'scim-client-act', 'scim-client-group-share', 'scim-client-summary',
+  'subject-state'];
 
 // The channel the modules registered with, which the module does not export.
 function realChannel() {

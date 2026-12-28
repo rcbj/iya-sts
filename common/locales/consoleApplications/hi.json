@@ -1039,5 +1039,20 @@
   "protection.addList": "सूची को फ़ील्ड में जोड़ें",
   "protection.recipientOne": "{field} में एक ही एक्सप्रेशन होता है: सूची में ठीक एक छोड़ें।",
   "protection.addedN": "{field} में {n} एक्सप्रेशन जोड़े गए। उन्हें रखने के लिए फ़ॉर्म पर सहेजें दबाएँ।",
-  "embeddedPeps.eventsExcluded": "इस एप्लिकेशन की Shared Signals स्ट्रीम pep-policies-changed नहीं ले जा सकतीं (इसका ssfAllowedEvents इसे बाहर रखता है, या PEP ने ऐसा बताया), इसलिए local मोड के इन PEP को नीति परिवर्तन का पता केवल अपनी फ़ॉलबैक पूछताछ पर चलता है: {peps}। ssfAllowedEvents में urn:iya:sts:secevent:event-type:pep-policies-changed जोड़ें।"
+  "embeddedPeps.eventsExcluded": "इस एप्लिकेशन की Shared Signals स्ट्रीम pep-policies-changed नहीं ले जा सकतीं (इसका ssfAllowedEvents इसे बाहर रखता है, या PEP ने ऐसा बताया), इसलिए local मोड के इन PEP को नीति परिवर्तन का पता केवल अपनी फ़ॉलबैक पूछताछ पर चलता है: {peps}। ssfAllowedEvents में urn:iya:sts:secevent:event-type:pep-policies-changed जोड़ें।",
+  "gw.heading": "गेटवे नियम",
+  "gw.note": "जब कोई गेटवे बाहरी प्राधिकरण (envoy.service.auth.v3) से इस एप्लिकेशन के किसी अनुरोध के बारे में पूछता है, तो वह अनुरोध क्या है। सबसे विशिष्ट नियम लागू होता है, और जिस अनुरोध के लिए कोई नियम नहीं है उसे अस्वीकार किया जाता है। नियम कुछ भी अनुमत नहीं करता: जिस प्रश्न का वह नाम देता है, उसका उत्तर नीति देती है।",
+  "gw.none": "इस एप्लिकेशन के कोई गेटवे नियम नहीं हैं, इसलिए गेटवे जिस भी अनुरोध के बारे में पूछता है उसे अस्वीकार किया जाता है।",
+  "gw.colRequest": "अनुरोध",
+  "gw.colRpc": "JSON-RPC विधि और टूल",
+  "gw.colAction": "क्रिया",
+  "gw.colResource": "संसाधन",
+  "gw.remove": "हटाएँ",
+  "gw.mcpHeading": "MCP सर्वर के नियम",
+  "gw.mcpNote": "सत्र, टूल की सूची और हर टूल को उसके नाम से कॉल करने के नियम जोड़ता है। इसके बाद \"MCP server behind a gateway\" टेम्पलेट से एक नीति बनाएँ और बताएँ कि कौन-से टूल कॉल किए जा सकते हैं।",
+  "gw.path": "MCP सर्वर का पथ",
+  "gw.mcpAdd": "नियम जोड़ें",
+  "gw.oneHeading": "एक नियम",
+  "gw.rule": "नियम, JSON में",
+  "gw.add": "नियम जोड़ें"
 }

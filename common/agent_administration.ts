@@ -37,6 +37,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import accessGate = require('./access_gate');
+import CallerIdentity = require('./caller_identity');
 
 type Json = any;
 
@@ -49,12 +50,27 @@ interface Caller {
   // person, person-elsewhere, application, agent, delegated, nobody or
   // unreadable.
   kind: string;
+  // Of an unreadable one: the realm of their token is not known, so asking
+  // again changes nothing. Without it a register did not answer.
+  unknown?: boolean;
+  // The name they have in `realm`, for an audit row and a sentence. Whoever
+  // needs them as a person of this realm asks `CallerIdentity`.
   name: string;
+  // The realm that verified them, and the subject it knows them by.
+  realm: string;
+  sub: string;
   // The person's own DN in this realm, or ''.
   dn: string;
-  // The compared form of that DN and of every group they are in.
+  // The compared form of that DN and of every group they are in. An
+  // application has its own entry's here, which makes it an owner to the
+  // rules that ask who one is, and gives it no owner's standing.
   keys: string[];
   door: string;
+  // The same caller, described from the registers as they are now, for an act
+  // that waited after it was asked about.
+  again?: () => Caller;
+  // What the caller's acts are part of, where that is one: `review`.
+  within?: string;
 }
 
 /** What is asked. */
@@ -98,7 +114,10 @@ interface AgentAdministrationDeps {
   agents: () => Json;
   agentHosts: () => Json;
   accounts: () => Json;
+  applications: () => Json;
+  stewards: () => Json;
   cells: () => Json;
+  supervises: (name: string, groups: string[]) => boolean;
   effectiveRoles: (claims: Json, scopes: string[], realm: string) => Json;
   verifyOwnJws: (token: string) => Json;
 }
@@ -107,6 +126,8 @@ const NO_POLICY: [string, string] = ['STS-AGENT-0518',
   'No access-control policy decided this, so it was refused.'];
 const UNREADABLE: [string, string] = ['STS-AGENT-0519',
   'Who is asking could not be read from the directory.'];
+const UNDECIDED: [string, string] = ['STS-AGENT-0875',
+  'Who is asking cannot be established in this realm.'];
 const NOT_AGENT: [string, string] = ['STS-AGENT-0521',
   'An agent does not do this, and nor does somebody acting for another ' +
   'person.'];
@@ -138,6 +159,10 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
   '*': {
     'unreadable-caller': UNREADABLE,
     'agent': NOT_AGENT,
+    'registrant': ['STS-AGENT-0890', 'An agent does not register itself ' +
+      'here in that way.'],
+    'own-supervision': ['STS-AGENT-0880', 'This is yours: you own, operate ' +
+      'or answer for it. Somebody else has to do this.'],
     'needs-write': NEEDS_WRITE,
     'security': NEEDS_SECURITY,
     'nobody': ['STS-AGENT-0410',
@@ -312,10 +337,26 @@ class AgentAdministration {
         log.debug("Leaving accounts().");
         return require('./account_state');
       },
+      applications: function applications(): Json {
+        log.debug("Entering applications().");
+        log.debug("Leaving applications().");
+        return require('./applications');
+      },
+      stewards: function stewards(): Json {
+        log.debug("Entering stewards().");
+        log.debug("Leaving stewards().");
+        return require('./agent_stewards');
+      },
       cells: function cells(): Json {
         log.debug("Entering cells().");
         log.debug("Leaving cells().");
         return require('./cells');
+      },
+      supervises: function supervises(name: string,
+          groups: string[]): boolean {
+        log.debug("Entering supervises().");
+        log.debug("Leaving supervises().");
+        return require('./agent_supervisors').holds(name, groups);
       },
       effectiveRoles: function effectiveRoles(claims: Json,
           scopes: string[], realm: string): Json {
@@ -364,7 +405,7 @@ class AgentAdministration {
    * Describes a caller: what they are, and who they are in this realm.
    *
    * @param who - `{ name, kind, sub, clientId, realm, parties, delegated,
-   *   standing, door }`; no `realm` is the ambient one
+   *   standing, door }`; one with no `realm` is of none, and is refused
    * @returns the caller, `unreadable` where a register did not answer
    */
   describe(who: Json): Caller {
@@ -372,19 +413,31 @@ class AgentAdministration {
     log.debug("Entering AgentAdministration.describe().");
     const name = String(who.name || '').trim().slice(0, 256);
     const out: Caller = { standing: [].concat(who.standing || []),
-      kind: 'nobody', name: name, dn: '', keys: [],
-      door: String(who.door || 'admin-api') };
+      kind: 'nobody', name: name,
+      realm: String(who.realm || ''),
+      sub: String(who.sub || ''), dn: '', keys: [],
+      door: String(who.door || 'admin-api'),
+      again: () => this.describe(who) };
     try {
-      if (this.deps.agents().actorIsAgent({ name: name,
-        sub: String(who.sub || ''), clientId: String(who.clientId || ''),
-        parties: who.parties || [] })) {
+      const actor = { name: name, sub: out.sub, realm: out.realm,
+        clientId: String(who.clientId || ''), parties: who.parties || [] };
+      const isAgent = (): boolean => this.deps.agents().actorIsAgent(actor);
+      // An agent of the caller's own realm is one in every realm. An
+      // application that carries no realm is not a token from a realm
+      // that is gone: the registration door's caller is one, and
+      // looking that realm up refuses every registration (#3309).
+      const askThere = !CallerIdentity.isHere(out) &&
+        (out.realm || who.kind !== 'application');
+      if (isAgent() || (askThere &&
+                        CallerIdentity.inOwnRealm(out, isAgent))) {
         out.kind = 'agent';
       } else if (who.delegated === true) {
         out.kind = 'delegated';
       } else if (who.kind === 'application') {
         out.kind = 'application';
-      } else if (name && who.realm &&
-          String(who.realm) !== String(this.deps.realms.currentId())) {
+        out.keys = CallerIdentity.isHere(out) ? this.applicationKeys(
+          String(who.clientId || '').trim() || name) : [];
+      } else if (name && !CallerIdentity.isHere(out)) {
         // `ada` of another realm is not this realm's `ada`.
         out.kind = 'person-elsewhere';
       } else if (name) {
@@ -395,14 +448,41 @@ class AgentAdministration {
           out.kind = 'person';
           out.dn = found.dn;
           out.keys = found.keys;
+          // The role is used in the portal and nowhere else (#3271).
+          if (out.door === 'portal' && this.deps.supervises(name,
+            (found.groups || []).map((one: Json) => String(one.cn)))) {
+            out.standing.push('supervisor');
+          }
         }
       }
     } catch (e) {
       log.debug("Caught in AgentAdministration.describe(): " +
         ((e && (e as Error).message) || e));
       out.kind = 'unreadable';
+      out.unknown = this.deps.errorCodes.codeOf(e) === 'STS-CORE-0195';
     }
     log.debug("Leaving AgentAdministration.describe(). " + out.kind);
+    return out;
+  }
+
+  /**
+   * The entries an application of this realm has, as an owner is compared.
+   *
+   * @param client - its client id, or its identifier
+   * @returns the compared DNs; it throws where they cannot be read
+   */
+  private applicationKeys(client: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.applicationKeys().");
+    const register = this.deps.applications();
+    const held: Json[] = client ? register.everyForClientId(client) : [];
+    const found = held.length || !client ? held
+      : [register.get(client)].filter(Boolean);
+    const { dnKey } = this.deps.ownership();
+    const out = found.map((one: Json) => String(one.dn || ''))
+      .filter(Boolean).map((dn: string) => String(dnKey(dn)));
+    log.debug("Leaving AgentAdministration.applicationKeys(). " +
+      out.length);
     return out;
   }
 
@@ -455,13 +535,17 @@ class AgentAdministration {
     if (gate && Array.isArray(gate.scopes)) {
       const claims = locals.apiTokenClaims || null;
       const application = gate.kind === 'application';
-      const out = this.describe({ name: gate.name || gate.clientId,
-        kind: gate.kind,
+      const as = (roles: string[]): Caller => this.describe({
+        name: gate.name || gate.clientId, kind: gate.kind,
         sub: (claims && claims.sub) || gate.sub, clientId: gate.clientId,
         realm: gate.realm, parties: AgentAdministration.partiesOf(claims),
         delegated: AgentAdministration.delegated(claims),
-        standing: AgentAdministration.standingOf(gate.roles || [],
-          application) });
+        standing: AgentAdministration.standingOf(roles, application) });
+      const out = as(gate.roles || []);
+      // What the subject still holds of what the token carries. Roles that
+      // cannot be read are none.
+      out.again = (): Caller => as(this.rolesNow(claims, gate.scopes,
+        String(gate.realm || this.deps.realms.currentId())));
       log.debug("Leaving AgentAdministration.fromManagement(). The gate's.");
       return out;
     }
@@ -469,28 +553,23 @@ class AgentAdministration {
     const said = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(String(
       headers.authorization || headers.Authorization || ''));
     if (!said) {
+      // Nobody was asked who they are: whoever it is, they ask here.
       const open = this.describe({ standing: ['open'],
+        realm: this.deps.realms.currentId(),
         name: (gate && gate.name) || '', kind: (gate && gate.kind) || '' });
       log.debug("Leaving AgentAdministration.fromManagement(). Open.");
       return open;
     }
     const known = this.verified(said[2]);
     if (!known) {
-      const none = this.describe({ standing: ['none'] });
+      const none = this.describe({ standing: ['none'],
+        realm: this.deps.realms.currentId() });
       log.debug("Leaving AgentAdministration.fromManagement(). Unverified.");
       return none;
     }
     const { claims, realm } = known;
     const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
-    let roles: string[] = [];
-    try {
-      const held = this.deps.effectiveRoles(claims, scopes, realm);
-      roles = (held && held.roles) || [];
-    } catch (e) {
-      log.debug("Caught in AgentAdministration.fromManagement(): " +
-        ((e && (e as Error).message) || e));
-      roles = [];
-    }
+    const roles = this.rolesNow(claims, scopes, realm);
     const client = String(claims.client_id || '').trim();
     const sub = String(claims.sub || '').trim();
     const application = !claims.username ||
@@ -501,8 +580,28 @@ class AgentAdministration {
       parties: AgentAdministration.partiesOf(claims),
       delegated: AgentAdministration.delegated(claims),
       standing: AgentAdministration.standingOf(roles, application) });
+    out.again = () => this.fromManagement(req, res);
     log.debug("Leaving AgentAdministration.fromManagement(). The token's.");
     return out;
+  }
+
+  // The roles a token's subject holds now that its scopes carry; none where
+  // they cannot be read.
+  private rolesNow(claims: Json, scopes: string[], realm: string):
+      string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.rolesNow().");
+    let roles: string[] = [];
+    try {
+      const held = this.deps.effectiveRoles(claims, scopes, realm);
+      roles = (held && held.roles) || [];
+    } catch (e) {
+      log.debug("Caught in AgentAdministration.rolesNow(): " +
+        ((e && (e as Error).message) || e));
+      roles = [];
+    }
+    log.debug("Leaving AgentAdministration.rolesNow(). " + roles.length);
+    return roles;
   }
 
   /**
@@ -551,6 +650,8 @@ class AgentAdministration {
     const out = this.describe({ name: row.username, kind: 'person',
       sub: row.sub || (row.claims && row.claims.sub),
       clientId: row.clientId,
+      // `/account-api` takes only a token of the realm it answers in.
+      realm: this.deps.realms.currentId(),
       parties: AgentAdministration.partiesOf(row.claims),
       // In the portal nobody acts for the person, agent or not.
       delegated: row.delegated === true || !!(row.claims && row.claims.act) ||
@@ -597,9 +698,12 @@ class AgentAdministration {
    * @param caller - who asks
    * @param kind - `agent`, `agent-host` or `agent-hold` (its host)
    * @param id - the agent's id or the host's
+   * @param act - the act. A `review` counts the groups above the caller's
+   *   groups too, because it is refused to who owns the agent; every other
+   *   act is given to who does, and counts the groups they are in themselves
    * @returns the relations and the states; both empty for no such object
    */
-  objectFacts(caller: Caller, kind: string, id: string):
+  objectFacts(caller: Caller, kind: string, id: string, act: string = ''):
       { relations: string[], state: string[] } {
     const { log } = this.deps;
     log.debug("Entering AgentAdministration.objectFacts(). " + kind);
@@ -611,14 +715,35 @@ class AgentAdministration {
       return { relations: [], state: [] };
     }
     const deputy = [].concat(held.deputy || []).filter(Boolean);
+    const counted = act !== 'review' ? caller
+      : Object.assign({}, caller, { keys: this.nestedKeys(caller) });
     const out = {
-      relations: this.relations(caller, { owner: held.owner,
-        operator: held.operator, deputy: deputy }),
+      relations: this.relations(counted, { owner: held.owner,
+        operator: held.operator, deputy: deputy,
+        sponsor: held.sponsor }),
       state: [].concat(held.state || []).filter(Boolean)
         .concat(deputy.length ? this.ownerState(held.owner) : [])
     };
     log.debug("Leaving AgentAdministration.objectFacts().");
     return out;
+  }
+
+  // The caller's keys and those of every group above them, at any depth. It
+  // throws where the directory cannot be read.
+  private nestedKeys(caller: Caller): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.nestedKeys().");
+    const stewards = this.deps.stewards();
+    const out = new Set<string>();
+    caller.keys.forEach(function (key): void {
+      if (!out.has(key)) {
+        stewards.above(key).forEach(function (_dn: string, one: string) {
+          out.add(one);
+        });
+      }
+    });
+    log.debug("Leaving AgentAdministration.nestedKeys(). " + out.size);
+    return Array.from(out);
   }
 
   /**
@@ -701,11 +826,14 @@ class AgentAdministration {
         resource: accessGate.RESOURCE.AGENT_ADMINISTRATION,
         action: accessGate.ACTION.ADMINISTER_AGENT,
         preview: question.preview === true,
-        subject: { name: caller.name,
+        subject: { name: caller.kind === 'unreadable' ? ''
+                     : CallerIdentity.principal(caller),
+                   label: caller.name,
                    authenticated: caller.standing.indexOf('open') < 0 },
         agentObject: {
           kind: question.kind, id: String(question.id || ''),
-          acts: [question.act].concat(question.aspect || []),
+          acts: [question.act].concat(question.aspect || [],
+            caller.within || []),
           attributes: question.attributes || [],
           standing: caller.standing, caller: [caller.kind],
           identity: caller.dn ? [key(caller.dn)] : [],
@@ -774,7 +902,12 @@ class AgentAdministration {
   private refusalOf(question: Question, reason: string): [string, string] {
     const { log } = this.deps;
     log.debug("Entering AgentAdministration.refusalOf(). " + reason);
+    const { kind, unknown } = question.caller;
     const named = (question.codes || {})[reason] ||
+      // A register that did not answer may answer the next time. A caller
+      // who was read and still cannot be decided is refused.
+      (reason === 'unreadable-caller' && (kind !== 'unreadable' || unknown) &&
+        UNDECIDED) ||
       (question.kind === 'agent-host' && reason === 'administrator-only' &&
         HOST_ACTS[question.act]) ||
       (REFUSALS[question.kind] || {})[reason] || REFUSALS['*'][reason] ||

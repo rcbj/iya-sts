@@ -272,8 +272,8 @@
     "text": "管理员的第二因素"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "适用于持有控制台角色（Admin Read 或 Admin Write）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
+    "en": "d514674b92b7422f",
+    "text": "适用于持有控制台角色（Admin Read、Admin Write 或 Security Administrator）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`：当一个人持有第二因素（或其条目注明 stsMfaRequired）时，要求其提供第二因素。`always`：此领域中的每个人都要提供，没有第二因素的人会在下次登录时被引导去注册一个。此项取代了 authn.mfaRequired。没有“从不”选项：已持有的因素总会被要求提供。"
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "适用于持有控制台角色（Admin Read 或 Admin Write）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
+    "en": "d514674b92b7422f",
+    "text": "适用于持有控制台角色（Admin Read、Admin Write 或 Security Administrator）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",
@@ -2135,6 +2135,70 @@
     "en": "62cd10d46f6184a6",
     "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
   },
+  "postLogin.FIELDS.codeEnabled.label": {
+    "en": "44a41d8cdf8d0d4b",
+    "text": "要求一次性验证码用户注册通行密钥"
+  },
+  "postLogin.FIELDS.codeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "默认关闭。请仅以 TOTP、HOTP 或 Yubico OTP 验证码作为第二因素的人在登录后注册通行密钥。"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "天"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.label": {
+    "en": "7c2e3bb45b0d957b",
+    "text": "一次性验证码通行密钥：跳过后推迟"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "跳过把此人的一次性验证码通行密钥活动推迟多久。"
+  },
+  "postLogin.FIELDS.codeGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "天"
+  },
+  "postLogin.FIELDS.codeGraceDays.label": {
+    "en": "88e7a22e8c137354",
+    "text": "一次性验证码通行密钥：允许的时间"
+  },
+  "postLogin.FIELDS.codeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "从第一次邀请起计算。期满后不能再跳过，登录会被暂停，直到此人注册通行密钥。0 表示没有期限。"
+  },
+  "postLogin.FIELDS.lostTokenEnabled.label": {
+    "en": "2bc69b108e45ee0f",
+    "text": "令牌丢失后询问"
+  },
+  "postLogin.FIELDS.lostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "默认关闭。在硬件令牌丢失、因而没有通行密钥或 PIV 证书之后，请此人在下次登录时注册一把替换通行密钥。"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "天"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.label": {
+    "en": "244d3b5265ce67bb",
+    "text": "丢失令牌的替换：跳过后推迟"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "跳过把此人的丢失令牌替换活动推迟多久。"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "天"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.label": {
+    "en": "8691dc1358cda660",
+    "text": "丢失令牌的替换：允许的时间"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "从第一次邀请起计算。期满后不能再跳过，登录会被暂停，直到注册了替换通行密钥。0 表示没有期限。"
+  },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
     "text": "本服务用于登录后活动配置文件的类：某人登录后被要求做的事。以“配置文件”命名（`cn=default`，或由应用或群组指定的命名配置文件）。"
@@ -2222,6 +2286,30 @@
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
     "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "默认关闭。请仅以 TOTP、HOTP 或 Yubico OTP 验证码作为第二因素的人在登录后注册通行密钥。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "跳过把此人的一次性验证码通行密钥活动推迟多久。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "从第一次邀请起计算。期满后不能再跳过，登录会被暂停，直到此人注册通行密钥。0 表示没有期限。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "默认关闭。在硬件令牌丢失、因而没有通行密钥或 PIV 证书之后，请此人在下次登录时注册一把替换通行密钥。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "跳过把此人的丢失令牌替换活动推迟多久。"
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "从第一次邀请起计算。期满后不能再跳过，登录会被暂停，直到注册了替换通行密钥。0 表示没有期限。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",

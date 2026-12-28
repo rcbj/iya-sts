@@ -416,8 +416,8 @@
     "text": "「原則之上的規則」：本機項目的 DN 必須「完整」符合的規則運算式（已自動加上錨定），例如 uid=[^,]+,ou=users,.*——對於此次登入將建立的項目，則為其將建立的 DN。最多 256 個字元，不得使用反向參照，也不得對本身已有量詞的群組再套用量詞，且只對最多 1024 個字元進行測試，因此無法讓模式回溯長達數分鐘。空白：沒有模式。"
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "「允許此夥伴讓主控台管理員登入」。預設為「關閉」，關閉表示 Admin Read 或 Admin Write 名冊中的人員——或持有 REMOTE_PEPS 的人員——無論其他條件為何都會被拒絕，包括有效的連結（STS-FED-0093）。開啟它會讓此夥伴的簽署金鑰成為每位與其連結之管理員進入主控台的鑰匙。"
+    "en": "92508f603753f075",
+    "text": "「允許此夥伴讓主控台管理員登入」。預設為「關閉」，關閉表示 Admin Read、Admin Write 或 Security Administrator 名冊中的人員——或持有 REMOTE_PEPS 的人員——無論其他條件為何都會被拒絕，包括有效的連結（STS-FED-0093）。開啟它會讓此夥伴的簽署金鑰成為每位與其連結之管理員進入主控台的鑰匙。"
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

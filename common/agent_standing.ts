@@ -153,6 +153,8 @@ interface StandingRow {
   /** Whose the days and the runs are. */
   scheduledBy: Chooser;
   approvalId: string;
+  /** The kind of approval it was given as. */
+  given: string;
   /** The transactions it was used for, as digests of their ids. */
   used: string[];
   taken: number;
@@ -241,10 +243,11 @@ class AgentStanding {
 
   /**
    * Refusals that are no error of the agent's: a question that waits, was
-   * answered or could not be put, and a restriction hold.
+   * answered or could not be put, a restriction hold, and a schema of this
+   * service's that could not be read or that its own answer failed.
    */
   static readonly NO_ERROR =
-    /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397)$/;
+    /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397|085[346])$/;
 
   /** The entry of `ou=policies` for an agent that names none. */
   static readonly POLICY_NAME = StandingPolicy.ENTRY;
@@ -757,7 +760,7 @@ class AgentStanding {
       hosts: request.hostId ? [request.hostId] : [],
       chosenBy: person, giver: AgentStanding.personKey(person),
       scheduledBy: terms.scheduledBy,
-      approvalId: request.id,
+      approvalId: request.id, given: request.given || '',
       used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
       reason: '', knownErrors: [], generation: 0, revision: 0
     };
@@ -785,6 +788,15 @@ class AgentStanding {
       row.taken < row.maxRuns;
   }
 
+  // Whether the policy accepts it as the kind the request asks for.
+  private strongEnough(row: StandingRow, asked: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.strongEnough().");
+    log.debug("Leaving AgentStanding.strongEnough().");
+    return require('./agent_approvals').accepts(row.given,
+      [String(asked.approval || '')]);
+  }
+
   /**
    * The standing approval that covers what an agent asks: the row says what
    * the person let repeat, and the policies whether it may be repeated now.
@@ -803,7 +815,8 @@ class AgentStanding {
       }).filter((row): row is StandingRow => {
         return this.isActive(row) && row.used.indexOf(used) < 0 &&
           AgentStanding.within(row.limits, asked.transaction) &&
-          row.hash === this.hashOf(asked, row.limits);
+          row.hash === this.hashOf(asked, row.limits) &&
+          this.strongEnough(row, asked);
       }).sort(function (a, b) {
         return a.at - b.at || (a.id < b.id ? -1 : 1);
       });
@@ -831,7 +844,7 @@ class AgentStanding {
    * one. A run that is refused uses up nothing.
    *
    * @param id - the approval `covering()` named
-   * @returns a promise of `{ ok: true, run, chosenBy }`, or
+   * @returns a promise of `{ ok: true, run, chosenBy, given }`, or
    *   `{ ok: false, reason }`: `over`, or `store`
    */
   async take(id: string): Promise<Json> {
@@ -887,7 +900,7 @@ class AgentStanding {
       copy.taken = Math.max(copy.taken, run);
     });
     log.debug("Leaving AgentStanding.take(). Run " + run + '.');
-    return { ok: true, run: run, chosenBy: row.chosenBy };
+    return { ok: true, run: run, chosenBy: row.chosenBy, given: row.given };
   }
 
   /**
@@ -1195,6 +1208,22 @@ class AgentStanding {
       store.keys('person:' + who)) : [];
     log.debug("Leaving AgentStanding.listFor(). " + ids.length);
     return this.ordered(ids);
+  }
+
+  /**
+   * Whether anything is kept here that a person gave, or that lets an agent
+   * act for them. It reads nobody: the subject is the key.
+   *
+   * @param subject - the person, as `urn:uuid:<entryUUID>`
+   * @returns true when something is
+   */
+  anyFor(subject: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.anyFor().");
+    const who = String(subject || '').toLowerCase();
+    log.debug("Leaving AgentStanding.anyFor().");
+    return !!who && (store.keys('by:' + who).length > 0 ||
+      store.keys('person:' + who).length > 0);
   }
 
   /**

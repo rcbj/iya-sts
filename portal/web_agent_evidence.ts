@@ -47,7 +47,7 @@ class AgentEvidencePage {
       '</th><td>' + (view.agentName ? kit.esc(view.agentName) + '<br>' :
         '') + '<code>' + kit.esc(view.agent || '') + '</code></td></tr>' +
       '<tr><th scope="row">' + label('linkExpires') + '</th><td>' +
-      kit.esc(view.expiresAt || '') + '</td></tr></table>' +
+      kit.esc(kit.instantText(view.expiresAt, t)) + '</td></tr></table>' +
       '<form method="post" action="' + AgentEvidencePage.PATH +
       '" data-integer="expiresInDays">' +
       '<input type="hidden" name="token" value="' +

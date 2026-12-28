@@ -259,6 +259,9 @@ while its own requirement is on (`selfService.termsAcceptanceRequired`,
 
 ## Security behaviour
 
+The states of a registration are in
+[Object lifecycles](object-lifecycles.md#self-registration).
+
 **Step 1 says nothing about the address.** Its answer is the same `202`
 for every address, and what is mailed goes to the address itself, so only
 its owner learns whether it holds an account. The attempt on a held

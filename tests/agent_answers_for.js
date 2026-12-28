@@ -230,7 +230,8 @@ function childMain() {
       const ask = function (name, act, kind) {
         const answer = stewards.refusal({ actor: {
           name: kind ? groupId : id, sub: '',
-          clientId: '', parties: [] }, dn: dn[name], act: act || 'update',
+          clientId: '', realm: 'default', parties: [] }, dn: dn[name],
+        act: act || 'update',
         kind: kind || 'directory-person', door: 'scim' });
         return answer ? errorCodes.codeOf(answer) : 'Permit';
       };
@@ -274,7 +275,8 @@ function childMain() {
           return Object.assign({}, real, functions);
         };
         const answer = new stewards.AgentStewards(deps).refusal({
-          actor: { name: id, sub: '', clientId: '', parties: [] },
+          actor: { name: id, sub: '', clientId: '', realm: 'default',
+            parties: [] },
           dn: dn.other, act: 'update', kind: 'directory-person',
           door: 'scim' });
         return answer ? errorCodes.codeOf(answer) : 'Permit';
@@ -291,12 +293,15 @@ function childMain() {
       over('agents', { agentsOf: function () {
         return [];
       } })];
-      note(seen.join() === 'Permit' + ',STS-AGENT-0519'.repeat(5),
-        'D1. a register or a directory that cannot be read is a refusal',
+      note(seen.join() === 'Permit' + ',STS-AGENT-0519'.repeat(4) +
+        ',STS-AGENT-0875',
+        'D1. a register or a directory that cannot be read is a fault, and ' +
+        'an agent the register does not know which a refusal',
         seen.join());
       const party = function (parties, sub) {
         const answer = stewards.refusal({ actor: { name: 'aaf-spare',
-          sub: sub || '', clientId: '', parties: parties }, dn: dn.owner,
+          sub: sub || '', clientId: '', realm: 'default',
+          parties: parties }, dn: dn.owner,
         act: 'update', kind: 'directory-person', door: 'scim' });
         return answer ? errorCodes.codeOf(answer) : 'Permit';
       };
@@ -322,7 +327,7 @@ function childMain() {
         const answer = api.stewardRefusalOf({ body: JSON.stringify(body),
           headers: { 'content-type': 'application/json' } }, path,
         { name: name || roster.agent.id, kind: 'person', sub: '',
-          clientId: '' }, {});
+          clientId: '', realm: 'default' }, {});
         return answer ? errorCodes.codeOf(answer) : 'Permit';
       };
       const ldif = function (name) {

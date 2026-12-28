@@ -248,8 +248,12 @@ function childMain() {
     });
     probe('oid4vp.signInFormats', function () {
       const verifier = rq('oid4vc/vc_verifier');
-      // Asked for nothing it knows, it answers its whole SIGN_IN_FORMATS.
-      const all = verifier.signInFormats(['no-such-format-86']);
+      // An unknown name is dropped. Naming every allowed format, plus one
+      // unknown, is the allowed set: the empty ask is the three-format
+      // default and would not include ldp_vc (#3486).
+      const all = verifier.signInFormats([
+        'dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc',
+        'no-such-format-86']);
       // And the reader's second spelling: a `+` a form decoded to a space.
       const spaced = all.filter(function (f) {
         return f.indexOf('+') >= 0;

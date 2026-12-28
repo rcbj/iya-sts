@@ -143,9 +143,10 @@ answered under its bare name and under `urn:sts:xacml:attribute:employeeType`.
 **It also answers the subject's roles** (#303). A designator for
 `urn:sts:xacml:role` returns the configured roles the subject holds in the
 realm: roles held directly, through a group, or as an application, plus
-`ADMIN_READ` and `ADMIN_WRITE` for a person on the console roster. A role that
-belongs to one application is answered by its full name, `<role>@<application>`
-(#310). This is the same answer the service uses when it issues tokens. That lets a policy decide
+`ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN` for a person on the console
+roster. A role that belongs to one application is answered by its full name,
+`<role>@<application>` (#310). This is the same answer the service uses when it
+issues tokens. That lets a policy decide
 on roles for a subject that came with no scopes: a person named in a SAML
 assertion, a Kerberos principal, or a client ID. Built-in roles such as
 `ALL_AUTHENTICATED_USERS` are not returned, because they describe the request
@@ -341,6 +342,9 @@ A caller is admitted through a chain of four checks:
    `userCertificate`, and nobody when no entry or several do
    (`STS-XACML-0177` to `0180`) — its common name and subject are never read
    ([TLS](tls.md#a-certificate-from-an-outside-certificate-authority));
+   A certificate issued here is its holder's under their present name. The
+   certificate of an account that is disabled, or that a registration status
+   keeps from signing in, is nobody's (`STS-XACML-0359`);
 3. that entry holds the **role** the endpoint requires;
 4. the **access policy** permits it.
 

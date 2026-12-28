@@ -612,8 +612,8 @@
     "text": "引导管理员账户"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "引导管理员的用户名（2026-09-13），存在于默认领域中，并自 2026-09-14 起存在于每个信任领域中，在那里它只管理该领域：若不存在则在启动时创建，同时是两个控制台角色的成员，首次登录时被强制修改密码，且不可删除或重命名。在它首次登录 /admin 之前，每个已登录的人都可以使用控制台（admin.openWhenEmpty）。在开发模式下，与其他所有人一样，任何密码都能使其登录。在产品模式下，当本服务启动且领域中没有任何人持有凭据时，它也是获得生成密码的账户；该名称和密码只写入一次，写入 persistence.dataDir 中的 bootstrap-admin-password 文件，该文件仅本服务可读（日志会说明其位置，只有在开启 admin.logBootstrapPassword 时日志本身才会包含它们），并且是进入全新产品部署的唯一途径。若已有人持有凭据，生成的密码绝不会被写入，因此它不会覆盖任何密码。强制修改只适用于此步骤创建的账户——同名的现有账户保留其密码，只是被授予两个角色。 信任领域的文件在该名称后加上连字符和领域 ID。之后的启动会在文件中的密码不再能打开其账户时删除该文件。"
+    "en": "6307aa52bc53cbe7",
+    "text": "引导管理员的用户名（2026-09-13），存在于默认领域中，并自 2026-09-14 起存在于每个信任领域中，在那里它只管理该领域：若不存在则在启动时创建，同时是 Admin Read 和 Admin Write 的成员（在默认领域还是 Security Administrator 的成员），首次登录时被强制修改密码，且不可删除或重命名。在它首次登录 /admin 之前，每个已登录的人都可以使用控制台（admin.openWhenEmpty）。在开发模式下，与其他所有人一样，任何密码都能使其登录。在产品模式下，当本服务启动且领域中没有任何人持有凭据时，它也是获得生成密码的账户；该名称和密码只写入一次，写入 persistence.dataDir 中的 bootstrap-admin-password 文件，该文件仅本服务可读（日志会说明其位置，只有在开启 admin.logBootstrapPassword 时日志本身才会包含它们），并且是进入全新产品部署的唯一途径。若已有人持有凭据，生成的密码绝不会被写入，因此它不会覆盖任何密码。强制修改只适用于此步骤创建的账户——同名的现有账户保留其密码，只是被授予这些角色。 信任领域的文件在该名称后加上连字符和领域 ID。之后的启动会在文件中的密码不再能打开其账户时删除该文件。"
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58（暂定） · 混合后量子：ML-DSA-44 和 Ed25519，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的算法（仅限开发）"
@@ -2100,7 +2108,7 @@
     "text": "新的对方密钥允许的最小 RSA 密钥（位）"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "此领域从他方接受的最小 RSA 密钥：JWS（客户端断言、DPoP 证明、请求对象、合作方的 ID Token）、HTTP 消息签名、其所依赖的证书（TLS 或 PKINIT 客户端证书、智能卡、信任库锚点），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 组。1.2.0 首次运行时已注册的密钥，在 keys.peerRsaHonourGrandfathered 开启期间按 2048 保留。产品模式默认 3072（NIST SP 800-57：约 128 位安全强度），开发模式为 2048，即 RFC 7518 和 RFC 8230 的下限；产品模式不接受低于 2048 的密钥。从 1.1.x 升级的安装保留 2048（升级脚本会存储该值），直到运维人员调高。WebAuthn 通行密钥（COSE）不在此列：RFC 8230 将其保持在 2048，Windows Hello 和 TPM 的证明密钥为 RSA-2048。XML 签名有自己的下限 saml.xmlSignatureMinRsaBits。"
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -3492,7 +3508,7 @@
     "text": "仅签发发送方约束的访问令牌"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "默认关闭，除非该域的每个客户端都能绑定其令牌，否则应保持关闭（ASVS 5.0.0 10.3.5 和 10.4.14，#2183）。开启后，令牌端点只向能绑定令牌的请求签发访问令牌：DPoP 证明（RFC 9449）或连接的客户端证书（RFC 8705），二者任一，适用于每种授权类型。授权端点拒绝会在浏览器中签发令牌的 response_type（隐式和混合 `token`），因为这种令牌永远无法绑定。两者都不发送的客户端会被以 invalid_dpop_proof 拒绝，并指明此设置。上面两行在资源处拒绝未绑定的令牌；这一行拒绝签发它。"
   },
   "oauth2.openRegistration|label": {
@@ -4254,6 +4270,14 @@
   "oauth2.cibaMaxPendingPerPerson|description": {
     "en": "e0322c6bd77e8642",
     "text": "可同时等待同一个人的反向通道认证请求数量；超出的请求会以 access_denied 被拒绝，因此任何客户端都无法刷爆某人的登录请求页面。"
+  },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA 向用户发送邮件"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "当有后台通道身份验证请求等待某人处理时，是否向其发送电子邮件，并附上其登录请求页面的链接 (#3322)。需要已配置邮件。默认关闭。无论此项如何设置，其已打开的用户门户都会提示，而代理的审批请求始终会通过邮件发送。"
   },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
@@ -5307,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "在控制台、通过 /admin-api 或在用户门户上签发的 EAB 密钥，在绑定账户之前可以等待多长时间。每个密钥只绑定一个账户，不能绑定其他账户。"
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "运行 EST 服务器"
@@ -5672,16 +5704,16 @@
     "text": "客户端 jwks_uri 缓存（秒）"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。设为零则每个需要密钥的请求都会获取。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。"
+    "en": "d4b9e84664c1fb2b",
+    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。零表示保留一秒。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。本服务的每个进程各自保留一份副本。"
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "客户端 jwks_uri 重新获取间隔（秒）"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "未知 kid 可强制触发的对同一 jwks_uri 两次获取之间的最短时间，这样轮换了密钥的客户端能被迅速感知，而一连串虚构的 kid 也无法让本服务在每个请求时都去获取。"
+    "en": "e50612cd379bbda6",
+    "text": "未知 kid 可强制触发的对同一 jwks_uri 两次获取之间的最短时间，这样轮换了密钥的客户端能被迅速感知，而一连串虚构的 kid 也无法让本服务在每个请求时都去获取。本服务的每个进程各自计算这段时间。"
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -5728,7 +5760,7 @@
     "text": "要求推送授权请求"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "RFC 9126 第 4 节的全局策略：授权端点会拒绝任何未携带本服务在 /oauth2/par 上签发的 request_uri 的请求，在本服务器上答复 invalid_request 和 400。发布为 require_pushed_authorization_requests。默认关闭，因为每个发送普通授权请求的客户端都会被拒绝。客户端可以通过其条目上的 oauthRequirePushedAuthorizationRequests（注册时的 require_pushed_authorization_requests）对自己提出同样的要求，命名授权服务器的配置也可以发布它。"
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5736,8 +5768,16 @@
     "text": "仅在推送的请求中接受 authorization_details"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "默认关闭（ASVS 5.0.0 10.4.15，#2185）。开启后，授权端点会在本服务器上以 invalid_request 和 400 拒绝携带 RFC 9396 authorization_details 且未通过 /oauth2/par 签发的 request_uri 送达的请求，使富授权请求永远不会出现在浏览器的地址中。按值传递的已签名请求对象也会被拒绝：它同样经过浏览器。不含 authorization_details 的请求不受影响；上面一行使每个请求都必须推送。"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -5976,8 +6016,8 @@
     "text": "Admin Read 角色"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "其成员可以读取控制台的目录组的 cn——包括每个页面，以及页面数据来源的每个 /admin-api 读取操作。它是 ou=groups 下的普通组，因此 ldapmodify、SCIM PATCH 和 /admin/rbac 界面是通往同一成员资格的三扇门。该组不必存在：当两个角色组都没有成员时，由 admin.openWhenEmpty 决定会发生什么。"
+    "en": "3debe4fb81c61ae8",
+    "text": "其成员可以读取控制台的目录组的 cn——包括每个页面，以及页面数据来源的每个 /admin-api 读取操作。它是 ou=groups 下的普通组，因此 ldapmodify、SCIM PATCH 和 /admin/rbac 界面是通往同一成员资格的三扇门。该组不必存在：当三个角色组都没有成员时，由 admin.openWhenEmpty 决定会发生什么。"
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -6084,8 +6124,8 @@
     "text": "在引导管理员登录之前保持开放"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "仅在开发模式下生效（2026-09-22，#103）：无论此处如何设置，产品模式都绝不会向任何人开放控制台——只由名单决定，并且在引导管理员认领控制台之前，其角色只在使用密码登录时才被认可。在开发模式下，自 2026-09-13 起，在已预置引导管理员（admin.bootstrapUsername）的服务上：打开时，每个已登录的人都可以使用整个控制台，直到该账户首次登录 /admin，此后只有两个角色组的成员才可以；关闭时，从一开始就只有成员才可以。在未预置引导管理员的情况下（从未运行启动步骤的进程），适用下面较旧的规则。较旧的规则：当两个角色组都没有任何成员时会发生什么：打开时，任何登录的人都拥有两个角色，控制台会在每个页面上以横幅加以说明；关闭时，任何人都无法进入。一旦进行了第一次授予，较旧的规则就会强制执行名单。在已预置引导管理员的情况下，关闭此设置是安全的——该账户是两个角色的成员。如果您仍然被锁在外面，/admin-api 是重新进入的途径：使用携带 admin:write 的访问令牌调用 POST /admin-api/rbac/grant，或者——如果也没有人能获得这样的令牌——设置 adminApi.authRequired=false，然后进行同样的调用（仅限开发模式：产品模式下 /admin-api 由控制台自己的会话和角色保护）。"
+    "en": "ca41e4c616e92fa1",
+    "text": "仅在开发模式下生效（2026-09-22，#103）：无论此处如何设置，产品模式都绝不会向任何人开放控制台——只由名单决定，并且在引导管理员认领控制台之前，其角色只在使用密码登录时才被认可。在开发模式下，自 2026-09-13 起，在已预置引导管理员（admin.bootstrapUsername）的服务上：打开时，每个已登录的人都可以使用整个控制台，直到该账户首次登录 /admin，此后只有三个角色组的成员才可以；关闭时，从一开始就只有成员才可以。在未预置引导管理员的情况下（从未运行启动步骤的进程），适用下面较旧的规则。较旧的规则：当三个角色组都没有任何成员时会发生什么：打开时，任何登录的人都拥有控制台角色（在默认领域是全部三个，在信任领域是 Admin Read 和 Admin Write），控制台会在每个页面上以横幅加以说明；关闭时，任何人都无法进入。一旦进行了第一次授予，较旧的规则就会强制执行名单。在已预置引导管理员的情况下，关闭此设置是安全的——该账户是 Admin Read 和 Admin Write 的成员，在默认领域还是 Security Administrator 的成员。如果您仍然被锁在外面，/admin-api 是重新进入的途径：使用携带 admin:write 的访问令牌调用 POST /admin-api/rbac/grant，或者——如果也没有人能获得这样的令牌——设置 adminApi.authRequired=false，然后进行同样的调用（仅限开发模式：产品模式下 /admin-api 由控制台自己的会话和角色保护）。"
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -6520,7 +6560,7 @@
     "text": "继续接受在下限之前注册的 RSA 密钥"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   },
   "saml.organizationName|label": {
@@ -8484,7 +8524,7 @@
     "text": "钱包登录凭证格式"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "钱包登录按优先顺序请求的凭证格式：每种格式一个 DCQL 凭证查询，并有一个凭证集表示任意一个均可。每种格式都只在为此请求提供了新的持有者证明——密钥绑定 JWT、VP JWT、Data Integrity 证明或 mdoc 设备签名——时才能登录。未知名称会被忽略；完全不指定则表示全部四种。只应答它读到的第一个查询的钱包，会以此处的第一种格式应答。只有本领域签发的 mso_mdoc 才能让人登录。"
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -9228,16 +9268,16 @@
     "text": "人员可读取他人的属性"
   },
   "ldap.directoryReadableAttributes|description": {
-    "en": "44bf1dfcca2f496c",
-    "text": "在产品模式下，以人员身份绑定的连接可在其他人的条目上读取的属性，以逗号分隔，匹配时不区分大小写；搜索过滤器只能看到这些属性，看不到他们的其他任何内容。为空（默认值）表示仅限自身：就该连接所能判断的而言，其他人根本不在目录中，对其 DN 的 base 搜索会应答 noSuchObject。警告——放宽此项会让领域中的每个人暴露给其他所有人：\"objectClass,cn,displayName,uid,mail\" 就是一本通讯录，会让任何拥有密码的人得到完整的用户名和地址列表，用于网络钓鱼或猜测密码；telephoneNumber、title 等属于个人数据；memberOf 和 employeeType 会告诉他们谁是管理员。无论此项如何，凭据都永远不可读。管理员（Admin Read 或 Admin Write）可读取其范围内的一切。开发模式不授权任何 LDAP 读取。"
+    "en": "fb3bbb61fb5271ac",
+    "text": "在产品模式下，以人员身份绑定的连接可在其他人的条目上读取的属性，以逗号分隔，匹配时不区分大小写；搜索过滤器只能看到这些属性，看不到他们的其他任何内容。为空（默认值）表示仅限自身：就该连接所能判断的而言，其他人根本不在目录中，对其 DN 的 base 搜索会应答 noSuchObject。警告——放宽此项会让领域中的每个人暴露给其他所有人：\"objectClass,cn,displayName,uid,mail\" 就是一本通讯录，会让任何拥有密码的人得到完整的用户名和地址列表，用于网络钓鱼或猜测密码；telephoneNumber、title 等属于个人数据；memberOf 和 employeeType 会告诉他们谁是管理员。无论此项如何，凭据都永远不可读。管理员（Admin Read、Admin Write 或 Security Administrator）可读取其范围内的一切。开发模式不授权任何 LDAP 读取。"
   },
   "ldap.groupMembersReadable|label": {
     "en": "e783b307bdc43106",
     "text": "成员可读取其所在组的成员列表"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
+    "en": "f8b91737c1352542",
+    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup、admin.securityGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9332,8 @@
     "text": "拒绝针对管理员的 SCIM 写入"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
+    "en": "a5b8e9c648475116",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup、roles.pivKeyRecoveryGroup 和 roles.agentSupervisorGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -9782,6 +9822,30 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "POST /access/v1/evaluations 接受的最大请求体。超过时，整批在读取之前以 400 拒绝。服务自身的请求体上限（5 MB）是上限。"
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "应答网关的外部授权检查"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "开启后，主监听器应答 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他网关会为其收到的每个请求调用该方法。每次检查成为一次 AuthZEN 评估，由应用的网关规则（appExtAuthzRule）命名，并由相同的策略决定。网关的身份验证方式与 AuthZEN 调用方相同。关闭时，该方法应答 UNIMPLEMENTED。"
+  },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "让需要批准的调用等待"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "开启后，网关询问的、须由人员批准的代理工具调用不会被拒绝：系统会询问该人员，并告知代理重新发送该调用（MCP 2026-07-28，“input required”）。批准仅对该调用有效，且只能使用一次。使用较旧 MCP 版本的代理仍会像以前一样被拒绝。"
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "最大的外部授权检查（字节）"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "网关的一次检查所允许的最大消息。它包含被检查请求的标头，以及网关发送时的正文。超过此值时，检查会被拒绝且不会被读取，因此请将网关自身的正文上限设得低于此值。"
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -10976,7 +11040,7 @@
     "text": "接受以 RSA-2048 签名的 FIDO 元数据"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "对 FIDO MDS3 BLOB 的签名及其签名证书的密钥，采用 RFC 7518 的 2048 位 RSA 下限，而不是 `keys.peerRsaMinBits`（#3005）。FIDO 使用 RSA-2048 密钥签署 BLOB，任何部署都无法选择该长度；因此开启时（默认）真实的 BLOB 可在产品模式下加载，而产品模式对对方密钥的下限是 3072。关闭时采用 `keys.peerRsaMinBits`，FIDO 当前的 BLOB 将被拒绝。低于 2048 位的密钥在两种情况下都会被拒绝，证书链的其他检查照常进行。"
   },
   "risk.mdsUrl|label": {
@@ -11427,6 +11491,14 @@
     "en": "801616eea12559a5",
     "text": "其成员持有内置 PIV_KEY_RECOVERY 角色（#1955）的目录组；访问控制策略要求在 Admin Write 之外还具备该角色，才能恢复他人的托管 piv-key-management 密钥（piv.keyEscrow）。该密钥可以解密此人的邮件，因此在管理员将人员加入该组之前，没有人持有该角色。为空时，任何人都不能恢复他人的密钥；持有人可在门户上恢复自己的密钥。"
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "代理监督员组"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知会发给他们，而不是管理员。留空（默认值）表示没有人：由管理员执行这些操作并接收通知。"
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "授予 AUTHZEN_PEPS 角色的组"
@@ -11656,8 +11728,8 @@
     "text": "永不被代为行事的组"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read 和 Admin Write 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read、Admin Write 和 Security Administrator 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -11672,8 +11744,8 @@
     "text": "允许 /logout 指定他人"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "GET|POST /logout 是否接受指定会话 Cookie 所指之人以外的其他人的 `username` 参数。默认开启，而且在开发模式下它并没有授予任何原本不成立的权限：那里的任何登录界面都不检查密码，因此任何能访问此端口的人只需一个请求就能成为那个人并让自己登出。它带来的是无头测试——无需浏览器和 Cookie 即可驱动清单和终止操作。**在产品模式下它被忽略**：那里会验证密码，因此指定他人将允许匿名调用方结束任何人的会话并吊销其令牌，无论此项如何，/logout 都只作用于已登录的调用方。关闭它会使 /logout 只作用于调用方自己的会话，并对指定其他名称的请求应答 403；/admin/logout 和 /admin-api/logout 不受影响，因为它们是运营人员的入口，位于控制台的两个角色之后。"
+    "en": "fa98949a98fdfd30",
+    "text": "GET|POST /logout 是否接受指定会话 Cookie 所指之人以外的其他人的 `username` 参数。默认开启，而且在开发模式下它并没有授予任何原本不成立的权限：那里的任何登录界面都不检查密码，因此任何能访问此端口的人只需一个请求就能成为那个人并让自己登出。它带来的是无头测试——无需浏览器和 Cookie 即可驱动清单和终止操作。**在产品模式下它被忽略**：那里会验证密码，因此指定他人将允许匿名调用方结束任何人的会话并吊销其令牌，无论此项如何，/logout 都只作用于已登录的调用方。关闭它会使 /logout 只作用于调用方自己的会话，并对指定其他名称的请求应答 403；/admin/logout 和 /admin-api/logout 不受影响，因为它们是运营人员的入口，位于控制台的角色之后。"
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",
@@ -14503,6 +14575,14 @@
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "显示代理"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "显示代理审批"
@@ -14540,6 +14620,14 @@
     "text": "显示代理发起人"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "显示代理监督"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },
@@ -14958,6 +15046,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "在用户门户中阅读并签署该领域代理问责记录的唯一人员的用户名。留空（默认）则无人签署。它不赋予对代理的任何权利。只有安全管理员可以更改。"
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "对自行注册的代理负责的人员"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "在客户端注册端点使用 agent_registration 成员自行注册的每个 AI 代理的所有者和担保人的用户名。留空（默认值）时，没有代理可以自行注册，也不识别该成员。这样的代理处于待定状态，在其所有者或管理员激活之前什么也不能做。访问控制策略规定谁的代理可以注册。只有安全管理员可以更改。"
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "等待中的已注册代理的最大数量"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "可以同时处于待定状态的自行注册代理的数量。超过后，注册会被拒绝，直到其中一些被激活或终止。"
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

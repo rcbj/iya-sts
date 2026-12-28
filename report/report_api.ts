@@ -661,7 +661,8 @@ function reportAuthenticate(req: any, res: any): any {
       reportForbidden(res, 'STS-REPORT-0045', 'forbidden',
         'That access token was issued by the default realm. It reaches ' +
         'another realm\'s reports only for a service administrator: a ' +
-        'person holding Admin Read or Admin Write on the default realm\'s ' +
+        'person holding Admin Read, Admin Write or Security Administrator ' +
+        'on the default realm\'s ' +
         'console roster. Sign in to this realm\'s reports instead.');
       log.debug("Leaving reportAuthenticate(). Not a service " +
                 "administrator.");
@@ -993,7 +994,9 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
     return null;
   }
   // The audit row names who the token says this is (#1537).
-  res.locals.apiCaller = { name: person };
+  // The realm is the one these checks run in, which issued the token.
+  res.locals.apiCaller = { name: person,
+    realm: String(require('../common/realms').currentId()) };
   // The token's `jti`, for the transaction registry's session binding
   // (#2447). It is not a member of the caller `/me` answers.
   res.locals.reportTokenJti = String(claims.jti || '');

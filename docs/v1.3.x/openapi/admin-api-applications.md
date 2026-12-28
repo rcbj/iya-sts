@@ -882,6 +882,8 @@ Scope: `admin:read`.
 | `page.config.fields[].declaration` | boolean |  |  |
 | `page.config.fields[].described` | object |  |  |
 | `page.config.fields[].described.appconfigPath` | string |  |  |
+| `page.config.fields[].described.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `page.config.fields[].described.csvAliases[]` | string |  |  |
 | `page.config.fields[].described.csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `page.config.fields[].described.csvValueNotes.{key}` | string |  |  |
 | `page.config.fields[].described.csvValues` | list |  |  |
@@ -891,6 +893,21 @@ Scope: `admin:read`.
 | `page.config.fields[].described.description` | string |  |  |
 | `page.config.fields[].described.editRefusal` | string |  |  |
 | `page.config.fields[].described.editable` | boolean |  |  |
+| `page.config.fields[].described.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `page.config.fields[].described.entries.key` | object |  |  |
+| `page.config.fields[].described.entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.key.label` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.repeated` | string |  |  |
+| `page.config.fields[].described.entries.separator` | string |  |  |
+| `page.config.fields[].described.entries.sign` | string |  |  |
+| `page.config.fields[].described.entries.value` | object |  |  |
+| `page.config.fields[].described.entries.value.above` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.label` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.values` | object |  | Nested deeper than this page draws. |
 | `page.config.fields[].described.enumValues` | list |  |  |
 | `page.config.fields[].described.enumValues[]` | string |  |  |
 | `page.config.fields[].described.env` | string, or null |  |  |
@@ -2164,6 +2181,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  |  |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -2173,6 +2192,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  |  |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string, or null |  |  |
@@ -2298,7 +2334,7 @@ Scope: `admin:read`.
 
 **Add a value to a multi-valued attribute**
 
-For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.
+For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.
 
 This is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because "registered" and "used" are different facts and section 2.1 is entirely about not confusing them.
 
@@ -2318,7 +2354,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `application` | string | yes |  |
-| `attribute` | one of `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `appAuthzenCallbackConfig`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship` | yes |  |
+| `attribute` | one of `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `appAuthzenCallbackConfig`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship` | yes |  |
 | `value` | string | yes | For `didService` the value is `<type>\|<serviceEndpoint>`, such as `LinkedDomains\|https://app.example.com`; other attributes have value rules of their own. |
 
 **200**: The application as it now stands.
@@ -2582,6 +2618,151 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `rule` | string |  |  |
 | `sha256` | string |  |  |
+
+## POST /admin-api/applications/add-mcp-gateway-rules
+
+`addApplicationMcpGatewayRules`
+
+**Add the gateway rules of an MCP server to an application**
+
+Adds eight values of `appExtAuthzRule` to an application, for a gateway that asks by external authorization (envoy.service.auth.v3) about an MCP server at one path: `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, and GET and DELETE of the path are the action `mcp.connect` on the `mcp-server` named like the application; `tools/list` is `mcp.list` on it; and `tools/call` is `mcp.call` on the `tool` that is called. The rules permit nothing: create a policy from the template `mcp-server` for that. A rule that is there already is kept. Refused, with nothing written, when a rule of the application is for the same requests (`STS-AUTHZEN-0180`), or when other requests changed the application at the same time (`STS-AUTHZEN-0199`, which can be sent again). Requests for one application are done one after the other, so an answer can take up to 15 seconds longer. One rule is added and removed with `add` and `remove`.
+
+**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string | yes |  |
+| `path` | string |  | The path of the MCP server, as the gateway receives it. Left out, it is /mcp. |
+
+**200**: `changed` says whether a rule was added.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | object, or string, or null |  |  |
+| `application.allowedProtocols` | list |  |  |
+| `application.allowedProtocols[]` | string |  |  |
+| `application.attributes` | map |  | By attribute name. |
+| `application.attributes.{key}` | list, or string, or number, or boolean, or null |  |  |
+| `application.attributes.{key}[]` | string, or number, or boolean |  |  |
+| `application.authentications` | number |  |  |
+| `application.createdAt` | string, or null |  |  |
+| `application.declaredKinds` | list |  |  |
+| `application.declaredKinds[]` | string |  |  |
+| `application.description` | string, or null |  |  |
+| `application.dn` | string, or null |  |  |
+| `application.dnLabel` | string, or null |  |  |
+| `application.fields` | map |  | By attribute name. |
+| `application.fields.{key}` | list, or string, or number, or boolean, or null |  |  |
+| `application.fields.{key}[]` | string, or number, or boolean |  |  |
+| `application.firstSeen` | string |  |  |
+| `application.identifier` | string |  |  |
+| `application.kinds` | list |  |  |
+| `application.kinds[]` | string |  |  |
+| `application.lastSeen` | string |  |  |
+| `application.modifiedAt` | string, or null |  |  |
+| `application.name` | string, or null |  |  |
+| `application.operational` | list |  |  |
+| `application.operational[]` | string |  |  |
+| `application.origin` | string, or null |  |  |
+| `application.protocols` | list |  |  |
+| `application.protocols[]` | string |  |  |
+| `application.recordedProtocols` | list |  |  |
+| `application.recordedProtocols[]` | string |  |  |
+| `application.registered` | boolean |  |  |
+| `application.registeredBy` | string |  |  |
+| `application.returnAddressesObserved` | list |  |  |
+| `application.returnAddressesObserved[].attribute` | string |  |  |
+| `application.returnAddressesObserved[].held` | boolean |  |  |
+| `application.returnAddressesObserved[].trusted` | boolean |  |  |
+| `application.returnAddressesObserved[].value` | string |  |  |
+| `application.sessions` | number |  |  |
+| `application.users` | number |  |  |
+| `changed` | list, or boolean |  |  |
+| `changed[]` | string |  |  |
+| `definition` | any JSON |  | The JSON an operator wrote into an access type's definition: a JSON Schema (RFC 9396 leaves a type's fields to its definition), or the definition. The JSON an operator wrote into an access type's definition: a JSON Schema (RFC 9396 leaves a type's fields to its definition), or the definition. |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `field` | string |  | On a refusal of an access type's XACML mapping (`STS-FGA-0023`, `STS-FGA-0019`): the member of the request that was wrong — `path`, `attributeId`, `category`, `dataType`, `multiplicity` or `notForPolicy`. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `type` | string |  |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | object, or string, or null |  |  |
+| `application.allowedProtocols` | list |  |  |
+| `application.allowedProtocols[]` | string |  |  |
+| `application.attributes` | map |  | By attribute name. |
+| `application.attributes.{key}` | list, or string, or number, or boolean, or null |  |  |
+| `application.attributes.{key}[]` | string, or number, or boolean |  |  |
+| `application.authentications` | number |  |  |
+| `application.createdAt` | string, or null |  |  |
+| `application.declaredKinds` | list |  |  |
+| `application.declaredKinds[]` | string |  |  |
+| `application.description` | string, or null |  |  |
+| `application.dn` | string, or null |  |  |
+| `application.dnLabel` | string, or null |  |  |
+| `application.fields` | map |  | By attribute name. |
+| `application.fields.{key}` | list, or string, or number, or boolean, or null |  |  |
+| `application.fields.{key}[]` | string, or number, or boolean |  |  |
+| `application.firstSeen` | string |  |  |
+| `application.identifier` | string |  |  |
+| `application.kinds` | list |  |  |
+| `application.kinds[]` | string |  |  |
+| `application.lastSeen` | string |  |  |
+| `application.modifiedAt` | string, or null |  |  |
+| `application.name` | string, or null |  |  |
+| `application.operational` | list |  |  |
+| `application.operational[]` | string |  |  |
+| `application.origin` | string, or null |  |  |
+| `application.protocols` | list |  |  |
+| `application.protocols[]` | string |  |  |
+| `application.recordedProtocols` | list |  |  |
+| `application.recordedProtocols[]` | string |  |  |
+| `application.registered` | boolean |  |  |
+| `application.registeredBy` | string |  |  |
+| `application.returnAddressesObserved` | list |  |  |
+| `application.returnAddressesObserved[].attribute` | string |  |  |
+| `application.returnAddressesObserved[].held` | boolean |  |  |
+| `application.returnAddressesObserved[].trusted` | boolean |  |  |
+| `application.returnAddressesObserved[].value` | string |  |  |
+| `application.sessions` | number |  |  |
+| `application.users` | number |  |  |
+| `changed` | list, or boolean |  |  |
+| `changed[]` | string |  |  |
+| `definition` | any JSON |  | The JSON an operator wrote into an access type's definition: a JSON Schema (RFC 9396 leaves a type's fields to its definition), or the definition. The JSON an operator wrote into an access type's definition: a JSON Schema (RFC 9396 leaves a type's fields to its definition), or the definition. |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `field` | string |  | On a refusal of an access type's XACML mapping (`STS-FGA-0023`, `STS-FGA-0019`): the member of the request that was wrong — `path`, `attributeId`, `category`, `dataType`, `multiplicity` or `notForPolicy`. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `type` | string |  |  |
+
+**503**: The act met another one and was undone. Nothing was added; send it again, after `Retry-After` seconds where the answer has that header.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
 
 ## POST /admin-api/applications/add-owner
 
@@ -5914,6 +6095,8 @@ Scope: `admin:read`.
 | `fields[].declaration` | boolean |  |  |
 | `fields[].described` | object |  |  |
 | `fields[].described.appconfigPath` | string |  |  |
+| `fields[].described.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `fields[].described.csvAliases[]` | string |  |  |
 | `fields[].described.csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `fields[].described.csvValueNotes.{key}` | string |  |  |
 | `fields[].described.csvValues` | list |  |  |
@@ -5923,6 +6106,23 @@ Scope: `admin:read`.
 | `fields[].described.description` | string |  |  |
 | `fields[].described.editRefusal` | string |  |  |
 | `fields[].described.editable` | boolean |  |  |
+| `fields[].described.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `fields[].described.entries.key` | object |  |  |
+| `fields[].described.entries.key.kind` | string |  |  |
+| `fields[].described.entries.key.label` | string |  |  |
+| `fields[].described.entries.key.suggestions` | list |  |  |
+| `fields[].described.entries.key.suggestions[]` | string |  |  |
+| `fields[].described.entries.repeated` | string |  |  |
+| `fields[].described.entries.separator` | string |  |  |
+| `fields[].described.entries.sign` | string |  |  |
+| `fields[].described.entries.value` | object |  |  |
+| `fields[].described.entries.value.above` | number |  |  |
+| `fields[].described.entries.value.kind` | string |  |  |
+| `fields[].described.entries.value.label` | string |  |  |
+| `fields[].described.entries.value.optional` | boolean |  |  |
+| `fields[].described.entries.value.unit` | string |  |  |
+| `fields[].described.entries.value.values` | list |  |  |
+| `fields[].described.entries.value.values[]` | string |  |  |
 | `fields[].described.enumValues` | list |  |  |
 | `fields[].described.enumValues[]` | string |  |  |
 | `fields[].described.env` | string, or null |  |  |
@@ -6344,7 +6544,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `application` | string | yes |  |
-| `attribute` | one of `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `appAuthzenCallbackConfig`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship` | yes |  |
+| `attribute` | one of `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `appAuthzenCallbackConfig`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship` | yes |  |
 | `value` | string | yes | For `didService` the value is `<type>\|<serviceEndpoint>`, such as `LinkedDomains\|https://app.example.com`; other attributes have value rules of their own. |
 
 **200**: The application as it now stands.

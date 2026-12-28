@@ -14,9 +14,10 @@
 //
 //   1. such an address becomes the page's, with its fragment, and nothing
 //      else on the page changes: an address of another site, one that is no
-//      page's, an address in the text;
-//   2. a page that is not there is reported and left as it was, and the
-//      script then fails;
+//      page's, an address in the text. A link from a version that lacks the
+//      page goes to the newest version that has it;
+//   2. a page that is not in any version is reported and left as it was, and
+//      the script then fails;
 //   3. every folder of the site is read, the API reference is not;
 //   4. pages.yml runs it before anything copies a page;
 //   5. no line of a page starts with a word in angle brackets, as `<id>` and
@@ -86,6 +87,15 @@ function checkSite(t) {
     '3. each folder\'s pages are corrected', good.stdout);
     t.equal(read('v2/api/index.html'), '<a href="nothing.md">x</a>',
       '3. the API reference is not read');
+    write('v1.1.x/mail.html', '<a href="openpgp.md#encrypted-mail">mail</a>');
+    write('v1.2.x/openpgp.html', '');
+    write('v1.3.x/openpgp.html', '');
+    const newer = start();
+    t.check(newer.status === 0 &&
+            read('v1.1.x/mail.html') ===
+              '<a href="../v1.3.x/openpgp.html#encrypted-mail">mail</a>',
+            '3. a missing page resolves to the newest version that has it',
+            newer.stderr);
     write('v2/c.html', '<a href="missing.md">x</a>');
     const bad = start();
     t.check(bad.status === 1 && /v2\/c\.html: missing\.md/.test(bad.stderr),

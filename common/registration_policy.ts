@@ -42,6 +42,7 @@ const REFUSED_ROLE_NAMES: { [name: string]: boolean } = {
   XACML_USER: true,
   AUTHZEN_PEPS: true,
   PIV_KEY_RECOVERY: true,
+  AGENT_SUPERVISOR: true,
   OWNER_READ: true,
   OWNER_WRITE: true
 };
@@ -86,7 +87,8 @@ const SEED_GROUPS = [
 const GROUP_SETTING_KEYS = [
   'admin.readGroup', 'admin.writeGroup', 'admin.securityGroup',
   'roles.remotePepGroup', 'roles.xacmlUserGroup',
-  'roles.authzenPepGroup', 'roles.pivKeyRecoveryGroup'
+  'roles.authzenPepGroup', 'roles.pivKeyRecoveryGroup',
+  'roles.agentSupervisorGroup'
 ];
 
 // Body field names and attributes a registration body cannot carry.

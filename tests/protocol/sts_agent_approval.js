@@ -337,7 +337,8 @@ async function bound(w, alice, agent) {
 async function stopped(w, alice, agent) {
   log.debug('Entering stopped().');
   const four = await approved(w, alice, agent, 'four');
-  const hosts = await kit.call('GET', BASE + '/admin-api/agent-hosts');
+  const hosts = await kit.call('GET', BASE +
+    '/admin-api/agent-hosts?q=' + encodeURIComponent(agent.client));
   const host = (hosts.json.rows || hosts.json.hosts || [])
     .filter(function (one) {
       return JSON.stringify(one).indexOf(agent.client) >= 0;
@@ -579,8 +580,8 @@ async function notAPayment(w, alice) {
     function () {
       assert.deepStrictEqual([row.operation, row.resource, row.details],
         ['delete_record', records + '/4711',
-         [{ name: 'name', value: 'Old <Acme>' },
-          { name: 'reason', value: 'Copy' }]]);
+         [{ name: 'name', value: 'Old <Acme>', checked: false },
+          { name: 'reason', value: 'Copy', checked: false }]]);
       assert.ok(!('payee' in row) && !('amount' in row),
                 JSON.stringify(row));
     });

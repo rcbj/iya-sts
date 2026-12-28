@@ -26,6 +26,8 @@ declare namespace IyaDomain {
     approvalPolicy?: string;
     unassessedRisk?: string;
     compromised?: string;
+    requestSchemas?: string[];
+    responseSchemas?: string[];
     counted?: string;
     validFrom?: string;
     autonomyLevel?: string;
@@ -135,6 +137,7 @@ declare namespace IyaDomain {
     authzenApplication?: string[];
     authzenCallbackUri?: string[];
     authzenCallbackConfig?: string[];
+    extAuthzRule?: string[];
     softwareStatementIssuer?: string;
     softwareStatementTrusted?: string;
     softwareStatementPublisher?: string;
@@ -912,6 +915,12 @@ declare namespace IyaDomain {
     pivTrigger?: string;
     pivRenewDays?: string;
     pivTarget?: string;
+    codeEnabled?: string;
+    codeSnoozeDays?: string;
+    codeGraceDays?: string;
+    lostTokenEnabled?: string;
+    lostTokenSnoozeDays?: string;
+    lostTokenGraceDays?: string;
     precedence?: number;
     description?: string[];
     noPasskeyRole?: string;

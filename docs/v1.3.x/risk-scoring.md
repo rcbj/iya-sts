@@ -846,7 +846,8 @@ names:
   ships no FIDO certificate. `risk.mdsTrustAnchors` pins a different root.
   FIDO signs the BLOB with an RSA-2048 key, so the signature and the signing certificate's
   key are held to the 2048-bit floor of RFC 7518 rather than `keys.peerRsaMinBits` (3072 in
-  product mode) while `risk.mdsAcceptRsa2048` is on, which is the default.
+  product mode) while `risk.mdsAcceptRsa2048` is on. It is on in development
+  and off in product since 1.3.0. Off, product mode refuses FIDO's current BLOB.
 - **Revocation.** Each certificate in the chain is checked against its CRL,
   under the same revocation policy as any other presented certificate.
   The CRL and OCSP addresses the chain's own certificates name (GlobalSign's
@@ -1075,7 +1076,7 @@ kept in step with `common/config.js`.
 | `risk.breachCacheSize` | `STS_RISK_BREACH_CACHE_SIZE` | `5000` | How many answers each process keeps. |
 | `risk.breachTimeoutMs` | `STS_RISK_BREACH_TIMEOUT_MS` | `3000` | How long a password being set waits for the API. |
 | `risk.mdsTrustAnchors` | `STS_RISK_MDS_TRUST_ANCHORS` | *(empty)* | The certificates a FIDO MDS3 BLOB's chain must end at; empty uses GlobalSign Root CA - R3 from the Node.js root store. |
-| `risk.mdsAcceptRsa2048` | `STS_RISK_MDS_ACCEPT_RSA2048` | `true` | Holds the BLOB's signature and its signer's key to RFC 7518's 2048-bit RSA floor rather than `keys.peerRsaMinBits`, because FIDO signs it with RSA-2048. Off, product mode refuses FIDO's current BLOB. |
+| `risk.mdsAcceptRsa2048` | `STS_RISK_MDS_ACCEPT_RSA2048` | `false` (`true` in development) | Holds the BLOB's signature and its signer's key to RFC 7518's 2048-bit RSA floor rather than `keys.peerRsaMinBits`, because FIDO signs it with RSA-2048. Off, the product default since 1.3.0, product mode refuses FIDO's current BLOB. Development stays on. |
 | `risk.mdsStaleGraceDays` | `STS_RISK_MDS_STALE_GRACE_DAYS` | `7` | How long past its `nextUpdate` the active BLOB still answers. |
 | `risk.mdsUrl` | `STS_RISK_MDS_URL` | *(empty)* | Where `risk.mds-refresh` downloads the BLOB from; empty dials nobody. |
 | `risk.mdsRefreshS` | `STS_RISK_MDS_REFRESH_S` | `86400` | How often it does, hourly once the BLOB is overdue. |

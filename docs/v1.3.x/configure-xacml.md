@@ -41,6 +41,17 @@ below, and the console's settings forms.
 | `/admin/xacml/monitor` | **Monitoring → XACML decisions** | Decisions and enforcements per PEP. |
 | `/admin/xacml/pep/monitor` | **Monitoring → Remote PEPs** | Each remote PEP's listener, thread-pool, per-path and memory figures. |
 
+**A field that names something of the realm has a search**: a person, a
+group, an application, a role, an agent, a delegation, an agent host or a
+device. Type a part of the name under the field and choose from the results;
+the field gets the value a policy or a decision compares, which is a username,
+an identifier or a distinguished name, and what it is called stands beside it.
+In the policy editor the search follows the attribute a value is compared
+with: a role for `urn:sts:xacml:role`, a group for `memberOf`, a person or an
+application for the owner of an agent or of a resource. What the realm does
+not have can be typed. The settings that name a policy, a group or a role have
+the same search.
+
 The API equivalents are `GET /admin-api/xacml`, `/xacml/policies`,
 `/xacml/editor?policy=<name>`, `/xacml/peps`, `/xacml/decide` and
 `/xacml/monitor`, and `POST /admin-api/xacml/{action}` for every policy,
@@ -87,12 +98,19 @@ people it created with `employeeType` `admin` and `staff`.
 1. On **Protocols → XACML**, open the **Policies** tab.
 2. Under **Create from a template**, open **Role-based (RBAC)**.
 3. Set **Name for the policy** to `rbac-under-test`, and fill in:
-   - **The subject attribute holding the role**: `employeeType`
+   - **What a role is compared with**: **Another attribute**, `employeeType`
    - **Roles that may do anything**: `admin`
    - **Roles limited to certain actions**: `staff`
    - **The actions those roles may perform**: `GET, HEAD`
 4. Click **Create**. The policy appears in the table, marked **(root)** if the
    repository was empty.
+
+**What a role is compared with** starts at **Roles held in this realm**: the
+roles of **Directory → Roles**, which the two lists then search for. Somebody
+who holds a chosen role, directly or through a group, is permitted. Choose
+**Another attribute** to compare with an attribute of the person's own entry,
+as this example does; its values are typed. A list that is left empty in the
+form names no role.
 
 **API:**
 ```bash
@@ -105,7 +123,8 @@ curl -sk "$BASE/admin-api/xacml/policies" -H "Authorization: Bearer $TOKEN" |
 ```
 
 Each parameter is sent as `p_<name>`; anything left out takes the template's
-default. `GET /admin-api/xacml/policies` lists the templates and their
+default. For the roles held in the realm, send `urn:sts:xacml:role` as
+`p_roleAttribute`. `GET /admin-api/xacml/policies` lists the templates and their
 parameters under `templates`.
 
 **The eight templates:**
@@ -349,7 +368,8 @@ would do with it. It is not counted as an enforcement.
 
 **Console:** on the **Try a decision** tab, fill in **Subject**
 (`xacml-staff-person`), **Action** (`DELETE`) and, optionally, **Resource**,
-and click **Ask the PDP**.
+and click **Ask the PDP**. The subject and the resource can be searched for:
+a person by username, an application by its identifier, an agent by its id.
 
 **API** (from `sts_xacml_endpoints.js`):
 ```bash
@@ -697,8 +717,9 @@ api roles/add-member  '{"role":"DELEGATION_ACTOR","kind":"user","member":"dp-car
   for them**. The not-delegated control writes `stsNotDelegated`; **Set who
   may act for them** writes `stsMayAct` (a **Delegate DN**, empty clears it).
 * For a group: **Protocols → Delegation**, set `delegation.protectedGroups`
-  to the group's cn or DN, and click **Save Delegation**. The console's
-  Admin Read and Admin Write rosters are always protected.
+  to the group's cn or DN, and click **Save Delegation**. Whoever
+  holds a console role (Admin Read, Admin Write or Security Administrator) is
+  always protected.
 
 **API:**
 ```bash
@@ -767,6 +788,7 @@ document would refuse every other issuance.
 
 * [XACML 3.0 and ALFA](xacml.md): every feature and setting, and why.
 * [Remote PEP](remote-pep.md): the container, with a worked example.
+* [Envoy external authorization](external-authorization.md): a gateway asks the realm's policy about each request.
 * [Delegation](delegation.md): the parties, the attributes and the order of refusals.
 * [Risk scoring](risk-scoring.md) and [Signals received](signals-received.md): what the risk-response and signal-response policies decide.
 * [TLS and mutual TLS](tls.md): the truststore behind the gate.

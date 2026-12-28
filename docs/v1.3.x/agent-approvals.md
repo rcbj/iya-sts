@@ -27,7 +27,7 @@ exchange, waits while a person decides, and then gets one token for it.
    sending a contract or paying an invoice. The members are in
    [Approving one transaction](agents.md#approving-one-transaction).
 2. The answer is `authorization_pending`, and a person is asked.
-3. The person signs in to the user portal and opens **Agent approvals**. The
+3. The person signs in to the user portal and opens **Agents**, tab **Approvals**. The
    page has two parts. *Checked by this service* is what the service knows
    itself: the agent that acts for the person, the agents the request came
    through, such as a gateway, the operation and the resource, the
@@ -37,7 +37,7 @@ exchange, waits while a person decides, and then gets one token for it.
 4. The agent repeats its request. Once approved, it is issued one short token.
 
 The email that says something waits names the same agents, by the names they
-are registered under. What they want to do is only on the page.
+are registered under, and links to the page.
 
 The agent never handles the person's credential, and the realm's
 [CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10) setting
@@ -66,11 +66,32 @@ address in the directory is asked, and the first answer decides. Not available
 means that the account is disabled, or that nobody answered in the first half
 of the time. With nobody to ask, the action is refused.
 
-The mail only says that something is waiting. The answer is given signed in.
+#### How they are told
+
+Nobody has to keep a page open and look. Each person who is asked is told in
+two ways at once:
+
+| Where | What happens |
+|---|---|
+| By email | A message says that something waits, names the agents, and says which operation is asked for on which application. Its link opens **Agents**, tab **Approvals**, in the user portal, after the sign-in |
+| In the user portal, if it is open | A banner at the top of any page says so and links to the page. Whoever has the page itself open sees the request appear in the list. When somebody else has answered, it goes from the list the same way |
+
+The email needs [mail](mail.md) to be set up, and the realm needs
+`global.publicBaseUrl` for the link; without that address the message goes out
+without a link. The details, such as an amount, are only on the page. The link
+signs nobody in and approves nothing: the answer is given signed in.
+
+The portal is told by a [Shared Signals event](shared-signals.md#something-waits-for-a-person).
 
 Approving needs a sign-in of the last five minutes, and with `webauthn` one
 with a passkey or a security key. An approval that the agent has not used yet
 can be withdrawn on the same page.
+
+What counts is what the delegation asks for when the approval is given and
+again when it is used. Where a delegation has come to ask for `webauthn`, an
+approval that was given as `ciba` is not used, and neither is a standing one:
+the agent names the transaction under a new `transaction_id`, and the person
+is asked again.
 
 ### Stopping the agent
 
@@ -102,7 +123,7 @@ It is **off by default**. A security administrator allows it with the policy
 [`agent-approval`](#the-policy).
 
 **Only a person's own approval starts one.** When the policy allows it, the
-request on **Agent approvals** has a second choice: *Let this repeat*. The
+request on the **Approvals** tab has a second choice: *Let this repeat*. The
 person fixes what may differ from one run to the next. No administrator, no
 API client and no agent can give one.
 
@@ -200,11 +221,11 @@ template does. A Permit that states none allows nothing.
 
 ### Ending one
 
-The person revokes it on **Agent approvals**, where everything that still
+The person revokes it on the **Approvals** tab, where everything that still
 repeats is listed. Withdrawing the approval that started it ends it too. The
 next run asks again.
 
-Administrators see them on **Directory → Standing approvals** of the console, or
+Administrators see them on **Directory → Agents → Standing approvals** of the console, or
 at `GET /admin-api/agent-standing`, can revoke one,
 and can shorten its schedule where the policy allows that. They can never
 lengthen it. After a review, one that ended on an error or on risk can be put
@@ -223,6 +244,47 @@ Alice is asked about that one.
 Alice's assistant pays the same contractor 400 USD every Friday. She approves
 that once and lets it repeat. When the invoice is 450 USD, she is asked about
 that payment.
+
+## With CIBA
+
+An agent does not have to repeat its token request until somebody has
+answered. Its client can ask for the approval at the backchannel
+authentication endpoint (OpenID Connect CIBA Core 1.0), and is then told by
+poll, ping or push, as it registered:
+
+```
+POST /oauth2/bc-authorize
+Content-Type: application/x-www-form-urlencoded
+
+scope=openid payroll.pay
+&login_hint=alice
+&binding_message=Invoice 4711
+&authorization_details=[{"type":"agent_transaction",
+  "transaction_id":"pay-4711","actions":["pay"],
+  "identifier":"https://payroll.example.com",
+  "payee":"contractor","amount":"100.00","currency":"USD"}]
+```
+
+`login_hint` names the person the agent acts for. `resource` names the service
+where the delegation has more than one, and `agent_session` the execution
+session. The client is the agent's own.
+
+- **It is the same approval.** The request appears under **Agents >
+  Approvals**, goes to the same people, and one answer counts, however it was
+  asked for. A token exchange that names the same transaction finds it.
+- The page shows the `binding_message` as the agent's own words, beside the
+  transaction. What is approved is the transaction.
+- The token is for that one transaction. No refresh token comes with it, and no
+  ID Token: a backup approver may have answered, so the answer proves nothing
+  about how the person signed in.
+- A denial is `access_denied`, and a request nobody answered in time is
+  `expired_token`. A client that registered for ping is notified of those too,
+  and one that registered for push is sent the error.
+- An operation that needs nobody's approval is refused here: ask for its token
+  directly.
+
+Iya-STS has no phone app of its own, so nothing is pushed to a phone. People
+are told [as for every approval](#how-they-are-told).
 
 ## With GNAP
 
@@ -280,6 +342,40 @@ ask. A delegation with `approval` `none` does not end the asking: the realm's
 policy can need an approval for an operation, and so can another delegation of
 the chain. Where the realm's policy asks each time for an operation the
 delegation lists, the page names that operation.
+
+### In a service of several regions
+
+An agent can ask in a region other than the one the person is homed in. The
+request stays there. When the person opens **Agent approvals**, the portal asks
+every other region at once what waits for them, and shows one list. The answer
+is sent to the region that holds the request, and that region decides: it asks
+its own policy, and it measures the age of the sign-in by its own clock and its
+own setting.
+
+* **The transfer rules apply.** A request leaves its region only where the realm
+  permits the transfer to the person's home, in `cells.permittedTransfers`.
+  Where it does not, the page shows how many requests wait there, says why it
+  shows no more, and links to that region's own page. With
+  `cells.hardGeofence` on, there is no link, and the person cannot answer from
+  there.
+* **A region that does not answer in three seconds** is named as a gap: the
+  page says that something may be missing. It never says that nothing waits
+  when it does not know.
+* **When the outcome is not known.** A connection can fail after the answer was
+  sent. The page then says so and reads the list again. The service does not
+  send the answer a second time.
+* **Messages.** The person's home sends the message that something waits. It
+  names the agents only where the transfer is permitted.
+
+| Code | Meaning |
+|---|---|
+| `STS-CELL-0222` | A cell did not say what waits there. Logged once until it changes. |
+| `STS-CELL-0223` | A cell tells another only the number, because the transfer is not permitted. |
+| `STS-CELL-0224` | An answer was sent and its outcome is not known. |
+| `STS-CELL-0225` | An answer could not be sent. Nothing was recorded. |
+| `STS-CELL-0226` | A request named a region that is none for this person. |
+| `STS-CELL-0227` | A cell asked about a person who is not homed there. |
+| `STS-CELL-0228` | An approver homed in another cell could not be told. The request is on their list. |
 
 ## When something goes wrong
 

@@ -10,7 +10,7 @@
   "docsNote": "GitHub Pages 站点：入门、配置，以及刻意不检查的内容。",
   "consoleLabel": "此实例上的管理控制台",
   "consoleNote": "此进程所做的一切，以及改变其协议端点行为的设置。",
-  "consoleRoles": "它还要求您具有两个角色之一。",
+  "consoleRoles": "它还要求您具有三个角色之一。",
   "consoleOpen": "它在此实例上是开放的。",
   "consoleMetadata": "此服务注册的每个端点都列在其中，位于 /admin/sts-metadata。",
   "portalLabel": "此实例上的用户门户",

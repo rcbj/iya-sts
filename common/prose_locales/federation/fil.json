@@ -416,8 +416,8 @@
     "text": "ISANG PATAKARAN SA IBABAW NG POLICY: isang regular expression na dapat tumugma nang BUO sa DN ng lokal na entry (naka-anchor na ito para sa iyo), gaya ng uid=[^,]+,ou=users,.* — para sa entry na gagawin ng sign-in na ito, ang DN kung saan ito gagawin. Hanggang 256 na character, walang backreference at walang quantifier na inilapat sa group na mismong naka-quantify, at sinusubok ito laban sa hanggang 1024 na character, kaya hindi mapapag-backtrack nang ilang minuto ang isang pattern. Walang laman: walang pattern."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "HAYAANG MAG-SIGN IN ANG PARTNER NA ITO NG CONSOLE ADMINISTRATOR. NAKA-OFF bilang default, at ang off ay nangangahulugang tinatanggihan ang tao sa Admin Read o Admin Write roster — o may hawak na REMOTE_PEPS — anuman ang iba pang totoo, kasama ang valid na link (STS-FED-0093). Ang pag-on nito ay ginagawang susi sa console ang signing key ng partner na ito para sa bawat administrator na naka-link dito."
+    "en": "92508f603753f075",
+    "text": "HAYAANG MAG-SIGN IN ANG PARTNER NA ITO NG CONSOLE ADMINISTRATOR. NAKA-OFF bilang default, at ang off ay nangangahulugang tinatanggihan ang tao sa Admin Read, Admin Write o Security Administrator roster — o may hawak na REMOTE_PEPS — anuman ang iba pang totoo, kasama ang valid na link (STS-FED-0093). Ang pag-on nito ay ginagawang susi sa console ang signing key ng partner na ito para sa bawat administrator na naka-link dito."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

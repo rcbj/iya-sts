@@ -1039,5 +1039,20 @@
   "protection.addList": "Add the list to the field",
   "protection.recipientOne": "{field} holds one expression: leave exactly one in the list.",
   "protection.addedN": "Added {n} expression(s) to {field}. Press Save on the form to keep them.",
-  "embeddedPeps.eventsExcluded": "This application’s Shared Signals streams cannot carry pep-policies-changed (its ssfAllowedEvents leaves it out, or the PEP reported so), so these PEPs in local mode learn of a policy change only on their fallback poll: {peps}. Add urn:iya:sts:secevent:event-type:pep-policies-changed to ssfAllowedEvents."
+  "embeddedPeps.eventsExcluded": "This application’s Shared Signals streams cannot carry pep-policies-changed (its ssfAllowedEvents leaves it out, or the PEP reported so), so these PEPs in local mode learn of a policy change only on their fallback poll: {peps}. Add urn:iya:sts:secevent:event-type:pep-policies-changed to ssfAllowedEvents.",
+  "gw.heading": "Gateway rules",
+  "gw.note": "What a request to this application is, when a gateway asks about it by external authorization (envoy.service.auth.v3). The most specific rule applies, and a request that no rule is for is refused. A rule permits nothing: the policy answers the question it names.",
+  "gw.none": "This application has no gateway rules, so every request a gateway asks about is refused.",
+  "gw.colRequest": "Request",
+  "gw.colRpc": "JSON-RPC method and tool",
+  "gw.colAction": "Action",
+  "gw.colResource": "Resource",
+  "gw.remove": "Remove",
+  "gw.mcpHeading": "Rules for an MCP server",
+  "gw.mcpNote": "Adds the rules for a session, the list of tools, and a call of each tool by its name. Then create a policy from the template \"MCP server behind a gateway\" to say which tools may be called.",
+  "gw.path": "Path of the MCP server",
+  "gw.mcpAdd": "Add the rules",
+  "gw.oneHeading": "One rule",
+  "gw.rule": "The rule, as JSON",
+  "gw.add": "Add the rule"
 }

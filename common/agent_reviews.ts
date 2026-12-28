@@ -185,15 +185,18 @@ class AgentReviews {
     const { log } = this.deps;
     log.debug("Entering AgentReviews.barred().");
     const administration = this.deps.administration();
+    // Each act is judged as what it is, and as part of a review.
     const known = administration.objectFacts(caller, 'agent',
       held.identifier);
     let out = ACT_OF[answer] ? administration.decide({ kind: 'agent',
-      id: held.identifier, act: ACT_OF[answer], caller: caller,
-      relations: known.relations, state: known.state }) : null;
+      id: held.identifier, act: ACT_OF[answer], aspect: 'review',
+      caller: caller, relations: known.relations,
+      state: known.state }) : null;
     rows.forEach(function (row): void {
       if (!out && row.answer !== 'confirm') {
         out = administration.decide({ kind: 'agent-delegation', id: row.id,
-          act: row.answer === 'end' ? 'revoke' : 'narrow', caller: caller });
+          act: row.answer === 'end' ? 'revoke' : 'narrow',
+          aspect: 'review', caller: caller });
       }
     });
     log.debug("Leaving AgentReviews.barred(). " + !!out);
@@ -216,10 +219,62 @@ class AgentReviews {
     const note = form && form.note !== undefined && form.note !== null
       ? form.note : '';
     const rows = this.answersOf(form && form.delegations);
+    const refused = this.refusalOf(held, answer, note, rows, caller);
+    if (refused) {
+      log.debug("Leaving AgentReviews.review(). Refused.");
+      return refused;
+    }
+    const claimed = await this.deps.claims.claim({ scope: CLAIM_SCOPE,
+      value: held.identifier, ttlMs: CLAIM_MS });
+    if (!claimed || claimed.ok !== true) {
+      log.debug("Leaving AgentReviews.review(). Not claimed.");
+      return this.refuse('STS-AGENT-0723', BUSY);
+    }
+    // The agent, its delegations and the reviewer's roles can change while
+    // the claim is asked for. What is true now is what is recorded.
+    let out: Json = null;
+    try {
+      const now = this.deps.register().one(held.identifier);
+      const who = typeof caller.again === 'function' ? caller.again()
+        : caller;
+      const acting = Object.assign({}, who,
+        { within: who.within || 'review' });
+      out = !now ? this.refuse('STS-AGENT-0005', 'No such agent.')
+        : (this.notTheirs(who, held.identifier) ||
+           this.refusalOf(now, answer, note, rows, who) ||
+           this.carryOut(now, answer, note.trim(), rows as Answered[],
+             acting));
+    } finally {
+      if (!out || out.ok !== true) {
+        await this.deps.claims.release(claimed.handle);
+      }
+    }
+    log.debug("Leaving AgentReviews.review(). " + out.ok);
+    return out;
+  }
+
+  // The policy's refusal of the review itself, or null.
+  private notTheirs(caller: Json, id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentReviews.notTheirs().");
+    const administration = this.deps.administration();
+    const known = administration.objectFacts(caller, 'agent', id, 'review');
+    const out = administration.decide({ kind: 'agent', id: id,
+      act: 'review', caller: caller, relations: known.relations,
+      state: known.state });
+    log.debug("Leaving AgentReviews.notTheirs(). " + !!out);
+    return out;
+  }
+
+  // Why this answer cannot be given about the agent as it is, or null.
+  private refusalOf(held: Json, answer: string, note: Json,
+      rows: Answered[] | null, caller: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentReviews.refusalOf().");
     let refused: Json = null;
     if (held.lifecycle === 'quarantined') {
       refused = this.refuse('STS-AGENT-0700', 'The agent is in quarantine. ' +
-        'Only an administrator can change it or lift the quarantine.');
+        'Lift the quarantine first.');
     } else if (OVER.indexOf(held.lifecycle) >= 0) {
       refused = this.refuse('STS-AGENT-0008', 'The agent is in a terminal ' +
         'state, so it cannot be changed that way.');
@@ -235,23 +290,8 @@ class AgentReviews {
     }
     refused = refused || this.barred(caller, held, answer,
       rows as Answered[]);
-    if (refused) {
-      log.debug("Leaving AgentReviews.review(). Refused.");
-      return refused;
-    }
-    const claimed = await this.deps.claims.claim({ scope: CLAIM_SCOPE,
-      value: held.identifier, ttlMs: CLAIM_MS });
-    if (!claimed || claimed.ok !== true) {
-      log.debug("Leaving AgentReviews.review(). Not claimed.");
-      return this.refuse('STS-AGENT-0723', BUSY);
-    }
-    const out = this.carryOut(held, answer, note.trim(), rows as Answered[],
-      caller);
-    if (out.ok !== true) {
-      await this.deps.claims.release(claimed.handle);
-    }
-    log.debug("Leaving AgentReviews.review(). " + out.ok);
-    return out;
+    log.debug("Leaving AgentReviews.refusalOf(). " + !!refused);
+    return refused;
   }
 
   // Whether every live delegation is answered for once, and nothing else.

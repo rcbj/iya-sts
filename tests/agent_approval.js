@@ -47,6 +47,15 @@ const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
 const CALLER = { kind: 'person', name: 'alice' };
+
+// A person of the ambient realm, as a verified caller carries it. One with
+// no realm is nobody here, and these checks are about the person.
+function here(name) {
+  log.debug('Entering here().');
+  log.debug('Leaving here().');
+  return { name: name, realm: require('../common/realms').currentId() };
+}
+
 const PAYMENT = { transaction_id: 'inv-1', actions: ['pay'],
                   identifier: 'https://bank.example/accounts/1',
                   payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
@@ -64,7 +73,7 @@ function world(over) {
   const w = {
     at: 1000000, mails: [], audits: [], gone: [], out: [],
     who: { person: 'alice', group: '' }, group: ['bob', 'carol'],
-    ended: null, refused: null, outside: false,
+    ended: null, refused: null, outside: false, kind: 'ciba',
     rel: 'rel-' + run + '-' + Date.now(),
     // The access-control policy's part, which `agent_portal_approval.js` has
     // the real one play.
@@ -93,10 +102,13 @@ function world(over) {
         return w.claimsDown ? Promise.resolve({ ok: false, reason: 'store' })
           : claims.claim(opts);
       },
-      release: claims.release
+      release: claims.release, digestOf: claims.digestOf
     },
     approvers: {
       of: function () {
+        if (w.unread) {
+          throw new Error('the directory cannot be read');
+        }
         return w.who;
       },
       agents: function (id) {
@@ -106,6 +118,9 @@ function world(over) {
         return id === ACTING ? 'Helper' : '';
       },
       available: function (name) {
+        if (w.unknown) {
+          throw new Error('the directory cannot be read');
+        }
         return w.gone.indexOf(name) < 0;
       },
       memberOf: function (name, group) {
@@ -120,6 +135,12 @@ function world(over) {
     },
     covers: function () {
       return !w.outside;
+    },
+    kindOf: function () {
+      return typeof w.kind === 'function' ? w.kind() : w.kind;
+    },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
     },
     sessions: function () {
       return {
@@ -294,21 +315,19 @@ function told(t, w, transaction, step) {
     mail.html.indexOf('Helper &gt; ' + AGENT) >= 0,
   step + ' it names who acts for them, and whom that went through', all);
   const secret = [w.rel, 'session-1'].concat(
-    [transaction.transaction_id, transaction.identifier, transaction.payee,
-     transaction.amount], transaction.actions.filter(function (one) {
-      // `pay` is part of ordinary words.
-      return one.length > 3;
-    }), Object.keys(transaction.details || {}).map(function (one) {
+    [transaction.transaction_id, transaction.payee, transaction.amount],
+    Object.keys(transaction.details || {}).map(function (one) {
       return transaction.details[one];
     })).filter(Boolean);
   const said = JSON.stringify(sent) + all;
   t.check(!secret.some(function (one) {
     return said.indexOf(one) >= 0;
-  }), step + ' and says nothing of the action', said);
-  t.check(!template.links.length && !/https?:|href/.test(all) &&
-    JSON.stringify(template.values) === '["user","agents"]' &&
-    Object.keys(sent.values).join() === 'user,agents',
-  step + ' nor leads anywhere', said);
+  }), step + ' and says nothing of the details', said);
+  t.check(template.linkOptional === true && !/https?:/.test(all) &&
+    JSON.stringify(sent.links) === '{"link":"/portal/agent-approvals"}' &&
+    JSON.stringify(template.values) === '["user","agents","asks"]' &&
+    Object.keys(sent.values).join() === 'user,agents,asks',
+  step + ' and leads to the page, where they sign in', said);
   log.debug('Leaving told().');
 }
 
@@ -447,6 +466,122 @@ async function spending(t) {
   log.debug('Leaving spending().');
 }
 
+// What the delegation asks for when an approval is given and when it is used.
+async function strengths(t) {
+  log.debug('Entering strengths().');
+  const code = function (said) {
+    return errorCodes.codeOf(said);
+  };
+  // The kind that is read before a claim is `first`, and after it `then`.
+  const turning = function (first, then) {
+    let reads = 0;
+    return function () {
+      reads += 1;
+      return reads === 1 ? first : then;
+    };
+  };
+  let w = world();
+  await w.settle();
+  w.permits = function (question) {
+    w.kindAsked = question.approval;
+    return true;
+  };
+  for (const [kind, expected] of [['ciba', 'ciba'], ['none', 'ciba'],
+    ['webauthn', 'webauthn']]) {
+    w.kind = kind;
+    w.book.refusalOf(w.id(), here('alice'), 'approve', {});
+    t.equal(w.kindAsked, expected, 'K. asked for as ciba, of a delegation ' +
+      'that says ' + kind + ': the policy is told ' + expected);
+    t.equal(w.book.requestFor(w.id(), 'alice').approval, expected,
+      'K. and so is the person');
+  }
+  for (const kind of ['', 'unknown', function () {
+    throw new Error('the directory cannot be read');
+  }]) {
+    w.kind = kind;
+    const said = w.book.refusalOf(w.id(), here('alice'), 'approve', {});
+    t.check(said && code(said) === 'STS-AGENT-0746',
+      'K. a delegation nobody can read takes no approval',
+      JSON.stringify(said));
+    t.equal(w.book.refusalOf(w.id(), here('alice'), 'deny', {}), null,
+      'K. and can still be denied');
+    t.equal(code(await w.book.answer(w.id(), 'alice', true, {})),
+      'STS-AGENT-0746', 'K. nor is one written down');
+  }
+  w.kind = turning('ciba', 'webauthn');
+  const id = w.id();
+  w.kind = turning('ciba', 'webauthn');
+  t.equal(code(await w.book.answer(id, 'alice', true, {})),
+    'STS-AGENT-0745', 'K. nor one whose kind changed while it was claimed');
+  w.kind = 'webauthn';
+  t.equal((await w.book.answer(id, 'alice', true, {})).state, 'approved',
+    'K. which is then given as what is asked for');
+  t.equal((await w.settle({ approval: 'webauthn' })).ok, true,
+    'K. and spent as that');
+
+  w = world();
+  await w.settle();
+  await w.book.answer(w.id(), 'alice', true, {});
+  const hash = w.book.transactionHash(w.asking());
+  const approved = function () {
+    return w.book.isApproved({ agentId: AGENT, relationshipId: w.rel,
+                               transactionHash: hash });
+  };
+  t.equal(approved(), true, 'K. an approval given as ciba is one');
+  w.kind = 'webauthn';
+  says(t, await w.settle(), 'invalid_grant', 'STS-AGENT-0745',
+    'K. and is not spent where webauthn is asked for now');
+  says(t, await w.settle({ approval: 'webauthn' }), 'invalid_grant',
+    'STS-AGENT-0745', 'K. however the request was made');
+  t.equal(approved(), false, 'K. nor does a decision rest on it');
+  w.kind = '';
+  t.equal(code(await w.settle()), 'STS-AGENT-0496',
+    'K. nor is it spent while the delegation cannot be read');
+  w.kind = 'ciba';
+  t.equal((await w.settle()).ok, true,
+    'K. and it was not used up by any of them');
+
+  // An approval that does not say what it was given as.
+  for (const given of [undefined, '', 'a word']) {
+    w = world();
+    await w.settle();
+    await w.book.answer(w.id(), 'alice', true, {});
+    const key = w.store.keys('hash:' +
+      w.book.transactionHash(w.asking()))[0];
+    const row = w.store.get(key);
+    t.equal(row.given, 'ciba', 'K. an approval says what it was given as');
+    w.store.put(key, Object.assign({}, row, { given: given }));
+    says(t, await w.settle(), 'invalid_grant', 'STS-AGENT-0745',
+      'K. one given as ' + given + ' is not spent');
+    t.equal(w.book.isApproved({ agentId: AGENT, relationshipId: w.rel,
+      transactionHash: w.book.transactionHash(w.asking()) }), false,
+    'K. and no decision rests on it');
+  }
+
+  w = world();
+  await w.settle();
+  const asked = w.id();
+  w.unread = true;
+  t.equal(code(w.book.refusalOf(asked, here('alice'), 'approve', {})),
+    'STS-AGENT-0746', 'K. whom a request waits for has to be read');
+  t.equal(code(await w.book.answer(asked, 'alice', true, {})),
+    'STS-AGENT-0746', 'K. when it is answered as well');
+  t.equal(code(await w.book.answer(asked, 'mallory', true, {})),
+    'STS-AGENT-0499', 'K. and somebody who was not asked is told nothing');
+  let listed = '';
+  try {
+    listed = JSON.stringify(w.book.waitingFor('alice'));
+  } catch (e) {
+    log.debug('Caught in strengths(): ' + e.message);
+    listed = 'refused';
+  }
+  t.equal(listed, 'refused', 'K. and the list is not an empty one');
+  w.unread = false;
+  t.equal((await w.book.answer(asked, 'alice', true, {})).state, 'approved',
+    'K. the request still waits');
+  log.debug('Leaving strengths().');
+}
+
 async function ending(t) {
   log.debug('Entering ending().');
   let w = world();
@@ -538,6 +673,27 @@ async function groups(t) {
   t.check(w.id('bob') !== '' && w.mails.length === 2,
     'G. a person who is disabled: the group is asked at once');
   w = world();
+  w.who = { person: 'alice', group: GROUP };
+  w.unknown = true;
+  says(t, await w.settle(), 'invalid_request', 'STS-AGENT-0746',
+    'G. a person whose state cannot be read: nothing is asked');
+  w.unknown = false;
+  t.check(!w.mails.length && !w.id('bob') && !w.id('alice'),
+    'G. and nobody is asked in their place', JSON.stringify(w.mails));
+  await w.settle();
+  t.check(!!w.id('alice') && w.mails.length === 1, 'G. until it can be');
+  w.unknown = true;
+  await w.settle();
+  await w.book.sweep();
+  w.unknown = false;
+  t.check(!!w.id('alice') && !w.id('bob') && w.mails.length === 1,
+    'G. a request that waits stays with the person meanwhile',
+    JSON.stringify(w.mails));
+  w.gone = ['alice'];
+  await w.book.sweep();
+  t.check(!!w.id('bob'), 'G. and is put to the group once they are known ' +
+    'to be disabled');
+  w = world();
   w.who = { person: '', group: '' };
   says(t, await w.settle(), 'invalid_request', 'STS-AGENT-0497',
     'G. nobody at all is a refusal');
@@ -593,7 +749,7 @@ async function limits(t) {
   down.claimsDown = false;
   await down.book.answer(down.id(), 'alice', true, {});
   down.claimsDown = true;
-  says(t, await down.settle(), 'invalid_request', 'STS-AGENT-0496',
+  says(t, await down.settle(), 'temporarily_unavailable', 'STS-AGENT-0496',
     'I. and so is a spend');
   down.claimsDown = false;
   t.equal((await down.settle()).ok, true, 'I. which spent nothing');
@@ -742,8 +898,9 @@ async function actions(t) {
   const row = w.book.waitingFor('alice')[0];
   t.check(row.operation === 'delete_record' &&
     row.resource === ACTION.identifier && JSON.stringify(row.details) ===
-    JSON.stringify([{ name: 'name', value: ACTION.details.name },
-                    { name: 'reason', value: 'Copy' }]) &&
+    JSON.stringify([{ name: 'name', value: ACTION.details.name,
+                      checked: false },
+                    { name: 'reason', value: 'Copy', checked: false }]) &&
     !('payee' in row) && !('amount' in row) && !('currency' in row),
   'K. they see the operation, the resource and the details, and no payment',
   JSON.stringify(row));
@@ -777,6 +934,7 @@ async function runAll(t) {
   await asking(t);
   await answering(t);
   await spending(t);
+  await strengths(t);
   await ending(t);
   await groups(t);
   await reading(t);

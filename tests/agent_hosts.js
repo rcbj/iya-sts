@@ -227,10 +227,10 @@ function administration(t) {
     displayName: 'Gateway', owners: ['alice']
   }), 'STS-AGENT-0249', NAME_OWNER_DN,
     '1g. a username is not an owner');
-  t.check(store.reports().hosts.length === 0 &&
-    other.reports().hosts.length === 0,
+  t.check(store.find('').length === 0 &&
+    other.find('').length === 0,
     '1h. a refused create leaves no host',
-    String(store.reports().hosts.length));
+    String(store.find('').length));
   const made = store.create(admin(), body);
   const host = made && made.ok ? made.host : null;
   t.check(made && made.ok === true && host &&
@@ -242,7 +242,7 @@ function administration(t) {
     host.id !== ALICE && host.id !== 'Gateway' &&
     /^[0-9a-f-]{36}$/.test(host.id) &&
     !made.token && !made.access_token && !made.agent &&
-    !host.securityPolicy && other.reports().hosts.length === 0,
+    !host.securityPolicy && other.find('').length === 0,
     '1i. an administrator creates a host, and the body does not ' +
       'choose the id, the realm, or a session',
     JSON.stringify(made));
@@ -266,8 +266,8 @@ function administration(t) {
   expect(t, store.get(host.id), 'STS-AGENT-0248', NO_HOST,
     '1n. an administrator deletes the host');
   t.check(removed && removed.ok === true && removed.id === host.id &&
-    store.reports().hosts.length === 0 &&
-    other.reports().hosts.length === 0,
+    store.find('').length === 0 &&
+    other.find('').length === 0,
     '1o. the deleted host is gone from this store only',
     JSON.stringify(removed));
   expect(t, store.delete(admin(), ''), 'STS-AGENT-0245', NAME_HOST,
@@ -481,9 +481,9 @@ function listCap(t) {
     displayName: 'Wide', owners: owners
   }), 'STS-AGENT-0249', TOO_MANY,
     '5a. more than 64 owners is refused');
-  t.check(store.reports().hosts.length === 0,
+  t.check(store.find('').length === 0,
     '5b. the refused list did not create a host',
-    String(store.reports().hosts.length));
+    String(store.find('').length));
   owners.pop();
   const made = store.create(admin(), {
     displayName: 'Wide', owners: owners
@@ -536,7 +536,7 @@ function sessions(t) {
   }), 'STS-AGENT-0248', NO_HOST,
     '6j. an unknown host is not created by opening a session');
   t.check(before.host.live === 0 && before.host.unique === 0 &&
-    store.reports().hosts.length === 1 &&
+    store.find('').length === 1 &&
     counts(store, id).host.live === 0 &&
     counts(store, id).host.unique === 0,
     '6k. none of those refusals counted a session',
@@ -562,6 +562,76 @@ function sessions(t) {
   expect(t, store.reportSession(id, 'hidden'), 'STS-AGENT-0248',
     NO_SESSION, '6o. the other property was not counted');
   log.debug('Leaving sessions().');
+}
+
+// A host is found from its index (#3271).
+function search(t) {
+  log.debug('Entering search().');
+  const store = fresh();
+  const other = fresh();
+  const name = function (displayName, clientId) {
+    log.debug('Entering name().');
+    const made = makeHost(store, [ALICE], { displayName: displayName,
+                                            clientId: clientId });
+    log.debug('Leaving name().');
+    return made.host.id;
+  };
+  const ids = { gate: name('Gateway North', 'gw-north'),
+    build: name('Build Farm', 'ci.example'), han: name('北京网关', 'cn') };
+  const found = function (q) {
+    log.debug('Entering found().');
+    const got = store.find(q);
+    log.debug('Leaving found().');
+    return Object.keys(ids).filter((key) => got.indexOf(ids[key]) >= 0)
+      .join();
+  };
+  const asked = [['', 'gate,build,han'], ['gate', 'gate'],
+    ['NORTH gat', 'gate'], ['gw', 'gate'], ['ateway', ''],
+    ['gate farm', ''], ['example', 'build'], ['北京', 'han'], ['网', 'han'],
+    ['!!', ''], [ids.build, 'build'], ['x'.repeat(5000), '']];
+  const wrong = asked.filter((row) => found(row[0]) !== row[1]);
+  t.check(wrong.length === 0, '10a. a host is found by the starts of its ' +
+    'words, by its client and by its whole id', JSON.stringify(wrong));
+  const get = store.deps.hosts.get;
+  let read = 0;
+  store.deps.hosts.get = function (key) {
+    read += 1;
+    return get.apply(this, [key]);
+  };
+  store.find('');
+  store.find('gate');
+  store.deps.hosts.get = get;
+  t.check(read <= 1, '10b. and no host is read for it', String(read));
+  store.update(admin(), ids.gate, { displayName: 'Harbor' });
+  t.check(found('gateway') === '' && found('harb') === 'gate' &&
+    found('gw') === 'gate' && other.find('').length === 0,
+    '10c. a host that is renamed is found by its new name');
+  store.delete(admin(), ids.build);
+  t.check(found('build') === '' && found('') === 'gate,han' &&
+    store.reports([ids.build, ids.han]).length === 1,
+    '10d. and one that is deleted is not found');
+  log.debug('Leaving search().');
+}
+
+// What a page shows of a host's live sessions (#3271).
+function listing(t) {
+  log.debug('Entering listing().');
+  const store = fresh();
+  const id = makeHost(store, [ALICE]).host.id;
+  const other = makeHost(store, [BOB], { clientId: 'second' }).host.id;
+  store.openSession(id, evidence('one'));
+  store.openSession(id, evidence('two'));
+  store.openSession(other, evidence('three'));
+  const listed = store.liveSessions(id).map((row) => row.id).sort().join();
+  store.endSession(id, 'one');
+  const after = store.liveSessions(id);
+  t.check(listed === 'one,two' && after.length === 1 &&
+    after[0].id === 'two' && store.liveSessions(other).length === 1,
+    '10e. the live sessions of a host are its own, without the ended ones',
+    JSON.stringify([listed, after]));
+  t.check(Object.keys(after[0]).sort().join() === 'how,id,openedAt,usedAt',
+    '10f. and say how and when, and hold no token', JSON.stringify(after[0]));
+  log.debug('Leaving listing().');
 }
 
 function counters(t) {
@@ -775,6 +845,8 @@ function run(t) {
   t.log.info('=== 6. a session is not a string ===');
   sessions(t);
   t.log.info('=== 7. live and unique counters ===');
+  search(t);
+  listing(t);
   counters(t);
   t.log.info('=== 8. the live cap ===');
   liveCap(t);

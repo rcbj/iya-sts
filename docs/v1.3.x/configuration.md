@@ -581,17 +581,72 @@ dressed up as a refusal.
 
 ### `oauth2.accessTokenRequireSenderConstraint`
 
-Off, and meant to stay off unless every client of the realm can bind its
-tokens (ASVS 5.0.0 10.3.5 and 10.4.14). On, the token endpoint issues an access
-token only to a request that binds it: a DPoP proof (RFC 9449) or the
-connection's client certificate (RFC 8705), either one, for every grant. A
-request with neither is refused `invalid_dpop_proof` (`STS-OAUTH-1013`). The
-authorization endpoint refuses a `response_type` that would mint a token in the
-browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that token
-could never be bound. The two settings above refuse an unbound token at the
-resources; this one refuses to mint it. Clients that send plain client
-credentials, `/admin/api-explorer` and most off-the-shelf libraries stop
-getting tokens while it is on.
+On in product and off in development (ASVS 5.0.0 10.3.5 and 10.4.14). On,
+the token endpoint issues an access token only to a request that binds it:
+a DPoP proof (RFC 9449) or the connection's client certificate (RFC 8705),
+either one, for every grant. A request with neither is refused
+`invalid_dpop_proof` (`STS-OAUTH-1013`). A resource then refuses a presented
+token bound to neither (`STS-OAUTH-1056`, `invalid_token`). The
+authorization endpoint refuses a `response_type` that would mint a token in
+the browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that
+token could never be bound.
+
+The two settings above still require one named binding and stay off. Either
+binding is enough for this one. A certificate on the connection does not
+count unless the token itself carries that binding.
+
+The console, the user portal and the report application already send DPoP,
+so they keep working. The seeded `sts-api-client` is issued a bearer token,
+so a default product install refuses it at `/admin-api` as well as at the
+token endpoint (the public-key setting below). The console remains the way
+in. `/admin/api-explorer` and a library that sends a plain bearer stop
+working while this is on. Set
+`STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and
+accept bearer tokens. An operator can turn the setting off, and the four
+public clients this service seeds stay public, so a later assessment can
+still find the control incomplete.
+
+### `oauth2.requirePushedAuthorizationRequests`
+
+On in product and off in development (ASVS 5.0.0 10.4.13). The
+authorization endpoint refuses, with `invalid_request` and a 400 on this
+server, any request that does not carry a `request_uri` this service issued
+at `/oauth2/par`. Discovery publishes
+`require_pushed_authorization_requests`. The endpoint itself stays on
+(`oauth2.pushedAuthorizationRequests`). The console, the portal and the
+report application push when discovery requires it.
+
+`oauth2.authorizationDetailsRequirePar` is on in product as well (ASVS
+5.0.0 10.4.15). A request that carries RFC 9396 `authorization_details`
+and did not come through that push is refused (`STS-OAUTH-1015`), and a
+signed request object passed by value is refused too, because it travels
+in the browser. A request with no `authorization_details` is unaffected.
+Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a
+request in the browser's query, and
+`STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept rich
+authorization requests on the front channel.
+
+### `oauth2.requirePublicKeyClientAuthentication`
+
+On in product and off in development (ASVS 5.0.0 10.4.16). A client
+authenticates with a replay-resistant public-key method:
+`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`,
+`saml2_bearer` or an attestation method. A shared secret
+(`client_secret_basic`, `client_secret_post`, `client_secret_jwt`) is
+refused `invalid_client` (`STS-OAUTH-1057`), and so is a public client,
+except `sts-admin-console`, `sts-user-portal`, `sts-report` and
+`sts-remote-pep` while their method is `none`. Those four stay public: the
+three browsers cannot hold a private key, and the remote PEP proves its
+key on the grant assertion rather than as client authentication. They do
+not meet 10.4.16. An omitted method is `client_secret_basic` and is
+refused. Device authorization and revocation refuse a public client that
+is not one of those four. Discovery omits the refused methods while this
+is on. Set
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow
+secrets and other public clients. The seeded `sts-api-client` uses a
+shared secret, so it does not authenticate on a default product install
+until that variable is set; the console remains the way in.
+
 ### `oauth2.delegatedPermissionsEnforced` — the OTHER mode, and not part of the first
 
 Off by default, runtime, and settable on a trust realm. **It matters in
@@ -862,10 +917,11 @@ people in a group are the three the directory seeds, so a caller who never
 touched `ou=groups` gets exactly the tokens it got before the feature existed.
 
 Nothing reads the claim back. No endpoint checks it and nothing decides anything
-on it: carrying a group is not granting one. Two groups are the exception and are
-not an exception to *that* sentence — `admin.readGroup` and `admin.writeGroup`
-below are read from the directory by `/admin`, never from this claim, so a token
-carrying `admin-write` still does nothing a token without it cannot.
+on it: carrying a group is not granting one. Three groups are the exception and
+are not an exception to *that* sentence — `admin.readGroup`, `admin.writeGroup`
+and `admin.securityGroup` below are read from the directory by `/admin`, never
+from this claim, so a token carrying `admin-write` still does nothing a token
+without it cannot.
 
 ### `global.mode` — and the four gate settings it replaced
 
@@ -917,25 +973,27 @@ act on the account of a person who holds it. See
 
 `admin.bootstrapUsername` (`admin`) names the default realm's bootstrap
 administrator — and every trust realm's, where the account
-and the two groups belong to that realm and administer it alone (see
+and the role groups belong to that realm and administer it alone (see
 [trust realms](trust-realms.md)). Startup creates it if it is absent and makes
-it a member of both groups. A realm created at runtime gets one at once, and in
-product mode the realm's password is shown once by the create. A newly created account must choose a new password at its first sign-in,
-and the account cannot be deleted or renamed. In development any password
-reaches that screen. In product mode the account gets a generated password,
-written with its name to `bootstrap-admin-password` in
-`persistence.dataDir` (a trust realm's is `bootstrap-admin-password-<realm
-id>`); the log says where. A later start deletes a file once the password in
-it no longer opens its account. Until then it is left, even on a start that
-finds the account already there: on nodes that share `persistence.dataDir`, a
-node that starts just after the one that bootstrapped would otherwise delete
-the only copy of a password nobody has read yet.
+it a member of Admin Read and Admin Write, and in the default realm of Security
+Administrator as well. A realm created at runtime gets one at once, and in
+product mode the realm's password is shown once by the create. A newly created
+account must choose a new password at its first sign-in, and the account cannot
+be deleted or renamed. In development any password reaches that screen. In
+product mode the account gets a generated password, written with its name to
+`bootstrap-admin-password` in `persistence.dataDir` (a trust realm's is
+`bootstrap-admin-password-<realm id>`); the log says where. A later start
+deletes a file once the password in it no longer opens its account. Until then
+it is left, even on a start that finds the account already there: on nodes that
+share `persistence.dataDir`, a node that starts just after the one that
+bootstrapped would otherwise delete the only copy of a password nobody has read
+yet.
 
 `admin.openWhenEmpty` is honoured **in development mode only**. There it is on
 and keeps the console open to anybody who signs in until that account first
 signs in to `/admin`; every page says so while it lasts. Off, only members of
-the two groups may use the console from the start. A process that never seeded
-the bootstrap administrator keeps the older rule: open while *neither* group
+the role groups may use the console from the start. A process that never seeded
+the bootstrap administrator keeps the older rule: open while *none* of them
 has a member.
 
 **Product mode never opens the console to anybody**, whatever this setting
@@ -954,8 +1012,9 @@ access token rather than a console session), so getting back in means holding
 that token and calling `POST /admin-api/rbac/grant`. In development, turning
 that one setting off restores an open API. Product ignores the setting turned
 off: pin `adminApi.clientSecret` before the start, so that a token can always
-be minted — or, better, keep an application of your own in both console roles
-([Management API → An application of your own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
+be minted — or, better, keep an application of your own in `ADMIN_READ` and
+`ADMIN_WRITE` ([Management API → An application of your
+own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
 
 Renaming a role group does not move anybody: the members stay in the old group,
 which stops granting anything the moment the name changes.
@@ -1430,10 +1489,10 @@ The console's settings page is drawn from that same answer.
 
 **In the console each group is on the page for the protocol it configures** —
 `/admin/kerberos`, `/admin/ldap`, `/admin/saml2`, `/admin/scim`, and so on.
-`/admin/config` holds the five settings that belong to no protocol — the bind
-address, the port, the scheme, the proxy header and the log level — and is
-otherwise the INDEX: every group, its size, what is overridden right now, and
-the page that draws it. Every one of those forms posts to the same endpoint,
+`/admin/config` holds the groups that belong to no protocol, each on a tab of
+its own, and is otherwise the INDEX: every group, its size, what is overridden
+right now, and the page that draws it. [Editing settings in the
+console](#editing-settings-in-the-console) describes the page. Every one of those forms posts to the same endpoint,
 so there is one store however many pages draw the door. The console shows each
 setting's effective value and **which level it came from** (or the trust
 realm's own value) — the question it exists to answer, since the levels are
@@ -1445,6 +1504,40 @@ response headers and bodies, status, elapsed time — and every assertion, JWT a
 SD-JWT VC both before and after signing or encryption, which is the point of
 development mode. The shipped appconfig files set `info`; `STS_LOG_LEVEL=debug` asks for the
 whole record.
+
+## Editing settings in the console
+
+**Server configuration → Configuration** has one tab for the index and one for
+each group it edits: Global, Key material, Web security, Signing algorithms,
+Reporting and Transactions. The address names the open tab.
+
+**Find a setting** above the tabs searches every setting of the service, on
+this page and on every other, by key, name and description. A result opens the
+page and the tab that hold the setting.
+
+A setting that is a list has controls of its own:
+
+| The setting is | It is drawn as | Example |
+|---|---|---|
+| a list of pairs | one line per entry, with **Add an entry** and **Remove** | `risk.signalFactors` |
+| a choice from a fixed list | a check box for each value | `gnap.tokenFormats` |
+| a choice from a fixed list, in order of preference | a check box and an order number for each value | `webauthn.algorithms` |
+
+What is stored has not changed: the setting is the same text the management API
+and the environment variable take.
+
+- **An entry the editor cannot read** is shown as it is stored, and a save
+  keeps it.
+- **An entry with the same key as another** is marked when it has no effect.
+  Which of the two counts depends on the setting, and the line says which.
+- **A part of an entry may not contain the character that separates the
+  entries.** The save is refused, names the entry, and changes nothing.
+
+**A save sends only the settings that were changed.** A setting left alone gets
+no override, and a value another administrator saved in the meantime stays.
+Changes not yet saved are marked *not saved*, on the setting and on its tab.
+They stay when another tab is opened or saved, and when a save is refused.
+Leaving the page or loading it again discards them.
 
 ## Changing one at runtime
 
@@ -1827,6 +1920,7 @@ Automatic Certificate Management Environment (RFC 8555), drawn on `/admin/acme`.
 | `acme.maxSpentNonces` | `STS_ACME_MAX_SPENT_NONCES` | `10000` | yes | Spent nonces a realm remembers; a history full of live ones answers the next request `badNonce` rather than forget one. **At the default that is about 33 requests a second, sustained; past it every ACME request in the realm is refused until nonces expire.** Raise it for a busier realm. |
 | `acme.orderLifetimeS` | `STS_ACME_ORDER_LIFETIME_S` | `86400` | yes | How long an order stays pending or ready before it expires with its authorizations. |
 | `acme.eabLifetimeS` | `STS_ACME_EAB_LIFETIME_S` | `604800` | yes | How long an EAB key issued on the console, through /admin-api or on the user portal may wait before it binds an account. |
+| `acme.minAccountRsaBits` | `STS_ACME_MIN_ACCOUNT_RSA_BITS` | `2048` (`3072` in product) | yes | The smallest RSA key an ACME account may register or sign with. Nothing under 2048 is accepted. Set it to 2048 to keep the RSA-2048 account keys many clients use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number. |
 
 ### EST
 
@@ -2077,7 +2171,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.httpSignatureMaxAgeS` | `STS_OAUTH2_HTTP_SIGNATURE_MAX_AGE_S` | `60` | yes | How far a signed resource request's `created` may be from this server's clock, in either direction, before it is refused with 401. The draft recommends 1 minute. |
 | `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which of the realm's keys signs a resource response, by its JWS algorithm: `ES256` (default), `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0, so `oauth2.eddsaCurve` must be `Ed25519`), `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, or (#2685) one of the seven JOSE composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448). **Warning:** the ML-DSA and composite choices are post-quantum and only an RFC 9964 (or draft-ietf-jose-pq-composite-sigs) client can verify them. They are not FAPI 2.0 algorithms. The RSA key is not offered: it is published as RS256, which FAPI 2.0 does not allow. |
 | `oauth2.accessTokenRequireMtls` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_MTLS` | `false` | yes | The RFC 8705 half of the row above, at the same surfaces: a presented access token must carry `cnf["x5t#S256"]` and the connection must carry that certificate. **It needs the main port bound as HTTPS** (`global.https`), and the debugger's listener ASKS for a client certificate so that a bound token can be presented there at all — asked for, never required, the posture the main port takes. Where a certificate cannot be asked for the affected request is refused with `STS-OAUTH-0527` rather than let through. |
-| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` | yes | Off by default. On, the token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, and the authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). |
+| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` (`true` in product) | yes | On in product and off in development. The token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, either one, and a resource refuses a presented token bound to neither (`STS-OAUTH-1056`). The authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). Set `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and accept bearer tokens. The two named-binding rows stay off. |
 | `oauth2.openRegistration` | `STS_OAUTH2_OPEN_REGISTRATION` | `false` | yes | Whether POST /oauth2/register (RFC 7591) accepts a registration from anybody who can reach it IN PRODUCT MODE. Development always does — it is how a client under test registers itself — and this setting changes nothing there. In product it is OFF, the endpoint refuses with `access_denied` naming this setting, and `registration_endpoint` is left out of both discovery documents: a published endpoint that refuses every caller is a promise broken. Create applications through /admin or /admin-api instead, which require a credential. Turning it on is a decision to let the internet mint confidential clients on this authorization server. |
 | `oauth2.softwareStatementRequireTrustedIssuer` | `STS_OAUTH2_SOFTWARE_STATEMENT_REQUIRE_TRUSTED_ISSUER` | `true` | yes | Whether registration refuses a `software_statement` whose issuer nothing in this realm trusts, with `unapproved_software_statement`, in both modes. Off, such a statement is accepted UNVERIFIED: its claims lose to the JSON, the entry records it as untrusted, and it never opens a closed endpoint. A malformed, unsigned, badly signed or expired statement is refused either way. |
 | `oauth2.softwareStatementOpensRegistration` | `STS_OAUTH2_SOFTWARE_STATEMENT_OPENS_REGISTRATION` | `true` | yes | Whether a registration carrying a TRUSTED software statement is accepted where `POST /oauth2/register` is otherwise closed (product mode, `oauth2.openRegistration` off). While on, `registration_endpoint` stays advertised, and a client registered this way must present a trusted statement from the same issuer with every RFC 7592 update. |
@@ -2090,15 +2184,16 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest request object a `request_uri` may answer with; a longer answer is abandoned and refused. |
 | `oauth2.requestObjectJtiOnce` | `STS_OAUTH2_REQUEST_OBJECT_JTI_ONCE` | `true` | yes | Whether a request object's `jti` is accepted once. It is spent when an authorization response is issued on the object or a pushed authorization request keeps it, and a replay after that is refused with `invalid_request_object`. An object with no `jti` is accepted either way. |
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its request object has no `exp`. After this a replay of such an object is accepted; one with `exp` is remembered until then plus `oauth2.clientAssertionSkewS`. |
-| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a JSON Web Key Set fetched from a client's registered `jwks_uri` is reused (#120). The fetch takes the federation outbound policy. Zero keeps a set for a second. |
-| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | A client assertion or request object naming a `kid` the cached set lacks fetches the `jwks_uri` again, at most this often, so a client that rotated its keys is picked up without a made-up `kid` forcing a fetch per request. |
+| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a JSON Web Key Set fetched from a client's registered `jwks_uri` is reused (#120). The fetch takes the federation outbound policy. Zero keeps a set for a second. Each process of the service keeps a copy of its own. |
+| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | A client assertion or request object naming a `kid` the cached set lacks fetches the `jwks_uri` again, at most this often, so a client that rotated its keys is picked up without a made-up `kid` forcing a fetch per request. Each process of the service counts this on its own. |
 | `oauth2.requestUriFragmentCheck` | `STS_OAUTH2_REQUEST_URI_FRAGMENT_CHECK` | `true` | yes | OpenID Connect Core section 6.2 gives a request_uri's fragment as the base64url SHA-256 of its content, a signal that a cached copy is out of date. ON (the default) also treats a fragment of that shape as an integrity check, and refuses content that does not hash to it. The section does not require an OP to verify it, and the OpenID conformance suite's request_uri modules send a fragment hashed from random bytes, so its OpenID Connect realms turn this off. Off, the fragment only names a version of the content for `oauth2.requestUriCacheS`. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched request object is reused for the same `request_uri` (OpenID Connect Core section 6.2). Zero fetches on every request — and the authorization endpoint runs each request twice, before and after sign-in. A fragment names a version, so a changed fragment is a different entry. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the realm's RSA request object encryption key, published in the JWKS with `use: "enc"`. Read when a key set is made. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the realm's EC request object encryption key (ECDH-ES), published beside the RSA one. Read when a key set is made. |
 | `oauth2.pushedAuthorizationRequests` | `STS_OAUTH2_PUSHED_AUTHORIZATION_REQUESTS` | `true` | yes | RFC 9126: offer `POST /oauth2/par` and publish `pushed_authorization_request_endpoint`. Off, the member is removed and the endpoint answers 404; a `request_uri` already issued stays usable. |
-| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` | yes | RFC 9126 section 4 for the whole realm: an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. |
-| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` | yes | Off by default. On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), so a rich authorization request never travels in the browser's address (ASVS 5.0.0 10.4.15). A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` (`true` in product) | yes | RFC 9126 section 4 for the whole realm, on in product and off in development (ASVS 5.0.0 10.4.13): an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a request in the browser's query. |
+| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.15). On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), and refuses a signed request object passed by value for the same reason. A request with no `authorization_details` is unaffected. Set `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept them on the front channel. |
+| `oauth2.requirePublicKeyClientAuthentication` | `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.16). On, a client authenticates with a replay-resistant public-key method (`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`, `saml2_bearer` or an attestation method). A shared secret and any other public client are refused `invalid_client` (`STS-OAUTH-1057`). `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` stay public while their method is `none`. An omitted method is `client_secret_basic` and is refused. Discovery omits the refused methods while this is on. Set `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow secrets and other public clients. |
 | `oauth2.parRequestUriLifetimeS` | `STS_OAUTH2_PAR_REQUEST_URI_LIFETIME_S` | `60` | yes | The `expires_in` of a pushed `request_uri`, 5 to 600 seconds. It covers the whole sign-in: the `request_uri` is read again after the sign-in and consent screens and spent when the authorization response is issued. |
 | `oauth2.parMaxRequests` | `STS_OAUTH2_PAR_MAX_REQUESTS` | `10000` | yes | How many live pushed requests one realm holds. Expired ones are swept first; a full store refuses the next push 503 rather than forgetting a live one. |
 | `oauth2.parMaxBodyBytes` | `STS_OAUTH2_PAR_MAX_BODY_BYTES` | `65536` | yes | The largest body `/oauth2/par` accepts; a larger one is 413. |
@@ -2143,6 +2238,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.cibaMaxExpiryS` | `STS_OAUTH2_CIBA_MAX_EXPIRY_S` | `600` | yes | The longest a client's requested_expiry may make a request wait; a longer one is cut to this. |
 | `oauth2.cibaIntervalS` | `STS_OAUTH2_CIBA_INTERVAL_S` | `5` | yes | The interval a poll-mode or ping-mode client is told to wait between token requests. Polling sooner is answered slow_down, and the interval grows by five seconds. |
 | `oauth2.cibaMaxPendingPerPerson` | `STS_OAUTH2_CIBA_MAX_PENDING_PER_PERSON` | `5` | yes | How many backchannel authentication requests may wait for one person at once; more are refused access_denied, so no client can flood somebody's sign-in requests page. |
+| `oauth2.cibaMailPerson` | `STS_OAUTH2_CIBA_MAIL_PERSON` | `false` | yes | Whether a person is sent an email, with a link to their sign-in requests page, when a backchannel authentication request waits for them (#3322). It needs mail to be configured. Off by default. The user portal they have open says so either way, and an agent's request for an approval is mailed whatever this says. |
 | `oauth2.cibaNotifyTimeoutMs` | `STS_OAUTH2_CIBA_NOTIFY_TIMEOUT_MS` | `5000` | yes | How long one ping or push to a client's notification endpoint may take. |
 | `oauth2.cibaNotifyAttempts` | `STS_OAUTH2_CIBA_NOTIFY_ATTEMPTS` | `5` | yes | How many times a ping or push is tried before it is given up (dead-lettered). |
 | `oauth2.cibaNotifyBackoffMs` | `STS_OAUTH2_CIBA_NOTIFY_BACKOFF_MS` | `2000` | yes | The wait before a failed ping or push is tried again, doubling each time. |
@@ -2279,7 +2375,7 @@ card, and each of these applies per realm. Directory → **Users**
 ### Admin console
 
 **There is no setting that opens this console.** Every page and every form
-under `/admin` needs a browser sign-on session and one of the two roles below, in BOTH modes, and `mode.gatesConsole()`
+under `/admin` needs a browser sign-on session and one of the three roles below, in BOTH modes, and `mode.gatesConsole()`
 is the one place that is decided. What the mode changes is whether the password
 typed at that screen is CHECKED — in `development` it is not, so the gate is a
 turnstile proving somebody typed a name that holds a role.
@@ -2291,7 +2387,7 @@ turnstile proving somebody typed a name that holds a role.
 | `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The cn of the directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name a policy on an application, group or person, grant this role, or act on the account of a person who holds it. The role implies Admin Read and nothing else. |
 | `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. See [Two-person approval](admin-console.md#two-person-approval). |
 | `admin.dualControlLifetimeHours` | `STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS` | `24` | yes | How long a held act waits for a decision, 1 to 168 hours; after it the act has expired and never runs. |
-| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds both roles UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the two role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NEITHER role group has a member. |
+| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds every console role (in a trust realm, Admin Read and Admin Write) UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NONE of the role groups has a member. |
 | `adminApi.writesPerSubject` | `ADMIN_API_WRITES_PER_SUBJECT` | *(0; 1200 in product)* | yes | How many changes one signed-in administrator may make through `/admin-api` (the admin console included) in an `adminApi.writeWindowS` window. Counted by the token's subject, not by address. Every POST that writes counts; reads do not. Past it a change is refused with 429 and `Retry-After` until the window passes, and reading goes on. A program's token is counted by `adminApi.programWritesPerSubject` instead. 0 means no limit, which is the development default. Product mode defaults to 1200. |
 | `adminApi.programWritesPerSubject` | `ADMIN_API_PROGRAM_WRITES_PER_SUBJECT` | `0` | yes | How many changes one program may make through `/admin-api` in an `adminApi.writeWindowS` window: a `client_credentials` token, counted by its client, or a service account's, counted by its subject. Past it a change is refused with 429 and `Retry-After` until the window passes. 0, the default in every mode, means no limit, because a provisioning run or a migration legitimately makes thousands of changes in minutes; set it to what your programs need. |
 | `adminApi.writeWindowS` | `ADMIN_API_WRITE_WINDOW_S` | `600` | yes | The window `adminApi.writesPerSubject` and `adminApi.programWritesPerSubject` are counted in, in seconds. A fixed window, as every rate limit here is. |
@@ -2301,14 +2397,14 @@ turnstile proving somebody typed a name that holds a role.
 | `adminApi.clientSecret` | `ADMIN_API_CLIENT_SECRET` | *(empty)* | **restart** — the seeded registration is written once, at startup, so a secret changed while running would be a value nothing reads until the next start — and the client would go on authenticating with the old one meanwhile. | The `client_secret` of the seeded `sts-api-client` client, which is what a caller exchanges for an access token. EMPTY means one is minted at every start — fine while this API was open, and a BOOTSTRAP HOLE now that it is not: the secret is only readable THROUGH the API it unlocks, so a restart would leave nobody able to get in. |
 | `adminApi.audience` *(derived)* | `ADMIN_API_AUDIENCE` | *(the management API's base URL: `global.publicBaseUrl` followed by `/admin-api`, or this process's own scheme, host and port)* | yes | What the `aud` claim of a token must name for `/admin-api` to accept it. While it is at its default, a token audienced to `/admin-api` under the host the request arrived on is accepted as well, which is what a client gets by asking for `resource=<base>/admin-api` (RFC 8707). Set it to pin one value where the service is reached under several names. It is the service's, never one realm's. |
 | `admin.allowDefaultUsername` | `STS_ADMIN_ALLOW_DEFAULT_USERNAME` | `false` | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to name | Product mode only. Off, the default, a bootstrap administrator named admin, root, sa or administrator, or with no name at all, is given an unpredictable generated name, written with its password to the bootstrap-admin-password file at first start. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. On, the configured name is used as it is. WARNING: ASVS 5.0.0 requirement 6.3.2 forbids a default account name, so leave this off outside a test stack. |
-| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of both console roles, forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
+| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of Admin Read and Admin Write (and in the default realm of Security Administrator), forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
 | `admin.bootstrapPassword` | `STS_ADMIN_BOOTSTRAP_PASSWORD` | *(empty)* | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to set | The password given to the bootstrap administrator instead of a generated one, in PRODUCT MODE and only where nobody in the realm holds a credential — the same single moment admin.bootstrapUsername describes, under exactly the same conditions. |
 
 ### Protocol debugger
 
 **There is no setting that opens the debugger either.** Every request to it
-needs the debugger's own sign-in session, for a member of one of the two
-console role groups, asked again on every request. These rows decide whether it
+needs the debugger's own sign-in session, for a member of one of the console
+role groups, asked again on every request. These rows decide whether it
 is served, where, and what its api may dial.
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
@@ -2374,7 +2470,7 @@ is served, where, and what its api may dial.
 | `saml.allowSha1Signatures` | `STS_SAML_ALLOW_SHA1_SIGNATURES` | `false` | yes | Whether an XML signature this service VERIFIES may use SHA-1 (SignatureMethod or any DigestMethod). Off in both modes: refused before any cryptography, on every path (SAML 2.0 and 1.1, federation, RFC 7522, WS-Trust, WS-Federation). On: verified and recorded `weak`. On is development mode only: product refuses SHA-1 whatever this says, and refuses turning it on (#181). |
 | `saml.xmlSignatureMinRsaBits` | `STS_SAML_XML_SIGNATURE_MIN_RSA_BITS` | *(0; 3072 in product)* | yes | The smallest RSA key an XML signature this service VERIFIES may be made with, on every path (SAML 2.0 and 1.1, federation, RFC 7522, WS-Trust, WS-Federation, the Redirect binding). A smaller one is refused before any cryptography (`STS-KEYS-0255`) and logged once per key with the certificate's subject and the key digest that exempts it. 0 is no floor, the development default. See [Key management](key-management.md#approved-algorithms). |
 | `saml.xmlSignatureRsaExemptKeys` | `STS_SAML_XML_SIGNATURE_RSA_EXEMPT_KEYS` | *(empty)* | yes | Keys `saml.xmlSignatureMinRsaBits` does not apply to, each the lowercase hex SHA-256 of its SubjectPublicKeyInfo, as the refusal's log line prints it. For one old partner that still signs with a smaller key. |
-| `saml.xmlSignatureRsaHonourGrandfathered` | `STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED` | `true` | yes | Whether a partner's RSA key under `saml.xmlSignatureMinRsaBits` that was already registered when 1.2.0 first ran in this realm (grandfathered, `STS-SAML-0122`) keeps verifying XML signatures. A key registered afterwards is refused whatever this says. On through 1.2.x; 1.3.0 turns it off, so add each grandfathered key's digest to `saml.xmlSignatureRsaExemptKeys` to keep it. |
+| `saml.xmlSignatureRsaHonourGrandfathered` | `STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED` | `false` | yes | Whether a partner's RSA key under `saml.xmlSignatureMinRsaBits` that was already registered when 1.2.0 first ran in this realm (grandfathered, `STS-SAML-0122`) keeps verifying XML signatures. A key registered afterwards is refused whatever this says. Off by default since 1.3.0 (it was on through 1.2.x). Turn it on, or add each grandfathered key's digest to `saml.xmlSignatureRsaExemptKeys`, to keep those keys verifying. |
 | `saml.organizationName` | `STS_SAML_ORGANIZATION_NAME` | `sts` | yes | `<md:OrganizationName>` in `/saml2/metadata` and `/saml11/metadata`. Empty omits the whole `<md:Organization>`, in either mode. |
 | `saml.organizationDisplayName` | `STS_SAML_ORGANIZATION_DISPLAY_NAME` | `Security token service` | yes | `<md:OrganizationDisplayName>`; empty omits the element. |
 | `saml.organizationUrl` | `STS_SAML_ORGANIZATION_URL` | *(empty)* | yes | `<md:OrganizationURL>`; empty means this service's own base URL. |
@@ -2689,10 +2785,13 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
-| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
-| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
-| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
-| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows Agent delegations. |
+| `portalPages.agents` | `STS_PORTAL_PAGES_AGENTS` | `true` | yes | Whether the user portal shows Agents, with all its tabs. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows the Approvals tab of Agents. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows the Notifications tab of Agents. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows the Hosts tab of Agents. |
+| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows the Delegations tab of Agents. |
+| `portalPages.agentSponsorships` | `STS_PORTAL_PAGES_AGENT_SPONSORSHIPS` | `true` | yes | Whether the user portal shows the Sponsorships tab of Agents. |
+| `portalPages.agentSupervision` | `STS_PORTAL_PAGES_AGENT_SUPERVISION` | `true` | yes | Whether the user portal shows the Supervision tab of Agents, to an Agent Supervisor. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
@@ -2794,7 +2893,7 @@ definition already lets them edit stays editable either way. See
 | `oid4vp.signInTtlS` | `OID4VP_SIGN_IN_TTL_S` | `300` | yes | How long a wallet sign-in waits for the wallet, and for the browser that started it to collect the session. |
 | `oid4vp.signInPollS` | `OID4VP_SIGN_IN_POLL_S` | `3` | yes | How often the QR-code page asks whether a wallet on another device has answered: its script polls `POST /authn-api/wallet/{state}/status` every this many seconds, without reloading the page (#574; it was a `<meta>` refresh until then). The Digital Credentials API page does not poll on this clock: it waits for the browser's wallet dialog to answer. |
 | `oid4vp.signInCrossDevice` | `OID4VP_SIGN_IN_CROSS_DEVICE` | `false` | yes | Offer a plain QR code on the wallet sign-in page, for a wallet the browser's Digital Credentials API cannot reach. **Off by default in both modes**: it is the one wallet path somebody can relay to a victim. |
-| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | yes | The credential formats a wallet sign-in asks for, in order of preference: one DCQL credential query each, and a credential set saying any one will do. An mso_mdoc signs somebody in only when this realm issued it. |
+| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,mso_mdoc` | yes | The credential formats a wallet sign-in asks for, in order of preference: one DCQL credential query each, and a credential set saying any one will do. Unknown names are ignored; none at all means these three. Name `ldp_vc` to ask for bbs-2023 as well. An mso_mdoc signs somebody in only when this realm issued it. |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | yes | How a wallet answers through the Digital Credentials API: encrypted to a key only that sign-in holds, or `dc_api` in the clear for a wallet that cannot encrypt. |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | yes | The Client Identifier prefix a wallet sign-in's signed request carries (OpenID4VP 1.0 section 5.9). `x509_hash`, what OpenID4VC HAIP 1.0 requires: the wallet must trust this service's Root. `x509_san_dns`, `pre-registered`, `decentralized_identifier`, `verifier_attestation` or `openid_federation` otherwise; `oid4vp.clientIdPrefix` governs an administrator's verification. |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | yes | How a wallet answers a sign-in by link or QR code: `direct_post.jwt`, encrypted (HAIP 1.0 section 5.1; an unencrypted answer is refused), or `direct_post` in the clear for a wallet that cannot encrypt. |
@@ -2925,7 +3024,7 @@ definition already lets them edit stays editable either way. See
 | `ldap.maxMessageBytesBeforeBind` | `LDAP_MAX_MESSAGE_BYTES_BEFORE_BIND` | `131072` | yes | The largest LDAP message a client may send before it has bound, in bytes: a bind, StartTLS or a root DSE search. Over it the connection is closed before any of the message is read (STS-LDAP-0227). 128 KiB by default, twice the largest Kerberos token a SASL bind can carry. Never more than ldap.maxMessageBytes in effect. |
 | `ldap.plainListener` | `LDAP_PLAIN_LISTENER` | `true` (`false` in product) | **restart** — the socket is bound when the process starts | Whether the unencrypted listener on `ldap.port` starts at all. Off leaves LDAPS as the only way in — what a product deployment, whose binds are verified, wants; product mode with it on logs a warning that 389 carries passwords in the clear. In product mode, where this is left unset, it is off. |
 | `ldap.selfWritableAttributes` | `LDAP_SELF_WRITABLE_ATTRIBUTES` | `telephoneNumber,mobile,homePhone,displayName,preferredLanguage,postalAddress,street,l,st,postalCode` | yes | In **product** mode, the attributes a connection bound as a person may change on that person's own entry with an LDAP modify. Every other write — another entry, any add, delete or rename, any attribute not listed — needs a connection bound as somebody holding Admin Write in the default realm, and an anonymous connection writes nothing (result code 50). `userPassword` still meets the password policy. Development authorizes no LDAP write. |
-| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read or Admin Write reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
+| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read, Admin Write or Security Administrator reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
 | `ldap.groupMembersReadable` | `LDAP_GROUP_MEMBERS_READABLE` | `false` | yes | In **product** mode, whether a person may read the member list of a group they are in (they see a group only if they are in it, and then its `cn`, `description` and `objectClass`). **On the console role groups the list names every administrator.** Development authorizes no LDAP read. |
 
 ### SCIM
@@ -2944,7 +3043,7 @@ credential is CHECKED; `mode.gatesScim()` is the one place the gate is decided.
 | `scim.bulkMaxPayloadSize` | `SCIM_BULK_MAX_PAYLOAD_SIZE` | `1048576` | yes | The largest BulkRequest body in bytes, published as bulk.maxPayloadSize and CHECKED against that number rather than against the express body parser's service-wide 5 MB. |
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether /ServiceProviderConfig, /ResourceTypes and /Schemas need a credential as well. Off, the default, conforms to RFC 7643 section 5 (authenticationSchemes SHOULD be readable without prior authentication); **on departs from that SHOULD**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: whether a person a SCIM client creates is filled in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. Product invents nothing either way. |
-| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
+| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and `roles.agentSupervisorGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
 | `scim.agents` | `SCIM_AGENTS` | `false` | yes | Whether `/scim/v2/Agents` answers, and `/ResourceTypes` and `/Schemas` list the Agent resource. **Off by default.** A write goes through the acts of `/admin-api/agents`: beside `scim:write` the caller holds ADMIN_WRITE, or owns or operates the agent; an agent is refused. The names are those of an expired individual Internet-Draft, not of a standard, and may change. [SCIM](scim.md#agents). |
 | `scim.agentGovernance` | `SCIM_AGENT_GOVERNANCE` | `false` | yes | Whether an Agent over SCIM carries the extension of `draft-kushwaha-scim-agent-governance-00`: the lifecycle state with its reason, the autonomy level, and when the agent is valid. **Off by default**, and nothing without `scim.agents`. The names are an individual Internet-Draft's and may change. [Governance over SCIM](scim.md#the-governance-of-an-agent). |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space named in every WWW-Authenticate challenge, and — for HTTP Digest and HOBA — a value that is hashed or signed OVER, so changing it invalidates every credential computed against the old one. |
@@ -2996,10 +3095,10 @@ is the guide.
 
 Who holds a role, and what requires one. **A role is not a group**: a group here
 grants nothing, and holding a role is what an ISSUANCE is decided on. It is also
-not the two *Admin console* roles, which are directory groups granting `/admin`
-and nothing else. Both halves of a role — who holds one, and which roles an
-application demands — are edited on `/admin/roles` and on the application's own
-page rather than in a setting.
+not the three *Admin console* roles, which are directory groups granting
+`/admin` and nothing else. Both halves of a role — who holds one, and which
+roles an application demands — are edited on `/admin/roles` and on the
+application's own page rather than in a setting.
 
 | Setting | Environment | Default | Change while running | What it does |
 |---|---|---|---|---|
@@ -3011,6 +3110,7 @@ page rather than in a setting.
 | `roles.maxRoles` | `STS_ROLES_MAX` | `200` | yes | How many role entries `ou=roles` will hold, per trust realm. |
 | `roles.remotePepGroup` | `STS_ROLES_REMOTE_PEP_GROUP` | `remote-peps` | yes | The directory group whose members hold the built-in `REMOTE_PEPS` role, which is what `POST /xacml/pep/register`, `GET /xacml/pep/policies`, `POST /xacml/pep/heartbeat` and `POST /xacml/pip` require. A remote Policy Enforcement Point presenting a client certificate this service VERIFIED is somebody it can NAME; membership of this group is what makes them somebody it lets IN, and the two are kept apart on purpose — **the certificate says who and the group says whether**, so a perfectly valid certificate for the wrong common name is refused while being fully authenticated. Setting it to the empty string means nobody holds the role, which closes those four endpoints to every caller including a correctly configured PEP. |
 | `roles.pivKeyRecoveryGroup` | `STS_ROLES_PIV_KEY_RECOVERY_GROUP` | `piv-key-recovery` | yes | The directory group whose members hold the built-in PIV_KEY_RECOVERY role (#1955), which the access-control policy requires, beside Admin Write, to recover another person's escrowed piv-key-management key (piv.keyEscrow). That key decrypts the person's mail, so nobody holds the role until an administrator adds them to the group. Empty lets nobody recover another person's key; the holder recovers their own on the portal. |
+| `roles.agentSupervisorGroup` | `STS_ROLES_AGENT_SUPERVISOR_GROUP` | *(empty)* | yes | The directory group whose members are this realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor), for example `agent-supervisors`. In the user portal they place and lift holds, suspend and resume an agent or a delegation, quarantine and release an agent, and do the periodic review, as the access-control policy allows. They have no access to the admin console, and are told of holds, of quarantine and of overdue reviews in place of the administrators. Empty is nobody: the administrators do this and are told. |
 | `roles.authzenPepGroup` | `STS_ROLES_AUTHZEN_PEP_GROUP` | `authzen-peps` | yes | The directory group whose members hold the built-in AUTHZEN_PEPS role, which is what the AuthZEN Authorization API under /access/v1 requires. |
 | `roles.xacmlUserGroup` | `STS_ROLES_XACML_USER_GROUP` | `xacml-users` | yes | The same arrangement for the built-in `XACML_USER` role, which is what the three XACML endpoints proper require — `GET /xacml`, `POST /xacml/pdp` and `GET /xacml/policies`. **It is a SECOND group and not the same one**, because `/xacml/pep/*` publishes the documents this service enforces its own access with and `POST /xacml/pip` publishes a named person's directory attributes; one group granting both would make admitting a caller to the XACML surface proper silently admit it to those. A person is granted the role by being put in this group — one line on `/admin/ldap/directory` or one `ldapmodify` — and it takes effect on the very next request, because membership is resolved at decision time. Setting it to the empty string closes those three endpoints to everybody, which is how to take the XACML surface away without turning `xacml.enabled` off and losing the embedded issuance and access PEPs with it. `xacml.enforceAccess` is the other way, and it opens both sets at once. |
 
@@ -3101,6 +3201,7 @@ client author asks this service for a ceremony of a particular shape — with
 | `webauthn.allowedOrigins` | `STS_WEBAUTHN_ALLOWED_ORIGINS` | *(empty)* | yes | The origins a ceremony's clientDataJSON may carry, comma-separated. **Empty derives the one origin from the address this service was reached at** (which `global.publicBaseUrl` pins); set, the list is the whole answer. |
 | `webauthn.u2fAppIds` | `STS_WEBAUTHN_U2F_APP_IDS` | *(empty: off)* | yes | The legacy FIDO U2F AppIDs (https URLs) whose security keys may be imported and used as a second factor, comma-separated. **Empty, the default, is the feature off.** See [Passkeys → Moving security keys from a U2F service](passkeys.md#moving-security-keys-from-a-u2f-service-the-appid-extension). |
 | `webauthn.algorithms` | `STS_WEBAUTHN_ALGORITHMS` | `ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256` | yes | `pubKeyCredParams`, in preference order, as JOSE names — by default seven, `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256` (#2438; certain browsers on Windows are incompatible with `ES384`, so untick it where they are in use), and any of these may be named: RFC 9964's post-quantum `ML-DSA-44` (-48), `ML-DSA-65` (-49) and `ML-DSA-87` (-50); RFC 9864's fully specified `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) and `Ed448` (-53), whose curve is checked against the key; `ES256`, `ES384`, `ES512`, `EdDSA`; RFC 8812's `ES256K` (-47); `PS256`, `PS384`, `PS512`, `RS256`, `RS384`, `RS512`. An authenticator takes the first it supports. A credential whose algorithm was not offered is refused (section 7.1). A name outside that table is dropped with a warning rather than sent — offering an algorithm this service cannot verify produces a credential that enrols perfectly and then fails every assertion it is ever used for. SHA-1's `RS1` (-65535) is offered (last) and accepted only while `webauthn.insecureAlgorithms` is on; `webauthn.pqcOnly` narrows the request to ML-DSA. On the **Settings** tab of `/admin/webauthn` it is a checkbox and a number per algorithm, with a **Select all** switch that obeys those two settings; a save with none ticked is refused (`STS-ADMIN-0840`). The **Metadata** tab lists what is requested, in order. A passkey profile's `registrationAlgorithms` replaces this list for its people ([Authentication](authentication.md#the-passkey-policy)). |
+| `webauthn.acceptRsa2048` | `STS_WEBAUTHN_ACCEPT_RSA2048` | `false` (`true` in development) | yes | Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered. |
 | `webauthn.insecureAlgorithms` | `STS_WEBAUTHN_INSECURE_ALGORITHMS` | `false` | yes | **Development mode only.** On, the broken passkey algorithms — SHA-1's `RS1` (-65535) — are requested (last) and accepted at registration and sign-in. Off, `RS1` is neither requested nor accepted, even where `webauthn.algorithms` names it, and a key enrolled with it is refused at sign-in (`STS-AUTHN-0294`). Product mode refuses to set it and ignores a stored value. Per realm. |
 | `webauthn.clientLearning` | `STS_WEBAUTHN_CLIENT_LEARNING` | `false` | yes | On, a passkey registration that offered ML-DSA and failed in the browser with `NotSupportedError` is counted against its client — the browser and the system by family and major version, as the passkey ceremony rows name it (`Chrome 141 on macOS 15`) — and once `webauthn.clientLearningFailures` different people have failed that way from one client within `webauthn.clientLearningWindowHours`, with none succeeding, the realm stops offering ML-DSA to that client, as a configured `clientRules` row of the passkey policy does. A registration from it that asked for ML-DSA and succeeded, or clearing it on Directory → Policies → Passkey policy, removes the entry. Never applied where a classical passkey is not allowed. Off, nothing is counted and nothing learned is applied; what was learned is kept. Per realm. |
 | `webauthn.clientLearningFailures` | `STS_WEBAUTHN_CLIENT_LEARNING_FAILURES` | `3` | yes | How many different people's registrations from one client must have asked for ML-DSA and failed with `NotSupportedError`, within the window and with none succeeding, before `webauthn.clientLearning` stops offering ML-DSA to it. A person counts once however often they try. 1 to 50. |
@@ -3203,6 +3304,9 @@ The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Ex
 | `authzen.batchEnabled` | `STS_AUTHZEN_BATCH_ENABLED` | `true` | yes | When on, POST /access/v1/evaluations answers several access evaluations in one request (section 7), and the metadata document names it. Off, the route answers 403 and the metadata leaves it out; /access/v1/evaluation is unaffected. |
 | `authzen.maxEvaluations` | `STS_AUTHZEN_MAX_EVALUATIONS` | `64` | yes | The most items one POST /access/v1/evaluations may carry. Over it the whole batch is refused 400 before any item is decided: every item is a full decision on this service's thread, and an unbounded list is a way to spend it. |
 | `authzen.maxBodyBytes` | `STS_AUTHZEN_MAX_BODY_BYTES` | `262144` | yes | The largest body POST /access/v1/evaluations accepts. Over it the whole batch is refused 400 before it is read. |
+| `authzen.extAuthz` | `STS_AUTHZEN_EXT_AUTHZ` | `false` | yes | When on, the main listener answers the gRPC method envoy.service.auth.v3.Authorization/Check, which Envoy and other gateways call for each request they hold. Each check becomes one AuthZEN evaluation, named by the application's gateway rules (appExtAuthzRule), and is decided by the same policies. The gateway authenticates as an AuthZEN caller does. Off, the method answers UNIMPLEMENTED. |
+| `authzen.extAuthzHoldCalls` | `STS_AUTHZEN_EXT_AUTHZ_HOLD_CALLS` | `false` | yes | When on, an agent's tool call that a gateway asks about and that a person has to approve is not refused: the person is asked, and the agent is told to send the call again (MCP 2026-07-28, "input required"). The approval is good for that call alone, once. An agent that speaks an older version of MCP is refused as before. |
+| `authzen.extAuthzMaxMessageBytes` | `STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES` | `1048576` | yes | The largest message a gateway's check may be. It holds the checked request's headers and, where the gateway sends it, its body. Over it the check is refused and not read, so set the gateway's own body limit below this. |
 | `authzen.signedMetadata` | `STS_AUTHZEN_SIGNED_METADATA` | `true` | yes | When on, /.well-known/authzen-configuration carries signed_metadata (AuthZEN 1.0 section 9.1): a JWT of the same members, iss the PDP identifier, signed with the realm's key as RFC 8414's metadata is (oauth2.signedMetadataAlgorithm, oauth2.signedMetadataCertificateHeader), and verifiable with the realm's JWKS. |
 | `authzen.obligationsProfile` | `STS_AUTHZEN_OBLIGATIONS_PROFILE` | `true` | yes | The AuthZEN Obligations Profile (a draft). When on, an XACML obligation is handed to the PEP in context.obligations — and a Permit carrying one answers true — ONLY when the request's context.supported_obligations lists every obligation type in the answer; the metadata advertises supported_obligations. |
 | `authzen.tokenExchange` | `STS_AUTHZEN_TOKEN_EXCHANGE` | `false` | yes | The AuthZEN Binding for OAuth 2.0 Token Exchange (a draft), with this service as the PDP another authorization server asks. When on, the binding's gate tuples (`audience`, `issue:<type>:token_exchange`), scope tuples (`protected_resource`) and authorization-detail tuples (one cell of a declared type, the exchange subject only) are decided by fixed conversion rules from the same delegation settings, issuance policy and, for a detail of an enforcing application, fine-grained authorization as a local RFC 8693 exchange; the subject gate may carry `context.issuance` (`token_lifetime` and `granted_scope`, which only narrow; this PDP never sends `audience` or `claims`); and the metadata advertises the token issuance capability. Off, those tuples are ordinary questions for the root policy. |
@@ -3534,7 +3638,7 @@ What it lacks there is ATTESTATION, not authentication, and no mode changes it.
 | `risk.breachCacheSize` | `STS_RISK_BREACH_CACHE_SIZE` | `5000` | yes | How many prefix answers each process keeps. |
 | `risk.breachTimeoutMs` | `STS_RISK_BREACH_TIMEOUT_MS` | `3000` | yes | How long a password being set waits for the range API. |
 | `risk.mdsTrustAnchors` | `STS_RISK_MDS_TRUST_ANCHORS` | *(empty)* | yes | The certificates a FIDO MDS3 BLOB's signing chain must end at (#62 P5), as PEM; empty uses the FIDO root, GlobalSign Root CA - R3, from node's own root store — nothing FIDO-specific is shipped. |
-| `risk.mdsAcceptRsa2048` | `STS_RISK_MDS_ACCEPT_RSA2048` | `true` | yes | Holds the FIDO MDS3 BLOB's signature and its signing certificate's key to RFC 7518's 2048-bit RSA floor rather than `keys.peerRsaMinBits`: FIDO signs it with RSA-2048, which no deployment chooses. Off, product mode (peer floor 3072) refuses FIDO's current BLOB. Under 2048 is refused either way. |
+| `risk.mdsAcceptRsa2048` | `STS_RISK_MDS_ACCEPT_RSA2048` | `false` (`true` in development) | yes | Holds the FIDO MDS3 BLOB's signature, and its signing certificate's key, to the 2048-bit RSA floor of RFC 7518 rather than to `keys.peerRsaMinBits`. FIDO signs the BLOB with an RSA-2048 key. On, the real BLOB loads in product mode. Off, the product default since 1.3.0, holds it to `keys.peerRsaMinBits`, and FIDO's current BLOB is then refused. Development stays on. A key under 2048 bits is refused either way. |
 | `risk.mdsStaleGraceDays` | `STS_RISK_MDS_STALE_GRACE_DAYS` | `7` | yes | How long past its own `nextUpdate` the active MDS3 BLOB still answers; after it no authenticator's status is known. |
 | `risk.mdsUrl` | `STS_RISK_MDS_URL` | *(empty)* | yes | Where the `risk.mds-refresh` job downloads the MDS3 BLOB from (#105; FIDO's is `https://mds3.fidoalliance.org/`). Empty dials nobody. Fetched through the outbound rules (`federation.outbound`, https, no redirect): this setting admits its own host for this download whether or not `security.outboundAllowedHosts` names it; another call to that host needs an entry, and a private address only when the list admits it; a refused download fails the job (`STS-RISK-0027`). It is imported only under a recorded acceptance of `fido-mds3`'s terms, after the full verification; a serial not above the active one is left alone. |
 | `risk.mdsRefreshS` | `STS_RISK_MDS_REFRESH_S` | `86400` | yes | How often the job downloads it; hourly once the active BLOB is past its `nextUpdate`. |
@@ -3685,9 +3789,10 @@ What it lacks there is ATTESTATION, not authentication, and no mode changes it.
 | `keys.eddsaSigning` | `STS_KEYS_EDDSA_SIGNING` | `false` | yes, per realm | Whether the realm signs with EdDSA (Ed25519, Ed448) and publishes its `kty: OKP` signing keys. **Off by default** (#1292), because the OpenID conformance suite cannot parse an OKP key in a JWK Set. Off: no OKP signing key in `/oauth2/jwks`; EdDSA not in the ID Token, UserInfo, introspection or JARM signing lists of discovery; a client cannot register it for those responses; and such a signature still asked for (a client registered while it was on, or an SSF, WS-Trust or Provider Commands algorithm naming EdDSA) is refused (`STS-KEYS-0165`). **Not changed:** EdDSA signed by a client (client assertions, DPoP proofs, request objects, wallet proofs) is still verified and advertised as accepted; an algorithm an operator configures (`oauth2.accessTokenSigningAlg`, `oidfed.signingAlg`, `oid4vci.credentialSigningAlgorithm`) still signs, so keep it off EdDSA here. See [EdDSA signing, off by default](oauth-oidc.md#eddsa-signing-off-by-default). |
 | `keys.signingAlgorithms` | `STS_KEYS_SIGNING_ALGORITHMS` | *(empty)* | yes, per realm | The JWS algorithms the realm signs with and publishes keys for. **Empty, the default, leaves every algorithm the realm otherwise has**, less `ES256K` in product mode, where secp256k1 is used only when listed. A list must include `RS256`, which OpenID Connect Discovery requires. With a list: no signing key for an unlisted algorithm in `/oauth2/jwks` (an RSA key serves every RS and PS algorithm, so it stays); an unlisted algorithm is not in the ID Token, UserInfo, introspection or JARM signing lists of discovery; a client cannot register one for those responses; a signature still asked for with one is refused (`STS-KEYS-0166`); and an unlisted `oauth2.accessTokenSigningAlg` signs with RS256. A credential is refused while `oid4vci.credentialSigningAlgorithm` (default `ES384`) names an unlisted algorithm. `keys.postQuantumSigning` and `keys.eddsaSigning` still apply. What the realm accepts from clients does not change. See [Limiting a realm to named signing algorithms](oauth-oidc.md#limiting-a-realm-to-named-signing-algorithms). |
 | `keys.pqcOnly` | `STS_KEYS_PQC_ONLY` | `false` | yes, per realm | Whether this realm signs ONLY with post-quantum algorithms, on JOSE, COSE, XML and Data Integrity. **Off by default.** On: each signing list narrows to its post-quantum algorithms, or to all of them where it names none, and a signature in a classical one is refused. What this realm ACCEPTS does not change. **RS256 stays for ID Tokens**, because OpenID Connect Discovery requires it, and is used only for a client that registered it or registered no algorithm. Certificate algorithms and DKIM are not changed. It cannot be on while `keys.postQuantumSigning` is off. A relying party that cannot verify ML-DSA cannot read what this realm signs. Every [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms) can; a relying party outside that set may not. |
-| `keys.peerRsaMinBits` | `STS_KEYS_PEER_RSA_MIN_BITS` | `2048` (`3072` in product) | yes, per realm | The smallest RSA key this realm accepts from somebody else: a JWS (a client assertion, a DPoP proof, a request object, a partner's ID Token), an HTTP message signature, a certificate it relies on, and the smallest RFC 3526 group PKINIT agrees a key over. 2048 to 16384. **An installation upgraded from 1.1.x keeps 2048**: the upgrade script stores it. WebAuthn passkeys and attestation certificates and this service's own keys are held to 2048 whatever it says. XML signatures have their own floor, `saml.xmlSignatureMinRsaBits`. See [Peers' RSA keys](key-management.md#peers-rsa-keys). |
+| `keys.peerRsaMinBits` | `STS_KEYS_PEER_RSA_MIN_BITS` | `2048` (`3072` in product) | yes, per realm | The smallest RSA key this realm accepts from somebody else: a JWS (a client assertion, a DPoP proof, a request object, a partner's ID Token), an HTTP message signature, a certificate it relies on, and the smallest RFC 3526 group PKINIT agrees a key over. 2048 to 16384. **An installation upgraded from 1.1.x keeps 2048**: the upgrade script stores it. WebAuthn passkeys and webauthn-attestation certificates follow `webauthn.acceptRsa2048`: off holds them to this floor, and on keeps RFC 8230's 2048. This service's own keys stay at 2048. XML signatures have their own floor, `saml.xmlSignatureMinRsaBits`. See [Peers' RSA keys](key-management.md#peers-rsa-keys). |
 | `keys.peerRsaHonourGrandfathered` | `STS_KEYS_PEER_RSA_HONOUR_GRANDFATHERED` | *(follows `saml.xmlSignatureRsaHonourGrandfathered`)* | yes, per realm | Whether a peer RSA key of at least 2048 bits that was already registered when 1.2.0 first ran in the realm (a JWK on an application, a certificate on a partner or a person) keeps verifying under `keys.peerRsaMinBits`. Until the realm's record is made, every such key is honoured; a new registration never is. See [Peers' RSA keys](key-management.md#peers-rsa-keys). |
 | `keys.storedCertificateRsaFloor` | `STS_KEYS_STORED_CERTIFICATE_RSA_FLOOR` | `true` | yes, per realm | Whether storing an outside certificate on a person or an application (`add-certificate`, on the console or `/admin-api`) refuses one whose RSA key is under `keys.peerRsaMinBits` or `saml.xmlSignatureMinRsaBits`, the floors it meets at a certificate sign-in and on a signed WS-Trust request (`STS-ADMIN-1102`). Off stores it as before, and each use still refuses it. A certificate already stored is never re-judged. |
+| `keys.retainApplicationAssertionPrivateKey` | `STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY` | `false` | yes, per realm | Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored. A person's issued key is unchanged. |
 | `keys.acceptedSigningAlgorithms` | `STS_KEYS_ACCEPTED_SIGNING_ALGORITHMS` | *(empty)* | yes, per realm | The JWS algorithms this realm accepts from anybody: client assertions, DPoP proofs, request objects, wallet proofs, federation statements, its own tokens. **Empty, the default, accepts everything each use case otherwise does**, except ES256K in product mode: secp256k1 is not an approved curve, so it is accepted there only where this list or `keys.signingAlgorithms` names it, and an XML signature on that curve follows the same rule. A signature in an unlisted algorithm is refused before any key operation. A list must include everything `keys.signingAlgorithms` lists, and RS256 where that is empty, or the realm refuses its own tokens. The HS rows are what `client_secret_jwt` uses; leave them out only if no client does. |
 | `cose.algorithms` | `STS_COSE_ALGORITHMS` | *(empty)* | yes, per realm | The COSE algorithms this realm signs status-list CWTs and `vc+cose` credentials with, in order. **Empty, the default, leaves what each use case does today.** A hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only where this list names it and `keys.postQuantumSigning` is on, and only by the VC API's hybrid `vc+cose` issuers: mdoc and the status-list CWTs never use one. Passkeys are not governed here: see `webauthn.algorithms`. |
 | `cose.acceptedAlgorithms` | `STS_COSE_ACCEPTED_ALGORITHMS` | *(empty)* | yes, per realm | The COSE algorithms this realm accepts in an mdoc's IssuerAuth and DeviceAuth, a status-list CWT and a `vc+cose` credential. **Empty, the default, accepts what each already does**, which a specification may narrow further: an mdoc never takes RSA. In product mode ES256K (-47) is accepted only where this list names it, because secp256k1 is not an approved curve. Passkeys are not governed here. |

@@ -80,8 +80,9 @@ class AgentAccountabilityPages {
       line(word('never'), row.never) +
       line(word('pause'), (row.pauseConditions || [])
         .concat(row.pauseRules || [])) +
-      line(word('lastDrill'), drill && drill.at) +
-      line(word('lastReview'), review && review.at) + '</table>';
+      line(word('lastDrill'), drill && kit.instantText(drill.at, t)) +
+      line(word('lastReview'), review && kit.instantText(review.at, t)) +
+      '</table>';
   }
 
   /**
@@ -105,7 +106,7 @@ class AgentAccountabilityPages {
       word('state', { value: String(check.state || 'none') }) + '</p>' +
       (record && record.valid ? '<p>' + word('signedBy', {
         signer: String(record.signer || ''),
-        at: String(record.signedAt || '') }) + '</p>' : '') +
+        at: kit.instantText(record.signedAt, t) }) + '</p>' : '') +
       (check.digest ? '<form method="post" action="' +
         AgentAccountabilityPages.PAGE + '"><input type="hidden" ' +
         'name="digest" value="' + kit.esc(String(check.digest)) +

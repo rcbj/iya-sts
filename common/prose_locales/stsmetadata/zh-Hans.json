@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial：访问评估 API（第 6 节），由 XACML 引擎依据领域根策略、通过每个领域的属性目录作出决定，支持 X-Request-ID 和第 11.3 节的质询；访问批量评估 API（第 7 节）及其三种语义；PDP 元数据（第 9 节）的两种形式，包括 signed_metadata；面向声明了类型的 PEP 的 Obligations Profile 草案；以及针对本服务自有的人员、应用程序、API、委托关系和策略操作的三个搜索 API（第 8 节），分页且不具传递性。缺失：搜索中逐结果的 obligations，以及仍为草案的 OAuth 配置文件。"
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: 针对一个 HTTP 请求的 gRPC 方法 Authorization/Check，一条未压缩的消息，每个都作为一次 AuthZEN 评估提出。“是”不会更改请求中的任何内容；“否”带有状态码、JSON 正文，401 时还带有质询。缺少：纯 HTTP 形式、“是”时添加或移除的标头、动态元数据，以及非 HTTP 的连接。"
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial：可申请的拒绝（context.access_request、evaluation_id、evaluated_at、reason），即领域策略用 access-request 建议标记的 Deny，通过本领域签名的 binding_token 按值绑定（内联声明和 binding_hash），并通过拒绝记录按引用绑定；带 Idempotency-Key 的提交、201 或 202 以及 Task Handle；带 Retry-After 的任务状态端点；通过 POST 或 DELETE 取消；六种状态；reevaluate 完成模式、在可信状态中解析的 approval.id、签发并验证的 approval.state（仍需查找），以及以可信事实到达策略的批准；next_action 和五种原因；每种问题类型；元数据成员、jwks_uri 和能力；可申请拒绝上的 request_schema_url，即同源的提交可选补充内容的 JSON Schema；在 authzen.accessRequestDisplay 开启时，可申请拒绝和 Task Handle 上的 display，使用 advice 自己的措辞或服务以所请求语言给出的措辞。在 authzen.accessRequestForm 开启时，提供 form_url（拒绝的主体在其中提交申请的门户托管表单）和 links.ticket。缺少：基础配置文件无缺；各配套规范自己的说明写明其所缺。"
@@ -368,7 +372,7 @@
     "text": "full：注册客户端，返回其凭据和注册访问令牌；软件声明（第 2.3 节）针对本领域的密钥或已声明发布者的密钥进行验证，其声明优先，并原样返回，第 3.2.2 节的两种声明错误都会返回，控制台和 /admin-api 以本领域的身份签发声明。注册的 scope（第 2 节）是可签发给该客户端的列表（oauthAllowedScope），并会返回；注册不得声明本服务自己的受保护范围。第 2 节的默认值会被应用、存储并返回（client_secret_basic、authorization_code、code），grant_types 和 response_types 会相互核对，并在令牌端点和授权端点得到执行，同时提供 jwks 和 jwks_uri 会被拒绝，jwks_uri 按出站策略获取并缓存（#120）。不签发初始访问令牌（第 3 节）；受信任的软件声明是本服务对封闭端点的回答。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial：只使用，不发布。/admin/applications/new 读取受保护资源的元数据文档——粘贴、上传或从 URL 获取——检查第 2 节的每个成员以及第 3.3 节的资源匹配，并据此创建应用。本服务不发布自己的受保护资源元数据，不读取 WWW-Authenticate 的 resource_metadata 参数（第 5 节），也不验证 signed_metadata。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST 一个 AuthZEN subject、action、resource 和 context；得到 decision 为 true 或 false。由 XACML 引擎依据领域的根策略作出决策，请求中带有 protocol = authzen。属性只能通过领域的属性目录到达策略，未声明的属性在所有模式下均为 400。调用方按 authzen.callerAuthentication 进行身份验证——默认为客户端证书，或携带 authzen:evaluate 的访问令牌，或两者兼具——并且必须持有 AUTHZEN_PEPS，且其范围须涵盖所询问的应用。拒绝为 200 false；PDP 遇到的故障为 500，绝不是 false。"
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Envoy 和其他网关就其收到的每个 HTTP 请求在此监听器上调用的 gRPC 方法，默认关闭（authzen.extAuthz）。realm 是签发网关客户端证书的那个，或路径中的那个。网关的准入与 /access/v1 相同；请求的访问令牌说明是谁在请求；应用的网关规则（appExtAuthzRule）说明这是对哪个资源的哪个操作；由 AuthZEN 评估作答。没有对应规则的请求，或两个程序可能有不同解读的请求，会被拒绝。"
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1920,8 +1928,8 @@
     "text": "非规范。/admin/secrets 绘制的所有内容，以 JSON 形式提供：`secrets`——每个秘密一个成员，包括提供方、位置、字段、是否与另一个秘密共享位置、`lastRead` 及其自己的探测——以及 `stores`，每个存储一个成员而不是每个秘密一个，因为保存在同一位置的两个秘密共享其状态。**失败的探测是一个成员，而不是缺失**，带有 ok:false，并在 `status` 中给出存储的 HTTP 状态，而这里有一半探测本来就应该失败：本服务持有的身份绑定到两条读取路径，因此对其他任何内容返回 403 正说明只读策略在起作用。**回复中没有任何内容是秘密，也没有任何内容来自读取秘密**——每次探测都是元数据读取，而 common/secrets.js 会在提供方应答的任何内容离开该模块之前，删除拒绝列表中的成员名称。需要 admin:read，并且旁边刻意没有写入操作。对应 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，谁可以使用调试器由两个控制台角色决定。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
+    "en": "ce1d51c59a710df9",
+    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read、Admin Write 或 Security Administrator 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2060,12 +2068,12 @@
     "text": "在嵌入式 LDAP 目录的 ou=users 下创建一个条目，并设置或签发所给定的凭据"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
+    "en": "d1177ec960033701",
+    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的三个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2120,12 +2128,12 @@
     "text": "清除身份验证器注册或删除安全密钥"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "非规范。两个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是两个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
+    "en": "92f79b1e3d0a0a9a",
+    "text": "非规范。三个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是三个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予两个角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
+    "en": "eb5aff09b48699b6",
+    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予所有角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -2495,6 +2503,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028)。目录 → 代理 所显示的内容：本领域已登记的代理，每一个都是 ou=agents 下的独立条目，可分页并按子串、生命周期和所有者筛选。代理不是人、客户端、服务帐户或设备。一个 id 是一个代理。对应 GET /admin/agents。"
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "非规范（#3028）。此领域为其代理命名的操作，每个都附有其类别以及是否被禁止。对应 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "非规范（#3256）。以 JSON 说明注册代理可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——所有者和发起人为必填，其余不是。它不注册任何内容：创建是 POST /admin-api/agents/create。对应 GET /admin/agents/new。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。为代理记录一个 OAuth 客户端会撤销多少有效的访问令牌和刷新令牌、涉及多少人，仅以数字表示。控制台在记录之前会以该记录操作所需的范围进行查询。它不更改任何内容。对应 POST /admin/agents。"
@@ -2628,36 +2644,40 @@
     "text": "为代理评分，或添加或移除遭入侵标记"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028)。该领域的代理所运行的主机及其会话计数器。?host= 为单个主机。对应 GET /admin/agent-hosts。"
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028)。该领域的代理所运行的主机的一页，用 ?q= 查找，及其会话计数器。?host= 为单个主机，包括其活动会话和在其上运行的代理。对应 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "非规范（#3271）。以 JSON 说明创建代理主机可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——名称和一个所有者为必填，其余不是。它不创建任何内容：创建是 POST /admin-api/agent-hosts/create。对应 GET /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028)。管理员指名所有者和运营者，每一个都是目录中的人员或组。对应 POST /admin/agent-hosts/create。"
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028)。管理员指名所有者和运营者，每一个都是目录中的人员或组。对应 POST /admin/agent-hosts 和 POST /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "创建一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028)。不能移除最后一个所有者。对应 POST /admin/agent-hosts/update。"
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028)。不能移除最后一个所有者。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "更改一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028)。其会话和限制保留会随之删除，其代理因没有主机而被拒绝。对应 POST /admin/agent-hosts/delete。"
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028)。其会话和限制保留会随之删除，其代理因没有主机而被拒绝。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "删除一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts/end-session。"
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",
@@ -3064,8 +3084,8 @@
     "text": "NON-SPEC。两个方向上的每个联合关系，以及每个关系在能够工作之前仍需的字段——依据端点所应用的同一套按协议划分的规则读取，因此调用方无需重新实现即可检查自己的配置。对应 GET /admin/federation。fedClientSecret 绝不会被返回；这不是安全边界，也不声称是，因为 ldapsearch 就能显示它——这只是说此 API 不充当从本进程中读取属于别人服务的凭据的第二条途径。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予两个管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
+    "en": "1b8afa10b8db0053",
+    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予所有管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4148,8 +4168,8 @@
     "text": "Native SSO 设备密钥也会被吊销（#130）。确实生效的吊销：此后自省会报告 inactive。客户端需要认证（在开发模式下仅当其出示凭据时），只能吊销自己的令牌，刷新令牌被吊销时会连同其授权一起吊销。"
   },
   "stsmetadata.endpoints./oauth2/register.what": {
-    "en": "2a1a65e6a8ada54e",
-    "text": "注册一个客户端，并返回其凭据以及一个注册访问令牌。注册就是 ou=applications 下的应用条目——没有第二个存储——因此 /admin/applications 和 ldapsearch 看到的是同一个客户端。在 RFC 9700 模式下，它会拒绝其他端点在使用时会拒绝的元数据：password 授权（section 2.4）、任何指定 token 的响应类型，以及隐式授权（除非 id_token 或 code id_token 需要它）（2.1.2，管理员可通过 oauth2.allowImplicitTokenResponses 按领域豁免），以及环回地址以外的 http 重定向 URI（2.6），每项都以 invalid_client_metadata 及相应章节拒绝。记录一个令牌端点总会拒绝的权限，就是从另一个方向违背了发现文档的承诺。产品模式会将其关闭（403），除非开启了 oauth2.openRegistration——或者注册携带本领域信任的软件声明且开启了 oauth2.softwareStatementOpensRegistration，此时 registration_endpoint 仍会被公布；两者都不满足时，它会从两个发现文档中消失，应用需在 /admin 或 /admin-api 上创建。软件声明（RFC 7591 section 2.3）在对元数据进行任何其他检查之前验证：由本领域颁发（类型为 software-statement+jwt），或由在 oauthSoftwareStatementIssuer 中声明该颁发者的应用颁发；受信任声明的声明内容优先，并原样回显；否则返回 invalid_software_statement 或 unapproved_software_statement。client_id 前缀、随机长度和 client_secret_expires_at 都是设置（oauth2.registeredClientIdPrefix 及相关设置）。"
+    "en": "019bcd1f1ea62c77",
+    "text": "注册一个客户端，并返回其凭据以及一个注册访问令牌。注册就是 ou=applications 下的应用条目——没有第二个存储——因此 /admin/applications 和 ldapsearch 看到的是同一个客户端。在 RFC 9700 模式下，它会拒绝其他端点在使用时会拒绝的元数据：password 授权（section 2.4）、任何指定 token 的响应类型，以及隐式授权（除非 id_token 或 code id_token 需要它）（2.1.2，管理员可通过 oauth2.allowImplicitTokenResponses 按领域豁免），以及环回地址以外的 http 重定向 URI（2.6），每项都以 invalid_client_metadata 及相应章节拒绝。记录一个令牌端点总会拒绝的权限，就是从另一个方向违背了发现文档的承诺。产品模式会将其关闭（403），除非开启了 oauth2.openRegistration——或者注册携带本领域信任的软件声明且开启了 oauth2.softwareStatementOpensRegistration，此时 registration_endpoint 仍会被公布；两者都不满足时，它会从两个发现文档中消失，应用需在 /admin 或 /admin-api 上创建。软件声明（RFC 7591 section 2.3）在对元数据进行任何其他检查之前验证：由本领域颁发（类型为 software-statement+jwt），或由在 oauthSoftwareStatementIssuer 中声明该颁发者的应用颁发；受信任声明的声明内容优先，并原样回显；否则返回 invalid_software_statement 或 unapproved_software_statement。client_id 前缀、随机长度和 client_secret_expires_at 都是设置（oauth2.registeredClientIdPrefix 及相关设置）。当 agents.registrationSponsor 指定了一个人员时，成员 agent_registration（本服务的扩展）会随客户端一起注册一个 AI 代理：两者都注册，或都不注册；该代理处于待处理状态，并归此人所有。"
   },
   "stsmetadata.endpoints./oauth2/register/:client_id.what": {
     "en": "53b9b1f559379ceb",
@@ -4624,8 +4644,8 @@
     "text": "一个授权服务器和 OpenID 提供方：全部五种授权、PKCE、DPoP、自省、吊销、动态注册、UserInfo 和 RP 发起的注销，并可按需提供任意数量的命名授权服务器。RFC 9700 模式开启该 BCP 的各项拒绝，OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）开启这些拒绝并增加其自身的拒绝。"
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受两个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
+    "en": "79ba8296456a1fbd",
+    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受三个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",
@@ -4806,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "一个参数"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

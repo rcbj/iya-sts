@@ -443,10 +443,11 @@ function childMain() {
       realBinding = null;
     }
     if (!haveUtil || !fs.existsSync(softModule) || !realBinding) {
-      note(true, 'G0. SKIPPED, NOT PASSED: no SoftHSM2 here (softhsm2-util ' +
+      findings.push({ skipped: true,
+        what: 'no SoftHSM2 here (softhsm2-util ' +
            (haveUtil ? 'found' : 'missing') + ', module ' +
            (fs.existsSync(softModule) ? 'found' : 'missing') +
-           ', pkcs11js ' + (realBinding ? 'found' : 'missing') + ')');
+           ', pkcs11js ' + (realBinding ? 'found' : 'missing') + ')' });
     } else {
       const conf = DIR + '/softhsm2.conf';
       fs.mkdirSync(DIR + '/tokens');
@@ -538,6 +539,10 @@ function run(t) {
               'exit ' + result.status + ' ' +
               String(result.stderr || '').slice(-1500))) {
     findings.forEach(function (one) {
+      if (one.skipped) {
+        t.skip('G', one.what);
+        return;
+      }
       t.check(one.ok, one.what, one.detail);
     });
   }

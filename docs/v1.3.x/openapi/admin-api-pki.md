@@ -725,6 +725,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -734,6 +736,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `settings.groups[].settings[].env` | list, or string |  |  |
@@ -3451,7 +3470,7 @@ Generates a key pair, signs a leaf certificate for it with this realm's Issuing 
 
 **AN APPLICATION MAY HOLD BOTH KEY PAIRS AND NEITHER CAN SIGN FOR THE OTHER'S PROFILE.** No verifier reads the other set, so issuing one leaves the other untouched and taking one off leaves the other working. The SAML leaf also carries the RFC 7522 grant-type URI as a second URI subjectAltName, so a certificate read out of context says which profile it was issued for.
 
-**THIS SERVICE KEEPS NO SECOND COPY OF THE PRIVATE KEY.** `common/pki.js` hands it over once and forgets it, so the entry is where it lives.
+**THIS SERVICE KEEPS NO SECOND COPY OF THE PRIVATE KEY.** By default an application's private key is not stored: the issue answer carries `privateKeyPem` once and the entry does not keep it. While `keys.retainApplicationAssertionPrivateKey` is on, the sealed copy stays on the entry and the answer does not repeat it. This service's own console, portal and debugger keys are always stored. `common/pki.js` still keeps no second copy of its own.
 
 **AND IT IS SEALED THERE.** AES-256-GCM under the key-encryption key, through `common/keystore.js` — the same mechanism and the same key that seal this service's own signing keys and the CA hierarchy this leaf was issued from — wherever that key outlives the process, which is product mode. So an ldapsearch on TCP 389 where every bind succeeds, an ldif file, a database row and a backup of either hold `$aesgcm$…`. `GET /admin-api/applications` opens it for you, because it comes through `common/applications.js` and you are holding an `admin:read` token; in development mode it is in the clear, where the key-encryption key is ephemeral and would not survive the restart the entry does. Issuing again replaces.
 
@@ -3465,7 +3484,7 @@ Generates a key pair, signs a leaf certificate for it with this realm's Issuing 
 
 **A PERSON MAY ONLY ASSERT ABOUT THEMSELVES**, and the grant refuses anything else: a key issued to one resource owner is that person's credential rather than permission to speak for the others, and the certificate carries `urn:sts:person:<name>` (a service account's `urn:sts:sa:<name>`, #1827) as a URI subjectAltName so that the rule holds for an assertion presented on its `x5c` alone. A party that may assert about OTHER people is an application with `oauthAssertionIssuer` declared on it.
 
-**AND THIS REPLY CARRIES THE PRIVATE KEY, WHICH THE APPLICATION'S DOES NOT.** An application's is readable through `GET /admin-api/applications`, which opens the seal for an `admin:read` token; a person's entry is not drawn through any module that would open it, so the alternatives were a page that prints somebody's private key on every visit or a key nobody can ever obtain. `privateKeyPem` is in the reply to `target=person` and in no other answer this API gives, and it is not shown again.
+**AND THIS REPLY CARRIES THE PRIVATE KEY ONCE WHEN IT IS NOT STORED.** While `keys.retainApplicationAssertionPrivateKey` is off, the application's reply also carries `privateKeyPem` once and the entry does not keep it. While it is on, `GET /admin-api/applications` opens the seal for an `admin:read` token and the answer does not repeat the key. A person's reply always carries `privateKeyPem` once, because a person's entry is not drawn through any module that would open it (#3036).
 
 **AND SINCE 2026-09-13 A PERSON MAY HOLD AN RFC 7522 KEY PAIR TOO**: `target=person` with `purpose=saml` adds a `stsSamlAssertionKeyPair` record (the certificate, its chain, its thumbprint, expiry and provenance) and a sealed `stsSamlAssertionPrivateKey` value — a fourth attribute set sharing no name with the others. The SAML 2.0 bearer grant reads it under the same rule: the `<Subject>` must be that person.
 
@@ -3493,7 +3512,7 @@ Scope: `admin:write`.
 | `purpose` | one of `jwt`, `saml` |  | Which assertion profile the key pair is for: `jwt` for RFC 7523 and `saml` for RFC 7522. Defaults to `jwt`, which is what every caller written before this field existed sends and is why it is the default rather than a required field. A value this service does not know is REFUSED rather than defaulted — a caller that asked for a profile wants a certificate for something, and quietly handing back the other one would put a key pair on the wrong attribute set with nothing saying so. |
 | `target` | one of `application`, `person` |  | WHO the key pair is for. Defaults to `application`, which is what every caller written before this field existed sends. `person` adds a key pair to `stsAssertion*` (or `stsSamlAssertion*` for `purpose=saml`) on a `ou=users` entry instead and returns the private key once. |
 
-**200**: The `purpose`, the attributes it wrote, the key handle (`kid` and `thumbprint` — both are returned whichever profile was asked for, because both are computed at issuance), the expiry and the JWS algorithm the issued key signs with. The key material itself is on the application entry.
+**200**: The `purpose`, the attributes it wrote, the key handle (`kid` and `thumbprint` — both are returned whichever profile was asked for, because both are computed at issuance), the expiry and the JWS algorithm the issued key signs with. While `keys.retainApplicationAssertionPrivateKey` is off, the application's private key is in this answer once and is not stored. While it is on, it is on the entry and this answer does not repeat it. A person's private key is always in this answer once.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

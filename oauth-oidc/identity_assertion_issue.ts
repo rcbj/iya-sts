@@ -1,0 +1,436 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: identity_assertion_issue.ts
+//
+// ---------------------------------------------------------------------------
+// ISSUING AN IDENTITY ASSERTION (#3028, 2026-12-26).
+//
+// The identity provider's authorization server authenticates a person and
+// may issue an ID-JAG. That issuance is not the decision to allow a
+// downstream API. The Resource Authorization Server, whose issuer is the
+// assertion's audience, makes that decision when the assertion is redeemed
+// (`agent_platform_grant.ts`). This module only mints the assertion, and
+// only at a server that advertises issuance. A named Resource Authorization
+// Server redeems and does not issue; advertising issuance there would
+// describe a server that is not there.
+//
+// The subject token is an ID Token this server issued, or a refresh token
+// it issued to the same client (draft section 4.3.2 and 4.3.3). An access
+// token is not an identity assertion. A SAML assertion is not accepted
+// here. `sub` is copied: the draft's pairwise subject for the Resource
+// Authorization Server is not computed.
+// `client_id` is the authenticated client. The draft's out-of-band mapping
+// from the identity provider's client to the Resource Authorization
+// Server's client is not built; a redemption presents whatever `client_id`
+// the assertion carries, and that client is registered in this realm.
+// Mail, name and preferred_username are not copied. A mail address links
+// nobody, and copying one into the assertion would invite a later reader
+// to treat it as an identifier.
+//
+// Nothing here asks the policies, creates a delegation or shows consent.
+// ---------------------------------------------------------------------------
+
+import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
+import OauthOidcProperties = require('./properties');
+import authorizationServers = require('./authorization_servers');
+import dpop = require('./dpop');
+import refreshTokenCrypto = require('./refresh_token_crypto');
+
+type Json = any;
+
+interface Issued {
+  ok: true;
+  response: Json;
+}
+
+interface Refused {
+  ok: false;
+  code: string;
+  error: string;
+  sentence: string;
+  status: number;
+}
+
+interface Opened {
+  ok: true;
+  claims: Json;
+}
+
+const { log } = helpers;
+
+const ID_JAG_TYPE = 'urn:ietf:params:oauth:token-type:id-jag';
+const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
+const REFRESH_TYPE = 'urn:ietf:params:oauth:token-type:refresh_token';
+const ID_JAG_TYP = 'oauth-id-jag+jwt';
+// An ID Token from this server carries no typ. These name something else.
+const OTHER_TYPS = ['Refresh', 'Bearer', 'at+jwt', 'application/at+jwt',
+  'oauth-id-jag+jwt'];
+
+/**
+ * Issues an identity assertion authorization grant at the identity
+ * provider's authorization server.
+ */
+class IdentityAssertionIssue {
+  /**
+   * Issues one assertion, or refuses. It does not reject.
+   *
+   * @param input - `profileId`; `issuer`, this server's issuer identifier;
+   *   `clientId` and whether it is `clientAuthenticated`; `audiences`, the
+   *   token-exchange audience parameter; `resources` and `scope` as asked;
+   *   `subjectToken` and `subjectTokenType`; `algorithm`
+   * @returns the token response, or a refusal
+   */
+  static issue(input: Json): Issued | Refused {
+    log.debug("Entering IdentityAssertionIssue.issue().");
+    const made = IdentityAssertionIssue.mint(input || {});
+    log.debug("Leaving IdentityAssertionIssue.issue(). " + made.ok);
+    return made;
+  }
+
+  // The refusal, with the status the token endpoint answers.
+  private static refusal(code: string, error: string, sentence: string,
+      status: number = HttpStatus.BAD_REQUEST): Refused {
+    log.debug("Entering IdentityAssertionIssue.refusal(). " + code);
+    log.debug("Leaving IdentityAssertionIssue.refusal().");
+    return { ok: false, code: code, error: error, sentence: sentence,
+             status: status };
+  }
+
+  // Exactly one audience, or null.
+  private static oneAudience(values: unknown): string | null {
+    log.debug("Entering IdentityAssertionIssue.oneAudience().");
+    const list = [].concat(values === undefined ? [] : values as Json)
+      .map(function (one: unknown): string {
+        return String(one || '').trim();
+      }).filter(Boolean);
+    const unique = Array.from(new Set(list));
+    log.debug("Leaving IdentityAssertionIssue.oneAudience(). " +
+              unique.length);
+    return unique.length === 1 ? unique[0] : null;
+  }
+
+  // Whether the ID Token was issued to this client.
+  private static hears(claims: Json, clientId: string): boolean {
+    log.debug("Entering IdentityAssertionIssue.hears().");
+    const list = [].concat(claims && claims.aud !== undefined
+      ? claims.aud : []);
+    const ok = list.indexOf(clientId) >= 0;
+    log.debug("Leaving IdentityAssertionIssue.hears(). " + ok);
+    return ok;
+  }
+
+  // Mint, or the refusal. `issue()` logs the outcome.
+  private static mint(input: Json): Issued | Refused {
+    log.debug("Entering IdentityAssertionIssue.mint().");
+    if (!authorizationServers.issuesIdentityAssertion(input.profileId)) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). This server " +
+                "redeems.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0603',
+        'invalid_request',
+        'This authorization server redeems an identity assertion and ' +
+        'does not issue one.');
+    }
+    const clientId = String(input.clientId || '');
+    if (input.clientAuthenticated !== true || !clientId) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The client.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0900',
+        'invalid_client',
+        'The client that asks for an identity assertion has to ' +
+        'authenticate.', HttpStatus.UNAUTHORIZED);
+    }
+    // The kind is refused before the audience is required. An exchange
+    // that asks for an identity assertion and presents an access token
+    // often names no audience, and the recorded failure is that the
+    // access token is not an identity assertion.
+    const kind = String(input.subjectTokenType || '');
+    if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). Not an identity.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
+        'invalid_request',
+        'The subject_token of an identity assertion has to be an ID ' +
+        'Token or a refresh token. An access token is not an identity ' +
+        'assertion.');
+    }
+    const audience = IdentityAssertionIssue.oneAudience(input.audiences);
+    if (!audience) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0901',
+        'invalid_target',
+        'Name the one authorization server the identity assertion is ' +
+        'for, in audience.');
+    }
+    const opened = IdentityAssertionIssue.subject(input, clientId,
+      audience);
+    if (opened.ok === false) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The subject.");
+      return opened;
+    }
+    const claims = opened.claims;
+    const now = Math.floor(Date.now() / 1000);
+    const left = typeof claims.exp === 'number'
+      ? claims.exp - now : OauthOidcProperties.ID_JAG_LIFE_S;
+    const life = Math.min(OauthOidcProperties.ID_JAG_LIFE_S, left);
+    if (!(life >= 1)) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). Expired.");
+      const refresh = String(input.subjectTokenType || '') ===
+        REFRESH_TYPE;
+      return refresh
+        ? IdentityAssertionIssue.refusal('STS-OAUTH-0213',
+          'invalid_grant',
+          'The refresh token is expired, so no identity assertion is ' +
+          'issued from it.')
+        : IdentityAssertionIssue.refusal('STS-AGENT-0902',
+          'invalid_request',
+          'The ID Token is expired, so no identity assertion is issued ' +
+          'from it.');
+    }
+    const payload: Json = {
+      iss: input.issuer, sub: claims.sub, aud: audience,
+      client_id: clientId, iat: now, exp: now + life,
+      jti: require('../common/crypto').randomUuid()
+    };
+    if (typeof claims.auth_time === 'number') {
+      payload.auth_time = claims.auth_time;
+    }
+    if (Array.isArray(claims.amr) && claims.amr.length) {
+      payload.amr = claims.amr;
+    }
+    // The identity provider's inputs, not an entitlement. Mail and name
+    // stay out: a later redemption must not be able to treat them as a
+    // subject.
+    const scope = String(input.scope || '').trim();
+    if (scope) {
+      payload.scope = scope;
+    }
+    const resources = (input.resources || []).map(String).filter(Boolean);
+    if (resources.length === 1) {
+      payload.resource = resources[0];
+    } else if (resources.length > 1) {
+      payload.resource = resources;
+    }
+    // certificate-header: none — an identity assertion is verified against
+    // the issuer's JWKS by `kid`, and names no certificate.
+    const signed = helpers.signJwt(payload, {
+      grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      client_id: clientId
+    }, { algorithm: input.algorithm, header: { typ: ID_JAG_TYP } });
+    const response: Json = {
+      access_token: signed, issued_token_type: ID_JAG_TYPE,
+      token_type: 'N_A', expires_in: life
+    };
+    if (scope) {
+      response.scope = scope;
+    }
+    log.debug("Leaving IdentityAssertionIssue.mint(). Issued.");
+    return { ok: true, response: response };
+  }
+
+  // An ID Token, or a refresh token this server issued to this client.
+  private static subject(input: Json, clientId: string,
+      audience: string): Opened | Refused {
+    log.debug("Entering IdentityAssertionIssue.subject().");
+    const kind = String(input.subjectTokenType || '');
+    const opened = kind === REFRESH_TYPE
+      ? IdentityAssertionIssue.refreshClaims(input, clientId, audience)
+      : IdentityAssertionIssue.idTokenClaims(input, clientId);
+    log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
+    return opened;
+  }
+
+  // The ID Token, verified as one this server issued to this client.
+  private static idTokenClaims(input: Json, clientId: string):
+      Opened | Refused {
+    log.debug("Entering IdentityAssertionIssue.idTokenClaims().");
+    let claims: Json = null;
+    try {
+      claims = helpers.verifyOwnJws(String(input.subjectToken || ''));
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.idTokenClaims(): " +
+        ((e && (e as Error).message) || e));
+      claims = null;
+    }
+    const typ = String((claims && claims.typ) || '');
+    if (!claims || claims.iss !== input.issuer ||
+        typeof claims.sub !== 'string' || !claims.sub ||
+        !IdentityAssertionIssue.hears(claims, clientId) ||
+        OTHER_TYPS.indexOf(typ) >= 0) {
+      log.debug("Leaving IdentityAssertionIssue.idTokenClaims().");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
+        'invalid_request',
+        'The ID Token could not be verified as one this authorization ' +
+        'server issued for the client that asks.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Open.");
+    return { ok: true, claims: claims };
+  }
+
+  // The refresh token, opened and held to the same facts the refresh
+  // grant holds it to. Scope and resource are compared only when audience
+  // names this server: for any other server they are that server's words.
+  private static refreshClaims(input: Json, clientId: string,
+      audience: string): Opened | Refused {
+    log.debug("Entering IdentityAssertionIssue.refreshClaims().");
+    let claims: Json = null;
+    try {
+      claims = helpers.verifyOwnJws(refreshTokenCrypto.open(
+        String(input.subjectToken || '')));
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.refreshClaims(): " +
+        ((e && (e as Error).message) || e));
+      claims = null;
+    }
+    if (!claims || claims.typ !== 'Refresh' ||
+        claims.iss !== input.issuer ||
+        typeof claims.sub !== 'string' || !claims.sub) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Not this server's.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0213',
+        'invalid_grant',
+        'The refresh token could not be verified as one this ' +
+        'authorization server issued.');
+    }
+    if (String(claims.client_id || '') !== clientId) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Another client.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0141',
+        'invalid_grant',
+        'The refresh token was issued to another client.');
+    }
+    if (!claims.jti || IdentityAssertionIssue.spent(String(claims.jti))) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). Revoked.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0214',
+        'invalid_grant', 'The refresh token was revoked.');
+    }
+    const bound = dpop.jktOf(claims);
+    const proof = String(input.dpopJkt || '');
+    if (bound && !proof) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). No proof.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0215',
+        'invalid_grant',
+        'This refresh token is bound to a DPoP key, so the request ' +
+        'must carry a DPoP proof from that key.');
+    }
+    if (bound && bound !== proof) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Another key.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0216',
+        'invalid_grant',
+        'This refresh token is bound to a different DPoP key than the ' +
+        'proof.');
+    }
+    if (claims.kb_jkt && proof !== String(claims.kb_jkt)) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Key binding.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0706',
+        'invalid_dpop_proof',
+        'This grant\'s ID Token is bound to a DPoP key, so the request ' +
+        'must carry a proof from that key.');
+    }
+    const online = claims.sid &&
+      !helpers.hasScope(String(claims.scope || ''), 'offline_access');
+    if (online &&
+        !IdentityAssertionIssue.liveSession(String(claims.sid), input)) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "The session.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0568',
+        'invalid_grant',
+        'This refresh token lasts only as long as the sign-on session ' +
+        'it came from, and that session has ended.');
+    }
+    const limited = IdentityAssertionIssue.limited(claims, input, audience);
+    if (limited) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). Limited.");
+      return limited;
+    }
+    log.debug("Leaving IdentityAssertionIssue.refreshClaims(). Open.");
+    return { ok: true, claims: claims };
+  }
+
+  // Scope and resource, only when the assertion's audience is this server.
+  private static limited(claims: Json, input: Json,
+      audience: string): Refused | null {
+    log.debug("Entering IdentityAssertionIssue.limited().");
+    if (audience !== String(input.issuer || '')) {
+      log.debug("Leaving IdentityAssertionIssue.limited(). Another server.");
+      return null;
+    }
+    if (!IdentityAssertionIssue.scopeFits(claims.scope, input.scope)) {
+      log.debug("Leaving IdentityAssertionIssue.limited(). The scope.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0142',
+        'invalid_scope',
+        'The refresh token was not granted the scope this request ' +
+        'asks for.');
+    }
+    const granted = [].concat(claims.resources || []).map(String)
+      .filter(Boolean);
+    const asked = (input.resources || []).map(String).filter(Boolean);
+    const outside = granted.length > 0 && asked.some(function (
+        one: string): boolean {
+      return granted.indexOf(one) < 0;
+    });
+    if (outside) {
+      log.debug("Leaving IdentityAssertionIssue.limited(). A resource.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0217',
+        'invalid_target',
+        'The refresh token was not granted a resource this request ' +
+        'asks for.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.limited().");
+    return null;
+  }
+
+  // Whether every asked scope is one the refresh token carries.
+  private static scopeFits(granted: unknown, asked: unknown): boolean {
+    log.debug("Entering IdentityAssertionIssue.scopeFits().");
+    const have = String(granted || '').split(/ +/).filter(Boolean);
+    const want = String(asked || '').split(/ +/).filter(Boolean);
+    const ok = want.every(function (one: string): boolean {
+      return have.indexOf(one) >= 0;
+    });
+    log.debug("Leaving IdentityAssertionIssue.scopeFits(). " + ok);
+    return ok;
+  }
+
+  // Whether that jti is in the revocation set. Unreadable means revoked:
+  // a set that cannot be read is not evidence the token is still good.
+  private static spent(jti: string): boolean {
+    log.debug("Entering IdentityAssertionIssue.spent().");
+    let gone = false;
+    try {
+      gone = require('../common/admin_stats').isRevoked(jti) === true;
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.spent(): " +
+        ((e && (e as Error).message) || e));
+      gone = true;
+    }
+    log.debug("Leaving IdentityAssertionIssue.spent(). " + gone);
+    return gone;
+  }
+
+  // Whether the sign-on session the refresh token names is still live.
+  private static liveSession(sid: string, input: Json): boolean {
+    log.debug("Entering IdentityAssertionIssue.liveSession().");
+    let live = false;
+    try {
+      if (typeof input.sessionLive === 'function') {
+        live = input.sessionLive(sid) === true;
+      } else {
+        const sessions = require('../authn/authn');
+        const held = sessions.sessionById(sid);
+        live = !!held && !sessions.sessionEnded(held);
+      }
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.liveSession(): " +
+        ((e && (e as Error).message) || e));
+      live = false;
+    }
+    log.debug("Leaving IdentityAssertionIssue.liveSession(). " + live);
+    return live;
+  }
+}
+
+export = IdentityAssertionIssue;

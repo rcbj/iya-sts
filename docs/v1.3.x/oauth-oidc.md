@@ -334,6 +334,21 @@ client that registered **`token_endpoint_auth_signing_alg`** has an assertion
 signed with any other algorithm refused `invalid_client`, in every mode (OpenID
 Connect Core section 9).
 
+**In product a client authenticates with a public key**
+(`oauth2.requirePublicKeyClientAuthentication`, on in product and off in
+development, ASVS 5.0.0 10.4.16). A shared secret (`client_secret_basic`,
+`client_secret_post`, `client_secret_jwt`) is refused `invalid_client`
+(`STS-OAUTH-1057`), and so is a public client, except `sts-admin-console`,
+`sts-user-portal`, `sts-report` and `sts-remote-pep` while their method is
+`none`. Those four stay public: the three browsers cannot hold a private
+key, and the remote PEP proves its key on the grant assertion rather than
+as client authentication. They do not meet 10.4.16. An omitted method is
+`client_secret_basic` and is refused. Discovery omits the refused methods
+while the setting is on. Device authorization and revocation refuse a
+public client that is not one of those four. Set
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow
+secrets and other public clients.
+
 **Redirect URIs.** A client with redirect URIs of its own is held to an exact
 match against them in every mode (OpenID Connect Core section 3.1.2.1). A
 `client_id` with nothing registered is accepted with any redirect URI in
@@ -644,8 +659,8 @@ agreed each application may ask for. Whichever door is used:
   refresh grant refuses it (`invalid_grant`) when a consent it stood on was
   withdrawn at or after that instant. Consenting again does not revive it.
 * **A renewal is refused while the token register cannot be read**: HTTP 503
-  `temporarily_unavailable`. Nothing is spent, and the same refresh token
-  works when it is presented again later.
+  `temporarily_unavailable` with a `Retry-After`. Nothing is spent, and the
+  same refresh token works when it is presented again later.
 * **The refresh grant re-checks consent at every refresh**, in both modes,
   against the directory. That makes it hold on every node, including for a
   token the withdrawal's revocation never saw.
@@ -1004,6 +1019,10 @@ back-off and given up after `oauth2.cibaNotifyAttempts` tries.
 `oauth2.cibaMaxPendingPerPerson` (5) requests may wait for one person. A
 person's **user code** is set on the same portal page; a client registered
 with `backchannel_user_code_parameter` must send it with every request.
+
+The person does not have to watch that page. If they have the user portal open,
+a banner says that a request waits. With `oauth2.cibaMailPerson` on, which it is
+not by default, they also get an email with a link to the page.
 
 ### Verified claims (OpenID Connect for Identity Assurance 1.0)
 
@@ -2225,7 +2244,7 @@ since [#102](https://github.com/rcbj/iya-sts/issues/102) it follows section 2.1:
   Revoking an access token revokes that token alone.
 * **503 `temporarily_unavailable` means it is not finished** (section 2.2.1):
   not every token of the grant could be read. The token presented is revoked
-  all the same. Send the request again.
+  all the same. Send the request again after the time in `Retry-After`.
 
 `revocation_endpoint_auth_methods_supported` is the same list as
 introspection's, `none` included.
@@ -2288,12 +2307,79 @@ profile is an authorization server in its own right, with its own endpoints
 and its own audience. **A credential does not cross between them**: a code
 issued by one is refused at another's token endpoint.
 
+The page lists the realm's default authorization server as well as every
+named profile. The realm's default authorization server is the identity
+provider: it issues an identity assertion. A named Resource Authorization
+Server redeems one. That default server is the unprefixed endpoints. It is
+listed even when no profile named `default` is stored, and opening the row
+does not create a profile. A profile whose id is `default` is that same
+server.
+
 Any metadata member can be set, including one this service has never heard of.
 Members marked *enforced* on the page drive the endpoints — response types,
 grant types, PKCE methods, client authentication methods, DPoP algorithms, the
 request object and introspection lists, and the authorization details types —
 so narrowing one narrows that server alone. Any other member is published and
-reported as **drift**. A name nobody configured is created with the defaults the
+reported as **drift**, except `resource_authorization`.
+
+`resource_authorization` configures that profile as a **Resource
+Authorization Server** for an identity assertion (ID-JAG). It names the
+identity-provider issuers this server trusts, the federation relationship
+that resolves each subject, and the policy that narrows what is issued or
+refuses it. It is server configuration. It is not a discovery member, it is
+not published, and it is not drift. The Resource Authorization Server is
+the recommended place to redeem an ID-JAG. The identity provider's
+issuance is not the decision to allow the API. One realm may have several,
+and they do not share an allow.
+[Agent tokens](agent-tokens.md#a-person-from-an-outside-identity-provider)
+says how redemption uses it. Set it with
+`POST /admin-api/authorization-servers/set` and
+`member` `resource_authorization`. `null` clears it. `remove` and `reset`
+of that name clear it and do not publish an absence.
+
+#### Protected resource metadata
+
+A Resource Authorization Server can publish
+[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource
+metadata for a resource an administrator configured on it. Nothing is
+published until that configuration is present, and a document is not
+published for any other audience.
+
+The document is served at the URL RFC 9728 section 3 builds by inserting
+`/.well-known/oauth-protected-resource` between the host and the resource
+path. A resource in a realm is
+`/.well-known/oauth-protected-resource/realm/<id>/…`. The `resource`
+member is that identifier. The answer is `application/json` with
+`Cache-Control: no-store`. A path that names nothing configured is a 404.
+A query does not choose the document.
+
+`authorization_servers` is this Resource Authorization Server's own
+issuer. The document may also carry the scopes, bearer methods, resource
+name, authorization-detail types and token-binding flags the administrator
+set. An empty list is omitted. A flag is included when it was set,
+including when it is false. The document does not carry `jwks_uri` or
+`signed_metadata`, and it does not carry a URL taken from the request.
+
+That server's discovery documents, the RFC 8414 document and the OpenID
+Provider document, name those resources in `protected_resources` when the
+list is not empty. The member is computed after the profile is applied, so
+an override cannot replace it. A resource whose origin is not this
+response's origin is left out. Another authorization server in the realm
+does not gain the member.
+
+Which issuers the server trusts stays unpublished. Setting the list does
+not fetch a URL. A caller-supplied address is not retrieved, and a
+discovery pointer names only a document this server itself serves.
+
+Configure it on the same `resource_authorization` object, with
+`POST /admin-api/authorization-servers/set`, `member`
+`resource_authorization`, and `protectedResources` inside the value. Each
+entry's `resource` is an `https` URL with no user information, query,
+fragment or trailing slash, written in canonical form. `null` clears the
+role, including the list. `protected_resources` is not set, removed or
+reset as a discovery member.
+
+A name nobody configured is created with the defaults the
 first time it is used. One that was deleted is not, until somebody creates it
 again. `GET|POST /admin-api/authorization-servers` does the same from a script.
 
@@ -2515,6 +2601,11 @@ The record of each item below, with why it is missing and whether it is coming, 
 * An initial access token for registration.
 * A foreign `subject_token` issuer in product mode.
 * Enrichment of declared `authorization_details` types (RFC 9396 section 7).
+* Reading a `resource_metadata` challenge, publishing protected resource
+  metadata for every audience, and verifying `signed_metadata`
+  (RFC 9728). A Resource Authorization Server publishes a document only
+  for a resource an administrator configured, and names those resources
+  in `protected_resources`.
 
 Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a client's encryption key that carries an `x5c` is held to that certificate; a bare key is left alone. See the `encryption-recipient` row of the [use cases](pki-use-cases.md).
 
@@ -2525,7 +2616,9 @@ on [What is not checked](what-is-not-checked.md).
 
 | | Development (default) | Product |
 |---|---|---|
-| Client authentication | nothing is required: a client may send only a `client_id` | a confidential client must present its credential and it must verify; a public client (`token_endpoint_auth_method=none`) is allowed |
+| Client authentication | nothing is required: a client may send only a `client_id` | a confidential client must present a credential that verifies, and that method must be a public-key method (`oauth2.requirePublicKeyClientAuthentication`): a shared secret is refused `invalid_client`. A public client is allowed only for `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` |
+| Sender-constrained access tokens | issued and accepted as bearer tokens unless a setting asks otherwise | issued only when the request binds the token, by DPoP or the connection's certificate, and a resource refuses a token bound to neither (`oauth2.accessTokenRequireSenderConstraint`) |
+| Authorization request | may travel in the browser's query | must be pushed to `/oauth2/par` (`oauth2.requirePushedAuthorizationRequests`); `authorization_details` must come through that push |
 | RFC 9700 | only where `oauth2.rfc9700` or `oauth2.oauth21` is set | **always**, for every realm — see [OAuth security](oauth-security.md) |
 | Unknown client or authorization server | created the first time it is named | refused; create it ahead of time |
 | A client nobody **registered** — unknown, or recorded only because a development request named it | served | the authorization endpoint answers a 400 page and never redirects (`invalid_client`; no `client_id` at all is `invalid_request`); the token endpoint answers 401 `invalid_client` before anything is recorded (#496). Registered means through the console, `/admin-api`, `POST /oauth2/register` or an OpenID Federation |
@@ -2670,8 +2763,8 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its object has no `exp`. |
 | `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take: the deadline for the whole fetch, from the wait for a connection to the last byte of the answer, and the longest pause while the answer arrives. |
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest answer a `request_uri` may give. |
-| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused. |
-| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks. |
+| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused, in each process. |
+| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks, in each process. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched `request_uri` answer is reused; 0 fetches every time. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the RSA key each realm publishes (`use: enc`) for encrypted request objects. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |
@@ -2694,8 +2787,9 @@ on [OAuth security](oauth-security.md#configuration).
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `oauth2.pushedAuthorizationRequests` | `STS_OAUTH2_PUSHED_AUTHORIZATION_REQUESTS` | `true` | yes | Offer `POST /oauth2/par` and advertise it; off answers 404. |
-| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` | yes | Refuse any authorization request that was not pushed first; published as `require_pushed_authorization_requests`. |
-| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` | yes | Off by default. On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), so a rich authorization request never travels in the browser's address (ASVS 5.0.0 10.4.15). A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` (`true` in product) | yes | Refuse any authorization request that was not pushed first; published as `require_pushed_authorization_requests`. On in product (ASVS 5.0.0 10.4.13). |
+| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.15). On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), and refuses a signed request object passed by value. A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePublicKeyClientAuthentication` | `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.16). A shared secret and a public client other than `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` are refused `invalid_client` (`STS-OAUTH-1057`). Discovery omits the refused methods while this is on. |
 | `oauth2.parRequestUriLifetimeS` | `STS_OAUTH2_PAR_REQUEST_URI_LIFETIME_S` | `60` | yes | How long a pushed `request_uri` lives — the whole sign-in, since it is read again on the way back. |
 | `oauth2.parMaxRequests` | `STS_OAUTH2_PAR_MAX_REQUESTS` | `10000` | yes | The most pushed requests a realm holds; a full store refuses the next push (503). |
 | `oauth2.parMaxBodyBytes` | `STS_OAUTH2_PAR_MAX_BODY_BYTES` | `65536` | yes | The largest body `/oauth2/par` accepts (413 otherwise). |

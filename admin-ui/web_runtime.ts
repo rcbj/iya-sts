@@ -69,7 +69,13 @@ import WebShell = require('./web_shell');
 import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
+import ConfigPage = require('./web_config');
+import SettingChanges = require('./web_setting_changes');
+import SettingEntries = require('./web_setting_entries');
 import WebAnswers = require('./web_answers');
+import XacmlFields = require('./web_xacml_fields');
+import AgentPeople = require('./web_agent_people');
+import AgentFinds = require('./web_agent_finds');
 import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
@@ -82,6 +88,7 @@ import WebCertSignIn = require('./web_cert_sign_in');
 import PkiPage = require('./web_pki');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
+import ReasonField = require('../common/web_reason_field');
 import WebTransactions = require('../common/web_transactions');
 import HttpStatus = require('../common/http_status');
 
@@ -106,6 +113,11 @@ const SCOPE = 'openid admin:read admin:console';
 const RUN_POLL_MS = 3000;
 // Thirty minutes of asking: twice the job's time limit.
 const RUN_POLLS_MAX = 600;
+// How long typing rests, and how much was typed, before names are looked for.
+const EXISTING_WAIT_MS = 300;
+const EXISTING_MIN = 2;
+// How many names one drawing asks for. What it already knows is not counted.
+const NAMES_MAX = 20;
 const WRITE_SCOPES = ['admin:write', 'admin:security'];
 const FRESH_SCOPES = ['admin:security'];
 // What `sendOnce()` answers when the write token it sent met RFC 9470's
@@ -146,6 +158,8 @@ class ConsoleRuntime extends SpaClient {
   private me: Json;
   // The announcement banner's poller (#1086), once the shell is in hand.
   private announcements: WebAnnouncements | null = null;
+  // The pointer is down: the search held open, and what got the focus.
+  private press: { held: Json, focused: Json } | null = null;
   private formTable: Json;
   // `{ path: names }` of each GET operation's query (#1476).
   private declaredQueries: Json;
@@ -153,11 +167,18 @@ class ConsoleRuntime extends SpaClient {
   // has been read (#2447). Null until then: a call is today's request.
   private transactionByCall: Json;
   private view: Json;
+  // What the ids on the page name, by `nameKey()`: null for one that names
+  // nothing. Of the page that is open.
+  private names: Map<string, string | null> = new Map();
   // The static files pages are drawn over, by path, once fetched (#444).
   private assets: Json = {};
   // The path and query of the page last drawn: a `popstate` that changes
   // neither is a fragment's, which the browser has already answered.
   private drawnAt: string;
+  // Whose settings page is drawn (path and person), and the settings the
+  // last act saved or reset (#3256).
+  private settingsOf: string;
+  private settledSettings: string[];
   // What the trail of the page last drawn is drawn from, and its tab tree
   // (`WebShell.tabTreeOf()`), so a fragment change draws the trail again
   // without drawing the page (redrawTrail()). Null on a page with none.
@@ -217,6 +238,8 @@ class ConsoleRuntime extends SpaClient {
     this.transactionByCall = null;
     this.view = null;
     this.drawnAt = '';
+    this.settingsOf = '';
+    this.settledSettings = [];
     this.trailOf = null;
     this.spec = null;
     this.reauth = null;
@@ -702,6 +725,7 @@ class ConsoleRuntime extends SpaClient {
             : 'Sign in on this page')) + '</button>' +
       (message ? ' <span class="reauth-note">' + kit.esc(message) +
                  '</span>' : ''));
+    WebAnnouncements.place(doc);
   }
 
   /**
@@ -715,6 +739,7 @@ class ConsoleRuntime extends SpaClient {
       ? doc.getElementById('reauth-bar') : null;
     if (bar && bar.parentNode) {
       bar.parentNode.removeChild(bar);
+      WebAnnouncements.place(doc);
     }
   }
 
@@ -913,6 +938,7 @@ class ConsoleRuntime extends SpaClient {
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
+    ReasonField.names(this.env.document);
     const key = WebPageState.keyOf(done);
     if (key && this.t.has(key)) {
       this.noteOnPage('<div class="' +
@@ -1139,10 +1165,13 @@ class ConsoleRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
-                                             headers: headers,
-                                             body: payload,
-                                             signal: this.identitySignal() });
+        res = await this.fetchAgain(target, { method: method,
+                                              headers: headers,
+                                              body: payload,
+                                              signal: this.identitySignal() },
+          async () => {
+            headers.DPoP = await this.proof(method, target, token);
+          });
       } catch (e) {
         if (identity !== this.identity) {
           return ABORTED;
@@ -1441,6 +1470,22 @@ class ConsoleRuntime extends SpaClient {
     return known || undefined;
   }
 
+  /**
+   * Says the page is loading, where the document still says somebody is
+   * signing in: the sign-in is done once there is a token. In English, as
+   * the document's own line is; the language comes with the first answer.
+   *
+   * @returns nothing
+   */
+  private sayLoading(): void {
+    const doc = this.env.document;
+    const line = !this.drawnAt && doc.querySelector
+      ? doc.querySelector('p.lede') : null;
+    if (line) {
+      line.textContent = 'Loading…';
+    }
+  }
+
   // The shell answer belongs to a realm (its sections, its chooser, its
   // banners), so it is fetched again when the realm changes; and the
   // operation table, which is the same everywhere, once.
@@ -1456,6 +1501,11 @@ class ConsoleRuntime extends SpaClient {
     const wantsShell = !this.shell || this.shellPrefix !== this.prefix;
     const pendingIndex = this.formTable ? null : this.apiJson('GET',
       '/admin-api/console/operations');
+    if (pendingIndex) {
+      // Read below, after the shell: a rejection that comes first is still
+      // that read's, and not one nobody waits for.
+      pendingIndex.catch(function () { return null; });
+    }
     if (wantsShell) {
       const answers = await Promise.all([
         this.apiJson('GET', '/admin-api/console?catalogs=files'),
@@ -1505,6 +1555,11 @@ class ConsoleRuntime extends SpaClient {
       // one of the console's own form helpers.
       const index = await pendingIndex;
       if (!index || index.status !== HttpStatus.OK) {
+        if (index) {
+          // SAID, as a refused shell is: nothing here left the page on
+          // "Signing in…" for as long as somebody looked at it.
+          this.shellRefusal = { status: index.status, json: index.json };
+        }
         return false;
       }
       this.formTable = WebForms.table(index.json.operations || []);
@@ -1549,7 +1604,7 @@ class ConsoleRuntime extends SpaClient {
     const tags = Object.keys(files);
     const read = await Promise.all(tags.map(async function (tag) {
       try {
-        const res = await self.env.fetch(self.env.location.origin +
+        const res = await self.fetchAgain(self.env.location.origin +
           files[tag]);
         return res && res.ok ? await res.json() : null;
       } catch {
@@ -1617,16 +1672,28 @@ class ConsoleRuntime extends SpaClient {
     // read from the string drawn, and the tabs the fragment opens in it.
     this.trailOf = { title: title, active: active, up: up,
                      tree: WebShell.tabTreeOf(inner) };
-    WebSafeDom.render(this.env.document.body,
+    // SETTINGS CHANGED AND NOT SAVED (#3256) are taken off the page that is
+    // about to go, where the same page is drawn again for the same person.
+    const doc = this.env.document;
+    const dataOf = (form: Json): Json => this.formDataOf(form);
+    const settingsOf = this.env.location.pathname + ' ' + this.subject;
+    const kept = this.settingsOf === settingsOf
+      ? SettingChanges.keep(doc, dataOf, this.settledSettings) : null;
+    this.settingsOf = settingsOf;
+    this.settledSettings = [];
+    WebAnnouncements.across(this.env.document, () => WebSafeDom.render(
+      this.env.document.body,
       ConsoleRuntime.realmLinks(
       WebShell.frame(shell, {
         title: title, active: active, up: up, inner: messages + inner,
         path: this.here(), t: this.t, openSection: this.openSection,
         accounts: this.accounts, subject: this.subject,
         tabs: this.openTabsNow(), self: this.here() }), this.prefix) +
-      footer);
-    // A page just drawn holds nothing typed (#561's unsaved-changes test).
-    this.dirty = false;
+      footer));
+    // A page just drawn holds nothing typed (#561's unsaved-changes test),
+    // but for the settings kept.
+    SettingChanges.note(doc, dataOf);
+    this.dirty = !!kept && kept.size > 0 && SettingChanges.restore(doc, kept);
     // EVERY DRAWING replaces the panels a tab's `:target` named — a page
     // routed to, a round trip, an act's answer — so the fragment is made
     // the target again (targetFragment()), and what was drawn is recorded
@@ -1647,6 +1714,16 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    ReasonField.wire(doc);
+    void this.nameFields(doc);
+    SettingEntries.wire(doc, this.t, (): void => {
+      this.dirty = true;
+      this.markSettings();
+    });
+    if (active === '/admin/config' && this.view) {
+      ConfigPage.wireFinder(doc, this.view.json, this.t, this.prefix);
+    }
+    this.markSettings();
     // THE WS-TRUST MESSAGE PROTECTION BOXES AND XPATH BUILDER (#1917), on an
     // application's WS-Trust sub-tab: a change they make to the form is a
     // change typed, for the unsaved-changes question (#561).
@@ -1671,6 +1748,17 @@ class ConsoleRuntime extends SpaClient {
     }, this.prefix);
     this.loadPageScripts();
     this.revealActiveNav();
+  }
+
+  /**
+   * Marks the settings changed and not saved, and their tabs (#3256).
+   *
+   * @returns nothing
+   */
+  markSettings(): void {
+    SettingChanges.mark(this.env.document, (form: Json): Json => {
+      return this.formDataOf(form);
+    }, this.t.text('consoleSettings.unsaved'));
   }
 
   // THE OPEN TAB PATH FOR THE ADDRESS AS IT IS NOW: the tabs of the page
@@ -1987,6 +2075,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async route(): Promise<void> {
+    // A name can have changed since the last page.
+    this.names.clear();
     const path = this.consolePath(this.env.location.pathname);
     if (path === '/admin/callback') {
       await this.finishSignIn();
@@ -2009,6 +2099,7 @@ class ConsoleRuntime extends SpaClient {
       await this.beginSignIn(this.hereWithFragment());
       return;
     }
+    this.sayLoading();
     // THE IDENTITY THIS PAGE IS DRAWN FOR (#561): a switch while it is being
     // fetched leaves it undrawn.
     const identity = this.identity;
@@ -2114,7 +2205,7 @@ class ConsoleRuntime extends SpaClient {
     }
     let held: Json = null;
     try {
-      const res = await this.env.fetch(this.env.location.origin +
+      const res = await this.fetchAgain(this.env.location.origin +
         this.prefix + path);
       held = res && res.ok ? await res.json() : null;
     } catch {
@@ -2136,6 +2227,36 @@ class ConsoleRuntime extends SpaClient {
   // page. The `popstate` that follows changes neither path nor query, and is
   // left alone (`start()`).
   // `targetFragment()` is `WebPage`'s (#570), inherited.
+
+  // A PRESS THAT WRITES NOTHING LEAVES THE READER WHERE THEY ARE: a field's
+  // Find, Use and Add, a "+", a bin. `draw()` navigates to the address's
+  // fragment again (`targetFragment()`), and on a page whose sections are
+  // tabs that is the top of the tab, screens above the field in use. The
+  // browser scrolls to a fragment after the drawing as well as during it,
+  // so the place is put back again once that has settled.
+  /**
+   * Draws the page in hand again and keeps the reader's place on it.
+   *
+   * @param banner - the banner to draw, '' for none
+   * @returns nothing
+   */
+  redrawInPlace(banner: string): void {
+    const win = this.env.window;
+    const known = !!win && typeof win.scrollTo === 'function';
+    const x = known ? Number(win.scrollX) || 0 : 0;
+    const y = known ? Number(win.scrollY) || 0 : 0;
+    this.drawView(null, banner);
+    if (!known) {
+      return;
+    }
+    const back = function () {
+      win.scrollTo(x, y);
+    };
+    back();
+    if (win.requestAnimationFrame) {
+      win.requestAnimationFrame(back);
+    }
+  }
 
   /**
    * Draws the page in hand again, with what a just-finished act left.
@@ -2165,6 +2286,8 @@ class ConsoleRuntime extends SpaClient {
     // A drill-down whose list is a tab of another page (`upTo`, #1760)
     // leads back to that tab, and marks that page in the nav.
     const listPath = page.upTo ? page.upTo.path : page.path;
+    // The title in the reader's language (#539 phase 5).
+    const title = WebPages.titleOf(page, this.t);
     const up = drilled
       ? { href: listPath + kit.queryWith(kit.listViewOf(listPath, query),
                                          {}) +
@@ -2177,11 +2300,14 @@ class ConsoleRuntime extends SpaClient {
           // drill-down was opened from, and on a route's page its PEP and
           // that PEP's Reverse proxy tab.
           via: page.upVia ? page.upVia(query, this.t) : undefined }
-      : null;
-    // The title in the reader's language (#539 phase 5).
-    const title = WebPages.titleOf(page, this.t);
+      // A tab of another page (`within`, #3272) leads back to that page.
+      : page.within
+        ? { href: page.within,
+            label: (this.shell.navLabels || {})[page.within] || title,
+            leaf: title }
+        : null;
     this.draw(drilled ? title + ' ' + query[page.drill.param] : title,
-              drilled ? listPath : page.path,
+              drilled ? listPath : page.within || page.path,
               WebPages.render(page.path, json, ctx), up, banner);
   }
 
@@ -2193,7 +2319,7 @@ class ConsoleRuntime extends SpaClient {
    */
   async go(to: string): Promise<void> {
     this.env.history.pushState(null, '', this.prefix + to);
-    await this.route();
+    await this.open();
   }
 
   // --- forms and links -----------------------------------------------------
@@ -2703,6 +2829,7 @@ class ConsoleRuntime extends SpaClient {
     ConsoleRuntime.splitJoinedFields(data);
     const fields = ConsoleRuntime.foldChosenLists(
       ConsoleRuntime.fieldsOf(data));
+    XacmlFields.foldRoles(fields);
     const action = Array.isArray(fields.action) ? fields.action[0]
                                                 : String(fields.action || '');
     if (form && form.getAttribute &&
@@ -2734,7 +2861,17 @@ class ConsoleRuntime extends SpaClient {
     }
     // A FIELD'S SEARCH (#459) is a round trip that needs data: the list
     // operation's page of five, drawn under the box. It writes nothing.
+    const live = this.liveCell(findIn && fields.fgsearch === findIn ? typedIn
+      : submitter);
+    if (live && WebAnswers.isLiveSearch(fields)) {
+      await this.searchInPlace(live, fields, target.pathname);
+      return;
+    }
     if (page && this.view && WebAnswers.isFieldSearch(page, fields)) {
+      if (WebAnswers.isXacmlSearch(page, fields)) {
+        await this.agentPeopleSearch(fields);
+        return;
+      }
       if (page === WebAnswers.SERVICE_ACCOUNT_PAGE) {
         await this.ownerSearch(fields);
         return;
@@ -2755,6 +2892,10 @@ class ConsoleRuntime extends SpaClient {
         await this.pepRouteSearch(fields);
         return;
       }
+      if (WebAnswers.isAgentPage(page)) {
+        await this.agentPeopleSearch(fields);
+        return;
+      }
       await this.fieldSearch(fields);
       return;
     }
@@ -2763,7 +2904,7 @@ class ConsoleRuntime extends SpaClient {
     // hidden `action` is the write (`web_answers.ts`).
     if (page && this.view && WebAnswers.isRoundTrip(page, fields)) {
       this.view.json = WebAnswers.roundTrip(page, fields, this.view.json);
-      this.drawView(null, '');
+      this.redrawInPlace('');
       return;
     }
     // FILL asks for the invented person and writes nothing either.
@@ -2778,7 +2919,7 @@ class ConsoleRuntime extends SpaClient {
       const drawn = WebAnswers.filled(fields, invent.json, this.view.json,
                                       this.t);
       this.view.json = drawn.json;
-      this.drawView(null, drawn.banner);
+      this.redrawInPlace(drawn.banner);
       return;
     }
     const operation = page ? WebForms.resolve(
@@ -2796,6 +2937,20 @@ class ConsoleRuntime extends SpaClient {
     if (page === '/admin/agents' && !await this.tokensAccepted(fields)) {
       return;
     }
+    // ONLY THE SETTINGS THAT WERE CHANGED ARE SENT (#3256).
+    const reset = page === '/admin/config' && fields.reset
+      ? String([].concat(fields.reset)[0]) : '';
+    const changed = page === '/admin/config' && action === 'set-many' && !reset
+      ? SettingChanges.changed(form, this.formDataOf(form)) : null;
+    if (changed && !changed.length) {
+      await this.go(back + (back.indexOf('?') < 0 ? '?' : '&') + 'notice=' +
+        encodeURIComponent(this.t.text('consoleSettings.nothingChanged')) +
+        String(this.env.location.hash || ''));
+      return;
+    }
+    if (changed) {
+      SettingChanges.drop(form, fields, changed);
+    }
     if (this.submitting) {
       // The operation's schema is read first, and that read may be what
       // meets the ended session.
@@ -2806,7 +2961,8 @@ class ConsoleRuntime extends SpaClient {
     const sent = multipart
       ? await this.multipartBody(operation, data)
       : { operation: operation,
-          body: this.shapeFields(fields, await this.requestSchema(operation),
+          body: this.shapeFields(WebAnswers.withoutSearch(fields),
+                                 await this.requestSchema(operation),
                                  ConsoleRuntime.uncheckedBoxes(form)) };
     const res = await this.api('POST', sent.operation, sent.body);
     if (!res) {
@@ -2821,6 +2977,9 @@ class ConsoleRuntime extends SpaClient {
     let json = await res.json().catch(function () {
       return { ok: res.status < HttpStatus.BAD_REQUEST };
     });
+    // What was saved or reset is drawn as the server has it now; every other
+    // setting typed in stays (`draw()`).
+    this.settledSettings = json && json.ok ? changed || [reset] : [];
     // AN ACT THAT RUNS AFTER ITS ANSWER (#1651) is followed here, and what
     // it answered in the end is drawn as an act's answer always is.
     if (page === '/admin/pki' && json && json.ok && json.accepted &&
@@ -3228,7 +3387,7 @@ class ConsoleRuntime extends SpaClient {
     finds[asked.attribute] = found;
     this.view.json = Object.assign({}, this.view.json, {
       state: { draft: drafted, finds: finds } });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     // THE CELL STAYS OPEN BY ITS CLASS (`fg-search-open`, #462), drawn from
     // `finds`; focus in its box is a convenience on top, so typing can go
     // on. Put back after the drawing has settled: `draw()` re-navigates to
@@ -3279,7 +3438,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         pepRoute: WebAnswers.pepRouteState(fields, before.pepRoute || null,
                                            found) }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     if (!found) {
       return;
     }
@@ -3345,7 +3504,7 @@ class ConsoleRuntime extends SpaClient {
     draft.at = kind === 'destinations' ? 'destination' : 'owners';
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, { serviceAccount: draft }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-' + kind);
@@ -3391,7 +3550,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         [stateKey || 'groupOwners']: { find: found, notice: '',
                                        error: [] } }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-owners');
@@ -3402,6 +3561,287 @@ class ConsoleRuntime extends SpaClient {
     refocus();
     if (this.env.window && this.env.window.setTimeout) {
       this.env.window.setTimeout(refocus, 0);
+    }
+  }
+
+  // AN AGENT'S PEOPLE (#3256): the field search's Find, Previous, Next, Use
+  // and Add for its owner, sponsor, deputy and operators, on its page and on
+  // the create page. A Use replaces the one value and closes the results; an
+  // Add puts one more in the list. The form is drawn again from its draft,
+  // and nothing is written until its button.
+  /**
+   * Runs a search of an agent's people, or a choice, and draws the result.
+   *
+   * @param fields - the form's fields, the pressed button's among them
+   * @returns nothing
+   */
+  async agentPeopleSearch(fields: Json): Promise<void> {
+    const asked = WebAnswers.fieldSearchOf(fields);
+    const token = String(asked.attribute || '');
+    if (!AgentPeople.accepts(token)) {
+      return;
+    }
+    const found = await this.findFor(asked, fields, '');
+    this.view.json = Object.assign({}, this.view.json, {
+      state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
+                                    asked, found) });
+    this.redrawInPlace('');
+    const doc = this.env.document;
+    const refocus = function () {
+      const box = doc.getElementById(found ? 'fgq-' + token
+        : 'fgv-' + token) || doc.getElementById('new-' + token);
+      if (box && box.focus) {
+        box.focus({ preventScroll: true });
+      }
+    };
+    refocus();
+    if (this.env.window && this.env.window.setTimeout) {
+      this.env.window.setTimeout(refocus, 0);
+    }
+  }
+
+  /**
+   * What a press of one of these searches finds.
+   *
+   * @param asked - `WebAnswers.fieldSearchOf()`'s answer. The `add` of a
+   *   person who is compared by their subject becomes that subject, and ''
+   *   where it could not be had
+   * @param fields - the form's fields
+   * @param issuer - who issues the subject, for an event's
+   * @returns the results, or null for a choice that closes them
+   */
+  private async findFor(asked: Json, fields: Json,
+                        issuer: string): Promise<Json> {
+    const token = String(asked.attribute || '');
+    const person = XacmlFields.subjectPath(asked);
+    if (person) {
+      const one = await this.apiJson('GET', person);
+      asked.add = XacmlFields.subjectValue(token,
+        one && one.status === HttpStatus.OK ? one.json : null, issuer);
+      if (!asked.add) {
+        return Object.assign(AgentFinds.found('', asked, null),
+                             { which: asked.which, failed: true });
+      }
+    }
+    let found = null;
+    if (!asked.add || AgentPeople.many(token)) {
+      const kind = AgentPeople.kindOf(token, fields);
+      const people = kind === 'principals' && asked.which !== 'agents';
+      // A credential of a kind with no list, a certificate, finds nothing.
+      const answer = people || AgentFinds.of(kind)
+        || kind === 'principals' ? await this.apiJson('GET', people
+          ? WebAnswers.fieldSearchPath(kind, asked, AgentPeople.many(token)
+            ? AgentPeople.held(fields, token) : [])
+          : AgentFinds.path(kind === 'principals' ? 'agents' : kind, asked))
+        : null;
+      const json = answer && answer.status === HttpStatus.OK ? answer.json
+        : null;
+      found = people ? WebAnswers.fieldSearchFound(kind, asked, json)
+        : kind === 'principals' ? Object.assign(
+          AgentFinds.found('agents', asked, json), { which: 'agents' })
+          : AgentFinds.found(kind, asked, json);
+      found.rows = XacmlFields.rows(token, asked.which, json) || found.rows;
+    }
+    if (found && AgentFinds.named(found.kind)) {
+      found.rows.forEach((row: Json) => this.names.set(
+        this.nameKey(found.kind, row.value), row.label));
+    }
+    return found;
+  }
+
+  /**
+   * The cell of a search that is run where it stands (`AgentPeople.live()`).
+   *
+   * @param at - the button pressed, or the box Enter was pressed in
+   * @returns the cell, or null for anything else
+   */
+  private liveCell(at: Json): Json {
+    return at && typeof at.closest === 'function' ? at.closest('.fg-live')
+                                                  : null;
+  }
+
+  // A SEARCH IN A PAGE THAT KEEPS NO DRAFT (#3028): a settings form, a
+  // filter, a form of Shared Signals. The results are drawn in the cell and
+  // a choice is put in its box; nothing else on the page is touched, so
+  // whatever was typed elsewhere stays. Nothing is written.
+  /**
+   * Runs the search of a cell, or a choice in it.
+   *
+   * @param cell - the cell
+   * @param fields - the form's fields, the pressed button's among them
+   * @param post - where the form posts
+   * @returns nothing
+   */
+  private async searchInPlace(cell: Json, fields: Json,
+                              post: string): Promise<void> {
+    const asked = WebAnswers.fieldSearchOf(fields);
+    const token = String(asked.attribute || '');
+    const box = cell.querySelector('input[type=text]');
+    if (!XacmlFields.accepts(token) || !box) {
+      return;
+    }
+    const found = await this.findFor(asked, fields,
+      String(cell.getAttribute('data-issuer') || ''));
+    const old = cell.querySelector('.fg-find');
+    if (!old || cell.isConnected === false) {
+      // The page was drawn again while this was asked.
+      return;
+    }
+    if (asked.add) {
+      box.value = String(AgentPeople.withChosen(token, fields,
+                                                 asked.add));
+      this.dirty = true;
+      this.markSettings();
+      void this.nameFields(null, box);
+    }
+    WebSafeDom.replace(old, AgentPeople.search(this.t, token, found, post,
+      String(cell.getAttribute('data-called') || '')));
+    cell.classList.toggle('fg-search-open', !!found);
+    const next = found ? cell.querySelector('input[data-fg-find]') : box;
+    if (next && next.focus) {
+      next.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * A NAME FOR SOMETHING NEW IS TYPED, and the names that are already there
+   * are shown under it while it is (#3028), so that nobody registers a thing
+   * twice. The box says what it names in `data-existing`. Asked once the
+   * typing rests, and an answer that is not about what the box holds any more
+   * is dropped. What the box held when it was drawn is its own thing's name.
+   *
+   * @param box - the element typed in
+   * @returns nothing
+   */
+  showExisting(box: Json): void {
+    const kind = box.getAttribute
+      ? String(box.getAttribute('data-existing') || '') : '';
+    const win = this.env.window;
+    if (!kind || !AgentFinds.of(kind) || !win || !win.setTimeout) {
+      return;
+    }
+    const text = String(box.value || '').trim();
+    const same = () => String(box.value || '').trim() === text;
+    win.setTimeout(async () => {
+      if (!same()) {
+        return;
+      }
+      const answer = text.length < EXISTING_MIN ? null : await this.apiJson(
+        'GET', AgentFinds.path(kind, { query: text, page: 1 }));
+      if (!same()) {
+        return;
+      }
+      const names = AgentFinds.found(kind, { query: text }, answer &&
+        answer.status === HttpStatus.OK ? answer.json : null).rows
+        .map((row: Json) => String(row.label))
+        .filter((name: string) => name && name !== box.defaultValue);
+      let line = box.nextElementSibling;
+      if (!line || !line.classList.contains('fg-existing')) {
+        line = this.env.document.createElement('span');
+        line.className = 'state-none fg-hint fg-existing';
+        line.setAttribute('aria-live', 'polite');
+        box.insertAdjacentElement('afterend', line);
+      }
+      line.textContent = names.length ? this.t.text('consoleKit.find.existing',
+        { names: names.join(', ') }) : '';
+    }, EXISTING_WAIT_MS);
+  }
+
+  /**
+   * What a name is remembered under.
+   *
+   * @param kind - the kind, of `web_agent_finds.ts`
+   * @param value - the id
+   * @returns the key
+   */
+  private nameKey(kind: string, value: string): string {
+    return this.prefix + ' ' + kind + ' ' + value;
+  }
+
+  /**
+   * The line beside a box that holds an id.
+   *
+   * @param box - the element
+   * @returns the line, or null for a box that has none
+   */
+  private nameLine(box: Json): Json {
+    const line = box && box.getAttribute && box.getAttribute('data-named')
+      ? box.nextElementSibling : null;
+    return line && line.classList.contains('fg-named') ? line : null;
+  }
+
+  /**
+   * Takes the name from beside a box that is typed in: it is not of what the
+   * box holds any more.
+   *
+   * @param box - the element typed in
+   * @returns nothing
+   */
+  forgetName(box: Json): void {
+    const line = this.nameLine(box);
+    if (line) {
+      line.textContent = '';
+    }
+  }
+
+  /**
+   * AN ID IS SHOWN WITH THE NAME OF WHAT IT IS (#3028): after Use, on a page
+   * opened with a filter or drawn again with a refusal, and for what was
+   * typed. Every drawing asks here, so no page has to. One that names nothing
+   * says so, and one that could not be looked up says that.
+   *
+   * @param root - what to name the boxes of, or null
+   * @param box - optional; one box besides
+   * @returns nothing
+   */
+  async nameFields(root: Json, box?: Json): Promise<void> {
+    const boxes: Json[] = (root && root.querySelectorAll
+      ? Array.from(root.querySelectorAll('input[data-named]')) : [])
+      .concat(box || []);
+    let asked = 0;
+    for (const one of boxes) {
+      const line = this.nameLine(one);
+      const value = String(one.value || '').trim();
+      const kinds = one.form && one.form.elements && one.form.elements.kind;
+      const token = line ? one.getAttribute('data-named') : '';
+      const kind = line ? AgentPeople.kindOf(token,
+        { kind: kinds ? kinds.value : '' }) : '';
+      const lookups = line && value ? XacmlFields.namesOf(token, value) : null;
+      if (!line || !value || !(lookups || AgentFinds.named(kind))) {
+        if (line) {
+          line.textContent = '';
+        }
+        continue;
+      }
+      const key = this.nameKey(lookups ? AgentPeople.nameOf(token) + ' ' +
+        lookups.map((ask) => ask.path).join(' ') : kind, value);
+      let name = this.names.get(key);
+      if (name === undefined && asked < NAMES_MAX) {
+        asked += 1;
+        const read = (answer: Json): Json => answer &&
+          answer.status === HttpStatus.OK ? answer.json : null;
+        if (lookups) {
+          name = await XacmlFields.firstName(lookups,
+            async (path) => read(await this.apiJson('GET', path)));
+        } else {
+          name = AgentFinds.nameIn(kind, value, read(await this.apiJson('GET',
+            AgentFinds.namingPath(kind, value))));
+        }
+        if (name !== undefined) {
+          this.names.set(key, name);
+        }
+        if (one.isConnected === false) {
+          // The page was drawn again, which asked for its own.
+          return;
+        }
+        if (String(one.value || '').trim() !== value) {
+          continue;
+        }
+      }
+      line.className = 'fg-named' + (name ? '' : ' state-none');
+      line.textContent = name === null ? this.t.text('consoleKit.find.unnamed')
+        // A FAILURE, and failures stay English (#539).
+        : name === undefined ? 'Its name could not be looked up.' : name;
     }
   }
 
@@ -3432,12 +3872,117 @@ class ConsoleRuntime extends SpaClient {
         continue;
       }
       cell.classList.remove('fg-search-open');
-      delete finds[String(cell.id || '').replace(/^fgc-/, '')];
+      delete finds[String(cell.id || '').replace(/^fgc-(new-)?/, '')];
       closed = true;
     }
     if (closed && state) {
       this.view.json = Object.assign({}, this.view.json, {
         state: Object.assign({}, state, { finds: finds }) });
+    }
+  }
+
+  // A SEARCH STAYS OPEN WHILE THE POINTER IS DOWN (#3443, #3028). Pressing a
+  // button moves the focus to it, and a search that folded away at that
+  // moment moved the button up from under the pointer: the release landed
+  // below it, and the first press of Save after a search did nothing.
+  //
+  // THE END OF A PRESS MAY NEVER COME: a context menu takes the release, or
+  // the window loses the focus. So a key, the menu and the blur end one too,
+  // and a press that begins settles the one before it. A touch moves the
+  // focus only after the pointer is up, with the mouse events the browser
+  // makes of it, so those begin and end a press as well.
+  /**
+   * The pointer went down: the search in use is held open.
+   *
+   * @param target - what is under the pointer
+   * @returns nothing
+   */
+  pressStarts(target: Json): void {
+    this.pressSettles(this.press);
+    const active = this.env.document.activeElement;
+    const cell = active && active.closest ? active.closest('.fg-search')
+                                          : null;
+    const held = cell && !cell.contains(target) &&
+      !cell.classList.contains('fg-search-open') ? cell : null;
+    if (held) {
+      held.classList.add('fg-search-open');
+    }
+    this.press = { held: held, focused: null };
+  }
+
+  /**
+   * The press is over: after the click it makes, the search folds away as
+   * the focus says.
+   *
+   * @returns nothing
+   */
+  pressEnds(): void {
+    const press = this.press;
+    const win = this.env.window;
+    this.press = null;
+    if (!press) {
+      return;
+    }
+    if (!win || !win.setTimeout) {
+      this.pressSettles(press);
+      return;
+    }
+    win.setTimeout(() => this.pressSettles(press), 0);
+  }
+
+  /**
+   * Lets go of the search a press held open.
+   *
+   * @param press - the press, or null
+   * @returns nothing
+   */
+  pressSettles(press: Json): void {
+    if (!press) {
+      return;
+    }
+    if (press.held) {
+      press.held.classList.remove('fg-search-open');
+    }
+    if (press.focused) {
+      this.closeOtherSearches(press.focused);
+    }
+  }
+
+  /**
+   * Listens for what begins a press and for all that may end one.
+   *
+   * @returns nothing
+   */
+  watchPresses(): void {
+    const self = this;
+    const doc = this.env.document;
+    // The first finger's press is the page's; another beside it is not.
+    doc.addEventListener('pointerdown', function (event) {
+      if (event && event.isPrimary !== false) {
+        self.pressStarts(event.target);
+      }
+    }, true);
+    doc.addEventListener('mousedown', function (event) {
+      if (!self.press) {
+        self.pressStarts(event && event.target);
+      }
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (name) {
+      doc.addEventListener(name, function (event) {
+        if (event && event.isPrimary !== false) {
+          self.pressEnds();
+        }
+      }, true);
+    });
+    ['mouseup', 'contextmenu', 'keydown'].forEach(function (name) {
+      doc.addEventListener(name, function () {
+        self.pressEnds();
+      }, true);
+    });
+    if (this.env.window && this.env.window.addEventListener) {
+      this.env.window.addEventListener('blur', function () {
+        self.pressEnds();
+      });
     }
   }
 
@@ -3630,6 +4175,11 @@ class ConsoleRuntime extends SpaClient {
     delete query.format;
     const mapped = WebPages.operationQuery(row.path, query,
       this.declaredQueryOf(row.operation));
+    // What the page asks so as to be sent less (#3398) is not asked for a
+    // file: a saved answer is the whole one.
+    Object.keys(row.fixed || {}).forEach(function (name) {
+      delete mapped[name];
+    });
     if (format === 'svg') {
       mapped.format = 'svg';
     }
@@ -3693,9 +4243,14 @@ class ConsoleRuntime extends SpaClient {
         this.switchRealm(String(fields.realm || ''), String(fields.to || ''));
         return;
       }
-      const qs = new URLSearchParams(fields).toString();
-      this.go(page + (qs ? '?' + qs : '') + target.hash);
-      return;
+      // A SEARCH IN A FILTER (#3028) looks for a person and lists nothing
+      // yet, so it is not the filter being applied.
+      if (!this.searchPressed(form, page, event.submitter)) {
+        const qs = new URLSearchParams(
+          WebAnswers.withoutSearch(fields)).toString();
+        this.go(page + (qs ? '?' + qs : '') + target.hash);
+        return;
+      }
     }
     // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
     // being sent (#508, #3028).
@@ -3712,6 +4267,30 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether a filter was submitted by a field's search: one of its buttons,
+   * or Enter in its box.
+   *
+   * @param form - the form element
+   * @param page - the console path the form asks for
+   * @param submitter - the button that submitted it, if any
+   * @returns true for a search, which `submit()` runs and never sends
+   */
+  searchPressed(form: Json, page: string, submitter: Json): boolean {
+    const box = this.env.document && this.env.document.activeElement;
+    if (!this.view || !(WebAnswers.isAgentPage(page) ||
+                        XacmlFields.isPage(page) ||
+                        this.liveCell(submitter) || this.liveCell(box))) {
+      return false;
+    }
+    if (submitter && /^fg(search|add)$/.test(String(submitter.name || ''))) {
+      return true;
+    }
+    return !!box && !!box.getAttribute && box.form === form &&
+      !!box.getAttribute('data-fg-find') && (!submitter ||
+      /\bdefault-submit\b/.test(String(submitter.className || '')));
   }
 
   /**
@@ -4610,12 +5189,20 @@ class ConsoleRuntime extends SpaClient {
       self.onNavToggle(event && event.target);
     }, true);
     this.env.document.addEventListener('focusin', function (event) {
+      if (self.press) {
+        self.press.focused = event && event.target;
+        return;
+      }
       self.closeOtherSearches(event && event.target);
     });
+    this.watchPresses();
     // A FORM TYPED IN (#561): a switch asks before it is lost.
     this.env.document.addEventListener('input', function (event) {
       if (event && event.target && event.target.form) {
         self.dirty = true;
+        self.markSettings();
+        self.showExisting(event.target);
+        self.forgetName(event.target);
       }
     });
     // THE LANGUAGE CHOOSER (#539 phase 5): a `<select>` with no form, so a
@@ -4628,6 +5215,10 @@ class ConsoleRuntime extends SpaClient {
       }
       if (target && target.form) {
         self.dirty = true;
+        self.markSettings();
+        // What a reference is depends on the kind beside it.
+        void self.nameFields(target.name === 'kind' ? target.form : null,
+                             target);
       }
     });
     if (this.env.window) {
@@ -4648,10 +5239,10 @@ class ConsoleRuntime extends SpaClient {
           return;
         }
         self.prefix = ConsoleRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

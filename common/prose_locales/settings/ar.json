@@ -612,8 +612,8 @@
     "text": "حساب مسؤول التمهيد"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "اسم مستخدم مسؤول التمهيد (2026-09-13)، في نطاق الثقة الافتراضي، ومنذ 2026-09-14 في كل نطاق ثقة، حيث يدير ذلك النطاق فقط: يُنشأ عند بدء التشغيل إن كان غائباً، وهو عضو في دوري وحدة التحكم كليهما، ويُجبَر على تغيير كلمة مروره عند أول تسجيل دخول، ويستحيل حذفه أو إعادة تسميته. إلى أن يسجّل الدخول أول مرة إلى /admin، يجوز لكل شخص سجّل دخوله استخدام وحدة التحكم (admin.openWhenEmpty). في التطوير تسجّل دخوله أي كلمة مرور، كما للجميع. في وضع المنتج هو أيضاً من يحصل على كلمة مرور مولَّدة عندما تبدأ هذه الخدمة ولا يحمل أحد في نطاق الثقة بيانات اعتماد؛ يُكتبان الاسم وتلك كلمة المرور مرة واحدة في الملف bootstrap-admin-password ضمن persistence.dataDir، وهو قابل للقراءة من هذه الخدمة فقط (يقول السجل أين، ولا يحملهما بنفسه إلا مع تشغيل admin.logBootstrapPassword)، وهما السبيل الوحيد إلى نشر منتج جديد. لا تُكتب كلمة المرور المولَّدة أبداً حيث يحمل أحد بيانات اعتماد بالفعل، فلا تستطيع استبدال كلمة مرور. التغيير المفروض ينطبق فقط على حساب أنشأته هذه الخطوة — حساب موجود بهذا الاسم يُبقي كلمة مروره ولا يُعطى إلا الدورين. يضيف ملف نطاق الثقة إلى ذلك الاسم شرطة ومعرّف النطاق. تحذف عملية بدء لاحقة ملفاً ما إن تتوقف كلمة المرور التي فيه عن فتح حسابها."
+    "en": "6307aa52bc53cbe7",
+    "text": "اسم مستخدم مسؤول التمهيد (2026-09-13)، في نطاق الثقة الافتراضي، ومنذ 2026-09-14 في كل نطاق ثقة، حيث يدير ذلك النطاق فقط: يُنشأ عند بدء التشغيل إن كان غائباً، وهو عضو في Admin Read وAdmin Write (وفي النطاق الافتراضي في Security Administrator أيضًا)، ويُجبَر على تغيير كلمة مروره عند أول تسجيل دخول، ويستحيل حذفه أو إعادة تسميته. إلى أن يسجّل الدخول أول مرة إلى /admin، يجوز لكل شخص سجّل دخوله استخدام وحدة التحكم (admin.openWhenEmpty). في التطوير تسجّل دخوله أي كلمة مرور، كما للجميع. في وضع المنتج هو أيضاً من يحصل على كلمة مرور مولَّدة عندما تبدأ هذه الخدمة ولا يحمل أحد في نطاق الثقة بيانات اعتماد؛ يُكتبان الاسم وتلك كلمة المرور مرة واحدة في الملف bootstrap-admin-password ضمن persistence.dataDir، وهو قابل للقراءة من هذه الخدمة فقط (يقول السجل أين، ولا يحملهما بنفسه إلا مع تشغيل admin.logBootstrapPassword)، وهما السبيل الوحيد إلى نشر منتج جديد. لا تُكتب كلمة المرور المولَّدة أبداً حيث يحمل أحد بيانات اعتماد بالفعل، فلا تستطيع استبدال كلمة مرور. التغيير المفروض ينطبق فقط على حساب أنشأته هذه الخطوة — حساب موجود بهذا الاسم يُبقي كلمة مروره ولا يُعطى إلا الأدوار. يضيف ملف نطاق الثقة إلى ذلك الاسم شرطة ومعرّف النطاق. تحذف عملية بدء لاحقة ملفاً ما إن تتوقف كلمة المرور التي فيه عن فتح حسابها."
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (مؤقت) · هجين ما بعد الكم: ML-DSA-44 وEd25519، يُتحقَّق من كليهما (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "استخدام خوارزميات غير آمنة (التطوير فقط)"
@@ -2100,7 +2108,7 @@
     "text": "أصغر مفتاح RSA يجوز أن يكون لمفتاح شريك جديد (بت)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "أصغر مفتاح RSA يقبله هذا النطاق من جهة أخرى: توقيع JWS (تأكيد عميل، أو إثبات DPoP، أو كائن طلب، أو ID Token لشريك)، وتوقيع رسالة HTTP، وشهادة يعتمد عليها (شهادة عميل TLS أو PKINIT، أو بطاقة ذكية، أو مرساة مخزن ثقة)، وأصغر مجموعة Diffie-Hellman وفق RFC 3526 يعرضها PKINIT. المفتاح المسجل مسبقًا عند أول تشغيل للإصدار 1.2.0 يُقبل عند 2048 ما دام keys.peerRsaHonourGrandfathered مفعّلًا. القيمة الافتراضية في وضع الإنتاج 3072 (NIST SP 800-57: نحو 128 بت من الأمان)، وفي وضع التطوير 2048، وهو الحد الأدنى في RFC 7518 وRFC 8230؛ ولا يُقبل في الإنتاج شيء أقل من 2048. التثبيت المُرقّى من 1.1.x يحتفظ بالقيمة 2048 (يخزنها نص الترقية) حتى يرفعها المشغّل. مفاتيح المرور في WebAuthn (COSE) غير مشمولة: يبقيها RFC 8230 عند 2048، ومفاتيح التصديق في Windows Hello وTPM هي RSA-2048. لتوقيعات XML حدّها الأدنى الخاص، saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "ما إذا كان تخزين شهادة خارجية على شخص أو تطبيق (add-certificate، في وحدة التحكم أو عبر /admin-api) يرفض شهادة يقل مفتاح RSA فيها عن keys.peerRsaMinBits أو saml.xmlSignatureMinRsaBits، وهما الحدان الأدنيان اللذان تواجههما عند تسجيل الدخول بالشهادة وفي طلب WS-Trust موقّع. مفعّل افتراضيًا، فلا تُخزَّن شهادة سيُرفض كل استخدام لها. عند تعطيله تُخزَّن كما كانت من قبل، ويظل كل استخدام يرفضها. لا يُعاد تقييم شهادة مخزنة مسبقًا أبدًا."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -3492,7 +3508,7 @@
     "text": "إصدار رموز وصول مقيدة بالمرسل فقط"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "معطّل افتراضيًا، ويُقصد أن يبقى معطّلًا ما لم يكن كل عميل في النطاق قادرًا على ربط رموزه (ASVS 5.0.0 10.3.5 و10.4.14، #2183). عند تفعيله، لا تُصدر نقطة نهاية الرمز رمز وصول إلا لطلب يربطه: إثبات DPoP (RFC 9449) أو شهادة العميل للاتصال (RFC 8705)، أيّهما، لكل نوع منح. وترفض نقطة نهاية التفويض response_type يُصدر رمزًا في المتصفح (`token` الضمني والهجين)، إذ لا يمكن ربطه أبدًا. ويُرفض العميل الذي لا يرسل أيًّا منهما بـ invalid_dpop_proof مع تسمية هذا الإعداد. يرفض الصفّان أعلاه رمزًا غير مربوط عند الموارد؛ وهذا يرفض إصداره."
   },
   "oauth2.openRegistration|label": {
@@ -4254,6 +4270,14 @@
   "oauth2.cibaMaxPendingPerPerson|description": {
     "en": "e0322c6bd77e8642",
     "text": "عدد طلبات مصادقة القناة الخلفية التي يجوز أن تنتظر شخصًا واحدًا في وقت واحد؛ وما زاد يُرفض بـ access_denied، حتى لا يستطيع عميل إغراق صفحة طلبات تسجيل الدخول الخاصة بأحد."
+  },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "يرسل CIBA بريدًا إلى الشخص"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "هل يُرسَل إلى الشخص بريد إلكتروني، مع رابط إلى صفحة طلبات تسجيل الدخول الخاصة به، عندما ينتظره طلب مصادقة عبر القناة الخلفية (#3322). يتطلب ذلك أن يكون البريد مهيأً. متوقف افتراضيًا. تُظهر بوابة المستخدم المفتوحة لديه ذلك في الحالتين، ويُرسَل طلب الوكيل للموافقة بالبريد أيًّا كانت هذه القيمة."
   },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
@@ -5307,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "المدة التي يجوز لمفتاح EAB صادر في وحدة التحكم، أو عبر /admin-api، أو في بوابة المستخدم أن ينتظرها قبل أن يربط حسابًا. كل واحد يربط حسابًا واحدًا ولا غيره."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "تشغيل خادم EST"
@@ -5672,16 +5704,16 @@
     "text": "ذاكرة jwks_uri للعميل المؤقتة (ث)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "المدة التي تُستخدم فيها مجموعة المفاتيح التي أجاب بها jwks_uri المسجَّل للعميل قبل جلبها من جديد. تجلبها القيمة صفر لكل طلب يحتاج إلى مفتاح. تُجلب مجموعة مفاتيح تفتقر إلى kid الذي يسمّيه تأكيد في وقت أقرب (oauth2.clientJwksRefetchS)."
+    "en": "d4b9e84664c1fb2b",
+    "text": "المدة التي تُستخدم فيها مجموعة المفاتيح التي أجاب بها jwks_uri المسجَّل للعميل قبل جلبها من جديد. تُبقيها القيمة صفر ثانية واحدة. تُجلب مجموعة مفاتيح تفتقر إلى kid الذي يسمّيه تأكيد في وقت أقرب (oauth2.clientJwksRefetchS). تحتفظ كل عملية من عمليات هذه الخدمة بنسختها الخاصة."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "فاصل إعادة جلب jwks_uri للعميل (ث)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "أقل مدة بين جلبين لـ jwks_uri واحد قد يفرضهما kid مجهول، فيُلتقط بسرعة عميل دوّر مفاتيحه ولا يستطيع تيار من قيم kid المخترعة أن يجعل هذه الخدمة تجلب عند كل طلب."
+    "en": "e50612cd379bbda6",
+    "text": "أقل مدة بين جلبين لـ jwks_uri واحد قد يفرضهما kid مجهول، فيُلتقط بسرعة عميل دوّر مفاتيحه ولا يستطيع تيار من قيم kid المخترعة أن يجعل هذه الخدمة تجلب عند كل طلب. تحسب كل عملية من عمليات هذه الخدمة هذه المدة على حدة."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -5728,7 +5760,7 @@
     "text": "اشتراط طلبات التفويض المدفوعة"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "السياسة العامة وفق RFC 9126 section 4: ترفض نقطة نهاية التفويض، بـ invalid_request و400 على هذا الخادم، أي طلب لا يحمل request_uri أصدرته هذه الخدمة عند /oauth2/par. تُنشر كـ require_pushed_authorization_requests. متوقفة افتراضيًا، لأن كل عميل يرسل طلب تفويض عادي سيُرفض. يمكن لعميل أن يطلب الأمر نفسه لنفسه عبر oauthRequirePushedAuthorizationRequests على مدخله (require_pushed_authorization_requests عند التسجيل)، ويمكن لملف تعريف خادم تفويض مسمًّى أن ينشره."
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5736,8 +5768,16 @@
     "text": "قبول authorization_details فقط في طلب مدفوع"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "معطّل افتراضيًا (ASVS 5.0.0 10.4.15، #2185). عند تفعيله، ترفض نقطة نهاية التفويض، بـ invalid_request ورمز 400 على هذا الخادم، طلبًا يحمل authorization_details وفق RFC 9396 ولم يأتِ عبر request_uri صادر من /oauth2/par، حتى لا ينتقل طلب تفويض غني أبدًا في عنوان المتصفح. ويُرفض أيضًا كائن طلب موقّع يُمرَّر بالقيمة: فهو ينتقل في المتصفح كذلك. ولا يتأثر طلب بلا authorization_details؛ والصف أعلاه يجعل كل طلب مدفوعًا."
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -5976,8 +6016,8 @@
     "text": "دور قراءة المسؤول"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "قيمة cn لمجموعة الدليل التي يجوز لأعضائها قراءة وحدة التحكم — كل صفحة، وكل قراءة /admin-api تُرسم منها. إنها مجموعة عادية تحت ou=groups، لذا فإن ldapmodify وSCIM PATCH وشاشة /admin/rbac ثلاثة أبواب على العضوية نفسها. لا يلزم أن توجد المجموعة: بينما لا تملك أي من مجموعتي الدور عضوًا، يقرّر admin.openWhenEmpty ما يحدث."
+    "en": "3debe4fb81c61ae8",
+    "text": "قيمة cn لمجموعة الدليل التي يجوز لأعضائها قراءة وحدة التحكم — كل صفحة، وكل قراءة /admin-api تُرسم منها. إنها مجموعة عادية تحت ou=groups، لذا فإن ldapmodify وSCIM PATCH وشاشة /admin/rbac ثلاثة أبواب على العضوية نفسها. لا يلزم أن توجد المجموعة: بينما لا تملك أي من مجموعات الدور الثلاث عضوًا، يقرّر admin.openWhenEmpty ما يحدث."
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -6084,8 +6124,8 @@
     "text": "مفتوح حتى يسجّل مسؤول التمهيد الدخول"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "يُحترم في وضع التطوير فقط (2026-09-22، #103): لا يفتح وضع المنتج وحدة التحكم لأي شخص أبدًا، مهما قال هذا — الجدول وحده يقرّر، وحتى يطالب مسؤول التمهيد بوحدة التحكم تُحترم أدواره فقط من تسجيل دخول بكلمة المرور. في التطوير، منذ 2026-09-13، على خدمة بذرت مسؤول التمهيد (admin.bootstrapUsername): عند التشغيل، يجوز لكل شخص سجّل الدخول استخدام وحدة التحكم كلها حتى يسجّل ذلك الحساب الدخول أول مرة إلى /admin، وبعد ذلك يجوز للأعضاء في مجموعتي الدور فقط؛ وعند الإيقاف، يجوز للأعضاء فقط من البداية. حيث لم يُبذر مسؤول تمهيد (عملية لم تشغّل خطوة بدء التشغيل قط) تنطبق القاعدة الأقدم أدناه. القاعدة الأقدم: ما يحدث بينما لا تملك أي من مجموعتي الدور عضوًا واحدًا: عند التشغيل، يحمل أي شخص يسجّل الدخول كلا الدورين وتقول وحدة التحكم ذلك في شريط على كل صفحة؛ وعند الإيقاف، لا يستطيع أحد الدخول على الإطلاق. لحظة إجراء أول منح تفرض القاعدة الأقدم الجدول. مع بذر مسؤول التمهيد، يكون إيقاف هذا آمنًا — ذلك الحساب عضو في كلا الدورين. إذا أُقفلت على أي حال، فإن /admin-api هو طريق العودة: POST /admin-api/rbac/grant برمز وصول يحمل admin:write، أو — إذا لم يستطع أحد الحصول على واحد من تلك أيضًا — adminApi.authRequired=false ثم ذلك الاستدعاء نفسه (للتطوير فقط: يبوّب وضع المنتج عندئذٍ /admin-api بجلسة وحدة التحكم وأدوارها)."
+    "en": "ca41e4c616e92fa1",
+    "text": "يُحترم في وضع التطوير فقط (2026-09-22، #103): لا يفتح وضع المنتج وحدة التحكم لأي شخص أبدًا، مهما قال هذا — الجدول وحده يقرّر، وحتى يطالب مسؤول التمهيد بوحدة التحكم تُحترم أدواره فقط من تسجيل دخول بكلمة المرور. في التطوير، منذ 2026-09-13، على خدمة بذرت مسؤول التمهيد (admin.bootstrapUsername): عند التشغيل، يجوز لكل شخص سجّل الدخول استخدام وحدة التحكم كلها حتى يسجّل ذلك الحساب الدخول أول مرة إلى /admin، وبعد ذلك يجوز للأعضاء في مجموعات الدور الثلاث فقط؛ وعند الإيقاف، يجوز للأعضاء فقط من البداية. حيث لم يُبذر مسؤول تمهيد (عملية لم تشغّل خطوة بدء التشغيل قط) تنطبق القاعدة الأقدم أدناه. القاعدة الأقدم: ما يحدث بينما لا تملك أي من مجموعات الدور الثلاث عضوًا واحدًا: عند التشغيل، يحمل أي شخص يسجّل الدخول أدوار وحدة التحكم (الثلاثة كلها في النطاق الافتراضي، وAdmin Read وAdmin Write في نطاق ثقة) وتقول وحدة التحكم ذلك في شريط على كل صفحة؛ وعند الإيقاف، لا يستطيع أحد الدخول على الإطلاق. لحظة إجراء أول منح تفرض القاعدة الأقدم الجدول. مع بذر مسؤول التمهيد، يكون إيقاف هذا آمنًا — ذلك الحساب عضو في Admin Read وAdmin Write، وفي النطاق الافتراضي في Security Administrator أيضًا. إذا أُقفلت على أي حال، فإن /admin-api هو طريق العودة: POST /admin-api/rbac/grant برمز وصول يحمل admin:write، أو — إذا لم يستطع أحد الحصول على واحد من تلك أيضًا — adminApi.authRequired=false ثم ذلك الاستدعاء نفسه (للتطوير فقط: يبوّب وضع المنتج عندئذٍ /admin-api بجلسة وحدة التحكم وأدوارها)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -6520,7 +6560,7 @@
     "text": "الاستمرار في قبول مفاتيح RSA المسجلة قبل الحد الأدنى"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "ما إذا كان مفتاح RSA لشريك، أقل من saml.xmlSignatureMinRsaBits وكان مسجلًا بالفعل عندما شُغِّل الإصدار 1.2.0 أول مرة في هذا النطاق (مُستثنى بأثر سابق، STS-SAML-0122)، يظل يتحقق من توقيعات XML. يُرفض المفتاح المسجل بعد ذلك أيًّا كانت قيمة هذا الإعداد. مفعّل افتراضيًا خلال 1.2.x؛ ويوقفه الإصدار 1.3.0، لذا أضف بصمة كل مفتاح مُستثنى إلى saml.xmlSignatureRsaExemptKeys للاحتفاظ به."
   },
   "saml.organizationName|label": {
@@ -8484,7 +8524,7 @@
     "text": "تنسيقات بيانات اعتماد تسجيل الدخول بالمحفظة"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "تنسيقات بيانات الاعتماد التي يطلبها تسجيل الدخول بالمحفظة، بترتيب التفضيل: استعلام بيانات اعتماد DCQL واحد لكل منها، ومجموعة بيانات اعتماد تقول إن أياً منها يكفي. ولا يسجّل كل منها الدخول إلا بإثبات حامل جديد — Key Binding JWT أو VP JWT أو إثبات Data Integrity أو توقيع جهاز mdoc — لهذا الطلب. وتُتجاهل الأسماء غير المعروفة؛ وغيابها جميعاً يعني الأربعة كلها. والمحفظة التي تجيب عن أول استعلام تقرأه فقط تجيب بالتنسيق الأول هنا. ولا يُسجِّل mso_mdoc دخول أحد إلا إذا أصدره نطاق الثقة هذا."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -9228,16 +9268,16 @@
     "text": "السمات التي يجوز لشخص قراءتها عن غيره"
   },
   "ldap.directoryReadableAttributes|description": {
-    "en": "44bf1dfcca2f496c",
-    "text": "في وضع المنتج، السمات التي يجوز لاتصال مربوط بصفة شخص قراءتها في إدخالات الأشخاص الآخرين، مفصولة بفواصل ومُطابَقة دون حساسية لحالة الأحرف؛ ويستطيع مرشّح البحث رؤية هذه ولا شيء غيرها مما لهم. الفراغ (الافتراضي) يعني النفس فقط: الشخص الآخر ليس في الدليل أصلًا بقدر ما يستطيع ذلك الاتصال أن يميز، وبحث أساسي عن DN الخاص به يُجيب بـ noSuchObject. تحذير — توسيع هذا يكشف كل شخص في نطاق الثقة لكل شخص آخر: \"objectClass,cn,displayName,uid,mail\" دفتر عناوين ويُسلّم كل من لديه كلمة مرور القائمة الكاملة لأسماء المستخدمين والعناوين للتصيّد أو لتخمين كلمات المرور؛ وtelephoneNumber وtitle وسائرها بيانات شخصية؛ وmemberOf وemployeeType يخبرانهم من المسؤولون. بيانات الاعتماد غير قابلة للقراءة مهما قال هذا. المسؤولون (Admin Read أو Admin Write) يقرؤون كل شيء ضمن النطاق. لا يُجيز وضع التطوير أي قراءة LDAP."
+    "en": "fb3bbb61fb5271ac",
+    "text": "في وضع المنتج، السمات التي يجوز لاتصال مربوط بصفة شخص قراءتها في إدخالات الأشخاص الآخرين، مفصولة بفواصل ومُطابَقة دون حساسية لحالة الأحرف؛ ويستطيع مرشّح البحث رؤية هذه ولا شيء غيرها مما لهم. الفراغ (الافتراضي) يعني النفس فقط: الشخص الآخر ليس في الدليل أصلًا بقدر ما يستطيع ذلك الاتصال أن يميز، وبحث أساسي عن DN الخاص به يُجيب بـ noSuchObject. تحذير — توسيع هذا يكشف كل شخص في نطاق الثقة لكل شخص آخر: \"objectClass,cn,displayName,uid,mail\" دفتر عناوين ويُسلّم كل من لديه كلمة مرور القائمة الكاملة لأسماء المستخدمين والعناوين للتصيّد أو لتخمين كلمات المرور؛ وtelephoneNumber وtitle وسائرها بيانات شخصية؛ وmemberOf وemployeeType يخبرانهم من المسؤولون. بيانات الاعتماد غير قابلة للقراءة مهما قال هذا. المسؤولون (Admin Read أو Admin Write أو Security Administrator) يقرؤون كل شيء ضمن النطاق. لا يُجيز وضع التطوير أي قراءة LDAP."
   },
   "ldap.groupMembersReadable|label": {
     "en": "e783b307bdc43106",
     "text": "يجوز للأعضاء قراءة قائمة أعضاء مجموعتهم"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
+    "en": "f8b91737c1352542",
+    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup وadmin.securityGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9332,8 @@
     "text": "رفض عمليات الكتابة عبر SCIM على المسؤولين"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "مُفعّل افتراضيًا: يرفض /scim/v2، من كل مستدعٍ — بما في ذلك Security Administrator — أي كتابة لمجموعة تمنح أحد أدوار هذه الخدمة الخاصة في هذا النطاق (مجموعات وحدة التحكم admin.readGroup وadmin.writeGroup وadmin.securityGroup، والمجموعات التي تسميها roles.remotePepGroup وroles.xacmlUserGroup وroles.authzenPepGroup وroles.pivKeyRecoveryGroup، والمجموعات التي تدرجها أدوار SSF والتقارير: إنشاء، أو إنشاء أو إعادة تسمية تسمّي إحداها، أو PUT، أو PATCH، أو حذف، وكذلك داخل Bulk) وأي تغيير أو حذف لـ User لشخص يحمل دورًا في وحدة التحكم هنا أو هو مسؤول التمهيد للنطاق، مع 403 وError من SCIM. القراءات دون تغيير. وهكذا لا يستطيع عميل SCIM، أيًّا كان نطاقه، أن يجعل أحدًا مسؤولًا لهذا النطاق أو أن يغيّر مسؤولًا. عند الإيقاف، تُسمح هذه الكتابات كما كانت قبل 1.2.0، وتظل مجموعة Security Administrator وحاملوها يتطلبون مستدعيًا يحمل SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "مُفعّل افتراضيًا: يرفض /scim/v2، من كل مستدعٍ — بما في ذلك Security Administrator — أي كتابة لمجموعة تمنح أحد أدوار هذه الخدمة الخاصة في هذا النطاق (مجموعات وحدة التحكم admin.readGroup وadmin.writeGroup وadmin.securityGroup، والمجموعات التي تسميها roles.remotePepGroup وroles.xacmlUserGroup وroles.authzenPepGroup وroles.pivKeyRecoveryGroup وroles.agentSupervisorGroup، والمجموعات التي تدرجها أدوار SSF والتقارير: إنشاء، أو إنشاء أو إعادة تسمية تسمّي إحداها، أو PUT، أو PATCH، أو حذف، وكذلك داخل Bulk) وأي تغيير أو حذف لـ User لشخص يحمل دورًا في وحدة التحكم هنا أو هو مسؤول التمهيد للنطاق، مع 403 وError من SCIM. القراءات دون تغيير. وهكذا لا يستطيع عميل SCIM، أيًّا كان نطاقه، أن يجعل أحدًا مسؤولًا لهذا النطاق أو أن يغيّر مسؤولًا. عند الإيقاف، تُسمح هذه الكتابات كما كانت قبل 1.2.0، وتظل مجموعة Security Administrator وحاملوها يتطلبون مستدعيًا يحمل SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -9782,6 +9822,30 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "أكبر متن يقبله POST /access/v1/evaluations. فوقه تُرفض الدفعة كلها بـ 400 قبل قراءته. حد المتن الخاص بالخدمة (5 MB) هو السقف."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "الإجابة عن عمليات فحص التفويض الخارجي من البوابة"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "عند التشغيل، يجيب المستمع الرئيسي عن طريقة gRPC المسماة envoy.service.auth.v3.Authorization/Check، التي يستدعيها Envoy وبوابات أخرى لكل طلب لديها. يصبح كل فحص تقييم AuthZEN واحدًا، تسميه قواعد البوابة الخاصة بالتطبيق (appExtAuthzRule)، وتقرره السياسات نفسها. تصادق البوابة على نفسها كما يفعل مستدعي AuthZEN. وعند الإيقاف تجيب الطريقة بـ UNIMPLEMENTED."
+  },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "السماح لاستدعاء يحتاج إلى موافقة بالانتظار"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "عند التشغيل، لا يُرفض استدعاء الأداة الذي يجريه وكيل وتسأل عنه بوابة ويتعين على شخص الموافقة عليه: يُسأل الشخص، ويُطلب من الوكيل إرسال الاستدعاء مرة أخرى (MCP 2026-07-28، \"input required\"). تصلح الموافقة لهذا الاستدعاء وحده، ومرة واحدة. أما الوكيل الذي يستخدم إصدارًا أقدم من MCP فيُرفض كما كان من قبل."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "أكبر فحص تفويض خارجي (بايت)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "أكبر رسالة يمكن أن يكونها فحص البوابة. تحتوي على ترويسات الطلب المفحوص وعلى متنه إن أرسلته البوابة. إذا تجاوزت هذا الحد رُفض الفحص ولم يُقرأ، لذا اضبط حد المتن في البوابة نفسها دون هذه القيمة."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -10976,7 +11040,7 @@
     "text": "قبول بيانات FIDO الوصفية الموقعة بمفتاح RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "يُخضع توقيع ملف BLOB الخاص بـ FIDO MDS3، ومفتاح شهادة التوقيع الخاصة به، للحد الأدنى لـ RSA البالغ 2048 بت في RFC 7518 بدلاً من `keys.peerRsaMinBits` (#3005). توقّع FIDO ملف BLOB بمفتاح RSA-2048، ولا يختار أي نشر هذا الحجم؛ لذا عند التفعيل — وهو الافتراضي — يُحمَّل ملف BLOB الحقيقي في وضع المنتج، الذي يبلغ حده الأدنى لمفتاح الطرف الآخر 3072. عند الإيقاف يخضع لـ `keys.peerRsaMinBits`، ويُرفض ملف BLOB الحالي من FIDO. يُرفض المفتاح الأقل من 2048 بت في الحالتين، وتُجرى بقية فحوص السلسلة كما كانت."
   },
   "risk.mdsUrl|label": {
@@ -11427,6 +11491,14 @@
     "en": "801616eea12559a5",
     "text": "مجموعة الدليل التي يحمل أعضاؤها الدور المدمج PIV_KEY_RECOVERY ‏(#1955)، الذي تشترطه سياسة التحكم في الوصول، إلى جانب كتابة المسؤول، لاسترداد مفتاح piv-key-management المودَع لشخص آخر (piv.keyEscrow). يفك ذلك المفتاح تشفير بريد الشخص، لذا لا يحمل أحد هذا الدور حتى يضيفه مسؤول إلى المجموعة. القيمة الفارغة لا تسمح لأحد باسترداد مفتاح شخص آخر؛ ويسترد الحامل مفتاحه على البوابة."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "مجموعة مشرفي الوكلاء"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "مجموعة الدليل التي أعضاؤها هم مشرفو الوكلاء في هذا النطاق (#3271)، مثل agent-supervisors. في بوابة المستخدم يضعون الاحتجاز ويرفعونه، ويعلّقون وكيلًا أو تفويضًا ويستأنفونه، ويضعون وكيلًا في الحجر ويخرجونه منه، ويجرون المراجعة الدورية، بقدر ما تسمح به سياسة التحكم في الوصول. ليس لهم وصول إلى وحدة تحكم الإدارة. يُبلَّغون بالاحتجاز والحجر والمراجعات المستحقة بدلًا من المسؤولين. فارغة، وهي القيمة الافتراضية، تعني لا أحد: يقوم المسؤولون بذلك ويُبلَّغون به."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "المجموعة التي تمنح دور AUTHZEN_PEPS"
@@ -11656,8 +11728,8 @@
     "text": "مجموعات لا يُتصرَّف نيابة عنها أبدًا"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قائمتا Admin Read وAdmin Write في وحدة التحكم محميتان دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قوائم Admin Read وAdmin Write وSecurity Administrator في وحدة التحكم محمية دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -11672,8 +11744,8 @@
     "text": "السماح لـ /logout بتسمية شخص آخر"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "ما إذا كان GET|POST /logout يحترم معامل `username` يسمّي شخصًا غير من يسمّيه ملف تعريف ارتباط الجلسة. مُشغَّل افتراضيًا، وفي وضع التطوير لا يمنح شيئًا لم يكن صحيحًا أصلًا: لا تُفحص كلمة المرور في أي شاشة تسجيل دخول هناك، فمن يبلغ هذا المنفذ يستطيع أصلًا أن يصير ذلك الشخص في طلب واحد ثم يسجّل خروجه. ما يتيحه هو اختبار بلا واجهة — يمكن تشغيل الجرد والإنهاء بلا متصفح وبلا ملف تعريف ارتباط. **يُتجاهل في وضع المنتج**: تُتحقَّق كلمة المرور هناك، فتسمية شخص آخر تتيح لمستدعٍ مجهول إنهاء جلسات أي شخص وإلغاء رموزه، ولا تسمّي /logout إلا المستدعي الذي سجّل الدخول مهما قال هذا الإعداد. يجعل إيقافه /logout يتصرّف في جلسة المستدعي وحدها، ويرد 403 على طلب يسمّي اسمًا آخر؛ ولا تتأثر /admin/logout ولا /admin-api/logout، فهما باب المشغّل وخلف دوري وحدة التحكم."
+    "en": "fa98949a98fdfd30",
+    "text": "ما إذا كان GET|POST /logout يحترم معامل `username` يسمّي شخصًا غير من يسمّيه ملف تعريف ارتباط الجلسة. مُشغَّل افتراضيًا، وفي وضع التطوير لا يمنح شيئًا لم يكن صحيحًا أصلًا: لا تُفحص كلمة المرور في أي شاشة تسجيل دخول هناك، فمن يبلغ هذا المنفذ يستطيع أصلًا أن يصير ذلك الشخص في طلب واحد ثم يسجّل خروجه. ما يتيحه هو اختبار بلا واجهة — يمكن تشغيل الجرد والإنهاء بلا متصفح وبلا ملف تعريف ارتباط. **يُتجاهل في وضع المنتج**: تُتحقَّق كلمة المرور هناك، فتسمية شخص آخر تتيح لمستدعٍ مجهول إنهاء جلسات أي شخص وإلغاء رموزه، ولا تسمّي /logout إلا المستدعي الذي سجّل الدخول مهما قال هذا الإعداد. يجعل إيقافه /logout يتصرّف في جلسة المستدعي وحدها، ويرد 403 على طلب يسمّي اسمًا آخر؛ ولا تتأثر /admin/logout ولا /admin-api/logout، فهما باب المشغّل وخلف أدوار وحدة التحكم."
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",
@@ -14503,6 +14575,14 @@
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "إظهار الوكلاء"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "إظهار موافقات الوكيل"
@@ -14540,6 +14620,14 @@
     "text": "إظهار رعاية الوكلاء"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "إظهار الإشراف على الوكلاء"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
@@ -14958,6 +15046,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "اسم المستخدم للشخص الوحيد الذي يقرأ سجل المساءلة عن وكلاء نطاق الثقة ويوقّعه في بوابة المستخدم. وعند تركه فارغًا، وهو الافتراضي، لا يوقّعه أحد. ولا يمنح ذلك أي حق على وكيل. ولا يجوز تغيير ذلك إلا لمسؤول الأمن."
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "الشخص المسؤول عن الوكلاء الذين يسجلون أنفسهم"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "اسم المستخدم لمالك وكفيل كل وكيل ذكاء اصطناعي يسجل نفسه عند نقطة تسجيل العملاء باستخدام العضو agent_registration. إذا كان فارغًا، وهو الافتراضي، فلا يسجل أي وكيل نفسه ولا يُفهم هذا العضو. يكون هذا الوكيل معلقًا ولا يمكنه فعل شيء حتى يفعّله مالكه أو مسؤول. تحدد سياسة التحكم في الوصول من يجوز لوكلائه التسجيل. لا يجوز تغييره إلا لمسؤول الأمان."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "أقصى عدد من الوكلاء المسجلين المنتظرين"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "عدد الوكلاء الذين سجلوا أنفسهم ويمكن أن يكونوا معلقين في الوقت نفسه. بعد ذلك يُرفض التسجيل حتى يُفعَّل بعضهم أو يُنهى."
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

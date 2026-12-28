@@ -1188,6 +1188,33 @@ class AuthzenCaller {
                       ' applications, so the request must name one in ' +
                       'context.application.' };
   }
+
+  /**
+   * The application a gateway's external authorization check is about
+   * (#3257). A gateway that is an application is scoped to itself as well, so
+   * where it names none it means the only other one.
+   *
+   * @param caller - the caller
+   * @param asked - the application it names, or ''
+   * @returns `{ application }`, or `{ status, code, message }`
+   */
+  gatewayApplicationOf(caller: Caller, asked: string): Scoped {
+    const { log, pip } = this.deps;
+    log.debug("Entering AuthzenCaller.gatewayApplicationOf().");
+    let named = asked;
+    if (!named) {
+      const stored = caller.kind === 'entry'
+        ? pip.locateSubject(caller.name) : null;
+      const own = [caller.identifier, caller.clientId].concat(stored
+        ? pip.rawAttribute(stored.attributes, 'appIdentifier') || [] : []);
+      const others = this.scopeOf(caller).filter(function (one) {
+        return own.indexOf(one) < 0;
+      });
+      named = others.length === 1 ? others[0] : '';
+    }
+    log.debug("Leaving AuthzenCaller.gatewayApplicationOf(). " + named);
+    return this.applicationOf(caller, named);
+  }
 }
 
 /**

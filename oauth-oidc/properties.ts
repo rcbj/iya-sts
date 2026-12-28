@@ -19,6 +19,9 @@
 //
 
 class OauthOidcProperties {
+  // oauth-oidc/oauth2.ts: the Retry-After of a `temporarily_unavailable`
+  // that names no time of its own, in seconds
+  static readonly RETRY_AFTER_S = 5;
   // oauth-oidc/access_token_status.ts
   static readonly LIST_SIZE = 16777216;
   // oauth-oidc/access_token_status.ts
@@ -52,6 +55,9 @@ class OauthOidcProperties {
   static readonly CHANGE_MARGIN_MS = 60 * 1000;
   // oauth-oidc/authorization_revocation.ts
   static readonly SCAN_PAGES_PER_RUN = 20;
+  // oauth-oidc/authorization_revocation.ts: about how many token records one
+  // slice reads before the next run goes on from there
+  static readonly ROWS_PER_SLICE = 10000;
   // oauth-oidc/authorization_servers.ts
   static readonly MAX_PROFILES = 200;
   // oauth-oidc/backchannel_logout.ts
@@ -163,6 +169,19 @@ class OauthOidcProperties {
   // longest assertion where oauth2.jwtBearerMaxLifetimeS sets no limit.
   static readonly PLATFORM_CLAIM_MAX = 1024;
   static readonly PLATFORM_ASSERTION_MAX_S = 3600;
+  // oauth-oidc/identity_assertion_issue.ts: how long an issued identity
+  // assertion lives. The ID Token or refresh token it was made from may
+  // shorten it.
+  static readonly ID_JAG_LIFE_S = 300;
+  // oauth-oidc/authorization_servers.ts: how many identity providers one
+  // Resource Authorization Server may trust, how many scopes or resources
+  // its policy may name, and how long one of those strings may be.
+  static readonly RESOURCE_ISSUERS_MAX = 16;
+  static readonly RESOURCE_VALUES_MAX = 32;
+  static readonly RESOURCE_TEXT_MAX = 2048;
+  // How many RFC 9728 protected resources one Resource Authorization
+  // Server may publish. Absent or empty publishes nothing.
+  static readonly PROTECTED_RESOURCES_MAX = 32;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
