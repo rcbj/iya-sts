@@ -28151,7 +28151,7 @@ const CODES = [
       'agent is registered, and the person agents.registrationSponsor names ' +
       'still answers for it (#3309).',
     spec: '' },
-  // Identity assertions (#3028): 0900 to 0904. 0873 and 0874 already
+  // Identity assertions (#3028): 0900 to 0905. 0873 and 0874 already
   // name the back-channel request and the portal's find-people refusal.
   { code: 'STS-AGENT-0900',
     summary: 'An identity assertion was not issued because the client did ' +

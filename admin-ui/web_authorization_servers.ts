@@ -320,7 +320,10 @@ class AuthorizationServersPage {
             '</th><th></th></tr>' +
             removedRows + '</table>')
           : '') +
-        (profile.createdAt ? kit.frame('<h2>' +
+        // Every stored profile can be changed, also one an older build stored
+        // without `createdAt`; only the unprefixed default server cannot.
+        (!(profile.id === 'default' && !profile.createdAt) ? kit.frame(
+        '<h2>' +
         t.html('consoleAuthorizationServers.publishHeading') +
         '</h2>' +
         kit.note(t.html('consoleAuthorizationServers.publishNote')) +
