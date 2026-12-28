@@ -7882,6 +7882,40 @@ const SETTINGS = [
                  'affect RFC 7523 section 2.2 — client authentication by ' +
                  'assertion — which is a different feature sharing a ' +
                  'document format.' },
+  { key: 'oauth2.identityAssertionBinding', group: 'OAuth 2.0 / OIDC',
+    label: 'Bind identity assertions (ID-JAG) to a key',
+    env: 'STS_OAUTH2_IDENTITY_ASSERTION_BINDING', type: 'enum',
+    dflt: 'auto', runtime: true,
+    enumValues: ['auto', 'required', 'optional'],
+    description: 'Whether an identity assertion (ID-JAG) has to be bound to ' +
+                 'a key the client proves, with a DPoP proof or a client ' +
+                 'certificate. `required` refuses to issue one without a key ' +
+                 'and to redeem one that names none. `optional` accepts ' +
+                 'both, and still binds one whenever the client proves a ' +
+                 'key. `auto` is required in product mode and optional in ' +
+                 'development.' },
+  { key: 'oauth2.actorProfile', group: 'OAuth 2.0 / OIDC',
+    label: 'Actors in identity assertions',
+    env: 'STS_OAUTH2_ACTOR_PROFILE', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '00'],
+    description: 'Whether an identity assertion (ID-JAG) says which agent ' +
+                 'acts for the person, by the OAuth Actor Profile for ' +
+                 'Delegation. `00` is that draft\'s revision, and every ' +
+                 'authorization server that exchanges assertions with this ' +
+                 'one has to follow the same one. With it on, an agent names ' +
+                 'itself with an actor_token when it asks for the assertion, ' +
+                 'and the token issued for the assertion carries the same ' +
+                 'actors. With it off, an actor_token sent for an identity ' +
+                 'assertion is not read.' },
+  { key: 'oauth2.actorChainDepth', group: 'OAuth 2.0 / OIDC',
+    label: 'Most actors in one chain',
+    env: 'STS_OAUTH2_ACTOR_CHAIN_DEPTH', type: 'int',
+    dflt: 4, min: 1, max: 16, runtime: true,
+    description: 'How many actors, one acting for the next, an identity ' +
+                 'assertion may name while oauth2.actorProfile is on. A ' +
+                 'request that would add one more is refused, and so is an ' +
+                 'assertion that arrives with more. A chain is never ' +
+                 'shortened.' },
   { key: 'oauth2.jwtBearerRequireRegisteredIssuer', group: 'OAuth 2.0 / OIDC',
     label: 'Require a registered assertion issuer',
     env: 'STS_OAUTH2_JWT_BEARER_REQUIRE_REGISTERED_ISSUER', type: 'bool',

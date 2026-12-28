@@ -28286,6 +28286,82 @@ const CODES = [
       'not be read, or what the other nodes wrote could not be, so ' +
       'the call was refused and nobody was asked (#3328).',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AGENT-0940',
+    summary: 'No identity assertion was issued: the request proved no ' +
+      'key, with a DPoP proof or a client certificate, and ' +
+      'oauth2.identityAssertionBinding requires one. Nothing was ' +
+      'signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0941',
+    summary: 'No identity assertion was issued: the client is an ' +
+      'agent\'s own and the person has no live delegation to that ' +
+      'agent, or the agent register could not be asked. Nothing ' +
+      'was signed.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0942',
+    summary: 'No identity assertion was issued: the person\'s delegation ' +
+      'to the agent, or the agent policies, leave nothing of what ' +
+      'was asked for. Nothing was signed.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0943',
+    summary: 'No identity assertion was issued: this service has no ' +
+      'identifier of the person that it may tell that ' +
+      'authorization server. The client is pairwise or ephemeral ' +
+      'and identity_assertion_targets names no relyingParty for ' +
+      'the server, or the SAML name is transient. Nothing was ' +
+      'signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0944',
+    summary: 'No identity assertion was issued: the SAML 2.0 assertion ' +
+      'presented is not one this realm issued to the application ' +
+      'of the client that asks, is outside its validity, or its ' +
+      'sign-on session has ended. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0945',
+    summary: 'A JWT DPoP grant was refused: the request carries no DPoP ' +
+      'proof. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0946',
+    summary: 'A JWT DPoP grant was refused: the assertion names no key, ' +
+      'or another key than the DPoP proof\'s. The assertion was ' +
+      'not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0947',
+    summary: 'A JWT bearer grant was refused: the assertion is bound to ' +
+      'a DPoP key, so it has to be presented with the JWT DPoP ' +
+      'grant type. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0948',
+    summary: 'An identity assertion was not redeemed: it is bound to no ' +
+      'key, and oauth2.identityAssertionBinding requires one that ' +
+      'is. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0949',
+    summary: 'No identity assertion was issued: the request names no ' +
+      'resource and identity_assertion_targets requires one for ' +
+      'that server. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0950',
+    summary: 'No identity assertion was issued: the actor_token is not a ' +
+      'credential that names the calling client\'s own agent, did ' +
+      'not verify, or is a delegated token. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0951',
+    summary: 'A chain of actors was refused: an actor lacks iss or sub, a ' +
+      'member is not one the actor profile allows, or the chain is ' +
+      'longer than oauth2.actorChainDepth. No token was issued.',
+    spec: 'HTTP 400 invalid_request | invalid_grant' },
+  { code: 'STS-AGENT-0952',
+    summary: 'No identity assertion was issued: the actor_token verified, ' +
+      'and its client is no agent\'s, so nobody delegated to it. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 actor_unauthorized' },
+  { code: 'STS-AGENT-0953',
+    summary: 'An identity assertion was not redeemed for a client that is ' +
+      'no agent\'s: the assertion or the registration of its ' +
+      'issuer allows none of the scopes, or not the resource, that ' +
+      'was asked for. No token was issued.',
+    spec: 'HTTP 400 invalid_scope | invalid_target' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -35248,6 +35324,13 @@ const CODES = [
       'override, removal or reset. The list is published only from a ' +
       'Resource Authorization Server\'s protectedResources ' +
       'configuration. Nothing was changed (#3028).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1160',
+    summary: 'What an authorization server records about the servers it ' +
+      'issues identity assertions for ' +
+      '(identity_assertion_targets) was not stored: the value is ' +
+      'not a list of entries that each name one issuer. Nothing ' +
+      'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

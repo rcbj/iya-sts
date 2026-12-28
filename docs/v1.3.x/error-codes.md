@@ -5889,6 +5889,20 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0912` | An identity assertion was not redeemed: its authorization_details claim is not one entry of type agent_transaction. The assertion is given back. | HTTP 400 invalid_grant |
 | `STS-AGENT-0920` | A call was sent again with the state of one that waits for a person, and no request of that agent, session and call waits (#3328). The state is wrong, belongs to another call or caller, or its request is gone. | the gateway answers its client 403 |
 | `STS-AGENT-0921` | Whether a call that waits for a person was approved could not be read, or what the other nodes wrote could not be, so the call was refused and nobody was asked (#3328). | the gateway answers its client 503 |
+| `STS-AGENT-0940` | No identity assertion was issued: the request proved no key, with a DPoP proof or a client certificate, and oauth2.identityAssertionBinding requires one. Nothing was signed. | HTTP 400 invalid_dpop_proof |
+| `STS-AGENT-0941` | No identity assertion was issued: the client is an agent's own and the person has no live delegation to that agent, or the agent register could not be asked. Nothing was signed. | HTTP 400 access_denied |
+| `STS-AGENT-0942` | No identity assertion was issued: the person's delegation to the agent, or the agent policies, leave nothing of what was asked for. Nothing was signed. | HTTP 400 access_denied |
+| `STS-AGENT-0943` | No identity assertion was issued: this service has no identifier of the person that it may tell that authorization server. The client is pairwise or ephemeral and identity_assertion_targets names no relyingParty for the server, or the SAML name is transient. Nothing was signed. | HTTP 400 invalid_target |
+| `STS-AGENT-0944` | No identity assertion was issued: the SAML 2.0 assertion presented is not one this realm issued to the application of the client that asks, is outside its validity, or its sign-on session has ended. Nothing was signed. | HTTP 400 invalid_request |
+| `STS-AGENT-0945` | A JWT DPoP grant was refused: the request carries no DPoP proof. The assertion was not spent. | HTTP 400 invalid_dpop_proof |
+| `STS-AGENT-0946` | A JWT DPoP grant was refused: the assertion names no key, or another key than the DPoP proof's. The assertion was not spent. | HTTP 400 invalid_grant |
+| `STS-AGENT-0947` | A JWT bearer grant was refused: the assertion is bound to a DPoP key, so it has to be presented with the JWT DPoP grant type. The assertion was not spent. | HTTP 400 invalid_grant |
+| `STS-AGENT-0948` | An identity assertion was not redeemed: it is bound to no key, and oauth2.identityAssertionBinding requires one that is. The assertion was not spent. | HTTP 400 invalid_grant |
+| `STS-AGENT-0949` | No identity assertion was issued: the request names no resource and identity_assertion_targets requires one for that server. Nothing was signed. | HTTP 400 invalid_target |
+| `STS-AGENT-0950` | No identity assertion was issued: the actor_token is not a credential that names the calling client's own agent, did not verify, or is a delegated token. Nothing was signed. | HTTP 400 invalid_request |
+| `STS-AGENT-0951` | A chain of actors was refused: an actor lacks iss or sub, a member is not one the actor profile allows, or the chain is longer than oauth2.actorChainDepth. No token was issued. | HTTP 400 invalid_request \| invalid_grant |
+| `STS-AGENT-0952` | No identity assertion was issued: the actor_token verified, and its client is no agent's, so nobody delegated to it. Nothing was signed. | HTTP 400 actor_unauthorized |
+| `STS-AGENT-0953` | An identity assertion was not redeemed for a client that is no agent's: the assertion or the registration of its issuer allows none of the scopes, or not the resource, that was asked for. No token was issued. | HTTP 400 invalid_scope \| invalid_target |
 
 ## STS-HWTOKEN
 
@@ -7337,6 +7351,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1143` | A Resource Authorization Server's configuration (resource_authorization) was not stored because it was not an object of issuers, an optional policy and an optional protectedResources list, or null to clear it. Nothing was changed. It is not a discovery member (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1144` | A Resource Authorization Server's protectedResources list was not stored. An entry was not an https resource identifier (a fragment, userinfo, query, trailing slash, the well-known path itself, a dot segment, a non-canonical form), or the list was too long, duplicated a resource, named a path another realm serves, or was not a list of entries. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1145` | The name protected_resources was refused as a discovery override, removal or reset. The list is published only from a Resource Authorization Server's protectedResources configuration. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1160` | What an authorization server records about the servers it issues identity assertions for (identity_assertion_targets) was not stored: the value is not a list of entries that each name one issuer. Nothing was changed. | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

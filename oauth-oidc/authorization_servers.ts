@@ -80,6 +80,10 @@
 // discovery document are built from it. The trust list stays unpublished,
 // and `view()` still does not return this configuration.
 //
+// `identity_assertion_targets` (#3513) is the third such name, on the server
+// that ISSUES: what it records about each server it issues identity
+// assertions for. `identity_assertion_targets.ts` owns what it may say.
+//
 // ---------------------------------------------------------------------------
 // A PROFILE IS THE AUTHORIZATION SERVER, NOT A DOCUMENT ABOUT ONE.
 //
@@ -667,6 +671,8 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
 // default and the export below is a getter over the setting. See `ensure()`.
 // ---------------------------------------------------------------------------
 import OauthOidcProperties = require('./properties');
+import IdentityAssertionTargets = require('./identity_assertion_targets');
+import TrustedIssuers = require('./trusted_issuers');
 const MAX_PROFILES = OauthOidcProperties.MAX_PROFILES;
 // The reserved name of a Resource Authorization Server's configuration.
 // It is not a discovery member. See the file header.
@@ -1017,7 +1023,10 @@ class AuthorizationServers {
              createdAt: Date.now(), seenAt: 0, seen: 0, autoCreated: false,
              // Null until somebody configures this server as a Resource
              // Authorization Server. Absent from the discovery document.
-             resourceAs: null };
+             resourceAs: null,
+             // What this server records about each server it issues identity
+             // assertions for (`identity_assertion_targets.ts`), or null.
+             assertionTargets: null };
   }
 
   /**
@@ -1510,7 +1519,7 @@ class AuthorizationServers {
     }
     const bad = 'resource_authorization is this server\'s own ' +
       'configuration, not a discovery member. It is an object whose ' +
-      'issuers are { issuer, federation }, with an optional policy of ' +
+      'issuers are ' + TrustedIssuers.SHAPE + ', with an optional policy of ' +
       'deny, scopes and resources, an optional protectedResources ' +
       'list, or null to clear it.';
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -1535,19 +1544,14 @@ class AuthorizationServers {
     }
     const seen: Record<string, boolean> = {};
     for (let i = 0; i < row.issuers.length; i++) {
-      const one = row.issuers[i];
-      const issuer = one && typeof one === 'object' && !Array.isArray(one)
-        ? this.resourceText(one.issuer) : null;
-      const federation = issuer ? this.resourceText(one.federation) : null;
-      if (!one || typeof one !== 'object' || Array.isArray(one) ||
-          !Object.keys(one).every(function (key: string): boolean {
-            return key === 'issuer' || key === 'federation';
-          }) || !issuer || !federation || seen[issuer]) {
+      const one = TrustedIssuers.stored(row.issuers[i],
+        this.resourceText.bind(this));
+      if (!one || seen[one.issuer]) {
         log.debug("Leaving AuthorizationServers." +
                   "resourceAuthorizationProblem(). An issuer.");
         return bad;
       }
-      seen[issuer] = true;
+      seen[one.issuer] = true;
     }
     if (row.policy !== undefined) {
       const policy = row.policy;
@@ -1581,10 +1585,8 @@ class AuthorizationServers {
       return null;
     }
     const row = value as Json;
-    const issuers = row.issuers.map((one: Json) => ({
-      issuer: this.resourceText(one.issuer),
-      federation: this.resourceText(one.federation)
-    }));
+    const issuers = row.issuers.map((one: Json) =>
+      TrustedIssuers.stored(one, this.resourceText.bind(this)));
     const stored: Json = { issuers: issuers };
     if (row.policy) {
       const policy: Json = {};
@@ -1930,6 +1932,23 @@ class AuthorizationServers {
       'or reset as a discovery member. Nothing was changed.';
   }
 
+  // Stores or clears what identity assertions are issued with, and answers
+  // as `setMember()` does. The records are not in the view.
+  private storeTargets(id: unknown, profile: Json, targets: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.storeTargets().");
+    profile.assertionTargets = targets;
+    this.save(id, profile);
+    const count = targets ? targets.length : 0;
+    log.info('authorization_servers: profile "' + id + '" records ' + count +
+             ' authorization server(s) it issues identity assertions for.');
+    log.debug("Leaving AuthorizationServers.storeTargets().");
+    return { ok: true, profile: this.view(id),
+             message: '"' + id + '" records ' + count + ' authorization ' +
+                      'server(s) for its identity assertions. They are not ' +
+                      'published.' };
+  }
+
   // Clears the role and any copy that was published by mistake. Returns
   // whether anything was there.
   private dropResourceAuthorization(profile: Json, name: string): boolean {
@@ -1976,6 +1995,24 @@ class AuthorizationServers {
     }
     log.debug("Leaving AuthorizationServers.resourceAuthorization().");
     return JSON.parse(JSON.stringify(row));
+  }
+
+  /**
+   * What one profile records of the servers it issues identity assertions
+   * for (`identity_assertion_targets.ts`). A copy, as above.
+   *
+   * @param id - the profile id; the default server when it is empty
+   * @returns the records, or an empty list
+   */
+  assertionTargets(id: unknown): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.assertionTargets().");
+    const key = String(id || DEFAULT_ID).trim() || DEFAULT_ID;
+    const profile = this.get(key);
+    const rows = (profile && profile.assertionTargets) || [];
+    log.debug("Leaving AuthorizationServers.assertionTargets(). " +
+              rows.length);
+    return JSON.parse(JSON.stringify(rows));
   }
 
   /**
@@ -2223,6 +2260,20 @@ class AuthorizationServers {
                  : '"' + id + '" is not a Resource Authorization Server. ' +
                    'Nothing about that role is published.' };
     }
+    // WHOM THIS SERVER ISSUES IDENTITY ASSERTIONS FOR (#3513): configuration
+    // too, and for the same reason never in `overrides`.
+    if (name === IdentityAssertionTargets.MEMBER) {
+      const problem = IdentityAssertionTargets.problem(value);
+      if (problem) {
+        log.debug("Leaving AuthorizationServers.setMember(). Not the " +
+                  "targets of identity assertions.");
+        return errorCodes.mark({ ok: false, errors: [problem] },
+                               'STS-ADMIN-1160');
+      }
+      log.debug("Leaving AuthorizationServers.setMember(). The targets.");
+      return this.storeTargets(id, profile,
+                               IdentityAssertionTargets.stored(value));
+    }
     // THE FAPI MEMBER IS A SWITCH, NOT A DOCUMENT (#138): a value this
     // service has no profile for is refused rather than stored, because a
     // stored one would read as enforcing something while enforcing nothing.
@@ -2350,6 +2401,10 @@ class AuthorizationServers {
                  : '"' + id + '" was not a Resource Authorization Server, ' +
                    'so nothing changed.' };
     }
+    if (name === IdentityAssertionTargets.MEMBER) {
+      log.debug("Leaving AuthorizationServers.removeMember(). The targets.");
+      return this.storeTargets(id, profile, null);
+    }
     delete profile.overrides[name];
     if (profile.removed.indexOf(name) < 0) {
       profile.removed.push(name);
@@ -2392,6 +2447,10 @@ class AuthorizationServers {
                 "discovery member.");
       return errorCodes.mark({ ok: false, errors: [
         this.protectedResourcesMemberRefusal()] }, 'STS-ADMIN-1145');
+    }
+    if (name === IdentityAssertionTargets.MEMBER) {
+      log.debug("Leaving AuthorizationServers.resetMember(). The targets.");
+      return this.storeTargets(id, profile, null);
     }
     if (name === RESOURCE_AUTHORIZATION) {
       const had = this.dropResourceAuthorization(profile, name);
@@ -2669,6 +2728,7 @@ export = {
   resetMember: slot.forward('resetMember'),
   remove: slot.forward('remove'),
   get: slot.forward('view'),
+  assertionTargets: slot.forward('assertionTargets'),
   has: slot.forward('has'),
   list: slot.forward('list'),
   count: slot.forward('count')
