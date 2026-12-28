@@ -386,20 +386,14 @@ class AgentLabService extends PepAppIdentity {
     if (!chain.length && c.situation === FOR_SPONSOR) {
       chain.push(String(c.sub));
     }
-    // A film's resource server issues the next token as an ordinary
-    // exchange. The chain names who acted. That token has no
-    // relationship id of its own, and the chain is enough.
-    const filmed = !!String(this.resourceIssuer || "");
-    if (!chain.length ||
-        (!filmed && (!c.relationshipId || !c.sessionId))) {
+    if (!chain.length || !c.relationshipId || !c.sessionId) {
       log.debug("Leaving AgentLabService.agentBearer(). No agent.");
       return { why: "not-an-agent" };
     }
     log.debug("Leaving AgentLabService.agentBearer().");
     return Object.assign(read, { caller: { subject: String(c.sub),
-      agent: chain[0], chain: chain,
-      delegation: String(c.relationshipId || ""),
-      session: String(c.sessionId || "") } });
+      agent: chain[0], chain: chain, delegation: String(c.relationshipId),
+      session: String(c.sessionId) } });
   }
 }
 

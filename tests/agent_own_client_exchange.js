@@ -21,7 +21,8 @@
 // a choice. An actor token does not change who authenticated: one that
 // names a person, another client or another agent is refused, and only
 // the agent's own is accepted. A skip on the first case would mean the
-// client was ignored.
+// client was ignored. A client nobody stores, presenting a token whose act
+// chain names the agent, is refused: the chain is not the grant.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -54,6 +55,7 @@ const SID = 'sid-own-client-3028';
 const FUTURE = '2099-01-01T00:00:00Z';
 const GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const CODE = 'STS-AGENT-0105';
+const BAD_ACT = 'STS-AGENT-0110';
 const HOLD = 'STS-AGENT-0215';
 const NAME_REL = 'Name the relationship.';
 const OUTSIDE = 'The exchange is outside the delegation.';
@@ -236,6 +238,9 @@ function exchangeOf(spec) {
   if (Object.prototype.hasOwnProperty.call(spec, 'actorClaims')) {
     body.actorClaims = spec.actorClaims;
   }
+  if (spec.act) {
+    body.act = spec.act;
+  }
   log.debug('Leaving exchangeOf().');
   return body;
 }
@@ -363,6 +368,27 @@ function unboundClient(t, ctx) {
   log.debug('Leaving unboundClient().');
 }
 
+// A CLIENT THAT IS NO AGENT, PRESENTING A TOKEN WHOSE `act` NAMES ONE, IS
+// STILL THE PROJECTION'S QUESTION (2026-12-28). The chain is a record, not
+// the grant: a skip here re-issued the agent's token to any registered
+// client with no delegation, hold or lifecycle read.
+function chainFromAnotherClient(t, ctx) {
+  log.debug('Entering chainFromAnotherClient().');
+  const watched = project(ctx.server, {
+    clientId: CLIENT_NONE,
+    personDn: ctx.personDn,
+    actorClaims: null,
+    act: { sub: ctx.urn }
+  });
+  const result = watched.result;
+  t.check(!!ctx.urn && !watched.thrown && result &&
+    result.refused === true && result.skip !== true &&
+    result.code === BAD_ACT,
+    '9. a client that is no agent, with an act chain naming the agent, ' +
+      'is refused: the chain is not the grant', detail(watched));
+  log.debug('Leaving chainFromAnotherClient().');
+}
+
 function twoAgents(t, ctx) {
   log.debug('Entering twoAgents().');
   const app = applications.createApplication({
@@ -477,6 +503,7 @@ function run(t) {
   missingRelationship(t, ctx);
   liveOverlap(t, ctx);
   unboundClient(t, ctx);
+  chainFromAnotherClient(t, ctx);
   twoAgents(t, ctx);
   actorToken(t, ctx);
   log.debug('Leaving run().');

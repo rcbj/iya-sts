@@ -7015,15 +7015,15 @@ The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
 that names a person asks one of the two.
 
-**A registered client that is not an agent, on a call that names no
-session, is not that question.** The `act` chain is the one an earlier
-grant already nested (RFC 8693 section 4.1). Asking the projection
-refuses that chain as the grant (`STS-AGENT-0110`) and issues nothing,
-which is what a gateway's exchange of a person's token did.
-`projectTokenExchange()` returns `{ skip: true }` before `evaluate()`
-in that case. A named session is still asked, and so is an agent party.
-`evaluate()` and `chainRefusal()` are unchanged, so a chain presented
-as the grant with no agent outside it is still that refusal.
+**A registered client that is not an agent is still that question when the
+`act` chain names one** (2026-12-28). The chain is a record and grants
+nothing (`docs/v1.3.x/agent-tokens.md`), so the projection refuses it as the
+grant (`STS-AGENT-0110`). A skip there, tried on 2026-12-28 for a film whose
+gateway was a plain client, re-issued an agent's token to any registered
+client with no delegation, hold, lifecycle or approval read, and with no
+`relationshipId` for introspection to read again. A gateway that exchanges
+is an agent below the caller's delegation, as `tests/protocol/agent_e2e_world.js`
+sets it up; `tests/agent_own_client_exchange.js` case 6 holds the refusal.
 
 **An assertion reaches an agent only as the kind its header declares**
 (`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an

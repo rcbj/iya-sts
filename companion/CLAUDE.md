@@ -382,8 +382,9 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   authorization server, the identity assertion is issued and not
   redeemed here: the access token the gateway is shown is issued by
   this server, and the payroll exchange is the gateway's, at that
-  server. The payroll service accepts that server's issuer as well,
-  and a chain that names who acted is enough on that token.
+  server. The payroll service accepts that server's issuer as well. The
+  token still needs its delegation and its session: the gateway that
+  exchanges is an agent below the caller's delegation.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer. A person signs in there
   on a page with a button for each of its people and no password, and its

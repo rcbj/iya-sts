@@ -9872,17 +9872,15 @@ class OAuth2Server {
         } else {
           evaluated = agentExchange.evaluate(call);
         }
-      } else if (call.sessionId) {
-        evaluated = agentExchange.evaluate(call);
       } else {
-        // A registered client, and no agent as a party, is today's
-        // delegation. The act chain is the record the exchange already
-        // nested (RFC 8693 section 4.1). Asking the projection would
-        // refuse that chain as the grant (STS-AGENT-0110) and issue
-        // nothing. A named session is still the projection's question.
-        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
-                  "No agent.");
-        return { skip: true };
+        // NO AGENT IS NAMED OUTSIDE THE CHAIN, AND THE PROJECTION IS STILL
+        // ASKED. An `act` chain that names an agent, presented by a client
+        // that is no agent, is the chain used as the grant (STS-AGENT-0110):
+        // skipping here re-issued an agent's token to any registered client
+        // with no delegation, hold, lifecycle or approval read, and with no
+        // relationshipId for introspection to read again. A gateway that
+        // exchanges is an agent below the caller's delegation.
+        evaluated = agentExchange.evaluate(call);
       }
     } catch (e) {
       // A person or a registered client is not an agent exchange.
