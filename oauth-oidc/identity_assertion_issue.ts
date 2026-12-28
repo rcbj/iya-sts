@@ -17,21 +17,28 @@
 // Server redeems and does not issue; advertising issuance there would
 // describe a server that is not there.
 //
-// The subject token is an ID Token this server issued, or a refresh token
-// it issued to the same client (draft section 4.3.2 and 4.3.3). An access
-// token is not an identity assertion. A SAML assertion is not accepted
-// here. `sub` is copied: the draft's pairwise subject for the Resource
-// Authorization Server is not computed.
-// `client_id` is the authenticated client. The draft's out-of-band mapping
-// from the identity provider's client to the Resource Authorization
-// Server's client is not built; a redemption presents whatever `client_id`
-// the assertion carries, and that client is registered in this realm.
-// Mail, name and preferred_username are not copied. A mail address links
-// nobody, and copying one into the assertion would invite a later reader
-// to treat it as an identifier.
+// The subject token is an ID Token this server issued, a refresh token it
+// issued to the same client (draft section 4.3.2 and 4.3.3), or a SAML 2.0
+// assertion this realm issued to the same application
+// (`own_saml_subject.ts`). An access token is not an identity assertion.
 //
-// Nothing here asks the policies, creates a delegation or shows consent,
-// with one exception, below.
+// WHO IT NAMES, AND AS WHOM (#3513). `sub`, `client_id`, the tenants, the
+// SAML name and the person's id there are the ones recorded for that server
+// (`identity_assertion_targets.ts`). A mail address is stated only where an
+// administrator asked for it, and links nobody at redemption. Name and
+// preferred_username are never stated.
+//
+// IT IS BOUND TO A KEY (section 9.11): the DPoP proof's or the client
+// certificate's, so a copy of the assertion is worth nothing without it.
+// `oauth2.identityAssertionBinding` says whether one without a key is issued
+// at all; where the request proves a key it is always bound.
+//
+// WHAT IS ASKED BEFORE IT IS SIGNED (#3513). The realm's issuance policy,
+// about the person and the client, as for any token. And, for an agent's own
+// client, the person's live delegation to that agent and the agent policies,
+// which narrow the scopes and resources; what is left is what the assertion
+// says. No delegation is created, no consent is shown, no session is opened,
+// and none of it is the other server's allow.
 //
 // ONE TRANSACTION MAY BE CARRIED (#3028, rcbj 2026-12-28). The draft lets
 // an assertion carry `authorization_details` (section 3.1), which the
@@ -74,6 +81,11 @@ import OauthOidcProperties = require('./properties');
 import authorizationServers = require('./authorization_servers');
 import dpop = require('./dpop');
 import refreshTokenCrypto = require('./refresh_token_crypto');
+import errorCodes = require('../common/error_codes');
+import config = require('../common/config');
+import mode = require('../common/mode');
+import Targets = require('./identity_assertion_targets');
+import ActorProfile = require('./actor_profile');
 
 type Json = any;
 
@@ -88,6 +100,8 @@ interface Refused {
   error: string;
   sentence: string;
   status: number;
+  // RFC 9470's parameters, beside `insufficient_user_authentication`.
+  extra?: Json;
 }
 
 interface Opened {
@@ -100,6 +114,7 @@ const { log } = helpers;
 const ID_JAG_TYPE = 'urn:ietf:params:oauth:token-type:id-jag';
 const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 const REFRESH_TYPE = 'urn:ietf:params:oauth:token-type:refresh_token';
+const SAML2_TYPE = 'urn:ietf:params:oauth:token-type:saml2';
 const ID_JAG_TYP = 'oauth-id-jag+jwt';
 
 /**
@@ -115,7 +130,11 @@ class IdentityAssertionIssue {
    *   token-exchange audience parameter; `resources` and `scope` as asked;
    *   `subjectToken` and `subjectTokenType`; `algorithm`;
    *   `permittedAudiences` and `serverOf`, which `targetRefusal()` reads;
-   *   `details`, the request's authorization_details, or null
+   *   `details`, the request's authorization_details, or null; `dpopJkt`
+   *   and `x5t`, the keys the request proved; `sessionOf(sid)`, a live
+   *   sign-on session's person; `samlIssuer`, this realm's entity ID; and
+   *   `mayIssue(facts)`, the issuance policy, which throws its refusal; and
+   *   `actor`, what `ActorProfile.credential()` made of the actor_token
    * @returns the token response, or a refusal
    */
   static issue(input: Json): Issued | Refused {
@@ -231,15 +250,17 @@ class IdentityAssertionIssue {
     // often names no audience, and the recorded failure is that the
     // access token is not an identity assertion.
     const kind = String(input.subjectTokenType || '');
-    if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE) {
+    if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE &&
+        kind !== SAML2_TYPE) {
       log.debug("Leaving IdentityAssertionIssue.mint(). Not an identity.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The subject_token of an identity assertion has to be an ID ' +
-        'Token or a refresh token. An access token is not an identity ' +
-        'assertion.');
+        'Token, a refresh token or a SAML 2.0 assertion. An access token ' +
+        'is not an identity assertion.');
     }
-    const audience = IdentityAssertionIssue.oneAudience(input.audiences);
+    const named = IdentityAssertionIssue.oneAudience(input.audiences);
+    const audience = named ? Targets.issuerNamed(input.profileId, named) : '';
     if (!audience) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0901',
@@ -278,44 +299,89 @@ class IdentityAssertionIssue {
           'The ID Token is expired, so no identity assertion is issued ' +
           'from it.');
     }
+    const facts = Targets.of(input.profileId, audience);
+    if (!(input.resources || []).length && facts.requireResource) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). No resource.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0949',
+        'invalid_target',
+        'Name the resource the identity assertion is for, in resource.');
+    }
+    // Section 4.3.3: with no resource asked for, the ones recorded.
+    const forWhat = (input.resources || []).length ? input
+      : Object.assign({}, input, { resources: facts.resources || [] });
     // A resource names an application, and that application is issued
     // only by the authorization server it maps to. The audience of this
     // assertion is that server's issuer, which is not the server issuing
     // the assertion. No resource leaves this as it was.
-    const mapped = IdentityAssertionIssue.resourceMapping(input, audience);
+    const mapped = IdentityAssertionIssue.resourceMapping(forWhat, audience);
     if (mapped) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The mapping.");
       return mapped;
     }
-    const transaction = IdentityAssertionIssue.transactionOf(input,
-      claims, clientId);
+    const weak = IdentityAssertionIssue.stepUp(facts, claims);
+    if (weak) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). Step-up.");
+      return weak;
+    }
+    const bound = IdentityAssertionIssue.holder(input, facts);
+    if (bound.ok === false) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). No key.");
+      return bound;
+    }
+    const person = IdentityAssertionIssue.personOf(claims, input);
+    const names = person.localSub ? Targets.claims(facts, {
+      clientId: clientId, localSub: person.localSub,
+      username: person.username }) : null;
+    if (!names) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). No subject for it.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0943',
+        'invalid_target',
+        'This service has no identifier of the person that it may tell ' +
+        'that authorization server.');
+    }
+    const agent = IdentityAssertionIssue.deputy(person.username, clientId);
+    const transaction = IdentityAssertionIssue.transactionOf(input, agent);
     if (transaction && transaction.ok === false) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The transaction.");
       return transaction;
     }
-    const payload: Json = {
-      iss: input.issuer, sub: claims.sub, aud: audience,
-      client_id: clientId, iat: now, exp: now + life,
-      jti: require('../common/crypto').randomUuid()
-    };
+    const asked = IdentityAssertionIssue.allowed(forWhat, agent, audience,
+      { clientId: clientId, username: person.username, claims: claims });
+    if (asked.ok === false) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). Not allowed.");
+      return asked;
+    }
+    const acting = IdentityAssertionIssue.actorOf(input, agent, clientId,
+      claims);
+    if (acting.ok === false) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The actor.");
+      return acting;
+    }
+    const payload: Json = Object.assign({ iss: input.issuer, aud: audience },
+      names, { iat: now, exp: now + life,
+               jti: require('../common/crypto').randomUuid() });
+    if (bound.cnf) {
+      payload.cnf = bound.cnf;
+    }
+    Object.assign(payload, acting.claims);
     if (typeof claims.auth_time === 'number') {
       payload.auth_time = claims.auth_time;
+    }
+    if (typeof claims.acr === 'string' && claims.acr) {
+      payload.acr = claims.acr;
     }
     if (Array.isArray(claims.amr) && claims.amr.length) {
       payload.amr = claims.amr;
     }
-    // The identity provider's inputs, not an entitlement. Mail and name
-    // stay out: a later redemption must not be able to treat them as a
-    // subject.
-    const scope = String(input.scope || '').trim();
+    // What was GRANTED, which may be less than was asked for (section
+    // 4.3.3): the server that reads this has no other record of it.
+    const scope = asked.scopes.join(' ');
     if (scope) {
       payload.scope = scope;
     }
-    const resources = (input.resources || []).map(String).filter(Boolean);
-    if (resources.length === 1) {
-      payload.resource = resources[0];
-    } else if (resources.length > 1) {
-      payload.resource = resources;
+    if (asked.resources.length) {
+      payload.resource = asked.resources.length === 1 ? asked.resources[0]
+        : asked.resources;
     }
     if (transaction && transaction.ok === true) {
       payload.authorization_details = [transaction.entry];
@@ -337,12 +403,207 @@ class IdentityAssertionIssue {
     return { ok: true, response: response };
   }
 
+  // Who acts, and what the parties are (`actor_profile.ts`), or no claims
+  // where the profile is off. The chain a refresh token's grant recorded is
+  // carried; an ID Token and a SAML assertion have none.
+  private static actorOf(input: Json, agent: Json, clientId: string,
+      claims: Json): { ok: true, claims: Json } | Refused {
+    log.debug("Entering IdentityAssertionIssue.actorOf().");
+    if (!ActorProfile.enabled()) {
+      log.debug("Leaving IdentityAssertionIssue.actorOf(). Off.");
+      return { ok: true, claims: {} };
+    }
+    const named = input.actor || {};
+    const actor = named.actor || ActorProfile.preAuthorized({
+      issuer: input.issuer, clientId: clientId, agentId: agent.agentId },
+      claims);
+    const inbound = claims.typ === 'Refresh' && claims.agent_binding
+      ? claims.agent_binding.act : undefined;
+    const made = named.problem ? named
+      : ActorProfile.chained(actor, inbound || undefined);
+    if (made.problem) {
+      log.debug("Leaving IdentityAssertionIssue.actorOf(). Refused.");
+      return IdentityAssertionIssue.refusal(made.problem.code,
+        made.problem.error, made.problem.sentence);
+    }
+    log.debug("Leaving IdentityAssertionIssue.actorOf(). " + !!made.act);
+    return { ok: true, claims: Object.assign({ sub_profile: 'user' },
+      agent.agentId ? { client_profile: 'ai_agent' } : {},
+      made.act ? { act: made.act } : {}) };
+  }
+
+  // The sign-in the target's record asks for (section 9.3). A stale or weak
+  // one is answered with what a new authorization request has to ask for.
+  private static stepUp(facts: Json, claims: Json): Refused | null {
+    log.debug("Entering IdentityAssertionIssue.stepUp().");
+    const acrValues = facts.acrValues || [];
+    const maxAge = facts.maxAge === undefined ? null : Number(facts.maxAge);
+    const weak = require('./step_up').tokenRefusal({
+      present: maxAge !== null || acrValues.length > 0,
+      acrValues: acrValues, maxAge: maxAge }, claims);
+    if (!weak) {
+      log.debug("Leaving IdentityAssertionIssue.stepUp(). Met.");
+      return null;
+    }
+    const out = IdentityAssertionIssue.refusal(
+      String(errorCodes.codeOf(weak)), 'insufficient_user_authentication',
+      weak.reason === 'max_age'
+        ? 'That authorization server needs a more recent sign-in.'
+        : 'That authorization server needs a stronger sign-in.');
+    out.extra = {};
+    if (maxAge !== null) {
+      out.extra.max_age = maxAge;
+    }
+    if (acrValues.length) {
+      out.extra.acr_values = acrValues.join(' ');
+    }
+    log.debug("Leaving IdentityAssertionIssue.stepUp(). " + weak.reason);
+    return out;
+  }
+
+  /**
+   * Whether an identity assertion has to be bound to a key here:
+   * `oauth2.identityAssertionBinding`, whose `auto` asks the mode.
+   *
+   * @returns whether one without a key is refused
+   */
+  static bindingRequired(): boolean {
+    log.debug("Entering IdentityAssertionIssue.bindingRequired().");
+    const set = String(config.value('oauth2.identityAssertionBinding'));
+    const out = set === 'auto' ? mode.bindsIdentityAssertions()
+      : set === 'required';
+    log.debug("Leaving IdentityAssertionIssue.bindingRequired(). " + out);
+    return out;
+  }
+
+  // The one key the assertion is bound to (section 9.11): the DPoP proof's,
+  // or the client certificate's where the target's record prefers it or
+  // there is no proof and a key is required. A certificate that merely came
+  // with the connection binds nothing otherwise: the client may have no way
+  // to present it to the other server.
+  private static holder(input: Json, facts: Json):
+      { ok: true, cnf: Json } | Refused {
+    log.debug("Entering IdentityAssertionIssue.holder().");
+    const jkt = String(input.dpopJkt || '');
+    const x5t = String(input.x5t || '');
+    const required = IdentityAssertionIssue.bindingRequired();
+    const certificate = !!x5t && (facts.binding === 'mtls' ||
+      (required && !jkt && facts.binding !== 'dpop'));
+    if (!certificate && !jkt && required) {
+      log.debug("Leaving IdentityAssertionIssue.holder(). None.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0940',
+        'invalid_dpop_proof',
+        'An identity assertion is issued only to a client that proves a ' +
+        'key, with a DPoP proof on this request.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.holder().");
+    return { ok: true, cnf: certificate ? { 'x5t#S256': x5t }
+      : (jkt ? { jkt: jkt } : null) };
+  }
+
+  // Who the subject token is about: the username, and the public `sub`. A
+  // pairwise `sub` is one-way, so the sign-on session says who it is; an
+  // ephemeral one is mapped back. Neither known is nobody.
+  private static personOf(claims: Json, input: Json):
+      { username: string, localSub: string } {
+    log.debug("Entering IdentityAssertionIssue.personOf().");
+    const sub = String(claims.sub || '');
+    const ephemeral = String(require('./pairwise_subjects').localFor(sub) ||
+                             '');
+    const session = claims.sid && typeof input.sessionOf === 'function'
+      ? input.sessionOf(String(claims.sid)) : null;
+    const username = String(claims.username ||
+      helpers.nameForSubject(ephemeral || sub) ||
+      (session && session.username) || '');
+    const own = username ? helpers.subjectForName(username) : '';
+    log.debug("Leaving IdentityAssertionIssue.personOf(). " + !!username);
+    // A subject with no directory entry, which development issues for, has
+    // the one `sub` its token carries.
+    return { username: username, localSub: String(own || ephemeral ||
+      (/^urn:/i.test(sub) ? sub : '')) };
+  }
+
+  // The agent whose own client asks, and its live delegation from the
+  // person. `agentId` is empty for an ordinary client, and `read` false
+  // where the register could not say.
+  private static deputy(username: string, clientId: string):
+      { read: boolean, agentId: string, relationshipId: string } {
+    log.debug("Entering IdentityAssertionIssue.deputy().");
+    const out = { read: false, agentId: '', relationshipId: '' };
+    try {
+      const agents = require('../common/agents');
+      const owner = agents.agentForOauthClient(clientId);
+      // A client whose agent is suspended or revoked is not an ordinary one,
+      // which is how the lookup answers for it.
+      out.read = !!owner && owner.ok === true &&
+        !agents.oauthClientBlock(clientId);
+      out.agentId = out.read ? String(owner.agentId || '') : '';
+      const person = out.agentId ? require('../common/token_party').dnOf({
+        kind: 'person', name: username }) : '';
+      const hop = person ? require('../common/agent_delegations')
+        .live(person, out.agentId) : null;
+      out.relationshipId = hop && hop.ok === true
+        ? String(hop.relationship.id) : '';
+    } catch (e) {
+      // Not the answer that the client is no agent's: it is refused.
+      log.debug("Caught in IdentityAssertionIssue.deputy(): " +
+                ((e && (e as Error).message) || e));
+      out.read = false;
+    }
+    log.debug("Leaving IdentityAssertionIssue.deputy(). " + out.read);
+    return out;
+  }
+
+  // What may be put in the assertion. The issuance policy is asked about
+  // the client and the person whoever the client is, and throws its
+  // refusal. An agent's client also needs the person's live delegation,
+  // which narrows what it asked for. Another client's scopes are not
+  // narrowed here: they are the other server's words, and it decides them.
+  private static allowed(input: Json, agent: Json, audience: string,
+      who: Json): { ok: true, scopes: string[], resources: string[] } |
+        Refused {
+    log.debug("Entering IdentityAssertionIssue.allowed().");
+    const scopes: string[] = Array.from(new Set(String(input.scope || '')
+      .split(/\s+/).filter(Boolean)));
+    const resources: string[] = Array.from(new Set<string>(
+      (input.resources || []).map(String).filter(Boolean)));
+    if (!agent.read || (agent.agentId && !agent.relationshipId)) {
+      log.debug("Leaving IdentityAssertionIssue.allowed(). No delegation.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0941',
+        'access_denied',
+        'The person has not delegated to this agent, so no identity ' +
+        'assertion is issued to it.');
+    }
+    if (typeof input.mayIssue === 'function') {
+      input.mayIssue(Object.assign({ scope: scopes.join(' ') }, who));
+    }
+    if (!agent.agentId) {
+      log.debug("Leaving IdentityAssertionIssue.allowed(). A client.");
+      return { ok: true, scopes: scopes, resources: resources };
+    }
+    const left = require('../common/agent_issuance').mayCarry({
+      agentId: agent.agentId, relationshipId: agent.relationshipId,
+      audience: audience, scopes: scopes, targets: resources,
+      clientIds: [who.clientId], credentials: true,
+      door: 'identity-assertion',
+      grant: 'urn:ietf:params:oauth:grant-type:token-exchange' });
+    if (!left || left.ok !== true) {
+      log.debug("Leaving IdentityAssertionIssue.allowed(). The policies.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0942',
+        'access_denied',
+        'The person\'s delegation to this agent, or this service\'s ' +
+        'policy, does not allow what was asked for.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.allowed(). An agent.");
+    return { ok: true, scopes: left.scopes, resources: left.targets };
+  }
+
   // The one transaction the assertion carries, or null where the request
   // names none. A refusal where it names more than one, one that is not an
   // `agent_transaction`, one an ordinary client asks for, or one outside
   // the person's delegation to the client's agent.
-  private static transactionOf(input: Json, claims: Json,
-      clientId: string): { ok: true, entry: Json } | Refused | null {
+  private static transactionOf(input: Json, agent: Json):
+      { ok: true, entry: Json } | Refused | null {
     log.debug("Entering IdentityAssertionIssue.transactionOf().");
     const details = Array.isArray(input.details) ? input.details : [];
     if (!details.length) {
@@ -360,27 +621,8 @@ class IdentityAssertionIssue {
         'An identity assertion carries one authorization_details entry, ' +
         'of type agent_transaction, or none.');
     }
-    let agentId = '';
-    let relationshipId = '';
-    try {
-      const owner = require('../common/agents').agentForOauthClient(
-        clientId);
-      agentId = owner && owner.ok === true ? String(owner.agentId || '')
-        : '';
-      const TokenParty = require('../common/token_party');
-      const person = TokenParty.dnOf(TokenParty.of(claims));
-      const hop = agentId && person ? require('../common/agent_delegations')
-        .live(person, agentId) : null;
-      relationshipId = hop && hop.ok === true
-        ? String(hop.relationship.id) : '';
-    } catch (e) {
-      // The register could not be asked, which is not the answer that the
-      // client is no agent's: the assertion is refused.
-      log.debug("Caught in IdentityAssertionIssue.transactionOf(): " +
-                ((e && (e as Error).message) || e));
-      agentId = '';
-    }
-    if (!agentId) {
+    const relationshipId = agent.relationshipId;
+    if (!agent.read || !agent.agentId) {
       log.debug("Leaving IdentityAssertionIssue.transactionOf(). " +
                 "No agent's client.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0910',
@@ -509,9 +751,31 @@ class IdentityAssertionIssue {
     const kind = String(input.subjectTokenType || '');
     const opened = kind === REFRESH_TYPE
       ? IdentityAssertionIssue.refreshClaims(input, clientId, audience)
-      : IdentityAssertionIssue.idTokenClaims(input, clientId);
+      : (kind === SAML2_TYPE
+        ? IdentityAssertionIssue.samlClaims(input, clientId)
+        : IdentityAssertionIssue.idTokenClaims(input, clientId));
     log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
     return opened;
+  }
+
+  // The SAML 2.0 assertion, verified as one this realm issued to this
+  // client's application in a session that is still live.
+  private static samlClaims(input: Json, clientId: string):
+      Opened | Refused {
+    log.debug("Entering IdentityAssertionIssue.samlClaims().");
+    const claims = typeof input.sessionOf === 'function' && input.samlIssuer
+      ? require('./own_saml_subject').claims(String(input.subjectToken || ''),
+        clientId, String(input.samlIssuer), input.sessionOf) : null;
+    if (!claims) {
+      log.debug("Leaving IdentityAssertionIssue.samlClaims(). Refused.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0944',
+        'invalid_request',
+        'The SAML assertion could not be verified as one this service ' +
+        'issued to the application that asks, in a session that is still ' +
+        'live.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.samlClaims(). Open.");
+    return { ok: true, claims: claims };
   }
 
   // The ID Token, verified as one this server issued to this client.

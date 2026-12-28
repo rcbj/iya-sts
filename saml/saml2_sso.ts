@@ -2437,6 +2437,29 @@ class Saml2Sso {
     return username;
   }
 
+  /**
+   * The NameID a service provider is told for a person at sign-in, as the
+   * RFC 9493 subject identifier of
+   * draft-ietf-oauth-identity-assertion-authz-grant section 3.2.1 (#3513).
+   *
+   * @param spEntityId - the service provider's entity ID
+   * @param username - the person
+   * @returns the identifier, or null where the format is `transient`, which
+   *   names nobody once the session is over
+   */
+  subjectNameAt(spEntityId: string, username: string) {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.subjectNameAt().");
+    const format = this.nameIdFormatFor({}, spEntityId);
+    const value = format === NAMEID_TRANSIENT ? ''
+      : this.nameIdValueFor(format, { user: { username: username } });
+    log.debug("Leaving Saml2Sso.subjectNameAt(). " + !!value);
+    // The assertion this service signs puts a Format on the NameID and
+    // neither qualifier, so none is stated here.
+    return value ? { format: 'saml-nameid', issuer: this.idpEntityId(),
+                     nameid: String(value), nameid_format: format } : null;
+  }
+
   private attributesFor(sessionUser) {
     const { personAttributes } = this.deps;
     const { log } = this.deps.helpers;
@@ -7352,6 +7375,7 @@ export = {
   // with ldap_server.js.
   slugOf: slot.forward('slugOf'),
   idpEntityId: slot.forward('idpEntityId'),
+  subjectNameAt: slot.forward('subjectNameAt'),
   endpointsFor: slot.forward('endpointsFor'),
   artifactCount: slot.forward('artifactCount'),
   pendingRequestCount: slot.forward('pendingRequestCount'),

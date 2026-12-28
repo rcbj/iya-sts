@@ -182,6 +182,10 @@ class OauthOidcProperties {
   // How many RFC 9728 protected resources one Resource Authorization
   // Server may publish. Absent or empty publishes nothing.
   static readonly PROTECTED_RESOURCES_MAX = 32;
+  // oauth-oidc/identity_assertion_targets.ts: how many authorization servers
+  // one issuing server records, and how many clients each names.
+  static readonly TARGETS_MAX = 256;
+  static readonly TARGET_CLIENTS_MAX = 256;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
