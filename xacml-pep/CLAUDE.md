@@ -1771,7 +1771,7 @@ application a route fronts; WHO may reach it is the route's own policy
 party ON BEHALF OF THE APPLICATION BEHIND IT** — an ordinary CONFIDENTIAL
 client the administrator registered in iya-sts, with
 `<publicBaseUrl>/.iya-pep/callback` among its redirect URIs — **and it is
-implemented with rcbj's crate `oidc-caep-risc` (0.3.0 from crates.io, MIT, `features =
+implemented with rcbj's crate `oidc-caep-risc` (0.3.2 from crates.io, MIT, `features =
 ["tokio"]`; a git commit until it was published on 2026-11-14)**,
 never a relying party written here (`rust/DESIGN.md` section 7). The
 hand-written PKCE, nonce, token exchange and ID Token check of the first
