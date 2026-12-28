@@ -50,9 +50,10 @@ const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
  * @param {string} id - the ID attribute
  * @param {string} name - the NameID's text, written as given
  * @param {string} audience - the one Audience
+ * @param {string} [issuer] - the Issuer, `https://idp.test` when omitted
  * @returns {string} the assertion
  */
-function assertionXml(id, name, audience) {
+function assertionXml(id, name, audience, issuer) {
   log.debug("Entering assertionXml().");
   const now = Date.now();
   const iso = function (ms) {
@@ -63,7 +64,8 @@ function assertionXml(id, name, audience) {
   log.debug("Leaving assertionXml().");
   return '<saml:Assertion xmlns:saml="' + NS_SAML + '" ID="' + id + '" ' +
     'Version="2.0" IssueInstant="' + iso(0) + '"><saml:Issuer>' +
-    'https://idp.test</saml:Issuer><saml:Subject><saml:NameID>' + name +
+    (issuer || 'https://idp.test') + '</saml:Issuer><saml:Subject>' +
+    '<saml:NameID>' + name +
     '</saml:NameID></saml:Subject><saml:Conditions NotBefore="' +
     iso(-60000) + '" NotOnOrAfter="' + iso(120000) + '">' +
     '<saml:AudienceRestriction><saml:Audience>' + audience +
@@ -249,7 +251,11 @@ async function run(t) {
     'names:tc:SAML:2.0:conditions:delegation"><saml:NameID xmlns:saml="' +
     NS_SAML + '">mallory</saml:NameID></del:Delegate>';
   ['OnBehalfOf', 'ActAs'].forEach(function (name, i) {
-    [beside + alice, alice + beside].forEach(function (inner, j) {
+    // Named by this service, as WS-Trust holds a delegated assertion's
+    // Issuer to its own name before it reads the assertion.
+    const ours = sign(assertionXml('_a', 'alice', AUD,
+      require('../common/issuer_names').issuer('')));
+    [beside + ours, ours + beside].forEach(function (inner, j) {
       const doc = new xmldom.DOMParser().parseFromString(
         '<wst:RequestSecurityToken xmlns:wst="' + WST + '"><wst:' + name +
         '>' + inner + '</wst:' + name + '></wst:RequestSecurityToken>',

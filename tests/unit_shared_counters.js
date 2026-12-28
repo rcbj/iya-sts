@@ -334,9 +334,11 @@ async function familiesOf(port, ldapPort) {
             Buffer.from('us-admin:x').toString('base64') });
     },
     'WS-Trust': function (n) {
+      // Named at the request's base, as WS-Trust holds an assertion's
+      // Issuer to this service's name there before it reads the assertion.
       return asked('/sts', 'application/soap+xml',
         soapIssue(saml2.buildSamlAssertion('us-person' + n, base + '/sts',
-                                           5)));
+          5, { issuer: require('../common/issuer_names').issuer(base) })));
     },
     'SAML 2.0': function (n) {
       return samlSignIn(port, 'us-person' + n);
