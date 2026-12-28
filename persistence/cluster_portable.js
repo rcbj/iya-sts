@@ -1132,6 +1132,8 @@ function create(deps) {
         kx('sts_change_readers').update({
           node_id: String(nodeId || ''),
           applied: kx.raw('GREATEST(??, ?)', ['applied', mark]),
+          // Vouched for, as the postgres driver's reportChangeReader() says.
+          started_at: -mark - 1,
           reported_at: dialect.now()
         }).where({ origin: processId() }));
     };
@@ -1143,7 +1145,7 @@ function create(deps) {
       return run(pool, 'reportChangeReader.insert',
         kx('sts_change_readers').insert({
           origin: processId(), node_id: String(nodeId || ''), applied: mark,
-          started_at: dialect.now(), reported_at: dialect.now()
+          started_at: -mark - 1, reported_at: dialect.now()
         }).onConflict('origin').ignore()
       ).then(function (inserted) {
         if (dialect.affected(inserted) > 0) {

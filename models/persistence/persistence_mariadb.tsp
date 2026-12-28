@@ -414,6 +414,11 @@ model StsChangeReaders {
   node_id: string;
   @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
   applied: int64;
+  // A time in a row an earlier release wrote; `-applied - 1` in a row whose
+  // process vouches for `applied`: it gave a change-log number below it up
+  // only once the database showed nothing could still write it (#3459,
+  // `persistence_postgres.js`, reportChangeReader()). A start takes its
+  // floor only from such rows.
   @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
   started_at: int64;
   @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})

@@ -1472,8 +1472,8 @@ containers against this store need, and three things changed here for it:
   fails the one write.
 * **The pull no longer stops at a hole.** It applies everything visible above
   `highest`, remembers each hole, re-asks for them with `changesAt()` on every
-  pull, and gives one up after ten minutes (`STS-STORE-0049`) instead of four
-  seconds — which is what "### ONLY THE CONTIGUOUS RUN" in the replication file's
+  pull, and gives one up only when the database says nothing can still write
+  it (`STS-STORE-0049`, #3459 below) rather than after four seconds — which is what "### ONLY THE CONTIGUOUS RUN" in the replication file's
   history used to do, and why a transaction slower than four seconds used to be
   lost in every process that skipped it. `applied` is a low-water mark now and
   `highest` is beside it; `/admin/persistence` reports both and the hole count.
@@ -1897,13 +1897,100 @@ commits out of order, and an increment above one makes every row a hole.
 number it stepped over, one Map entry each, in a synchronous loop. A `setval`
 forward, or a sequence restored out of step with a dump, held the event loop
 until the heartbeat lapsed. Now a gap wider than `HOLE_SPAN_LIMIT` (1000) is
-one `{ lo, hi }` range, logged STS-STORE-0090, re-asked with one
-`changesSince(lo - 1)` a pull, and expired like a hole. A page from `lo`
-reaches every row a jump can hide: those are transactions that took their
-number before the jump, bounded by the connections open at the time.
-`tests/change_log_jump.js`. This is phase 1 of #677: the MariaDB driver
+one `{ lo, hi }` range, logged STS-STORE-0090. `tests/change_log_jump.js`. This is phase 1 of #677: the MariaDB driver
 (`cluster/CLAUDE.md`'s primitives, spelt per engine) has to meet the same
 rule, with `innodb_autoinc_lock_mode = 1`.
+
+### EVERY CHANGE BEHIND A LATE COMMIT IS APPLIED (#3459, 2026-12-25)
+
+A missing number is a transaction still open or one that rolled back, and a
+large transaction is thousands of them. The rules, all in
+`persistence_replication.js` (`gaps`) and the driver:
+
+* **An entry is read to its end.** Narrow runs are asked for by number, wide
+  ones and spans page by page from where they begin, in every pull. The end of
+  a pull is the read barrier's proof, so nothing is put off to a later pull.
+  What a page read finds is taken out (`readRun()`), and what is still missing
+  stays with the time it was first seen and what the database said of it.
+* **A number is given up only when nothing can still write it**
+  (`changeGapsGone()`): nobody who could write a row of it is left, AND the
+  log holds exactly the rows of it this process has read (none, for a run),
+  asked in that order. "No row" alone is not enough, because a number is drawn
+  BEFORE its row exists. On PostgreSQL the writers are who holds the INSERT's
+  lock on `sts_changes`, not the oldest transaction id: a transaction between
+  `nextval()` and its row may have no id yet (`nextval()` gives one once in 32
+  numbers). On MariaDB they are the statements running now, named by
+  connection and query id, and the look at the log reads uncommitted rows.
+  No answer rests on a time, so no lock wait setting of the server matters.
+  A question that fails keeps the entry (STS-STORE-0217).
+* **MariaDB, and what the service's account cannot see.** Without the PROCESS
+  privilege an account lists only its own statements. Every thread whose
+  command is not Sleep is counted in `Threads_running` (`calc_sum_callback()`,
+  `sql/sql_show.cc`, MariaDB 11.8, the version the `mariadb` mode runs), and a
+  number is kept while the count is above what is listed. What is taken as
+  listed is never more than what was counted: a thread is taken only when both
+  lists of one look show it under the same query id and command, running a
+  statement or being one of the server's own that never sleeps, because the
+  server sets a new command before its query id. The server's own threads the
+  account does not see are taken off the count where the server says how many
+  there are: the event scheduler, and a sender per connected replica. So an
+  idle server, or one with replicas, answers that nothing runs unseen.
+  **A SHARED SERVER** — another application's account, somebody at a prompt,
+  the owner running an upgrade script — makes every statement of theirs an
+  unseen one, and numbers wait until a look finds none running; on a server
+  that is never quiet, or one that is itself a replica (its applier runs on
+  unseen), they wait for good and the trim stops above them (STS-STORE-0219
+  says so and names the remedy). GRANT the service's account PROCESS there:
+  it then lists every statement, nothing is unseen, and a number waits only
+  for the statements running when it was first asked about. PROCESS also
+  shows that account every other account's statement text, values included,
+  so the choice is a server of its own or accepting that.
+  `change_gap_writers.js`; `docs/v1.1.0/persistence.md`.
+* **The bounds keep the oldest and make the youngest one span**
+  (`boundGaps()`): at most `MAX_HOLES` (100,000) numbers asked for one by one
+  and `MAX_WIDE` (100) wide entries, each a statement a pull. Past them
+  the youngest entries become one span (STS-STORE-0218) that keeps the oldest
+  time and, when all have one, the union of their marks; the entries below it
+  keep theirs, so they are proven and the position moves while new numbers
+  keep arriving and some writer is always there. The span holds rows this
+  process applied too, and is given up when nobody can write in it and the
+  log holds the rows it was read with. Nothing is dropped, which is why a
+  process never has to call itself not ready over it.
+* **A start looks below the head** (`changeGapsBelow()`), from the lowest
+  position a reader reported and VOUCHED for (what the trim removed is no
+  run), and puts the lowest run to `changeGapsGone()` once when it starts
+  there. A reader vouches by writing `-applied - 1` into `started_at`, which
+  nothing reads; an earlier release writes a time there and leaves it alone
+  when it moves `applied`, so its rows never match and each release works
+  with the other's. No schema version moves. With no vouched row the start
+  looks from the window's edge.
+* **An entry nothing has appeared in is not read again**: before a wide
+  entry or a span is read page by page, one index count and sum over it is
+  compared with its `present` and `presentSum` (`changeGapsMoved()`; the
+  proof in `changeGapsGone()` asks the same), and only one that differs is
+  read. The log is only inserted into and the trim stays below every
+  reader's position, so the same count is the same rows, and a writer that
+  never ends costs a count a pull rather than a read of all it holds back.
+  The sum covers a process declared gone meanwhile (STS-STORE-0057), whose
+  entries the trim may have reached: a row taken out and a late one
+  committed leave the count alone and change the sum. Such a process also
+  forgets what it read of every wide entry and reads each again.
+
+The position a process reports stays below its first missing number, so the
+trim keeps every row it may still need. A transaction nobody ends therefore
+holds the trim back, and so does anybody who holds that lock and writes
+nothing; STS-STORE-0219 says so after ten minutes and names it
+(`changeGapHolders()`), since only an operator can end it. A stepped
+sequence (a Galera cluster, a replication pair) is refused at open, above. A
+transaction pooler changes nothing here on PostgreSQL, where no question
+needs a session; the persistence page of the documentation says what one is
+not supported for.
+
+**A change names a row, and the row is read when the change is applied**, so
+one that becomes visible after a newer one applies the state the store holds
+then (`tests/cluster_lww_stores.js` D and F). `tests/change_log_jump.js` holds
+the bounds and the proof over a double, `tests/change_log_late_commit.js` the
+rest on both databases.
 
 ### THE CHANGE LOG IS TRIMMED (2026-09-14, #46 section 8)
 

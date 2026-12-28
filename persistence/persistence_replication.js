@@ -106,6 +106,7 @@ const realms = require('../common/realms');
 // A LEAF with no requires: the failure codes on the log lines below. NOT
 // audit.js, which requires THIS file — a require back would close a cycle.
 const errorCodes = require('../common/error_codes');
+const LogInterval = require('../common/log_interval');
 // The table active-active mode is held to. A LEAF.
 const capabilities = require('../cluster/cluster_capabilities');
 
@@ -168,63 +169,73 @@ function createReplication(label) {
   // IT.** `applied` is "every seq at or below this is applied or given up on";
   // `highest` is the newest seq applied; the seqs between them that were not
   // yet
-  // visible are `holes`. See page() for why the reader no longer stops at a
+  // visible are `gaps`. See page() for why the reader no longer stops at a
   // hole.
   let applied = 0;
   let highest = 0;
-  // seq -> when this process first saw it missing (Date.now()).
-  const holes = new Map();
   // ---------------------------------------------------------------------------
-  // A JUMP IN THE SEQUENCE IS A RANGE, NOT A HOLE PER NUMBER (#677).
+  // THE NUMBERS THIS PROCESS STEPPED OVER (#46, #677, #3459).
   //
-  // `page()` used to remember every missing number between two rows it read,
-  // one Map entry each, in a synchronous loop. That is right for what a dense
-  // sequence leaves — a rollback burns one number, a burst of them a few — and
-  // it is an outage for anything else: a `setval()` forward, a sequence put
-  // back out of step with a dump, or an engine whose generator is unique but
-  // SPARSE (CockroachDB's `unique_rowid()`) leaves a gap of millions, and the
-  // loop held the event loop until the heartbeat lapsed and the node
-  // fail-stopped (STS-CLUSTER-0004), or ran the heap out. Below that,
-  // MAX_HOLES evicted the oldest holes first, so a real late commit among a
-  // few thousand burnt numbers was never applied in this process.
+  // Each entry is `{ lo, hi, since, mark, present, presentSum, span }`,
+  // lowest first and
+  // none overlapping: when this process first saw its numbers missing, what
+  // the database said of them last (proveGaps()), and how many rows of the
+  // log lie inside it (`present`). An entry and not a number each, because a
+  // sequence can jump by millions (a `setval()`, a dump restored out of step)
+  // and one entry a number held the event loop until the node left its
+  // cluster.
   //
-  // So a gap wider than HOLE_SPAN_LIMIT is kept as ONE range `{ lo, hi,
-  // since, seen }` and re-asked for with one `changesSince(lo - 1)` a pull,
-  // taking the rows inside it that it has not applied. What can appear inside
-  // a jump is a transaction that took its number before the jump and had not
-  // committed — bounded by the connections open at the time, far below a
-  // page — so a page from `lo` reaches every one. Ranges expire as holes do,
-  // and are capped at MAX_HOLE_RANGES. A store whose generator is sparse by
-  // design is refused at open (`changeLogDense()`, STS-STORE-0091); this is
-  // what keeps a jump on a dense one from costing the node.
+  // A RUN holds missing numbers only, and `present` is 0. A SPAN (`span`) is
+  // runs made one to bound what is remembered (boundGaps()): it holds rows
+  // this process has applied too, `present` of them when it was last read,
+  // or null until it has been. Both are given up by one question: nobody can
+  // still write a number of it, and the log holds exactly `present` rows of
+  // it, whose numbers add up to `presentSum` (a decimal string): the same
+  // count and the same sum, so that a row trimmed from it and a late one
+  // committed in it are not taken for no change.
+  //
+  // One large transaction looks like a jump too (#3459): it takes a number
+  // for every row and shows them all at its commit. A wide entry is read from
+  // its beginning to its end in every pull, a page at a time, and what was
+  // found is taken out of it (readRun()).
+  //
+  // An entry up to HOLE_SPAN_LIMIT numbers is asked for by its numbers, many
+  // entries in one statement; a wider one, and every span, by where it begins.
   // ---------------------------------------------------------------------------
   const HOLE_SPAN_LIMIT = 1000;
   // The poll where the store sends no nudge (#677). See intervalMs().
   const NO_NUDGE_INTERVAL_MS = 1000;
-  const MAX_HOLE_RANGES = 64;
-  const holeRanges = [];
+  let gaps = [];
+  // How many numbers one statement asks for: each is a bound value, and
+  // PostgreSQL takes at most 65,535.
+  const NUMBERS_PER_READ = 5000;
 
   let unwatch = null;
   let running = false;   // one catch-up at a time
-  // HOW LONG A HOLE IS ASKED FOR. A hole is a transaction still committing, or
-  // one that rolled back and burnt its seq. Until 2026-09-14 the reader STOPPED
-  // at
-  // a hole for four seconds and then skipped it for ever — so a transaction
-  // that
-  // took longer than four seconds to commit, which under a busy database and a
-  // large directory flush is not exotic, was never applied in that process
-  // until
-  // it restarted. Now the reader applies what it can see and keeps asking for
-  // the
-  // hole, for long enough that a transaction still open at the end of it is not
-  // a
-  // transaction this service holds (every statement it issues is short).
+  // WHEN A MISSING NUMBER IS GIVEN UP: WHEN THE DATABASE SAYS SO (#3459). A
+  // missing number is a transaction still committing, or one that rolled
+  // back. An entry that has been missing for GAP_PROOF_AGE_MS is put to the
+  // database every GAP_PROOF_EVERY_MS, GAPS_PER_PROOF of them at a time, and
+  // is given up only once nobody who could still write a number of it is
+  // left and the log holds no row of it beyond the `present` this process
+  // has applied (the driver's `changeGapsGone()`). GAP_PROOF_AGE_MS only
+  // spares the database the question: the answer is as sound for a younger
+  // entry. HOLE_EXPIRE_MS is for a driver that cannot be asked: a double,
+  // none of the service's own.
+  const GAP_PROOF_AGE_MS = 2 * 60 * 1000;
+  const GAP_PROOF_EVERY_MS = 15 * 1000;
+  const GAPS_PER_PROOF = 1000;
+  let lastProofAt = 0;
   const HOLE_EXPIRE_MS = 10 * 60 * 1000;
-  // A ceiling on the holes remembered, so a pathological run of rollbacks
-  // cannot
-  // make every pull ask for an unbounded array. The oldest are given up on
-  // first.
-  const MAX_HOLES = 10000;
+  // THE BOUNDS ON WHAT IS REMEMBERED (boundGaps()): MAX_HOLES numbers asked
+  // for one by one, and MAX_WIDE entries read page by page, since each costs
+  // statements in every pull. Beyond them NOTHING IS GIVEN UP: the youngest
+  // entries become one span, and every older one keeps when it was first
+  // seen and what the database said of it, so the oldest are still proven
+  // and the position still moves. A row applied twice is harmless, one never
+  // applied is not.
+  const MAX_HOLES = 100000;
+  const MAX_WIDE = 100;
   let holesAbandoned = 0;
   // How long syncNow() may spend reaching its guarantee. See step() in
   // syncNow().
@@ -250,99 +261,296 @@ function createReplication(label) {
   let pullsStarted = 0;
   let lastCompletedStartNo = 0;
 
-  // Holes older than HOLE_EXPIRE_MS, and the oldest beyond MAX_HOLES, are given
-  // up on. ONE log line per pass however many went, with the count, because a
-  // burst of rollbacks would otherwise be a line per burnt sequence number.
-  function expireHoles(now) {
-    log.debug("Entering expireHoles().");
-    const gone = [];
-    holes.forEach(function (since, seq) {
-      if (now - since >= HOLE_EXPIRE_MS) {
-        gone.push(seq);
+  // Whether an entry is read from where it begins rather than by its
+  // numbers. Called for every entry of a bound or a re-check, so no
+  // Entering/Leaving pair: the entries number up to MAX_HOLES.
+  function isWide(gap) {
+    return gap.span === true || gap.hi - gap.lo + 1 > HOLE_SPAN_LIMIT;
+  }
+
+  // How many numbers are missing in entries that are not wide.
+  function missingNumbers() {
+    log.debug("Entering missingNumbers().");
+    log.debug("Leaving missingNumbers().");
+    return gaps.reduce(function (sum, gap) {
+      return isWide(gap) ? sum : sum + gap.hi - gap.lo + 1;
+    }, 0);
+  }
+
+  // A run of missing numbers, nothing in it applied.
+  function runOf(lo, hi, since, mark) {
+    log.debug("Entering runOf().");
+    log.debug("Leaving runOf().");
+    return { lo: lo, hi: hi, since: since, mark: mark, present: 0,
+             presentSum: '0',
+             span: false };
+  }
+
+  // Remembers `lo` to `hi` as missing. Every caller adds above what is there.
+  function addGap(lo, hi, now) {
+    log.debug("Entering addGap(). " + lo + '..' + hi);
+    const gap = runOf(lo, hi, now, null);
+    gaps.push(gap);
+    if (isWide(gap)) {
+      const more = LogInterval.due('STS-STORE-0090');
+      if (more !== null) {
+        log.info(errorCodes.tag('STS-STORE-0090') + 'persistence: the ' +
+                 (hi - lo + 1) + ' change-log numbers from ' + lo + ' to ' +
+                 hi + ' are not visible yet and later ones are. A large ' +
+                 'transaction is still committing, or the sequence was ' +
+                 'moved. They are asked for again with every pull until ' +
+                 'they appear or the database says that none of them will; ' +
+                 'nothing needs doing.' + more);
       }
-    });
-    if (holes.size - gone.length > MAX_HOLES) {
-      const oldest = Array.from(holes.keys()).sort(function (a, b) {
-        return a - b;
-      });
-      for (let i = 0; i < oldest.length &&
-           holes.size - gone.length > MAX_HOLES; i++) {
-        if (gone.indexOf(oldest[i]) < 0) {
-          gone.push(oldest[i]);
+    }
+    log.debug("Leaving addGap().");
+  }
+
+  // Takes the numbers that were applied (`seqs`, lowest first) out of the
+  // runs asked for by number. A wide entry is read by readRun(), which takes
+  // out what it found itself.
+  function closeGaps(seqs) {
+    log.debug("Entering closeGaps(). " + seqs.length);
+    const left = [];
+    let at = 0;
+    gaps.forEach(function (gap) {
+      if (isWide(gap)) {
+        left.push(gap);
+        return;
+      }
+      let lo = gap.lo;
+      while (at < seqs.length && seqs[at] < lo) {
+        at += 1;
+      }
+      while (at < seqs.length && seqs[at] <= gap.hi) {
+        if (seqs[at] > lo) {
+          left.push(runOf(lo, seqs[at] - 1, gap.since, gap.mark));
         }
+        lo = seqs[at] + 1;
+        at += 1;
+      }
+      if (lo === gap.lo) {
+        left.push(gap);
+      } else if (lo <= gap.hi) {
+        left.push(runOf(lo, gap.hi, gap.since, gap.mark));
+      }
+    });
+    gaps = left;
+    log.debug("Leaving closeGaps().");
+  }
+
+  // Puts the entries that have been missing for a while to the database, and
+  // drops those of which it says that no number will ever appear. A span not
+  // read since it was made is not asked: what it holds is not known yet.
+  function proveGaps(now) {
+    log.debug("Entering proveGaps().");
+    if (!gaps.length) {
+      log.debug("Leaving proveGaps(). None.");
+      return Promise.resolve();
+    }
+    if (typeof driver.changeGapsGone !== 'function') {
+      dropGaps(gaps.filter(function (gap) {
+        return now - gap.since >= HOLE_EXPIRE_MS;
+      }));
+      log.debug("Leaving proveGaps(). By age: this driver cannot be asked.");
+      return Promise.resolve();
+    }
+    if (now - lastProofAt < GAP_PROOF_EVERY_MS) {
+      log.debug("Leaving proveGaps(). Not due.");
+      return Promise.resolve();
+    }
+    const asked = [];
+    for (let i = 0; i < gaps.length && asked.length < GAPS_PER_PROOF; i++) {
+      if (gaps[i].present !== null && now - gaps[i].since >= GAP_PROOF_AGE_MS) {
+        asked.push(gaps[i]);
       }
     }
-    gone.forEach(function (seq) {
-      holes.delete(seq);
-    });
-    if (gone.length) {
-      holesAbandoned += gone.length;
-      log.warn(errorCodes.tag('STS-STORE-0049') + 'persistence: ' +
-               gone.length + ' change-log sequence number(s) never became ' +
-               'visible (the oldest was ' + Math.min.apply(null, gone) +
-               ') and are no longer asked for; they were transactions that ' +
-               'rolled back. ' + holes.size + ' hole(s) are still being ' +
-               'asked for.');
+    if (!asked.length) {
+      log.debug("Leaving proveGaps(). None is old enough.");
+      return Promise.resolve();
     }
-    expireHoleRanges(now);
-    log.debug("Leaving expireHoles().");
+    lastProofAt = now;
+    log.debug("Leaving proveGaps().");
+    return Promise.resolve(driver.changeGapsGone(asked.map(function (gap) {
+      return { lo: gap.lo, hi: gap.hi, mark: gap.mark, present: gap.present,
+               presentSum: gap.presentSum };
+    }))).then(function (answers) {
+      dropGaps(asked.filter(function (gap, i) {
+        gap.mark = answers[i].mark;
+        return answers[i].gone === true;
+      }));
+      return noteLongOpen(now);
+    }).catch(function (e) {
+      // KEPT, NOT GIVEN UP: a number nobody could vouch for may be a commit.
+      log.debug("Caught in proveGaps(): " + ((e && e.message) || e));
+      const more = LogInterval.due('STS-STORE-0217');
+      if (more !== null) {
+        log.warn(errorCodes.tag('STS-STORE-0217') + 'persistence: the ' +
+                 'database could not say whether ' + asked.length + ' run(s) ' +
+                 'of missing change-log numbers were rolled back (' +
+                 ((e && e.message) || e) + '). This process goes on asking ' +
+                 'for them, so no change is lost; if this line keeps coming, ' +
+                 'look at the database.' + more);
+      }
+    });
   }
 
-  // A range is given up on as a hole is: after HOLE_EXPIRE_MS, or the oldest
-  // first past MAX_HOLE_RANGES. One line per pass, with the span.
-  function expireHoleRanges(now) {
-    log.debug("Entering expireHoleRanges().");
-    const kept = holeRanges.filter(function (range) {
-      return now - range.since < HOLE_EXPIRE_MS;
-    });
-    kept.sort(function (a, b) {
-      return a.lo - b.lo;
-    });
-    while (kept.length > MAX_HOLE_RANGES) {
-      kept.shift();
+  // A transaction left open for long costs nothing here but holds the trim
+  // back: said, because only an operator can end it.
+  function noteLongOpen(now) {
+    log.debug("Entering noteLongOpen().");
+    const first = gaps[0];
+    if (!first || now - first.since < HOLE_EXPIRE_MS) {
+      log.debug("Leaving noteLongOpen(). None.");
+      return null;
     }
-    const dropped = holeRanges.length - kept.length;
-    if (dropped) {
-      holeRanges.length = 0;
-      Array.prototype.push.apply(holeRanges, kept);
-      holesAbandoned += dropped;
-      log.warn(errorCodes.tag('STS-STORE-0049') + 'persistence: ' + dropped +
-               ' jump(s) in the change-log sequence are no longer asked ' +
-               'for; ' + holeRanges.length + ' are still being asked for.');
+    const more = LogInterval.due('STS-STORE-0219');
+    if (more === null) {
+      log.debug("Leaving noteLongOpen(). Said lately.");
+      return null;
     }
-    log.debug("Leaving expireHoleRanges().");
+    log.debug("Leaving noteLongOpen().");
+    return Promise.resolve(typeof driver.changeGapHolders === 'function'
+      ? driver.changeGapHolders(first) : 'not known').catch(function (e) {
+      log.debug("Caught in noteLongOpen(): " + ((e && e.message) || e));
+      return 'not known (' + ((e && e.message) || e) + ')';
+    }).then(function (holders) {
+      log.warn(errorCodes.tag('STS-STORE-0219') + 'persistence: change-log ' +
+               'number ' + first.lo + ' has been missing for ' +
+               Math.round((now - first.since) / 60000) + ' minutes, and ' +
+               'the database cannot rule out that it is still to come. No ' +
+               'change is lost, and the change log is not trimmed above it ' +
+               'meanwhile. What may hold it: ' + holders + '.' + more);
+    });
   }
 
-  // Remembers a gap wider than HOLE_SPAN_LIMIT as one range.
-  function addHoleRange(lo, hi, now) {
-    log.debug("Entering addHoleRange(). " + lo + '..' + hi);
-    holeRanges.push({ lo: lo, hi: hi, since: now, seen: new Set() });
-    log.warn(errorCodes.tag('STS-STORE-0090') + 'persistence: the ' +
-             'change-log sequence jumped from ' + (lo - 1) + ' to ' +
-             (hi + 1) + '; the ' + (hi - lo + 1) + ' number(s) between are ' +
-             'asked for as one range rather than one by one. A dense ' +
-             'sequence jumps only when somebody moved it (setval, a ' +
-             'restore).');
-    log.debug("Leaving addHoleRange().");
+  function dropGaps(gone) {
+    log.debug("Entering dropGaps(). " + gone.length);
+    if (!gone.length) {
+      log.debug("Leaving dropGaps(). None.");
+      return;
+    }
+    const dropped = new Set(gone);
+    // A span's own rows are applied, not given up.
+    const numbers = gone.reduce(function (sum, gap) {
+      return sum + gap.hi - gap.lo + 1 - (gap.present || 0);
+    }, 0);
+    gaps = gaps.filter(function (gap) {
+      return !dropped.has(gap);
+    });
+    holesAbandoned += numbers;
+    const more = LogInterval.due('STS-STORE-0049');
+    if (more !== null) {
+      log.info(errorCodes.tag('STS-STORE-0049') + 'persistence: ' + numbers +
+               ' change-log number(s), the lowest ' + gone[0].lo + ', belong ' +
+               'to no change and are no longer asked for: ' +
+               (typeof driver.changeGapsGone === 'function'
+                 ? 'nobody who could write them is left and the log has ' +
+                   'none of them, so they were rolled back or never used.'
+                 : 'none appeared within ' + HOLE_EXPIRE_MS / 60000 +
+                   ' minutes.') +
+               ' Nothing needs doing.' + more);
+    }
+    log.debug("Leaving dropGaps().");
   }
 
-  // `applied` is just below the oldest hole still asked for, or `highest`.
+  // ---------------------------------------------------------------------------
+  // PAST THE BOUNDS, THE YOUNGEST ENTRIES BECOME ONE SPAN (#3459).
+  //
+  // The oldest entries are kept as they are, as many as MAX_HOLES numbers and
+  // MAX_WIDE - 1 wide entries allow, and everything above them is one span,
+  // from its lowest number to its highest, a span just below them included.
+  // The span keeps the OLDEST time of
+  // what it took in, so it is asked as soon as its oldest part would have
+  // been, and the marks of what it took in when every one of them had one (a
+  // mark names writers that may still write a number of its own entry, so
+  // their union is a mark of the span); otherwise it has none and the next
+  // question takes one. Its `present` is not known until readRun() has read
+  // it, and it is not asked before. What it holds is read again whole by
+  // every pull, so a read barrier passed after it holds everything committed.
+  //
+  // WHY THE YOUNGEST AND NOT ALL: the entries kept go on being proven, so the
+  // position moves and the trim with it; the span is the only entry whose mark
+  // is taken again while new numbers keep arriving, and once the old ones are
+  // gone there is room, readRun() takes runs out of the span again, and it is
+  // proven like any other.
+  // ---------------------------------------------------------------------------
+  function boundGaps() {
+    log.debug("Entering boundGaps().");
+    let narrow = 0;
+    let wide = 0;
+    gaps.forEach(function (gap) {
+      if (isWide(gap)) {
+        wide += 1;
+      } else {
+        narrow += gap.hi - gap.lo + 1;
+      }
+    });
+    if (narrow <= MAX_HOLES && wide <= MAX_WIDE) {
+      log.debug("Leaving boundGaps(). Within the bounds.");
+      return;
+    }
+    narrow = 0;
+    wide = 0;
+    let keep = 0;
+    for (; keep < gaps.length; keep++) {
+      const gap = gaps[keep];
+      const isW = isWide(gap);
+      const n = isW ? 0 : gap.hi - gap.lo + 1;
+      if (narrow + n > MAX_HOLES || wide + (isW ? 1 : 0) > MAX_WIDE - 1) {
+        break;
+      }
+      narrow += n;
+      wide += isW ? 1 : 0;
+    }
+    // A span just below what is made one is taken in too, so one span grows
+    // rather than a new one beside it every time the bounds are passed again.
+    if (keep > 0 && gaps[keep - 1].span === true) {
+      keep -= 1;
+    }
+    const rest = gaps.slice(keep);
+    let since = Infinity;
+    let marked = true;
+    const union = new Set();
+    rest.forEach(function (gap) {
+      since = Math.min(since, gap.since);
+      if (!Array.isArray(gap.mark)) {
+        marked = false;
+      } else if (marked) {
+        gap.mark.forEach(function (id) {
+          union.add(id);
+        });
+      }
+    });
+    const lo = rest[0].lo;
+    const hi = rest[rest.length - 1].hi;
+    const more = LogInterval.due('STS-STORE-0218');
+    if (more !== null) {
+      log.warn(errorCodes.tag('STS-STORE-0218') + 'persistence: more ' +
+               'change-log numbers are missing than this process remembers ' +
+               'one by one (' + MAX_HOLES + ' numbers, ' + MAX_WIDE +
+               ' wide runs), in ' + gaps.length + ' runs, so the ' +
+               rest.length + ' youngest, from ' + lo + ' to ' + hi + ', are ' +
+               'read again whole by every pull. No change is lost, and the ' +
+               'older runs are still given up as the database proves them. ' +
+               'If this line keeps coming, look for a transaction that ' +
+               'stays open in the database.' + more);
+    }
+    gaps = gaps.slice(0, keep).concat([{
+      lo: lo, hi: hi, since: since,
+      mark: marked ? Array.from(union) : null,
+      present: null, presentSum: null, span: true
+    }]);
+    log.debug("Leaving boundGaps(). " + rest.length + " made one.");
+  }
+
+  // `applied` is just below the lowest number still missing, or `highest`.
   function settleWatermark() {
     log.debug("Entering settleWatermark().");
-    let oldest = 0;
-    holes.forEach(function (since, seq) {
-      if (!oldest || seq < oldest) {
-        oldest = seq;
-      }
-    });
-    holeRanges.forEach(function (range) {
-      if (!oldest || range.lo < oldest) {
-        oldest = range.lo;
-      }
-    });
-    applied = oldest ? Math.max(applied, oldest - 1) : highest;
+    applied = gaps.length ? Math.max(applied, gaps[0].lo - 1) : highest;
     log.debug("Leaving settleWatermark().");
   }
+
   // THE PULL THAT IS RUNNING, so a caller that needs one CAN WAIT for it rather
   // than being told there is nothing to do. `pull()` answers immediately when
   // one
@@ -435,11 +643,13 @@ function createReplication(label) {
    * rows into this process's memory
    * @param fromSeq - when a finite number, the high-water to start from
    * instead of the log's current head
+   * @param missing - the runs of numbers at or below `fromSeq` that were not
+   * visible when it was taken, `{ lo, hi }`, lowest first
    * @returns a promise of `{ coordinating, from }`, or `{ coordinating: false
    * }`
    * with an `error` when coordination is off or failed
    */
-  function start(theDriver, theAppliers, fromSeq) {
+  function start(theDriver, theAppliers, fromSeq, missing) {
     log.debug('Entering start().');
     driver = supports(theDriver) ? theDriver : null;
     appliers = theAppliers || {};
@@ -467,12 +677,30 @@ function createReplication(label) {
     const pinned = Number.isFinite(fromSeq) ? fromSeq : null;
     const reading = pinned === null ? driver.latestChangeSeq()
                                     : Promise.resolve(pinned);
+    // A TRANSACTION OPEN WHEN THE HEAD WAS TAKEN holds numbers below it that
+    // no restore has seen (#3459). They are missing from the start, like any
+    // number stepped over later.
+    const below = pinned !== null || typeof driver.changeGapsBelow !==
+      'function' ? Promise.resolve(missing || [])
+      : reading.then(function (seq) {
+        return driver.changeGapsBelow(seq);
+      });
     log.debug("Leaving start().");
-    return reading.then(function (seq) {
-      applied = seq;
-      highest = seq;
-      holes.clear();
-      holeRanges.length = 0;
+    return below.then(function (runs) {
+      return reading.then(function (seq) {
+        return { seq: seq, runs: runs || [] };
+      });
+    }).then(function (found) {
+      highest = found.seq;
+      gaps = [];
+      found.runs.forEach(function (run) {
+        if (run.lo <= highest) {
+          addGap(run.lo, Math.min(run.hi, highest), Date.now());
+        }
+      });
+      boundGaps();
+      applied = 0;
+      settleWatermark();
       startedAt = new Date().toISOString();
       // THE NUDGE FIRST, THE TIMER SECOND, and neither is load-bearing on its
       // own: the timer is the contract and the listener only makes it prompt.
@@ -922,9 +1150,9 @@ function createReplication(label) {
       // rather than replaying an operation: applying 105 before 103 and 103
       // afterwards leaves exactly the state applying them in order would, since
       // each re-reads what its key holds NOW. So this page takes everything
-      // visible above `highest`, remembers each gap it steps over as a hole,
-      // asks for the holes again on every pull, and gives a hole up only after
-      // HOLE_EXPIRE_MS — ten minutes, not four seconds.
+      // visible above `highest`, remembers each gap it steps over, asks for
+      // the gaps again on every pull, and gives one up only when the database
+      // says that nothing will appear in it (proveGaps()).
       // -----------------------------------------------------------------------
       const asked = Date.now();
       return driver.changesSince(highest, PAGE).then(function (rows) {
@@ -932,21 +1160,6 @@ function createReplication(label) {
         if (!rows.length) {
           return 0;
         }
-        const now = Date.now();
-        let expect = highest + 1;
-        rows.forEach(function (row) {
-          if (row.seq - expect > HOLE_SPAN_LIMIT) {
-            addHoleRange(expect, row.seq - 1, now);
-            expect = row.seq;
-          }
-          while (expect < row.seq) {
-            if (!holes.has(expect)) {
-              holes.set(expect, now);
-            }
-            expect += 1;
-          }
-          expect = row.seq + 1;
-        });
         rows.forEach(function (row) {
           cost.kinds[row.kind] = (cost.kinds[row.kind] || 0) + 1;
         });
@@ -960,6 +1173,18 @@ function createReplication(label) {
           // same page rather than skipping it. Applying a row twice is
           // harmless — every applier is idempotent by construction, because it
           // writes a whole value read from the store — and skipping one is not.
+          // What the page stepped over is remembered with it, not before, so
+          // a page read again does not remember it twice.
+          const now = Date.now();
+          let expect = highest + 1;
+          rows.forEach(function (row) {
+            if (row.seq > expect) {
+              addGap(expect, row.seq - 1, now);
+            }
+            expect = row.seq + 1;
+          });
+          // Bounded as each page is read, not only when the pull ends.
+          boundGaps();
           highest = rows[rows.length - 1].seq;
           rowsApplied += rows.length;
           return rows.length === PAGE ? page() : rows.length;
@@ -967,88 +1192,229 @@ function createReplication(label) {
       });
     }
 
-    // THE HOLES, ASKED FOR AGAIN. One query for all of them. A hole that has
-    // appeared is applied and forgotten; one that has lasted HOLE_EXPIRE_MS is
-    // given up on, out loud; and `applied` moves up to just below the oldest
-    // hole still being asked for.
+    // THE GAPS, ASKED FOR AGAIN, all of them and with every pull: a finished
+    // pull is what a read barrier takes as proof that everything committed
+    // before it is applied, so none may be left for later. What has appeared
+    // is applied and taken out; then `applied` moves up to just below the
+    // lowest number still missing.
     function recheckHoles() {
       log.debug("Entering recheckHoles().");
-      if (!holes.size && !holeRanges.length) {
+      if (!gaps.length) {
         applied = highest;
         log.debug("Leaving recheckHoles(). None.");
         return Promise.resolve(0);
       }
-      if (!holes.size) {
-        log.debug("Leaving recheckHoles(). Ranges only.");
-        return recheckHoleRanges().then(function (n) {
-          expireHoles(Date.now());
-          settleWatermark();
-          return n;
-        });
-      }
-      const asked = Array.from(holes.keys());
-      // A DRIVER THAT CANNOT BE ASKED FOR ONE SEQ is asked for everything above
-      // the oldest hole instead, and only the holes are kept. It used to age
-      // the
-      // hole out without ever reading it again, which loses a late commit in
-      // exactly the way this function exists to prevent — found when a test
-      // arriving from develop drove the late-commit case through a stub with no
-      // `changesAt()`. A page is bounded, so a hole buried under more than a
-      // page of newer rows waits for the page to reach it.
-      const lookup = typeof driver.changesAt === 'function'
-        ? driver.changesAt(asked)
-        : driver.changesSince(Math.min.apply(null, asked) - 1, PAGE);
-      log.debug("Leaving recheckHoles().");
-      return Promise.resolve(lookup).then(function (found) {
-        const rows = (found || []).filter(function (row) {
-          return holes.has(row.seq);
-        });
-        return (rows.length ? applyRows(rows) : Promise.resolve())
-          .then(function () {
-            rows.forEach(function (row) {
-              holes.delete(row.seq);
-            });
-            rowsApplied += rows.length;
-            return recheckHoleRanges();
-          }).then(function (inRanges) {
-            expireHoles(Date.now());
-            settleWatermark();
-            return rows.length + inRanges;
-          });
+      let total = 0;
+      const byNumber = typeof driver.changesAt === 'function';
+      const numbers = [];
+      const wide = [];
+      gaps.forEach(function (gap) {
+        if (!byNumber || isWide(gap)) {
+          wide.push(gap);
+          return;
+        }
+        for (let seq = gap.lo; seq <= gap.hi; seq++) {
+          numbers.push(seq);
+        }
       });
-    }
-
-    // THE RANGES, ASKED FOR AGAIN: one `changesSince(lo - 1)` a range, the
-    // rows inside it not applied yet. See HOLE_SPAN_LIMIT for why a page from
-    // `lo` reaches every row a jump can hide.
-    function recheckHoleRanges() {
-      log.debug("Entering recheckHoleRanges().");
-      if (!holeRanges.length) {
-        log.debug("Leaving recheckHoleRanges(). None.");
-        return Promise.resolve(0);
-      }
-      log.debug("Leaving recheckHoleRanges().");
-      return holeRanges.slice().reduce(function (prior, range) {
-        return prior.then(function (total) {
-          return Promise.resolve(driver.changesSince(range.lo - 1, PAGE))
-            .then(function (found) {
-              const rows = (found || []).filter(function (row) {
-                return row.seq >= range.lo && row.seq <= range.hi &&
-                  !range.seen.has(row.seq);
+      // What readRun() may take out of a wide entry as runs of their own,
+      // for the whole of this pull: what the bounds leave (boundGaps()) once
+      // the entries asked for by number are counted and each entry read has
+      // a place kept for what stays of it.
+      const room = { narrow: byNumber ? Math.max(0, MAX_HOLES -
+                                                 missingNumbers())
+                                      : MAX_HOLES,
+                     wide: Math.max(0, MAX_WIDE - wide.length) };
+      // Each wide entry read, and what it is replaced by.
+      const replaced = new Map();
+      const applyFound = function (rows, closing) {
+        log.debug("Entering applyFound(). " + rows.length);
+        if (!rows.length) {
+          log.debug("Leaving applyFound(). None.");
+          return Promise.resolve();
+        }
+        log.debug("Leaving applyFound().");
+        return applyRows(rows).then(function () {
+          // ONLY AFTER THE APPLY, as `highest` is moved.
+          if (closing) {
+            closeGaps(rows.map(function (row) {
+              return row.seq;
+            }));
+          }
+          total += rows.length;
+          rowsApplied += rows.length;
+        });
+      };
+      // An entry from its beginning to its end, a page after another. A
+      // driver that cannot be asked for one number has every entry read so.
+      // What is still missing in it is taken out as runs that keep its time
+      // and mark, as far as `room` allows, and the rest stays one span with
+      // the rows it holds counted (`present`).
+      const readRun = function (gap) {
+        log.debug("Entering readRun(). " + gap.lo + '..' + gap.hi);
+        const runs = [];
+        let rest = null;
+        let restRows = 0;
+        // The sums as BigInt: a span's numbers can add up past 2^53.
+        let restSum = BigInt(0);
+        let lastMissing = 0;
+        let sinceMissing = 0;
+        let sinceMissingSum = BigInt(0);
+        let expect = gap.lo;
+        const note = function (lo, hi) {
+          log.debug("Entering note(). " + lo + '..' + hi);
+          lastMissing = hi;
+          sinceMissing = 0;
+          sinceMissingSum = BigInt(0);
+          if (rest !== null) {
+            log.debug("Leaving note(). In the span.");
+            return;
+          }
+          const width = hi - lo + 1;
+          if (width > HOLE_SPAN_LIMIT ? room.wide > 0 : room.narrow >= width) {
+            if (width > HOLE_SPAN_LIMIT) {
+              room.wide -= 1;
+            } else {
+              room.narrow -= width;
+            }
+            runs.push(runOf(lo, hi, gap.since, gap.mark));
+            log.debug("Leaving note(). A run.");
+            return;
+          }
+          rest = lo;
+          log.debug("Leaving note(). The span begins.");
+        };
+        const count = function (rows) {
+          log.debug("Entering count(). " + rows.length);
+          rows.forEach(function (row) {
+            if (row.seq > expect) {
+              note(expect, row.seq - 1);
+            }
+            if (rest !== null) {
+              restRows += 1;
+              restSum += BigInt(row.seq);
+            }
+            sinceMissing += 1;
+            sinceMissingSum += BigInt(row.seq);
+            expect = row.seq + 1;
+          });
+          log.debug("Leaving count().");
+        };
+        let from = gap.lo;
+        const next = function () {
+          log.debug("Entering next(). " + from);
+          let full = false;
+          log.debug("Leaving next().");
+          return Promise.resolve(driver.changesSince(from - 1, PAGE))
+            .then(function (read) {
+              full = (read || []).length === PAGE;
+              return read || [];
+            }).then(function (read) {
+              const rows = read.filter(function (row) {
+                return row.seq <= gap.hi;
               });
-              if (!rows.length) {
-                return total;
-              }
-              return applyRows(rows).then(function () {
-                rows.forEach(function (row) {
-                  range.seen.add(row.seq);
-                });
-                rowsApplied += rows.length;
-                return total + rows.length;
+              return applyFound(rows, false).then(function () {
+                count(rows);
+                if (!full || rows.length < read.length) {
+                  return null;
+                }
+                from = rows[rows.length - 1].seq + 1;
+                return from <= gap.hi ? next() : null;
               });
             });
+        };
+        log.debug("Leaving readRun().");
+        return next().then(function () {
+          if (expect <= gap.hi) {
+            note(expect, gap.hi);
+          }
+          if (rest !== null) {
+            const present = restRows - sinceMissing;
+            const presentSum = String(restSum - sinceMissingSum);
+            runs.push({ lo: rest, hi: lastMissing, since: gap.since,
+                        mark: gap.mark, present: present,
+                        presentSum: presentSum,
+                        span: present > 0 ||
+                          lastMissing - rest + 1 <= HOLE_SPAN_LIMIT });
+          } else {
+            // Its place, kept for what stayed of it, is free.
+            room.wide += 1;
+          }
+          // Nothing missing any more: every row of it is applied.
+          replaced.set(gap, runs);
         });
-      }, Promise.resolve(0));
+      };
+      let chain = Promise.resolve();
+      for (let i = 0; i < numbers.length; i += NUMBERS_PER_READ) {
+        const some = numbers.slice(i, i + NUMBERS_PER_READ);
+        chain = chain.then(function () {
+          return driver.changesAt(some);
+        }).then(function (found) {
+          return applyFound(found || [], true);
+        });
+      }
+      // AN ENTRY NOTHING HAS APPEARED IN IS NOT READ AGAIN: where the driver
+      // can count the rows of one, an entry whose count is the `present` it
+      // was read with holds the rows it held (the driver's
+      // `changeGapsMoved()`), so a writer that never ends costs a count a
+      // pull and not a read of everything it holds back. A span not read
+      // since it was made, and every entry when the count fails, is read.
+      const unmoved = function () {
+        log.debug("Entering unmoved().");
+        const known = wide.filter(function (gap) {
+          return typeof gap.present === 'number';
+        });
+        if (!known.length || typeof driver.changeGapsMoved !== 'function') {
+          log.debug("Leaving unmoved(). Nothing to count.");
+          return Promise.resolve(new Set());
+        }
+        log.debug("Leaving unmoved().");
+        return Promise.resolve(driver.changeGapsMoved(known.map(function (g) {
+          return { lo: g.lo, hi: g.hi, present: g.present,
+                   presentSum: g.presentSum };
+        }))).then(function (moved) {
+          return new Set(known.filter(function (_gap, i) {
+            return Array.isArray(moved) && moved[i] === false;
+          }));
+        }, function (e) {
+          log.debug("Caught in unmoved(): " + ((e && e.message) || e));
+          return new Set();
+        });
+      };
+      chain = chain.then(unmoved).then(function (still) {
+        let reads = Promise.resolve();
+        wide.forEach(function (gap) {
+          if (still.has(gap)) {
+            return;
+          }
+          reads = reads.then(function () {
+            return readRun(gap);
+          });
+        });
+        return reads;
+      });
+      log.debug("Leaving recheckHoles().");
+      return chain.then(function () {
+        if (replaced.size) {
+          const left = [];
+          gaps.forEach(function (gap) {
+            const into = replaced.get(gap);
+            if (!into) {
+              left.push(gap);
+              return;
+            }
+            into.forEach(function (one) {
+              left.push(one);
+            });
+          });
+          gaps = left;
+        }
+        return proveGaps(Date.now());
+      }).then(function () {
+        boundGaps();
+        settleWatermark();
+        return total;
+      });
     }
 
     log.debug("Leaving pull().");
@@ -2107,8 +2473,8 @@ function createReplication(label) {
   // (`cluster/cluster.js`), and its workers with it. Why each half is needed:
   //
   //   * (1) alone would delete a row that committed LATE, below a reader's mark
-  //     only because it was a hole the reader gave up on — impossible under ten
-  //     minutes (HOLE_EXPIRE_MS) and harmless after; and a process that has
+  //     only because the reader gave its number up — which it does only once
+  //     the database says that nothing will commit there; and one that has
   //     just started and not yet reported sits at `latestChangeSeq()`, which
   //     only rows younger than its start can be above. (2) covers both for as
   //     long as the retention is longer than a start and a hole.
@@ -2227,6 +2593,15 @@ function createReplication(label) {
       lastReportError = '';
       if (answer && answer.inserted && reportedOnce) {
         declaredGoneAt = new Date().toISOString();
+        // What was read of an entry no longer holds: the trim may have taken
+        // rows out of it meanwhile. Each is read again before it is counted
+        // or put to the database (readRun(), proveGaps()).
+        gaps.forEach(function (gap) {
+          if (isWide(gap)) {
+            gap.present = null;
+            gap.presentSum = null;
+          }
+        });
         log.error(errorCodes.tag('STS-STORE-0057') + 'persistence: this ' +
                   'process\'s place in the change log had been REMOVED since ' +
                   'it last reported — another process declared it gone after ' +
@@ -2405,8 +2780,8 @@ function createReplication(label) {
       startedAt: startedAt,
       appliedSeq: applied,
       highestSeq: highest,
-      holes: holes.size,
-      holeRanges: holeRanges.length,
+      holes: missingNumbers(),
+      holeRanges: gaps.filter(isWide).length,
       holesAbandoned: holesAbandoned,
       pollIntervalMs: intervalMs(),
       pulls: pulls,
@@ -2457,8 +2832,8 @@ function createReplication(label) {
     origin = '';
     applied = 0;
     highest = 0;
-    holes.clear();
-    holeRanges.length = 0;
+    gaps = [];
+    lastProofAt = 0;
     holesAbandoned = 0;
     pullsStarted = 0;
     lastCompletedStartNo = 0;
