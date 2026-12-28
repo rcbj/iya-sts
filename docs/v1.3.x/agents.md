@@ -274,8 +274,9 @@ not the owner, the operator, the deputy, or the delegator. An LDAP client reads
 these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
 and the distinguished name it had. It can write an ordinary distinguished name.
 A name that nobody in the directory has is refused, so an owner is added before
-the agent. In a service of several cells, name a person in the cell they are
-homed in; the other cells show the stored reference and keep it.
+the agent. In a service of several cells an LDAP client names a person in the
+cell they are homed in; the console, the management API, and SCIM ask that
+cell ([People in other cells](#people-in-other-cells)).
 A restriction hold is on the person and not on their name, in the same way.
 
 | | Owner | Operator | Administrator |
@@ -1202,6 +1203,56 @@ process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
 
+### People in other cells
+
+An agent can be owned, sponsored, operated, or used by somebody who is homed in
+another cell. A person's entry is only in the cell they are homed in, so any
+other cell asks that cell when it checks the agent. It asks once for a request,
+also when a page lists many agents, and it does not keep the answer for the
+next one. Somebody who is disabled, or who is taken out of a group, at home has
+no more rights in the other cells from their next request on.
+
+* **What is asked.** Whether the person's account is enabled, and which of their
+  groups count: the groups that carry a role, that grant a right on agents, or
+  that own or operate an agent or a host. No attribute and no credential.
+* **The transfer rules apply.** A cell in another jurisdiction is told only
+  where the realm lists the transfer, for example `ca>us` in
+  `cells.permittedTransfers`, or where its own issuance policy allows it.
+* **When the home cell does not answer**, or its rules forbid the answer, the
+  request is refused as unavailable (HTTP 503) and can be sent again. Nobody is
+  reported as unknown for that reason. An audit record names the cause:
+  `STS-CELL-0219` for a cell that did not answer, and `STS-CELL-0220` for a
+  transfer that is not permitted. An agent can still be stopped by an
+  administrator who is homed in the cell that is asked.
+
+**Approvals.** A transaction that waits for a person stays in the cell the agent
+asked in, and the person answers it from the portal of their own cell. How that
+looks, and what the transfer rules change, is in
+[Agent approvals](agent-approvals.md#in-a-service-of-several-regions).
+
+**A transaction is one in the whole realm.** A transaction of a delegation is
+asked for once, approved once, and used for one token, whichever cells the agent
+asks in and however many tokens it asks with. The cells share a record of which
+transactions were asked for. It names the cell that has the request and holds
+digests, not what the transaction says.
+
+* **The same transaction in a second cell** is refused with `invalid_request`
+  (`STS-AGENT-0585`), also after it was used. The refusal changes nothing: the
+  request still waits, or is still approved, in the first cell. The
+  `error_description` says what to do: send the request again where it was first
+  asked for, or start a new transaction with another `transaction_id`.
+* **The same `transaction_id` with other contents** is refused as a mismatch
+  (`STS-AGENT-0491`) in every cell. An agent that has another execution session
+  in the second cell gets this answer too, because the session is part of what a
+  person approves.
+* **When the shared record cannot be read or written**, nobody is asked and
+  nothing is issued. The answer is `temporarily_unavailable` (HTTP 503) with
+  `STS-AGENT-0496`, and the same request can be sent again. A GNAP client gets
+  `request_denied` with HTTP 503 and can continue its grant.
+* **A standing approval** is used only in the cell where the person gave it. Its
+  runs are counted in the shared record, and a transaction that one of them was
+  used for is used in every cell.
+
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by
 a resume that raced it, and a credential recorded or activated meanwhile
@@ -1334,8 +1385,8 @@ agent repeats the same request until it is answered.
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
 | `invalid_authorization_details` | A transaction that is not whole, that the delegation does not cover, or that is not what [its schema](#what-a-request-must-hold) says |
-| `temporarily_unavailable` | Status 503. The schemas could not be read. Nothing was spent, and the same request can be sent again |
-| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, or one that holds [as many schema versions as it can](#limits) |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, a transaction that [another cell has](#people-in-other-cells), or one that holds [as many schema versions as it can](#limits) |
+| `temporarily_unavailable` (503) | It could not be read whether the transaction was already used, or the schemas could not be read. Nothing was issued or used up, and the same request can be sent again |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member

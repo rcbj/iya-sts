@@ -3395,6 +3395,63 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0219',
+    summary: 'Whether somebody homed in another cell can act was not known: ' +
+      'their home cell could not be reached or answered something else, or ' +
+      'the routing index could not be read. What an agent, a delegation or ' +
+      'a host needed them for is refused as unavailable, and nobody is said ' +
+      'not to exist (#3259).',
+    spec: 'none — the answer is a 503; RFC 6749 section 4.1.2.1 ' +
+      'temporarily_unavailable at an OAuth endpoint' },
+  { code: 'STS-CELL-0220',
+    summary: 'The home cell of somebody an agent, a delegation or a host ' +
+      'names may not say whether they can act: the transfer policy did not ' +
+      'permit it, and the line names the rule. What needed them is refused ' +
+      'as unavailable. List the transfer in cells.permittedTransfers to ' +
+      'permit it (#3259).',
+    spec: 'none — the answer is a 503' },
+  { code: 'STS-CELL-0221',
+    summary: 'This cell did not tell another whether people homed here can ' +
+      'act, because the transfer policy did not permit it; the line names ' +
+      'the rule (#3259).',
+    spec: 'none — recorded, and the asking cell refuses' },
+  { code: 'STS-CELL-0222',
+    summary: 'Another cell did not say which approvals of agents\' ' +
+      'transactions wait there for a person homed here: it could not be ' +
+      'reached, did not answer in time, or could not say. The page says ' +
+      'that something may be missing (#3259).',
+    spec: 'none — a warning in the log; HTTP 503 for that cell\'s own page' },
+  { code: 'STS-CELL-0223',
+    summary: 'The approvals that wait here for people homed in another cell ' +
+      'are not released to it, because the transfer policy does not permit ' +
+      'it; the line names the rule. That cell is told only how many there ' +
+      'are (#3259).',
+    spec: 'none — recorded' },
+  { code: 'STS-CELL-0224',
+    summary: 'A person\'s answer to an agent\'s transaction was sent to the ' +
+      'cell that holds it, which did not say what became of it. It may ' +
+      'have been recorded there. It is not sent again; the person reads ' +
+      'the list again (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0225',
+    summary: 'A person\'s answer to an agent\'s transaction could not be ' +
+      'sent to the cell that holds it, so nothing was recorded (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0226',
+    summary: 'A list of approvals or an answer named a region that is none ' +
+      'for this person in this realm; refused as a request that does not ' +
+      'exist (#3259).',
+    spec: 'HTTP 400' },
+  { code: 'STS-CELL-0227',
+    summary: 'A cell asked about the approvals of somebody the routing ' +
+      'index does not home there, and was refused (#3259).',
+    spec: 'none — the operation fails at the asking cell' },
+  { code: 'STS-CELL-0228',
+    summary: 'An approver homed in another cell could not be told of an ' +
+      'agent\'s transaction: the routing index could not be read, or the ' +
+      'notice could not be queued. The request is on their list all the ' +
+      'same (#3259).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CELL-0229',
     summary: 'An operation another cell asked was not answered: this process ' +
       'could not read in time what its own cell had stored. The other cell ' +
@@ -27015,8 +27072,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0496',
     summary: 'An agent\'s token request was refused because the claim ' +
-      'store could not say whether the approval was already spent ' +
-      '(#3028).',
+      'store, which in a service of several cells is the one they share, ' +
+      'could not say whether the transaction was already asked for or ' +
+      'used (#3028, #3282). Nothing was issued; the request can be sent ' +
+      'again.',
     spec: '' },
   { code: 'STS-AGENT-0497',
     summary: 'An agent\'s transaction was refused because there is nobody ' +
@@ -27234,6 +27293,11 @@ const CODES = [
   { code: 'STS-AGENT-0584',
     summary: 'An agent host was not given a client, because the claim store ' +
       'could not say whether another host is taking it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0585',
+    summary: 'An agent\'s token request was refused because its transaction ' +
+      'was already asked for in another cell, which has the request. It is ' +
+      'approved and used there (#3282).',
     spec: '' },
   { code: 'STS-AGENT-0600',
     summary: 'A workload authorization grant or an identity assertion ' +
@@ -27959,8 +28023,8 @@ const CODES = [
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-AGENT-0872',
     summary: 'An agent host was given an owner or an operator this ' +
-      'directory does not hold. Nothing was stored. In a service of several ' +
-      'cells, name a person in the cell they are homed in (#3028).',
+      'directory does not hold, and, in a service of several cells, whose ' +
+      'home cell does not know either. Nothing was stored (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0873',
     summary: 'A backchannel authentication request named an ' +
@@ -38688,6 +38752,20 @@ function codeOf(res) {
   return res[MARK] || '';
 }
 
+/**
+ * Takes the code off a response that is answered again
+ * (`common/cell_people.ts`): the refusal it was of was never sent.
+ *
+ * @param res - the response
+ */
+function clear(res) {
+  log.debug("Entering clear().");
+  if (codeOf(res)) {
+    res[MARK] = '';
+  }
+  log.debug("Leaving clear().");
+}
+
 // ---------------------------------------------------------------------------
 // The generic code for a failed HTTP response nothing marked.
 //
@@ -38944,6 +39022,7 @@ module.exports = {
   subsystemOf: subsystemOf,
   mark: mark,
   codeOf: codeOf,
+  clear: clear,
   fallbackFor: fallbackFor,
   tag: tag,
   markdown: markdown,

@@ -683,6 +683,16 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0216` | A GNAP grant this cell took over from the cell that minted it was not recorded here (the adoption did not commit, or the process stopped first), so it was handed back to that cell, which serves it again (#1590). | none — a warning in the log |
 | `STS-CELL-0217` | Another cell handed back a GNAP grant this cell had not handed to it, or no longer records handing to it; it was not taken (#1590). | none — a warning in the log |
 | `STS-CELL-0218` | A pushed authorization request another cell handed over was deleted here, because that cell did not finish the hand-over: the flow that sent it did not restart here (#1590). | none — a warning in the log |
+| `STS-CELL-0219` | Whether somebody homed in another cell can act was not known: their home cell could not be reached or answered something else, or the routing index could not be read. What an agent, a delegation or a host needed them for is refused as unavailable, and nobody is said not to exist (#3259). | none — the answer is a 503; RFC 6749 section 4.1.2.1 temporarily_unavailable at an OAuth endpoint |
+| `STS-CELL-0220` | The home cell of somebody an agent, a delegation or a host names may not say whether they can act: the transfer policy did not permit it, and the line names the rule. What needed them is refused as unavailable. List the transfer in cells.permittedTransfers to permit it (#3259). | none — the answer is a 503 |
+| `STS-CELL-0221` | This cell did not tell another whether people homed here can act, because the transfer policy did not permit it; the line names the rule (#3259). | none — recorded, and the asking cell refuses |
+| `STS-CELL-0222` | Another cell did not say which approvals of agents' transactions wait there for a person homed here: it could not be reached, did not answer in time, or could not say. The page says that something may be missing (#3259). | none — a warning in the log; HTTP 503 for that cell's own page |
+| `STS-CELL-0223` | The approvals that wait here for people homed in another cell are not released to it, because the transfer policy does not permit it; the line names the rule. That cell is told only how many there are (#3259). | none — recorded |
+| `STS-CELL-0224` | A person's answer to an agent's transaction was sent to the cell that holds it, which did not say what became of it. It may have been recorded there. It is not sent again; the person reads the list again (#3259). | HTTP 503 |
+| `STS-CELL-0225` | A person's answer to an agent's transaction could not be sent to the cell that holds it, so nothing was recorded (#3259). | HTTP 503 |
+| `STS-CELL-0226` | A list of approvals or an answer named a region that is none for this person in this realm; refused as a request that does not exist (#3259). | HTTP 400 |
+| `STS-CELL-0227` | A cell asked about the approvals of somebody the routing index does not home there, and was refused (#3259). | none — the operation fails at the asking cell |
+| `STS-CELL-0228` | An approver homed in another cell could not be told of an agent's transaction: the routing index could not be read, or the notice could not be queued. The request is on their list all the same (#3259). | none — a warning in the log |
 | `STS-CELL-0229` | An operation another cell asked was not answered: this process could not read in time what its own cell had stored. The other cell refuses what depends on it, or asks again. | — |
 
 ## STS-SCHED
@@ -5635,7 +5645,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0493` | An agent's token request was refused because a person denied its transaction, or withdrew the approval (#3028). | — |
 | `STS-AGENT-0494` | An agent's transaction was refused, or could not be answered, because its approval request expired (#3028). | — |
 | `STS-AGENT-0495` | An agent's token request was refused because the approval of its transaction was already spent, at this node or another (#3028). | — |
-| `STS-AGENT-0496` | An agent's token request was refused because the claim store could not say whether the approval was already spent (#3028). | — |
+| `STS-AGENT-0496` | An agent's token request was refused because the claim store, which in a service of several cells is the one they share, could not say whether the transaction was already asked for or used (#3028, #3282). Nothing was issued; the request can be sent again. | — |
 | `STS-AGENT-0497` | An agent's transaction was refused because there is nobody to approve it: no person made the delegation or sponsors it, and no group with a reachable member does (#3028). | — |
 | `STS-AGENT-0498` | An agent's transaction was refused because as many requests of its delegation as may wait are waiting already (#3028). | — |
 | `STS-AGENT-0499` | An answer to an agent's transaction was refused: no such request waits for the signed-in person, or they are no longer one of its approvers (#3028). | — |
@@ -5685,6 +5695,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
 | `STS-AGENT-0584` | An agent host was not given a client, because the claim store could not say whether another host is taking it (#3028). | — |
+| `STS-AGENT-0585` | An agent's token request was refused because its transaction was already asked for in another cell, which has the request. It is approved and used there (#3282). | — |
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
@@ -5832,7 +5843,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0859` | A consequential transaction of an agent that was registered before its schemas did not say why. It was let through and recorded. A security administrator makes it a refusal by registering a version (#3267). | — |
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
-| `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold, and, in a service of several cells, whose home cell does not know either. Nothing was stored (#3028). | — |
 | `STS-AGENT-0873` | A backchannel authentication request named an agent_transaction and cannot be a request for an approval: the client is no agent's own, or the detail did not come alone or is malformed. Nobody was asked (#3322). | RFC 9396 invalid_authorization_details |
 | `STS-AGENT-0874` | A person who owns no agent host and is no Agent Supervisor asked the portal's agent pages to find people (#3322). | HTTP 403 |
 | `STS-AGENT-0880` | An Agent Supervisor was refused an act that lifts a restriction, or a review, on an agent, a delegation or a hold that is their own: they own, operate, sponsor, delegated or are held by it (#3271). | HTTP 403 |
