@@ -429,6 +429,12 @@ function childMain() {
            .children[2].attrs) === '{"href":"/portal/agent-approvals"}',
          'F7. what waits is said once, in one banner of its kind, which ' +
          'links to its page and stays', JSON.stringify(heard));
+    WebAnnouncements.across(doc, function () {
+      body.children = [fakeElement('main')];
+    });
+    note(body.children.length === 2 && body.children[1] === box &&
+         box.children.length === 1,
+         'F9. the waiting banner stays when a page is drawn under it');
     box.children[0].children[0].children[2].listeners.click();
     note(box.children.length === 0, 'F8. and goes when it is followed');
     // A page drawn while a banner is on the screen.
@@ -457,6 +463,20 @@ function childMain() {
     });
     note(box.children.length === 0 && body.children.length === 0,
          'F5. it still closes itself, and with none a page is only drawn');
+    banner.show('Something waits.', { name: 'agent-approval',
+      href: '/realm/acme/portal/agent-approvals', heading: 'You',
+      label: 'Open it' });
+    doc.location = { pathname: '/portal/agent-approvals' };
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    const elsewhere = body.children.length;
+    doc.location = { pathname: '/realm/acme/portal/agent-approvals' };
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    note(elsewhere === 1 && body.children.length === 0,
+         'F10. it goes when the page it links to is drawn, in its own realm');
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
