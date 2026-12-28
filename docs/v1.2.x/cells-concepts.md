@@ -493,8 +493,16 @@ UDP that includes the size limit: a reply too large for a datagram is
 datagram landed. A home cell that cannot be reached answers
 `KDC_ERR_SVC_UNAVAILABLE`, so the client tries its next KDC.
 
-A cross-realm ticket, a service's own ticket and a name with more than one
-component are answered by the cell that receives them.
+A person of another trust realm of this service is answered in their home cell
+too. A service's own ticket, a name with more than one component and a ticket
+from a Kerberos realm outside this service are answered by the cell that
+receives them.
+
+A ticket can also be shown where its person is not the one asking: to a service
+that accepts it, or as the evidence of a service that acts for them. The cell
+that is shown it asks the person's home cell whether it is good, and takes it
+only on a yes. See [Kerberos](cells.md#kerberos) for what that means while
+cells are upgraded.
 
 ## 16. Trying it on one machine
 

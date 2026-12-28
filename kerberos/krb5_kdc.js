@@ -446,6 +446,11 @@ function decideRenewTill(spec) {
 // **ONLY FOR OPENING A TICKET.** Nothing this KDC ISSUES reads a previous
 // version: every ticket it seals and every AS-REP it encrypts goes through
 // `principals.longTermKey()`, which holds the current keys and nothing else.
+//
+// A KEY OF A TRUST THAT NAMES A REALM OF THIS SERVICE is accepted only where
+// that realm holds it too (#3440): `partnerRefusal()` below, asked of a ticket
+// once it has OPENED under the key this answers, so a ticket that does not
+// decrypt is answered the same whatever either realm's record says.
 // ---------------------------------------------------------------------------
 async function ticketKeyFor(principal, encPart) {
   log.debug("Entering ticketKeyFor().");
@@ -502,6 +507,21 @@ async function ticketKeyFor(principal, encPart) {
                         : ' and keeps no previous version') +
            ' (krb5.retainedKeyVersions, krb5.retainedKeyTtlS)'
   };
+}
+
+// Whether a ticket that opened under `opening.key` may be taken as the
+// partner realm's (#3440, `partnerHolds()` in kerberos/krb5_trusts.ts): null,
+// or `{ kdc, code, message }` for the caller to answer as it is. Asked only
+// AFTER the ticket's integrity check has passed.
+async function partnerRefusal(principal, encPart, opening) {
+  log.debug("Entering partnerRefusal().");
+  const register = opening && opening.key && principal && principal.trustKey
+    ? principals.trustRegister() : null;
+  const refusal = register ? await register.partnerHolds(principal,
+    encPart.etype, opening.retained ? encPart.kvno : principal.kvno,
+    opening.key) : null;
+  log.debug("Leaving partnerRefusal(). " + (refusal ? refusal.code : ''));
+  return refusal;
 }
 
 // Is the ticket being asked for a ticket-granting ticket? It decides which of
@@ -909,15 +929,15 @@ async function issueReferral(ctx) {
   // THE PATH SO FAR, AND WHETHER IT MAY GO ON (#430): the hop limit, and a
   // presented cross-realm TGT's trust being transitive. See crossRealmPath().
   const path = crossRealmPath(ctx.ticketPart, ctx.apReq, ctx.answeringRealm,
-                              true);
+                              true, ctx.carriesUser, body.sname);
   if (path.problem) {
     log.info('krb5: refused to refer ' +
              ctx.ticketPart.cname.name.join('/') + '@' +
              ctx.ticketPart.crealm + ' to ' + ctx.targetRealm + ': ' +
              path.problem.message);
     log.debug("Leaving issueReferral(). The path is refused.");
-    // error-code: none — the code is the path check's own, STS-KRB-0226..0228
-    return errorReply(28, {
+    // error-code: none — the code is the path check's own, STS-KRB-0226..0228, 0284, 0285
+    return errorReply(path.problem.kdc || 28, {
       errorCode: path.problem.code,
       crealm: ctx.ticketPart.crealm, cname: ctx.ticketPart.cname,
       realm: ctx.answeringRealm, sname: body.sname,
@@ -1190,16 +1210,26 @@ async function issueReferral(ctx) {
 //
 // `onward` is a referral being made: the hop limit, and a transitive trust
 // for a ticket that is already cross-realm.
+//
+// `walkingBack` is an S4U2Self request for the person the presented ticket's
+// PAC names (crossRealmSelf()), and only there does that person stand for the
+// ticket's client: a ticket that is used for its client is checked for them,
+// whomever its PAC names.
+//
+// `sname` is the service asked for. With it, a ticket used for its client has
+// its PAC held to them too (arrivalOf()); the PAC of one that carries a
+// person is resolveS4u()'s to ask about, which knows whom the request names.
 // ---------------------------------------------------------------------------
-function crossRealmPath(ticketPart, apReq, answeringRealm, onward) {
+function crossRealmPath(ticketPart, apReq, answeringRealm, onward,
+                        walkingBack, sname) {
   log.debug("Entering crossRealmPath().");
   const register = principals.trustRegister();
   const issuer = String(apReq.ticket.realm || '');
   // AN S4U2SELF REFERRAL WALKING BACK (#430 Phase 2) is the USER's journey
   // from their realm, not the requesting service's: its PAC names the user,
   // and the path is checked and recorded from the user's realm.
-  const carriedUser = issuer && issuer !== answeringRealm ?
-    pacIdentity(ticketPart.authorizationData) : null;
+  const carriedUser = walkingBack && issuer && issuer !== answeringRealm ?
+    pacIdentity(ticketPart.authorizationData, issuer) : null;
   const crealm = carriedUser && carriedUser.realm && carriedUser.name &&
     carriedUser.name !== (ticketPart.cname.name || []).join('/')
     ? carriedUser.realm : String(ticketPart.crealm || '');
@@ -1218,9 +1248,11 @@ function crossRealmPath(ticketPart, apReq, answeringRealm, onward) {
   }
   const decoded = register.decodeTransited(contents, crealm, answeringRealm);
   const ownRealm = answeringRealm === principals.REALM;
-  const problem = ownRealm ? register.pathProblem({
+  const problem = (ownRealm ? register.pathProblem({
     crealm: crealm, issuer: issuer, transited: decoded, onward: !!onward,
-    ourRealm: answeringRealm }) : null;
+    ourRealm: answeringRealm }) : null) ||
+    (walkingBack ? null : arrivalOf(ticketPart, issuer, answeringRealm,
+                                    sname, null));
   const realmsSoFar = decoded.realms.slice();
   if (issuer && issuer !== crealm && issuer !== answeringRealm) {
     realmsSoFar.push(issuer);
@@ -1232,6 +1264,58 @@ function crossRealmPath(ticketPart, apReq, answeringRealm, onward) {
     contents: register.encodeTransited(realmsSoFar),
     checked: ownRealm && issuer !== answeringRealm && !problem
   };
+}
+
+// WHOM THE PAC OF A TICKET FROM A PARTNER NAMES (#3440): the trust
+// register's rule (arrivalProblem()), asked of every ticket another realm
+// issued before its PAC is read — an ordinary one and the front end's own by
+// crossRealmPath(), S4U2Self's carrying `person` and S4U2Proxy evidence by
+// resolveS4u(). `{ code, message, kdc }`, or null. A ticket with no PAC says
+// nothing here: RFC 4120 has none, and MIT's KDC may leave it out.
+function arrivalOf(ticketPart, issuer, answeringRealm, sname, person) {
+  log.debug("Entering arrivalOf(). from " + issuer);
+  const register = principals.trustRegister();
+  const pacs = register && issuer && issuer !== answeringRealm &&
+    answeringRealm === principals.REALM ? carriedPacs(ticketPart) : [];
+  if (!pacs.length) {
+    log.debug("Leaving arrivalOf(). Nothing to ask.");
+    return null;
+  }
+  const asked = (sname && sname.name) || [];
+  const route = principals.find(asked, answeringRealm) ? '' :
+    String(principals.realmForService(asked) || '');
+  const found = register.arrivalProblem({
+    issuer: issuer, cname: (ticketPart.cname || {}).name || [],
+    crealm: ticketPart.crealm, authtime: ticketPart.authtime,
+    pacBytes: pacs[0].bytes, person: person || null, asked: asked,
+    askedRealm: route || answeringRealm });
+  if (found) {
+    const more = logInterval.due(found.code);
+    if (more !== null) {
+      log.warn(errorCodes.tag(found.code) + 'krb5: a ticket from ' + issuer +
+               ' is refused: ' + found.message + '.' + more);
+    }
+  }
+  log.debug("Leaving arrivalOf(). " + (found ? found.code : 'Accepted.'));
+  return found ? Object.assign({ kdc: 12 }, found) : null;
+}
+
+// The realms an evidence ticket's `transited` names, or null where it holds
+// an encoding this KDC does not read, which refuses as it does in
+// crossRealmPath().
+function evidenceRealms(evidencePart, answeringRealm) {
+  log.debug("Entering evidenceRealms().");
+  const transited = evidencePart.transited || {};
+  const filled = !!transited.contents && transited.contents.length > 0;
+  if (filled && transited.type !== 1) {
+    log.debug("Leaving evidenceRealms(). An encoding not read here.");
+    return null;
+  }
+  const read = filled ? principals.trustRegister().decodeTransited(
+    transited.contents, String(evidencePart.crealm || ''),
+    answeringRealm).realms : [];
+  log.debug("Leaving evidenceRealms(). " + read.length);
+  return read;
 }
 
 // ---------------------------------------------------------------------------
@@ -1253,8 +1337,9 @@ function crossRealmPath(ticketPart, apReq, answeringRealm, onward) {
 // ---------------------------------------------------------------------------
 const filteredArrivals = new WeakMap();
 
+// `evidence`: the ticket is S4U2Proxy evidence, whose delegation list goes on.
 function filterArriving(pacBytes, issuer, answeringRealm, principal,
-                        memoKey) {
+                        memoKey, evidence) {
   log.debug("Entering filterArriving(). from " + issuer);
   const register = principals.trustRegister();
   if (!register || !issuer || issuer === answeringRealm ||
@@ -1269,7 +1354,7 @@ function filterArriving(pacBytes, issuer, answeringRealm, principal,
     return memo.out;
   }
   const out = register.sidFilter(pacBytes, issuer, principals.DOMAIN_SID,
-                                 principal || '');
+                                 principal || '', !!evidence);
   if (memoKey && typeof memoKey === 'object') {
     filteredArrivals.set(memoKey, { issuer: issuer, pacBytes: pacBytes,
                                     out: out });
@@ -1343,12 +1428,47 @@ function pacSids(pacBytes) {
   return out;
 }
 
+// Whether a PAC names a principal as its client, in any form this KDC or a
+// partner's writes, and no other realm as theirs.
+function pacNames(pacBytes, components, realm) {
+  log.debug("Entering pacNames().");
+  const who = pacIdentity(kpac.wrapPacAsAuthorizationData(pacBytes), '');
+  const register = principals.trustRegister();
+  const out = !!who && !!register &&
+    register.nameForm(who.name, components, realm) !== '' &&
+    (!who.realm || who.realm.toLowerCase() === String(realm).toLowerCase());
+  log.debug("Leaving pacNames(). " + out);
+  return out;
+}
+
+// A PAC with its client's name written as given, its ClientId kept.
+function pacNaming(pacBytes, name) {
+  log.debug("Entering pacNaming().");
+  const pac = kpac.parsePac(pacBytes);
+  const client = kpac.bufferOfType(pac, kpac.TYPE.CLIENT_INFO);
+  const out = kpac.assemblePac(pac.buffers.filter(function (one) {
+    return !!one.bytes;
+  }).map(function (one) {
+    return { type: one.type, bytes: one === client ? kpac.encodeClientInfo({
+      name: name, clientId: client.parsed.clientId.date }) : one.bytes };
+  })).bytes;
+  log.debug("Leaving pacNaming().");
+  return out;
+}
+
 // WHO A PAC NAMES (#430 Phase 2): PAC_CLIENT_INFO's name and UPN_DNS_INFO's
 // DNS domain name. In an S4U2Self referral TGT that is the USER, while the
 // ticket's own cname is the service that asked ([MS-SFU] 3.2.5.1.1) — the
 // one thing that tells such a referral from the service's own.
-function pacIdentity(authorizationData) {
+//
+// There the specification writes "username@userRealm". This KDC writes the
+// bare name and the realm beside it, so a name is taken apart only where a
+// partner of another service issued the ticket; a bare one of theirs is of
+// their own realm.
+function pacIdentity(authorizationData, issuer) {
   log.debug("Entering pacIdentity().");
+  const register = principals.trustRegister();
+  const outside = !!register && !!issuer && !register.trustsOurs(issuer);
   const pacs = kpac.findPacs(authorizationData || []);
   if (!pacs.length) {
     log.debug("Leaving pacIdentity(). No PAC.");
@@ -1358,10 +1478,15 @@ function pacIdentity(authorizationData) {
     const pac = kpac.parsePac(pacs[0].bytes);
     const client = kpac.bufferOfType(pac, kpac.TYPE.CLIENT_INFO);
     const upn = kpac.bufferOfType(pac, kpac.TYPE.UPN_DNS_INFO);
+    const name = client && client.parsed ? String(client.parsed.name) : '';
+    // The last "@" that is not escaped (RFC 1964 section 2.1.1).
+    const parts = outside ? /^(.*[^\\])@([^@\\]+)$/.exec(name) : null;
     log.debug("Leaving pacIdentity().");
-    return { name: client && client.parsed ? String(client.parsed.name) : '',
-             realm: upn && upn.parsed ?
-               String(upn.parsed.dnsDomainName || '') : '',
+    return { name: parts ? parts[1].replace(/\\(.)/g, '$1') : name,
+             realm: parts ? parts[2] : (outside ? issuer
+               : (upn && upn.parsed ?
+                  String(upn.parsed.dnsDomainName || '') : '')),
+             whole: !!parts,
              bytes: pacs[0].bytes };
   } catch (e) {
     log.debug('Caught in pacIdentity(): ' + ((e && e.message) || e));
@@ -1419,6 +1544,7 @@ async function s4uReferralReply(s4u, ctx) {
     basePart: s4u.basePart || null,
     forwardable: s4u.forwardable,
     transitedReset: !!s4u.transitedReset,
+    carriesUser: !!s4u.carriesUser,
     authorizationDataFor: s4u.authorizationDataFor || null
   }));
   log.debug("Leaving s4uReferralReply(). Referred to " + s4u.targetRealm);
@@ -1513,12 +1639,38 @@ function ticketFlagsForReferral(presented) {
 // Answers null within one realm (and for the development partner, which
 // holds no records), a `self-referral` for 1–3, `self` for 4, or a refusal.
 // ---------------------------------------------------------------------------
-async function crossRealmSelf(ctx, forUser, intent, x509) {
+// WHAT AN S4U2SELF REQUEST'S TICKET IS USED FOR: the person the request
+// names, where the ticket's PAC carries them, else its own client; and the
+// path, and the PAC's client, checked for the one it is.
+function selfCrossing(ctx, forUser) {
+  log.debug("Entering selfCrossing().");
+  const ticketPart = ctx.ticketPart;
+  const ours = ctx.answeringRealm;
+  const issuer = String(ctx.apReq.ticket.realm || '');
+  const userName = forUser.userName.name.join('/');
+  const carried = issuer !== ours ?
+    pacIdentity(ticketPart.authorizationData, issuer) : null;
+  const carriesUser = !!carried && carried.name === userName &&
+    carried.realm.toUpperCase() ===
+      String(forUser.userRealm || '').toUpperCase() &&
+    carried.name !== ticketPart.cname.name.join('/');
+  const path = crossRealmPath(ticketPart, ctx.apReq, ours, false, carriesUser,
+                              ctx.body.sname);
+  if (carriesUser && !path.problem) {
+    path.problem = arrivalOf(ticketPart, issuer, ours, ctx.body.sname,
+      { name: forUser.userName.name, realm: carried.realm });
+  }
+  log.debug("Leaving selfCrossing(). " + (carriesUser ? 'The person\'s.' :
+                                          'Its client\'s.'));
+  return { carried: carried, carriesUser: carriesUser, path: path };
+}
+
+async function crossRealmSelf(ctx, forUser, intent, x509, crossing) {
   log.debug("Entering crossRealmSelf().");
   const ticketPart = ctx.ticketPart;
   const body = ctx.body;
   const ours = ctx.answeringRealm;
-  const userRealm = String(forUser.userRealm || '');
+  let userRealm = String(forUser.userRealm || '');
   const requesterRealm = String(ticketPart.crealm || '');
   const issuer = String(ctx.apReq.ticket.realm || '');
   if (ours !== principals.REALM ||
@@ -1528,11 +1680,8 @@ async function crossRealmSelf(ctx, forUser, intent, x509) {
   }
   const register = principals.trustRegister();
   const userName = forUser.userName.name.join('/');
-  const carried = issuer !== ours ?
-    pacIdentity(ticketPart.authorizationData) : null;
-  const carriesUser = !!carried && carried.name === userName &&
-    carried.realm.toUpperCase() === userRealm.toUpperCase() &&
-    carried.name !== ticketPart.cname.name.join('/');
+  const carried = crossing.carried;
+  const carriesUser = crossing.carriesUser;
   const presentedForwardable = (ticketPart.flags || [])
     .indexOf(msgs.TICKET_FLAG.FORWARDABLE) !== -1;
   const referTo = function (realmName, extra) {
@@ -1623,12 +1772,34 @@ async function crossRealmSelf(ctx, forUser, intent, x509) {
     return referTo(userRealm, null);
   }
 
+  // A USER OF A REALM THAT IS SERVED HERE (#3440): the ticket names the realm
+  // as it is spelled there, which the request may not, and that realm is
+  // asked again, for its PAC may be older than what it knows now.
+  if (principals.clientsRealm(carried.realm)) {
+    userRealm = carried.realm;
+  }
+  const away = await principals.refusalAtHome(
+    { crealm: userRealm, cname: forUser.userName }, { named: true });
+  const theirs = away ? away.refusal
+    : principals.namedPersonRefusal(forUser.userName.name, userRealm);
+  if (theirs) {
+    log.debug("Leaving crossRealmSelf(). The user's realm refused.");
+    return refuseS4u(intent, theirs.code, {
+      // error-code: none — the refusal's own: STS-KRB-0129, 0207, 0228, 0272, 0275, 0282, CORE-0121, CELL-0183
+      errorCode: theirs.errorCode,
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ours, sname: body.sname,
+      eText: 'S4U2Self named ' + userName + '@' + userRealm + ': ' +
+             theirs.eText
+    });
+  }
+
   // 3. WALKING BACK, toward the requester's realm.
   if (requesterRealm !== ours) {
     log.info('krb5: S4U2Self for ' + userName + '@' + userRealm + ' walks ' +
              'back toward ' + requesterRealm + ' through ' + ours);
     log.debug("Leaving crossRealmSelf(). Walking back.");
-    return referTo(requesterRealm, null);
+    return referTo(requesterRealm, { carriesUser: true });
   }
 
   // 4. HOME: the ticket, decided by the issuance policy across the trust.
@@ -1667,6 +1838,8 @@ async function crossRealmSelf(ctx, forUser, intent, x509) {
   log.debug("Leaving crossRealmSelf(). Home.");
   return {
     mode: 'self',
+    carriesUser: true,
+    carriedWhole: carried.whole,
     clientName: { type: forUser.userName.type || 1,
                   name: forUser.userName.name },
     clientRealm: userRealm,
@@ -2041,11 +2214,28 @@ async function resolveS4u(ctx) {
     // a referral toward the user's realm, the user's realm answering with a
     // referral TGT that carries the user's PAC, and that PAC walked back to
     // the service's realm, which issues the ticket. See crossRealmSelf().
+    //
+    // The ticket's path first, before anybody is looked up or created.
+    const crossing = selfCrossing(ctx, forUser);
+    if (crossing.path.problem) {
+      const refused = crossing.path.problem;
+      log.info('krb5: refused S4U2Self by ' + requesterPrincipal + ': ' +
+               refused.message);
+      log.debug("Leaving resolveS4u(). The ticket's path is refused.");
+      // error-code: none — the path check's own, STS-KRB-0226..0228, 0284, 0285
+      return refuseS4u(intent, refused.kdc || 28, {
+        errorCode: refused.code,
+        crealm: ticketPart.crealm, cname: ticketPart.cname,
+        realm: ctx.answeringRealm, sname: body.sname,
+        eText: refused.message
+      });
+    }
     const across = await crossRealmSelf(ctx, forUser, intent,
-      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null);
+      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
+      crossing);
     if (across) {
       log.debug("Leaving resolveS4u(). Across a trust.");
-      return across;
+      return Object.assign(across, { path: crossing.path });
     }
 
     // Created on demand, exactly as at the AS exchange: a front-end may name
@@ -2127,6 +2317,7 @@ async function resolveS4u(ctx) {
       // #186: whether the ticket is FORWARDABLE, the policy's answer; and a
       // PA-S4U-X509-USER to answer in the reply.
       forwardable: !!selfDecision.allowed,
+      path: crossing.path,
       x509: x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
       // Carried out to handleTgsReq(), which records it once the ticket has
       // actually been built — an act recorded here would be one this KDC had
@@ -2221,9 +2412,11 @@ async function resolveS4u(ctx) {
   // The key that opened it: across a trust, the INCOMING inter-realm key,
   // which is also the key its PAC is verified with (below).
   let evidenceOpenedWith = null;
+  let evidenceOpening = null;
   try {
     const evidenceProfile = stsCrypto.krb5Etype(evidence.encPart.etype);
     const opening = await ticketKeyFor(evidenceService, evidence.encPart);
+    evidenceOpening = opening;
     if (opening.key) {
       evidenceOpenedWith = { etype: evidence.encPart.etype,
                              key: opening.key };
@@ -2253,6 +2446,20 @@ async function resolveS4u(ctx) {
       realm: ctx.answeringRealm,
       sname: body.sname,
       eText: 'the evidence ticket: ' + evidenceKeyVersion
+    });
+  }
+  // Only evidence that opened is asked whose it is (#3440).
+  const evidenceRefusal = await partnerRefusal(evidenceService,
+                                               evidence.encPart,
+                                               evidenceOpening);
+  if (evidenceRefusal) {
+    log.debug("Leaving resolveS4u(). The key is not the partner's.");
+    // error-code: none — partnerHolds()'s own, STS-KRB-0286 or 0272
+    return refuseS4u(intent, evidenceRefusal.kdc, {
+      errorCode: evidenceRefusal.code,
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the evidence ticket: ' + evidenceRefusal.message
     });
   }
 
@@ -2327,11 +2534,44 @@ async function resolveS4u(ctx) {
              evidenceCheck.why
     });
   }
+  // Nor does an outside partner's evidence name a realm of this service's:
+  // the trust register's rule for a presented ticket (outsideVoucher()).
+  const throughRealms = evidenceAcross && principals.trustRegister()
+    ? evidenceRealms(evidencePart, ctx.answeringRealm) : [];
+  const spokenFor = !throughRealms ? { code: 'STS-KRB-0228', message: 'its ' +
+      'transited field is of type ' + evidencePart.transited.type + ', and ' +
+      'this KDC reads DOMAIN-X500-COMPRESS (1) only' }
+    : (evidenceAcross && principals.trustRegister()
+      ? principals.trustRegister().outsideVoucher(String(evidence.realm),
+        [String(evidencePart.crealm || '')].concat(throughRealms)) : null);
+  if (spokenFor) {
+    log.info('krb5: REFUSING S4U2Proxy across the trust with ' +
+             evidence.realm + ' — ' + spokenFor.message);
+    log.debug("Leaving resolveS4u(). Evidence for a realm served here.");
+    return refuseS4u(intent, 28, {
+      errorCode: 'STS-KRB-0228',
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the evidence ticket: ' + spokenFor.message
+    });
+  }
+  const misnamed = evidenceAcross ? arrivalOf(evidencePart,
+    String(evidence.realm), ctx.answeringRealm, body.sname, null) : null;
+  if (misnamed) {
+    log.debug("Leaving resolveS4u(). The evidence's PAC is not its client's.");
+    // error-code: none — the arrival check's own, STS-KRB-0284 or 0285
+    return refuseS4u(intent, misnamed.kdc, {
+      errorCode: misnamed.code,
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the evidence ticket: ' + misnamed.message
+    });
+  }
   const evidencePac = evidenceAcross && acrossPacs.length
     ? filterArriving(acrossPacs[0].bytes, String(evidence.realm),
                      ctx.answeringRealm,
                      (evidencePart.cname.name || []).join('/') + '@' +
-                     evidencePart.crealm, evidencePart) : null;
+                     evidencePart.crealm, evidencePart, true) : null;
   if (evidencePac && evidencePac.refused) {
     log.debug("Leaving resolveS4u(). SID filtering refused the evidence.");
     return refuseS4u(intent, 12, {
@@ -2358,18 +2598,24 @@ async function resolveS4u(ctx) {
   // acting for somebody who had signed out until the evidence expired. After
   // the evidence verified, so nobody learns of a sign-out by forging a name.
   // The evidence names its user by their own username too.
-  const evidenceMisnamed = principals.ticketNameRefusal(evidencePart);
+  // Asked of the user's home cell where that is not this one.
+  const away = await principals.refusalAtHome(evidencePart, {
+    issued: evidencePart.starttime || evidencePart.authtime,
+    signedOut: 'STS-KRB-0281' });
+  const evidenceMisnamed = away ? away.refusal
+    : principals.ticketNameRefusal(evidencePart);
   if (evidenceMisnamed) {
     log.debug("Leaving resolveS4u(). The evidence's client name.");
     return refuseS4u(intent, evidenceMisnamed.code, {
-      // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+      // error-code: none — the refusal's own: STS-KRB-0034, 0103, 0129, 0207, 0228, 0272, 0281, CORE-0121, CELL-0183
       errorCode: evidenceMisnamed.errorCode,
       crealm: ticketPart.crealm, cname: ticketPart.cname,
       realm: ctx.answeringRealm, sname: body.sname,
       eText: 'the evidence ticket: ' + evidenceMisnamed.eText
     });
   }
-  const evidenceSignedOut = principals.signedOutSinceIssue(evidencePart);
+  const evidenceSignedOut = away ? null
+    : principals.signedOutSinceIssue(evidencePart);
   if (evidenceSignedOut) {
     log.info('krb5: REFUSING S4U2Proxy — ' + intent.initial.presented +
              ' signed out at ' + evidenceSignedOut.toISOString() +
@@ -4493,10 +4739,11 @@ async function userToUserKey(body, answeringRealm) {
                       'ticket was issued to ' + part.cname.name.join('/') +
                       '@' + part.crealm);
   }
-  const misnamed = principals.ticketNameRefusal(part);
+  const away = await principals.refusalAtHome(part);
+  const misnamed = away ? away.refusal : principals.ticketNameRefusal(part);
   if (misnamed) {
     log.debug('Leaving userToUserKey(). The client\'s name.');
-    // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+    // error-code: none — the refusal's own: STS-KRB-0034, 0103, 0129, 0207, 0228, 0272, 0281, CORE-0121, CELL-0183
     return { refusal: { code: misnamed.code, errorCode: misnamed.errorCode,
                         eText: 'the additional ticket: ' + misnamed.eText } };
   }
@@ -4731,8 +4978,10 @@ async function answerTgsReq(request, state) {
   // indicator in a TGT is carried on only if its svc-verifier verifies under
   // it (#173, below).
   let ticketOpeningKey = null;
+  let ticketOpening = null;
   try {
     const opening = await ticketKeyFor(ticketService, apReq.ticket.encPart);
+    ticketOpening = opening;
     if (opening.key) {
       ticketOpeningKey = opening.key;
       ticketPart = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
@@ -4757,6 +5006,17 @@ async function answerTgsReq(request, state) {
     return errorReply(44, { realm: ourRealm(), sname: body.sname,
       errorCode: 'STS-KRB-0115',
       eText: badKeyVersion });
+  }
+  // Only a ticket that opened is asked whose it is (#3440).
+  const ticketRefusal = await partnerRefusal(ticketService,
+                                             apReq.ticket.encPart,
+                                             ticketOpening);
+  if (ticketRefusal) {
+    log.debug("Leaving answerTgsReq(). The key is not the partner's.");
+    // error-code: none — partnerHolds()'s own, STS-KRB-0286 or 0272
+    return errorReply(ticketRefusal.kdc, { realm: ourRealm(),
+      sname: body.sname, errorCode: ticketRefusal.code,
+      eText: ticketRefusal.message });
   }
 
   // 2. The Authenticator, under the ticket's SESSION key at key usage 7.
@@ -4865,7 +5125,11 @@ async function answerTgsReq(request, state) {
   // 9700 mode is: a client is exercised by both answers, and a refusal that
   // cannot be turned off removes a test case.
   // ---------------------------------------------------------------------
-  if (config.value('logout.kerberosSignOut')) {
+  // A request is answered in its client's home cell (krb5_home.ts); one that
+  // was not sent there asks it.
+  const away = await principals.refusalAtHome(ticketPart, {
+    issued: ticketPart.authtime, signedOut: 'STS-KRB-0034' });
+  if (!away && config.value('logout.kerberosSignOut')) {
     const signedOut = principals.signedOutAt(ticketPart.cname.name,
                                              ticketPart.crealm);
     // IN WHOLE SECONDS (#111): `authtime` came off the wire truncated to the
@@ -4908,11 +5172,12 @@ async function answerTgsReq(request, state) {
   }
   // AND ITS CLIENT IS STILL A PERSON'S OWN USERNAME (#3419): asked for every
   // ticket and every renewal. See krb5_principals.js's ticketNameRefusal().
-  const misnamed = principals.ticketNameRefusal(ticketPart);
+  const misnamed = away ? away.refusal
+    : principals.ticketNameRefusal(ticketPart);
   if (misnamed) {
     log.debug("Leaving answerTgsReq(). The client's name.");
     return errorReply(misnamed.code, {
-      // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+      // error-code: none — the refusal's own: STS-KRB-0034, 0103, 0129, 0207, 0228, 0272, 0281, CORE-0121, CELL-0183
       errorCode: misnamed.errorCode,
       crealm: ticketPart.crealm, cname: ticketPart.cname, realm: ourRealm(),
       sname: body.sname, eText: misnamed.eText });
@@ -5227,6 +5492,34 @@ async function answerTgsReq(request, state) {
   // (PARTNER.COM) is not a trust of this realm's and is asked as before.
   // ---------------------------------------------------------------------------
   const serviceName = (service.name || []).join('/');
+  // THE CROSS-REALM PATH (#430): a ticket issued from a TGT another realm
+  // issued, or a krbtgt of another realm asked for by name (a referral the
+  // client named itself), is checked against this realm's trust records
+  // and carries the path in `transited`. See crossRealmPath(). Before the
+  // role is asked about, which goes by what the ticket says.
+  const snameParts = (body.sname || {}).name || [];
+  const askedOnward = snameParts.length === 2 && snameParts[0] === 'krbtgt' &&
+                      snameParts[1] !== answeringRealm;
+  // For S4U2Self resolveS4u() asks it again, before anything else, knowing
+  // whether the request is for the person the ticket's PAC names.
+  const selfAsked = (request.padata || []).some(function (pa) {
+    return pa.type === msgs.PA_TYPE.FOR_USER ||
+           pa.type === msgs.PA_TYPE.S4U_X509_USER;
+  });
+  const arrived = crossRealmPath(ticketPart, apReq, answeringRealm,
+                                 askedOnward, selfAsked, body.sname);
+  if (arrived.problem) {
+    log.info('krb5: refused a ticket for ' +
+             ticketPart.cname.name.join('/') + '@' + ticketPart.crealm +
+             ' to ' + serviceName + ': ' + arrived.problem.message);
+    log.debug("Leaving answerTgsReq(). The path is refused.");
+    // error-code: none — the code is the path check's own, STS-KRB-0226..0228, 0284, 0285
+    return errorReply(arrived.problem.kdc || 28, { crealm: ticketPart.crealm,
+      errorCode: arrived.problem.code,
+      cname: ticketPart.cname, realm: answeringRealm, sname: body.sname,
+      eText: arrived.problem.message });
+  }
+
   const presenterName = ((ticketPart.cname || {}).name || []).join('/');
   // A TGT asked for — the next hop of a transitive path, a forwarded TGT —
   // is this KDC's own ticket-granting service and no application anybody
@@ -5245,12 +5538,12 @@ async function answerTgsReq(request, state) {
   let presenterSids = [];
   if (presenterAcross && !roleQuestionWaived && !roleAskedOfUser) {
     const presented = carriedPacs(ticketPart);
-    const arrived = presented.length
+    const taken = presented.length
       ? filterArriving(presented[0].bytes, String(apReq.ticket.realm || ''),
                        answeringRealm, presenterName + '@' + ticketPart.crealm,
                        ticketPart)
       : null;
-    presenterSids = arrived && !arrived.refused ? (arrived.sids || []) : [];
+    presenterSids = taken && !taken.refused ? (taken.sids || []) : [];
   }
   const kerberosRoleAnswer = roleQuestionWaived || roleAskedOfUser
     ? { allowed: true, why: '' }
@@ -5287,27 +5580,6 @@ async function answerTgsReq(request, state) {
       errorCode: 'STS-XACML-0332',
       cname: ticketPart.cname, realm: answeringRealm, sname: body.sname,
       eText: tgsRoleRefusal.why });
-  }
-
-  // THE CROSS-REALM PATH (#430): a ticket issued from a TGT another realm
-  // issued, or a krbtgt of another realm asked for by name (a referral the
-  // client named itself), is checked against this realm's trust records
-  // and carries the path in `transited`. See crossRealmPath().
-  const snameParts = (body.sname || {}).name || [];
-  const askedOnward = snameParts.length === 2 && snameParts[0] === 'krbtgt' &&
-                      snameParts[1] !== answeringRealm;
-  const tgsPath = crossRealmPath(ticketPart, apReq, answeringRealm,
-                                 askedOnward);
-  if (tgsPath.problem) {
-    log.info('krb5: refused a ticket for ' +
-             ticketPart.cname.name.join('/') + '@' + ticketPart.crealm +
-             ' to ' + serviceName + ': ' + tgsPath.problem.message);
-    log.debug("Leaving answerTgsReq(). The path is refused.");
-    // error-code: none — the code is the path check's own, STS-KRB-0226..0228
-    return errorReply(28, { crealm: ticketPart.crealm,
-      errorCode: tgsPath.problem.code,
-      cname: ticketPart.cname, realm: answeringRealm, sname: body.sname,
-      eText: tgsPath.problem.message });
   }
 
   // The krbtgt of the ANSWERING realm, looked up by name rather than reused
@@ -5634,6 +5906,9 @@ async function answerTgsReq(request, state) {
     log.debug("Leaving answerTgsReq(). An S4U referral.");
     return referred;
   }
+  // The path the issued ticket records: for S4U2Self, the one resolveS4u()
+  // checked for whom the ticket is used for.
+  const tgsPath = s4u.path || arrived;
   // THE ROLE GATE, ASKED OF THE PERSON THE TICKET IS FOR (#747 item 2):
   // `krb5.s4uRoleSubject` = `user` (the default), so the question the gate
   // above did not ask is asked here, now that resolveS4u() has said who that
@@ -5969,13 +6244,19 @@ async function answerTgsReq(request, state) {
   // A PAC being RE-SIGNED keeps its claims buffer byte for byte unless the
   // target service's application has rows of its own, when the carried
   // claims and those rows are merged and the buffer replaced.
-  const resignedClaims = function (pacBytes, username) {
+  //
+  // A person of another realm is named WHOLE, by whichever door the ticket
+  // came: an attribute row of the service's reads the entry this realm keeps
+  // for them, and never a local one of the same name.
+  const claimsName = clientName.name.join('/') +
+                     (crossRealm ? '@' + clientRealm : '');
+  const resignedClaims = function (pacBytes) {
     log.debug('Entering resignedClaims().');
     if (!pacClaimsOn() || isTgtRequest(body.sname)) {
       log.debug('Leaving resignedClaims(). Carried as it came.');
       return {};
     }
-    const merged = claimsForTicket({ username: username, isTgt: false,
+    const merged = claimsForTicket({ username: claimsName, isTgt: false,
                                      spn: ticketSpn,
                                      carried: claimsCarriedBy(pacBytes) });
     if (!merged || !merged.own) {
@@ -6013,7 +6294,7 @@ async function answerTgsReq(request, state) {
           includeExtendedKdcSignature: !isTgtRequest(body.sname),
           ticketBytes: placeholder,
           delegationInfo: delegationInfo
-        }, resignedClaims(carried[0].bytes, clientName.name.join('/'))));
+        }, resignedClaims(carried[0].bytes)));
       encTicketPart = encodeTicketPart(kpac.wrapPacAsAuthorizationData(
           resigned));
     }
@@ -6047,8 +6328,12 @@ async function answerTgsReq(request, state) {
         eText: 'the PAC may not cross the trust with ' + apReq.ticket.realm +
                ': ' + filtered.refused });
     }
+    // [MS-SFU] 3.2.5.1.1's `name@REALM` is the referral's; a ticket's own
+    // client is named without the realm ([MS-PAC] 2.7).
+    const named = s4u.carriedWhole
+      ? pacNaming(filtered.bytes, clientName.name.join('/')) : filtered.bytes;
     const resigned = await kpac.resignPac(
-      pacForTarget(filtered.bytes, isTgtRequest(body.sname)),
+      pacForTarget(named, isTgtRequest(body.sname)),
       Object.assign({
         serverKey: { etype: ticketEtype, key: serviceKey },
         kdcKey: { etype: krbtgtEtype,
@@ -6056,13 +6341,10 @@ async function answerTgsReq(request, state) {
         includeTicketSignature: !isTgtRequest(body.sname),
         includeExtendedKdcSignature: !isTgtRequest(body.sname),
         ticketBytes: placeholder
-        // The person lives in the other realm: named whole, so an attribute
-        // row of the service's can never read a local entry of the same name.
         // The claims merged with a service's own rows are the FILTERED PAC's
         // (2026-12-22): read from the one that arrived, a partner's claims
         // came back into a ticket the trust drops them from.
-      }, resignedClaims(filtered.bytes, clientName.name.join('/') +
-                                        '@' + clientRealm)));
+      }, resignedClaims(filtered.bytes)));
     // WHAT SID FILTERING REMOVED is the audit log's (`krb5.trust.sid-filtered`,
     // rcbj 2026-10-19), one row per ticket; here, a debug line at most.
     log.debug('krb5: SID filtering removed ' + filtered.removed.length +
@@ -7425,6 +7707,12 @@ async function mintTicket(spec) {
     return refuse('STS-KRB-0248', clientName.name.join('/') + '@' +
                   clientRealm + ' is of another Kerberos realm and brought ' +
                   'no PAC of their own, and this KDC may not invent one');
+  } else if (!pacNames(spec.carriedPac, clientName.name, clientRealm)) {
+    // Whoever sent it, and whatever was asked of it on the way here.
+    log.debug('Leaving mintTicket(). Another\'s PAC.');
+    return refuse('STS-KRB-0284', 'the PAC brought for ' +
+                  clientName.name.join('/') + '@' + clientRealm + ' does ' +
+                  'not name them as its client');
   }
   const flags = [];
   if (spec.forwardable &&

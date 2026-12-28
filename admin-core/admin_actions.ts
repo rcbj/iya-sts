@@ -15348,11 +15348,14 @@ class AdminActions {
           });
           detail = 'paired this realm with trust realm ' + asked.otherRealm;
         } else {
-          result = trusts.mirror(partner);
-          detail = (result && result.created ? 'wrote' : 'matched the keys ' +
-                    'of') + ' the record for this realm in trust realm ' +
-                   (result && result.otherRealm || '') + ', pairing the ' +
-                   'trust with ' + partner;
+          // Pair always gives both records new generated keys (#3440); a
+          // source given here is passed on to be refused.
+          result = trusts.mirror(partner, {
+            keySource: asked.keySource, password: asked.password });
+          detail = (result && result.created ? 'wrote' : 'gave new keys ' +
+                    'to') + ' the record for this realm in trust realm ' +
+                   (result && result.otherRealm || '') + ' and new keys to ' +
+                   'this realm\'s, pairing the trust with ' + partner;
         }
         break;
     }

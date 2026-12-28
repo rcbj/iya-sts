@@ -15859,6 +15859,16 @@ function listKerberosTrustEntries() {
   return out;
 }
 
+// Whether this process holds the ambient realm's register at all: its
+// container is made with the realm's tree, so a realm with none here is one
+// whose tree is not here, and not one that trusts nobody.
+function kerberosTrustsHeld() {
+  log.debug('Entering kerberosTrustsHeld().');
+  const held = !!getEntry(kerberosTrustsDn());
+  log.debug('Leaving kerberosTrustsHeld(). ' + held);
+  return held;
+}
+
 function writeKerberosTrustEntry(cn, attributes) {
   log.debug('Entering writeKerberosTrustEntry(). cn=' + cn);
   const dn = kerberosTrustEntryDn(cn);
@@ -20376,13 +20386,14 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
 // is reached by the KDC (15) and the principal database, so a require from
 // there to this module would register every `/admin/ldap/*` page ahead of
 // the KDC's own routes, and this module requires the register,
-// so a require back closes a cycle. Three functions, validated whole by the
+// so a require back closes a cycle. Four functions, validated whole by the
 // register. They run in the AMBIENT realm, which is what makes the register
 // per realm: the KDC enters the realm a request is for.
 // ---------------------------------------------------------------------------
 if (typeof krb5Trusts.setDirectory === 'function') {
   krb5Trusts.setDirectory({
     listKerberosTrustEntries: listKerberosTrustEntries,
+    kerberosTrustsHeld: kerberosTrustsHeld,
     writeKerberosTrustEntry: writeKerberosTrustEntry,
     deleteKerberosTrustEntry: deleteKerberosTrustEntry
   });
