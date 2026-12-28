@@ -137,7 +137,7 @@ class IdentityAssertionIssue {
     const clientId = String(input.clientId || '');
     if (input.clientAuthenticated !== true || !clientId) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The client.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0873',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0887',
         'invalid_client',
         'The client that asks for an identity assertion has to ' +
         'authenticate.', HttpStatus.UNAUTHORIZED);
@@ -158,7 +158,7 @@ class IdentityAssertionIssue {
     const audience = IdentityAssertionIssue.oneAudience(input.audiences);
     if (!audience) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0874',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0888',
         'invalid_target',
         'Name the one authorization server the identity assertion is ' +
         'for, in audience.');

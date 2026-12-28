@@ -765,8 +765,14 @@ async function waitForDrawn(driver, timeoutMs) {
         log.debug("Caught reading where: " + ((e2 && e2.message) || e2));
         return "?";
       });
+    // And what it was answered last: a page that stands on "Signing in" says
+    // nothing about which request it is waiting for.
     throw new Error("the console never drew a page; the browser is at " +
-                    where);
+                    where + "; the last responses: " +
+                    responses.slice(-14).map(function (one) {
+                      return one.method + " " + one.status + " " + one.url +
+                        " " + new Date(one.at).toISOString().slice(11, 23);
+                    }).join(", "));
   });
   log.debug("Leaving waitForDrawn(). " + state);
   return state;

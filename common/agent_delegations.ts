@@ -346,6 +346,9 @@ interface Listeners {
   signal(event: Json): void;
   sessionsOf(agent: string): Json[];
   endSession(id: string): void;
+  // What the delegate may do changed, so its schemas may need another
+  // version (#3267).
+  widened(delegate: string): void;
 }
 
 interface Deps {
@@ -927,6 +930,11 @@ class AgentDelegations {
         (require('./agent_sessions').forAgent(agent) || {}).sessions || [],
       endSession: (id) => {
         require('./agent_sessions').terminate(id);
+      },
+      widened: (delegate) => {
+        // Not waited for: a request makes what it needs itself, and a
+        // failure is logged there.
+        void require('./agent_schemas').follow(delegate);
       }
     };
     const deps = { log: helpers.log, errorCodes: errorCodes, store: null,
@@ -1371,6 +1379,11 @@ class AgentDelegations {
       listeners.signal({ type: told.signal, subject: row.id,
         agent: row.delegate, realm: String(realms.currentId() || '') });
     });
+    if (act === 'grant' || act === 'complete') {
+      tell('schemas', function (): void {
+        listeners.widened(row.delegate);
+      });
+    }
     if (act === 'revoke') {
       tell('sessions', function (): void {
         listeners.sessionsOf(row.delegate).forEach(function (one): void {
@@ -2011,8 +2024,26 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.approverGroupOf(). Unreadable.");
       return this.refuse(APPROVER_CODE, UNREAD_GROUP);
     }
-    log.debug("Leaving AgentDelegations.approverGroupOf(). " + !!dn);
-    return dn ? { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
+    const out = dn && AgentDelegations.mayBackUp(dn) ?
+      { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
+    log.debug("Leaving AgentDelegations.approverGroupOf(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether a group can be asked in a person's place. The groups that hold
+   * the console's three roles cannot: approving what somebody's agent does
+   * is not an administrator's work, and nobody learns their names here. The
+   * refusal is the one of a group that does not exist.
+   *
+   * @param dn - the group's distinguished name
+   * @returns whether it may be named
+   */
+  static mayBackUp(dn: string): boolean {
+    helpers.log.debug("Entering AgentDelegations.mayBackUp().");
+    const held = require('../admin-ui/admin_rbac').rolesOfGroupNamed(dn);
+    helpers.log.debug("Leaving AgentDelegations.mayBackUp().");
+    return !held.length;
   }
 
   /**
@@ -2519,8 +2550,11 @@ class AgentDelegations {
     }
     // An administrator who suspends what the person had suspended takes it
     // over: the portal resumes only a suspension the portal made.
-    const takesOver = !!by && by.through === 'management' &&
-      this.suspendedThrough(row) !== 'management';
+    // So does an Agent Supervisor (#3271), and not from an administrator.
+    const already = this.suspendedThrough(row);
+    const takesOver = !!by && ((by.through === 'management' &&
+      already !== 'management') || (by.through === 'supervision' &&
+      already === 'portal'));
     if (row.status === 'suspended' && !takesOver) {
       const same = {
         ok: true,

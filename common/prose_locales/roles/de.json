@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "Wiederhersteller hinterlegter PIV-Key-Management-Schlüssel: wer Mitglied der durch `roles.pivKeyRecoveryGroup` benannten Gruppe ist (Voreinstellung „piv-key-recovery“). Sie ist das, was die Wiederherstellung des hinterlegten piv-key-management-Schlüssels einer anderen Person über /admin-api/hardware-tokens/recover-key oder die Konsole neben Admin-Schreiben verlangt, und sonst nichts: Dieser Schlüssel entschlüsselt die E-Mails des Inhabers. Der Inhaber stellt seinen eigenen im Portal ohne sie wieder her."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "Eine Agentenaufsicht: eine Person in der durch `roles.agentSupervisorGroup` benannten Gruppe, die leer ist, bis ein Administrator eine benennt. Im Benutzerportal setzt sie Sperren und hebt sie auf, setzt einen Agenten oder eine Delegation aus und fort, setzt einen Agenten in Quarantäne und gibt ihn frei und führt die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie gibt keinen Zugang zur Administrationskonsole und erteilt keine Berechtigung."
   }
 }

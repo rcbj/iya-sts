@@ -39,7 +39,7 @@ const NAMES = ['agent', 'delegation', 'platform', 'host', 'person'];
 const EVENTS_MAX = 5;
 
 /**
- * Draws Directory → Agent holds from its view.
+ * Draws Directory → Agents → Holds from its view.
  */
 class AgentHoldsPage {
   /**
@@ -172,12 +172,13 @@ class AgentHoldsPage {
         AgentHoldsPage.restore(t, one)].join('</td><td>') + '</td></tr>';
     }).join('');
     return WebKit.frame(form + nav.head +
+      '<div class="wide">' +
       '<table class="grid" id="hold-list"><caption>' + word(t, 'list') +
       '</caption><thead><tr>' + heads.map(function (name: string): string {
         return '<th>' + word(t, 'head', { name: name }) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows || '<tr><td colspan="' +
         heads.length + '">' + word(t, 'empty') + '</td></tr>') +
-      '</tbody></table>' + nav.foot);
+      '</tbody></table></div>' + nav.foot);
   }
 
   /**

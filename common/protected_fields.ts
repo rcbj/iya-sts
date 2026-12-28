@@ -62,6 +62,7 @@
 
 import asyncHooks = require('async_hooks');
 import bunyan = require('bunyan');
+import errorCodes = require('./error_codes');
 import ModelTables = require('./model_tables');
 
 const log = bunyan.createLogger({
@@ -131,6 +132,15 @@ const current = new asyncHooks.AsyncLocalStorage<WritePrincipal | null>();
 // is not changing it, and nobody asked for it; a field that held a value is
 // asked as ever.
 const filled = new asyncHooks.AsyncLocalStorage<string[]>();
+
+// The fields nobody changes or removes a value of, whatever they hold, and
+// only the register's own act adds one to (#3267): the versions of an agent's
+// schemas. Lower-cased.
+const APPEND_ONLY: ReadonlyArray<string> = Object.freeze(
+  ['stsagentrequestschema', 'stsagentresponseschema']);
+
+// Whether the register is adding a value to one of them now.
+const appends = new asyncHooks.AsyncLocalStorage<boolean>();
 
 // An entry directly under `ou=groups`.
 const GROUP_CONTAINER = /^(?:\\.|[^,\\])*,\s*ou\s*=\s*groups\s*,/i;
@@ -300,6 +310,59 @@ class ProtectedFields {
     return filled.run(names.map(function (one) {
       return String(one).toLowerCase();
     }), fn);
+  }
+
+  /**
+   * Which of the attributes a write names nobody may write.
+   *
+   * @param types - the attribute types, any case, with or without options
+   * @returns those that are, lower-cased
+   */
+  static appendOnlyIn(types: string[]): string[] {
+    log.debug("Entering ProtectedFields.appendOnlyIn().");
+    const out = (types || []).map(function (type) {
+      return String(type || '').split(';')[0].trim().toLowerCase();
+    }).filter(function (type) {
+      return APPEND_ONLY.indexOf(type) >= 0;
+    });
+    log.debug("Leaving ProtectedFields.appendOnlyIn(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Runs the register's own act that adds a value to a field no door writes.
+   *
+   * @param fn - the write
+   * @returns what the write returns
+   */
+  static appending<T>(fn: () => T): T {
+    log.debug("Entering ProtectedFields.appending().");
+    log.debug("Leaving ProtectedFields.appending().");
+    return appends.run(true, fn);
+  }
+
+  // The append-only fields a write changes in a way nobody may. Values are
+  // compared as they are: another case is another schema.
+  private static appendOnlyChanged(before: Record<string, unknown>,
+      after: Record<string, unknown> | null): string[] {
+    log.debug("Entering ProtectedFields.appendOnlyChanged().");
+    const raw = function (attributes: Record<string, unknown> | null,
+                          lower: string): string[] {
+      const key = Object.keys(attributes || {}).filter(function (one) {
+        return one.toLowerCase() === lower;
+      })[0];
+      const held = key ? (attributes as Record<string, unknown>)[key] : [];
+      return (Array.isArray(held) ? held : [held]).map(String);
+    };
+    const out = APPEND_ONLY.filter(function (lower) {
+      const was = raw(before, lower);
+      const now = raw(after, lower);
+      return was.some(function (one) {
+        return now.indexOf(one) < 0;
+      }) || (now.length !== was.length && appends.getStore() !== true);
+    });
+    log.debug("Leaving ProtectedFields.appendOnlyChanged(). " + out.length);
+    return out;
   }
 
   /**
@@ -474,6 +537,18 @@ class ProtectedFields {
     } | null {
     log.debug("Entering ProtectedFields.refusal().");
     const principal = ProtectedFields.principal();
+    // Before anything else, and for the service's own writes too.
+    const kept = before ? ProtectedFields.appendOnlyChanged(before, after)
+      : [];
+    if (kept.length) {
+      log.warn(errorCodes.tag('STS-AGENT-0858') + 'protected-fields: ' +
+               'refusing a change to ' + kept.join(', ') + ' on ' + dn + '.');
+      log.debug("Leaving ProtectedFields.refusal(). Append-only.");
+      return { who: principal ? principal.who : '',
+               door: principal ? principal.door : 'the service',
+               fields: kept, sentence: 'Nobody changes or removes ' +
+                 kept.join(', ') + '. Register a new version instead.' };
+    }
     if (!principal || !before) {
       log.debug("Leaving ProtectedFields.refusal(). The service's own, or " +
                 "a create.");

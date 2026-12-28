@@ -95,6 +95,7 @@ more than one family needs it, not because it felt general.
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
+| `agent_schemas.ts` | **WHAT AN AGENT'S REQUESTS AND THE ANSWERS TO THEM MUST LOOK LIKE (#3267).** Versioned JSON Schemas on the agent's entry. The argument is the file's header. `agent_approvals.settle()` asks it after every other check, so a schema only refuses more, and holds a waiting row to the versions it kept. **A version is appended by `Agents.addSchemas()` and nothing changes one**: `ProtectedFields.APPEND_ONLY` refuses it for every door and for this service's own writes, and `Agents.write()` puts the stored versions back into a stale entry. Numbers are given under a cluster claim, after `syncNow()`. The versions generated for one operation only grow stricter or name more resources, which bounds them. A new door that names a transaction needs nothing here; a new member of `agent_transaction` needs a place in `envelope()`, or every request that has it is refused. `tests/agent_schemas.js`, `tests/protocol/sts_agent_schemas.js`. |
 | `agent_party.ts` | **WHOM A REFERENCE OF AN AGENT'S NAMES (#3028).** An agent's owner, operators, deputy and sponsor, a delegation's delegator, sponsor and backup group, a platform's sponsor and a host's owners and operators are stored as the ENTRY, its `entryUUID` beside the name it had (a DN still), and read as the DN that entry has now. So a rename moves nobody's standing, somebody made later under an old name has none, and **no door, job or node has to follow a rename or a delete**. `ldap/ldap_server.js` binds and reads the three registers at its boundary (`bindAgentParties()`, `agentPartyRow()`), `agent_hosts.ts` its rows. An index files the UUID; `keys()` turns a question by DN into it. A row carries `bound`, and the write hands it back, so what was read before a rename is stored as who it was. **A name nobody here has is refused at the doors** (`isSomebody()`: LDAP `STS-AGENT-0870`, a host `STS-AGENT-0872`), because it would be stored as nobody's for good, and somebody homed in another cell or not written yet was meant. A page of rows reads each party once; `Agents.list()` filters on what is stored and reads the parties of the page it shows. **A new attribute that names a party goes into `AGENT_PARTY_ATTRIBUTES`.** Holds, standing approvals and notices are filed under the subject instead. `tests/agent_party_moves.js`. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. **`unattended` has three stored states**: granted (`TRUE`), withdrawn (`FALSE`) and never (absent). A re-grant of the pair replaces the row, so the new row keeps `FALSE`; without it an agent whose sponsor withdrew the term would be back to a token of its own that nothing limits. The index files both under the agent. |
@@ -103,6 +104,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
+| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
@@ -20485,8 +20487,27 @@ agent that acts for the person first, whether it has ended or not, and the row
 keeps it. The page, the mail, the audit rows and `/admin-api/agent-sessions`
 all name it. The page draws what the register and the delegation say apart from
 what the agent wrote (`agent-checked`, `agent-claimed`), and its heading says
-"asks to". The mail has the registered names and never the action, because a
-mailbox is not a sign-in.
+"asks to". The mail has the registered names, the operation and the registered
+name of the application (#3322). It has no word of the agent's own that a mail
+program could make a link of, and no detail: a mailbox is not a sign-in.
+
+**TOLD WHERE THEY ARE (#3322): `attention.ts`.** `ask(people, kind)` says that
+something waits, `settled()` that it no longer does; a kind is a row in
+`KINDS` with the page it is on. It says who and which page and never what, so
+an open portal learns nothing its person could not list. One row a person and
+kind, which is a hint: losing one loses a banner and no request. It goes out
+as a Shared Signals event on the portal's own stream (`ssf/CLAUDE.md`). Every
+caller mails as well, where the thing is one to mail. **One request, one
+message**: the ask, the hand-over to the group (`WIDEN_SCOPE`) and the answer
+are each claimed in the store before anybody is told.
+
+**CIBA IS A SECOND WAY TO ASK, NOT A SECOND APPROVAL (#3322).** A backchannel
+request that names an `agent_transaction` calls the same `settle()`
+(`agentApprovalGrant()` in `oauth2.ts`) and follows the row it made or found
+(`follow()`), and the answer to the row is what its client is told
+(`Ciba.approvalAnswered()`). The CIBA row holds no decision: it is on no
+sign-in requests page, and a poll asks `answerOf()`. The token carries no ID
+Token, because a backup approver may have answered.
 
 ## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
 
@@ -20574,6 +20595,18 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
 9. **An approval request is counted by the node that won its claim**
    (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
    people.
+
+**A page of the hosts reads its own rows and no others (#3271).** `find()`
+answers ids from the register's index, where a host is filed under every
+beginning of every word of its name and its client id, and `reports()` reads
+the ids of the page. That is why a search finds the start of a word and not
+its middle. The agents of a host come from the directory's index
+(`agents.ts`, `running()`): `recordedSlots()` files an agent under each client
+and platform it has an active or suspended credential of, so a listing counts
+and reads a page. `agent_question.ts`'s `placesOf()` is the other direction,
+for an agent's page: `[]` hosts is *not registered*, and null is *could not be
+read*. `liveSessions()` lists a session by its id, a digest that only
+`endSession()` takes.
 
 **ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
 a host another node is making at this moment, so a door calls

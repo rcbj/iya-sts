@@ -193,7 +193,13 @@ provider's sign-in created (their entry carries `stsProvisionedBy`), and
 never you, a disabled account, a service account, a group or an application.
 A person who was created here and later linked a partner account is still
 native. To name an application, type its DN in the box below the search. The
-operation is `GET /account-api/delegate/candidates?q=`.
+operation is `GET /account-api/delegate/candidates?q=`. The forms about agents
+that ask for a person use the same search at `GET /account-api/agent-people?q=`,
+which answers an owner of an agent host and an Agent Supervisor. The form that
+lets an agent act for you finds a group to ask in your place in the same way,
+at `GET /account-api/agent-delegations/groups?q=`. The groups of the console's
+Admin Read, Admin Write and Security Administrator roles are not found, and
+cannot be named there.
 
 ### Realm settings
 
@@ -1669,6 +1675,8 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
   * an application is one box however it was named — its identifier, an
     audience it registered, its client_id, or the subject it acts under
     with a `client_credentials` token (`urn:sts:client:<id>` in product);
+  * an [AI agent](agents.md) is one box with the client it authenticates as,
+    marked as an agent;
   * drill-downs per chain, per application and per person.
 * **Who may act for whom** (the page's *policy* section) lists the configured
   relationships, actors with their semantics and subject groups, and

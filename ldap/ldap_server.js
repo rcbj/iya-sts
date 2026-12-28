@@ -14161,6 +14161,17 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
 // ---------------------------------------------------------------------------
 function agentFieldRefusal(req, operation, dn, types) {
   log.debug('Entering agentFieldRefusal(). ' + operation + ' ' + dn);
+  // THE VERSIONS OF AN AGENT'S SCHEMAS (#3267) are nobody's to write, in
+  // every mode and whatever role: the register adds one, and none changes.
+  const versions = ProtectedFields.appendOnlyIn(types);
+  if (versions.length) {
+    log.debug('Leaving agentFieldRefusal(). Append-only.');
+    return ldapRefusal(req, 'STS-AGENT-0858', 'a ' + operation + ' of ' + dn +
+      ' writes ' + versions.join(', ') + ', which nobody may',
+      new ldap.InsufficientAccessRightsError(versions.join(', ') +
+        ' cannot be written. A new version is registered through the ' +
+        'management API'), dn);
+  }
   const named = SecurityOperations.agentAttributesIn(types);
   const boundDn = boundDnOf(req);
   if (!named.length || (boundDn && (boundDnHoldsRole(boundDn, 'security') ||
@@ -17399,7 +17410,7 @@ function countAgentSlot(cache, slot, by) {
 // client" is then not known. An unreadable entry that names something else
 // does not stop the other clients.
 // `limit` stops at that many rows.
-function agentEntriesBySlot(slot, text, describe, limit) {
+function agentEntriesBySlot(slot, text, describe, limit, offset) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
@@ -17412,9 +17423,12 @@ function agentEntriesBySlot(slot, text, describe, limit) {
       return all.concat(Array.from(cache.bySlot.get(one) || []));
     }, []));
   }
+  let skipped = 0;
   for (const key of keys) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
-    if (stored) {
+    if (stored && skipped < (offset || 0)) {
+      skipped += 1;
+    } else if (stored) {
       rows.push(stored);
     }
     if (limit && rows.length >= limit) {
@@ -17431,7 +17445,8 @@ function agentEntriesBySlot(slot, text, describe, limit) {
     }
   });
   log.debug('Leaving agentEntriesBySlot(). ' + rows.length + '.');
-  return { rows: agentPartyRows(rows), unreadable: unreadable };
+  return { rows: agentPartyRows(rows), unreadable: unreadable,
+           total: keys.size };
 }
 
 const HOUR_MS_OF_INDEX = 60 * 60 * 1000;
@@ -32406,6 +32421,36 @@ async function delegateCandidates(needle, options) {
 }
 
 /**
+ * The groups of this realm whose name contains `needle`, for the portal's
+ * field that takes a group (#3322): the same three characters and the same
+ * ten as `delegateCandidates()`. It reads the group index, which every
+ * process holds and a write to a group renews, and walks no directory.
+ *
+ * @param needle - the text the person typed
+ * @param keep - whether a group, by its DN, is offered at all
+ * @returns `{ groups: [{ cn, dn }], more }`, by name
+ */
+function groupCandidates(needle, keep) {
+  log.debug('Entering groupCandidates().');
+  const wanted = String(needle || '').trim().toLowerCase();
+  const kept = [];
+  if (wanted.length >= DELEGATE_CANDIDATE_MIN) {
+    groupIndexNow().byDn.forEach(function (group) {
+      if (String(group.cn || '').toLowerCase().indexOf(wanted) >= 0 &&
+          keep(String(group.dn))) {
+        kept.push({ cn: String(group.cn), dn: String(group.dn) });
+      }
+    });
+  }
+  kept.sort(function (a, b) {
+    return a.cn < b.cn ? -1 : (a.cn > b.cn ? 1 : 0);
+  });
+  log.debug('Leaving groupCandidates(). ' + kept.length);
+  return { groups: kept.slice(0, DELEGATE_CANDIDATE_CAP),
+           more: kept.length > DELEGATE_CANDIDATE_CAP };
+}
+
+/**
  * A store question asked asynchronously for a windowed console page
  * (#359), with its failure CODED: a rejection that carries no code of its
  * own is the store's (the driver's read pool answers a database error as
@@ -38244,6 +38289,7 @@ module.exports = {
   residentsPageAsync: residentsPageAsync,
   delegateCandidates: delegateCandidates,
   delegateCandidatesOfPage: delegateCandidatesOfPage,
+  groupCandidates: groupCandidates,
   DELEGATE_CANDIDATE_OVERFETCH: DELEGATE_CANDIDATE_OVERFETCH,
   DELEGATE_CANDIDATE_CAP: DELEGATE_CANDIDATE_CAP,
   DELEGATE_CANDIDATE_MIN: DELEGATE_CANDIDATE_MIN,

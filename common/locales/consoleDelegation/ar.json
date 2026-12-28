@@ -26,6 +26,7 @@
   "shapeBoth": "شخص <strong>و</strong> تطبيق",
   "shapePerson": "شخص",
   "shapeApplication": "تطبيق",
+  "shapeAgent": "وكيل ذكاء اصطناعي",
   "shapeDashedTitle": "لا ou=users ولا ou=applications يحمل مدخلة لهذا. الشكل هو ما يقتضيه دوره.",
   "shapeDashed": "مُرسوم من دوره &mdash; لا هذا المخزن ولا ذاك يعرفه",
   "selfTargetTitle": "S4U2Self طلب تذكرة إلى نفسك، فالوسيط والهدف طرف واحد. لا خط له في الصورة لأن سهمًا يخرج من مربع ويعود إليه رسم للعدم.",

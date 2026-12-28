@@ -599,6 +599,16 @@ function rules(t) {
     '3e. an owner page edits operators and owners, not policy, ' +
     'and the last owner has no Remove',
     ownHtml);
+  const easy = ownHtml.slice(0, ownHtml.indexOf('<details'));
+  t.check(easy.indexOf('<textarea') < 0 &&
+    easy.split('data-people>').length - 1 === 2 &&
+    easy.replace(/<[^>]*>/g, ' ').indexOf('uid=') < 0 &&
+    easy.indexOf('class="operator-remove"') >= 0,
+    '3e. people are found and removed by name, and the lists as they are ' +
+    'stored are folded', easy);
+  const kept = (/name="operators" value="([^"]*)"><div data-people>/
+    .exec(easy) || [])[1];
+  t.equal(kept, OP, '3e. adding an operator keeps the ones there are');
   const widened = store.update(adminCaller(), id, {
     owners: [ALICE, BOB]
   });

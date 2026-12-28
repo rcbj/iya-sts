@@ -30,6 +30,8 @@
 //      process that is killed between its claim and its write holds the
 //      reference no longer than the claim's own time, and a claim in one
 //      realm holds nothing in another.
+//      And two processes that register a version of one agent's schemas at
+//      once (#3267) give it two numbers, and both versions are kept.
 //   C. ONE PROCESS: an attestation waits for the claim on its digest, and an
 //      act that finishes meanwhile is not written over.
 //
@@ -52,6 +54,8 @@ const CHILD = 'STS_TEST_AGENT_RACES_CHILD';
 const FUTURE = '2099-01-01T00:00:00Z';
 // The claim on a credential reference while one act binds it.
 const BINDING = 'agent-credential';
+// The claim on an agent while one act numbers a version of its schemas.
+const SCHEMAS = 'agent-schema';
 
 // ---------------------------------------------------------------------------
 // A. THE RULE.
@@ -206,7 +210,7 @@ function database() {
   function claimed(text, p) {
     // Only the register's own claims are played. An origin's is answered as
     // held, so each process keeps an origin of its own.
-    const ours = ['agent-attestation', BINDING].indexOf(p[0]) >= 0;
+    const ours = ['agent-attestation', BINDING, SCHEMAS].indexOf(p[0]) >= 0;
     if (ours && /^delete from .?sts_cluster_claims/i.test(text)) {
       const held = claims.delete(p.slice(0, 3).join('\n'));
       return { rows: [], rowCount: held ? 1 : 0 };
@@ -214,7 +218,7 @@ function database() {
     if (ours && /^INSERT INTO sts_cluster_claims .*VALUES/.test(text)) {
       // Whoever claims a reference reads the store afterwards, and has to
       // find there what the one before it wrote.
-      if (p[0] === BINDING) {
+      if (p[0] === BINDING || p[0] === SCHEMAS) {
         state.blindAt = null;
       }
       const key = p.slice(0, 3).join('\n');
@@ -716,6 +720,39 @@ async function killed(t, state, nodes) {
   log.debug('Leaving killed().');
 }
 
+// Two processes add a version for one operation. Each is told its own number.
+async function twoVersions(t, state, nodes, mode) {
+  log.debug('Entering twoVersions(). ' + mode);
+  const born = await nodes[0].ask('act', ['create', { owner: 'race-owner',
+    sponsor: 'race-owner', purpose: 'schemas' }]);
+  const id = born.agent.id;
+  await nodes[0].ask('act', ['activate', { id: id }]);
+  await nodes[0].ask('grant', [id]);
+  await settle(state, nodes);
+  state.blindAt = state.db.log.length;
+  const register = async function (i) {
+    const answer = await nodes[i].ask('actCoded', ['registerSchema',
+      { id: id, operation: 'close_account', schema: JSON.stringify({
+        type: 'object', properties: { ['from_' + i]: { type: 'string' } } }) }
+    ]);
+    await nodes[i].ask('flush');
+    return answer;
+  };
+  const answers = mode === 2 ? await Promise.all([0, 1].map(register))
+    : [await register(mode), await register(1 - mode)];
+  await settle(state, nodes);
+  const seen = [];
+  for (const node of nodes) {
+    seen.push((await node.ask('versions', [id])).join());
+  }
+  t.check(answers.every((one) => one.ok) && seen[0] === '1,2,3' &&
+    seen[1] === seen[0], 'B. two versions of one schema, ' +
+    ['the first committed first', 'the second committed first',
+     'both at once'][mode] + ': two numbers, in both processes',
+  JSON.stringify([answers, seen]));
+  log.debug('Leaving twoVersions().');
+}
+
 async function processes(t) {
   log.debug('Entering processes().');
   t.log.info('=== B. two processes over one store ===');
@@ -740,6 +777,9 @@ async function processes(t) {
       for (const mode of [0, 1, 2]) {
         await oneReference(t, state, nodes, second, mode);
       }
+    }
+    for (const mode of [0, 1, 2]) {
+      await twoVersions(t, state, nodes, mode);
     }
     await killed(t, state, nodes);
   } finally {
@@ -872,6 +912,26 @@ function childMain() {
     },
     agent: async function (id) {
       return agents.list({ agent: id }).agent;
+    },
+    grant: async function (id) {
+      const made = require('../common/agent_delegations').grant({
+        delegator: agents.person('race-owner').dn, delegate: 'urn:uuid:' + id,
+        sponsor: agents.person('race-owner').dn, scopes: ['openid'],
+        audiences: ['https://a.example'], resources: ['https://a.example'],
+        operations: ['close_account'], approval: 'ciba', expiresAt: FUTURE });
+      const ready = await require('../common/agent_schemas').ensure(id);
+      if (made.ok !== true || ready.ok !== true) {
+        throw new Error('fixture: ' + JSON.stringify([made, ready]));
+      }
+      return true;
+    },
+    versions: async function (id) {
+      return require('../common/agent_schemas').view(agents.one(id)).versions
+        .filter(function (one) {
+          return one.operation === 'close_account' && one.use === 'request';
+        }).map(function (one) {
+          return one.version;
+        }).sort();
     },
     flush: async function () {
       await persistence.flush();

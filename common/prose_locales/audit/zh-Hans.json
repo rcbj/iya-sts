@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "代理及其委托已经过审查"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "代理监督员执行了操作"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "代理的审查已到期"
@@ -1366,6 +1370,22 @@
   "audit.actions.agent.hold.restored.label": {
     "en": "a019830625c566dd",
     "text": "代理限制保留已解除"
+  },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "已存储代理架构的版本"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "未能存储代理架构的版本"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "已按代理的架构检查其交易"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "代理的交易没有说明理由，此情况已记录"
   },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",

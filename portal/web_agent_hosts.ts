@@ -27,6 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import PeopleField = require('./web_people_field');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -86,19 +87,6 @@ class AgentHostPages {
   }
 
   /**
-   * One labelled text box, empty.
-   *
-   * @param label - the label, already HTML
-   * @param name - the field's name
-   * @returns the HTML
-   */
-  static text(label: string, name: string): string {
-    return '<p><label>' + label +
-      '<br><input type="text" name="' + kit.esc(name) +
-      '" size="60" value=""></label></p>';
-  }
-
-  /**
    * Distinguished names, as text. Not a field.
    *
    * @param values - the DNs
@@ -146,6 +134,57 @@ class AgentHostPages {
   }
 
   /**
+   * The people of one list, by name. Whoever may change the list has a Remove
+   * beside each, except beside an only owner, and a field that finds the next
+   * one.
+   *
+   * @param host - the host
+   * @param name - `owners` or `operators`
+   * @param mine - whether the list is this person's to change
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static people(host: Json, name: string, mine: boolean, t: Json): string {
+    const id = AgentHostPages.hiddenId(String(host.id || ''));
+    const list: string[] = host[name] || [];
+    const owners = name === 'owners';
+    // The list as it is, for a form that sends one more or one fewer.
+    const kept = function (values: string[]): string {
+      return '<input type="hidden" name="' + name + '" value="' +
+        kit.esc(values.join('\n')) + '">';
+    };
+    const rows = list.map(function (dn: string): string {
+      const rest = list.filter((one: string): boolean => one !== dn);
+      return '<tr><td title="' + kit.esc(dn) + '">' +
+        kit.esc(AgentHostPages.nameIn(dn)) + '</td><td>' +
+        (mine && (rest.length || !owners) ? AgentHostPages.form(id +
+          kept(rest) + '<button type="submit">' +
+          t.html('portalAgents.host.remove') + '</button>',
+        owners ? 'owner-remove' : 'operator-remove') : '') + '</td></tr>';
+    }).join('');
+    return '<h3>' + t.html('portalAgents.host.' + name) + '</h3>' +
+      (rows ? '<table>' + rows + '</table>' : AgentHostPages.listed([], t)) +
+      (mine ? AgentHostPages.form(id + (owners
+        ? PeopleField.field(t.html('portalAgents.host.owner'), 'addOwner', t)
+        : kept(list) + PeopleField.field(
+          t.html('portalAgents.host.operator'), 'operators', t)) +
+        '<button type="submit">' + t.html(owners
+        ? 'portalAgents.host.addOwner' : 'portalAgents.host.addOperator') +
+        '</button>', '') : '');
+  }
+
+  /**
+   * The name in a DN, for a person who is shown another's.
+   *
+   * @param dn - the DN
+   * @returns its first value, or the text
+   */
+  static nameIn(dn: string): string {
+    const found = /^[A-Za-z]+=((?:\\.|[^,\\+])+)/.exec(String(dn || ''));
+    return found ? found[1].replace(/\\(.)/g, '$1') : String(dn || '');
+  }
+
+  /**
    * The list of hosts this person owns or operates.
    *
    * @param view - `{ kind, rows, paging }`
@@ -175,7 +214,8 @@ class AgentHostPages {
 
   /**
    * One host. No id draws the card and no form. An owner is offered
-   * operators, roles, owners and an add. The last owner has no Remove.
+   * operators, owners and, folded, the lists as they are stored. The last
+   * owner has no Remove.
    * An operator is offered no form: none of the three is an operator's.
    *
    * @param view - `{ kind, host, role }`
@@ -193,55 +233,27 @@ class AgentHostPages {
     }
     const role = String((view && view.role) || '');
     const owns = role === 'owner' || role === 'both';
-    const owners: string[] = host.owners || [];
     const id = String(host.id || '');
-    const operatorsLabel = t.html('portalAgents.host.operators');
     const rolesLabel = t.html('portalAgents.host.roles');
-    const ownersLabel = t.html('portalAgents.host.owners');
-    const rolesForm = '<h3>' + rolesLabel + '</h3>' +
-      AgentHostPages.editor(id, 'roles', host.roles, rolesLabel,
-        t.html('portalAgents.host.saveRoles'));
-    let forms = '';
-    if (owns) {
-      forms += '<h3>' + operatorsLabel + '</h3>' +
-        AgentHostPages.editor(id, 'operators', host.operators,
-          operatorsLabel, t.html('portalAgents.host.saveOperators'));
-      forms += rolesForm;
-      forms += '<h3>' + ownersLabel + '</h3><p class="sub">' +
-        t.html('portalAgents.host.ownersNote') + '</p>' +
-        AgentHostPages.listed(owners, t) +
-        AgentHostPages.editor(id, 'owners', owners, ownersLabel,
-          t.html('portalAgents.host.saveOwners'));
-      if (owners.length > 1) {
-        owners.forEach(function (dn: string): void {
-          const rest = owners.filter(function (one: string): boolean {
-            return one !== dn;
-          });
-          forms += AgentHostPages.form(
-            AgentHostPages.hiddenId(id) +
-            AgentHostPages.lines(ownersLabel, 'owners', rest) +
-            '<button type="submit">' +
-            t.html('portalAgents.host.remove') + '</button>',
-            'owner-remove');
-        });
-      }
-      forms += '<h3>' + t.html('portalAgents.host.addOwnerHeading') +
-        '</h3>' + AgentHostPages.form(
-        AgentHostPages.hiddenId(id) +
-        AgentHostPages.text(t.html('portalAgents.host.owner'),
-          'addOwner') +
-        '<button type="submit">' + t.html('portalAgents.host.addOwner') +
-        '</button>', '');
-    }
+    const typed = function (name: string, save: string): string {
+      return AgentHostPages.editor(id, name, host[name],
+        t.html('portalAgents.host.' + name),
+        t.html('portalAgents.host.' + save));
+    };
     return heading +
       '<p><strong>' + kit.esc(host.displayName || id) + '</strong></p>' +
       '<p class="sub">' + AgentHostPages.placed(role, t) + '</p>' +
-      '<h3>' + operatorsLabel + '</h3>' +
-      AgentHostPages.listed(host.operators, t) +
+      AgentHostPages.people(host, 'operators', owns, t) +
+      (owns ? AgentHostPages.people(host, 'owners', true, t) +
+        '<p class="sub">' + t.html('portalAgents.host.ownersNote') + '</p>'
+        : '') +
       '<h3>' + rolesLabel + '</h3>' +
       AgentHostPages.listed(host.roles, t) +
-      '<p class="sub">' + t.html('portalAgents.host.policyNote') +
-      '</p>' + forms + '</div>';
+      '<p class="sub">' + t.html('portalAgents.host.policyNote') + '</p>' +
+      (owns ? '<details><summary>' + t.html('portalAgents.offer.details') +
+        '</summary>' + typed('roles', 'saveRoles') +
+        typed('operators', 'saveOperators') +
+        typed('owners', 'saveOwners') + '</details>' : '') + '</div>';
   }
 
   /**

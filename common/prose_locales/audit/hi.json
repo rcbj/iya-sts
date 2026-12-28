@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "एक एजेंट और उसके प्रत्यायोजनों की समीक्षा हुई"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "एजेंट पर्यवेक्षक ने कार्रवाई की"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "एक एजेंट की समीक्षा का समय आ गया है"
@@ -1366,6 +1370,22 @@
   "audit.actions.agent.hold.restored.label": {
     "en": "a019830625c566dd",
     "text": "एक एजेंट होल्ड हटाया गया"
+  },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "एजेंट के स्कीमा के संस्करण संग्रहीत किए गए"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "एजेंट के स्कीमा के संस्करण संग्रहीत नहीं किए गए"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "एजेंट के लेन-देन की उसके स्कीमा से जाँच की गई"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "एजेंट के लेन-देन ने कारण नहीं बताया, और यह दर्ज किया गया"
   },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
