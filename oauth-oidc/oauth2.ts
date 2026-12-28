@@ -149,6 +149,7 @@ import clientAuth = require('./client_auth');
 import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
 import AgentPlatformGrant = require('./agent_platform_grant');
+import IdentityAssertionIssue = require('./identity_assertion_issue');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -2097,10 +2098,24 @@ class OAuth2Server {
         // UMA 2.0's grant (#1168), CONDITIONAL for CIBA's reason: only while
         // the UMA family filled its slot and uma.enabled is on in the realm.
         .concat(umaGate.offered() ? [umaGate.GRANT_TYPE] : []),
-      // The profiles of RFC 7523's grant an agent platform is registered for
-      // (#3028). Absent with none registered: neither would be accepted.
+      // The profiles of RFC 7523's grant this authorization server redeems
+      // (#3028). A workload grant is advertised wherever a platform is
+      // registered for it. An identity assertion is advertised only by a
+      // Resource Authorization Server: registering a platform is not the
+      // same as this server being the one that redeems. Absent when the
+      // JWT bearer grant is off, so the document does not promise a grant
+      // the token endpoint refuses, and absent when nothing is redeemed.
       authorization_grant_profiles_supported: assertionGrant.enabled()
-        ? AgentPlatformGrant.profiles() : undefined,
+        ? AgentPlatformGrant.grantProfiles(
+          authorizationServers.isResourceAuthorization(profileId))
+        : undefined,
+      // Draft section 7.1: the identity provider advertises that it ISSUES
+      // an identity assertion. A named Resource Authorization Server
+      // redeems and does not issue, so it does not say so. The trust list
+      // is not a member of this document.
+      identity_chaining_requested_token_types_supported:
+        authorizationServers.issuesIdentityAssertion(profileId)
+          ? ['urn:ietf:params:oauth:token-type:id-jag'] : undefined,
       // RFC 7521 section 4.1 and OpenID Connect Core section 9's spelling of
       // the same thing: what a client_assertion_type may say. It is published
       // for the GRANT as well as for client authentication, because the one
@@ -20794,6 +20809,12 @@ class OAuth2Server {
           scope: String(body.scope || ''), resources: requestedResources,
           details: requestedDetails, agentSession: body.agent_session,
           jkt: dpopJkt, x5t: mtls.presentedThumbprint(req) || '',
+          // This server's own trust and policy, or null when it is not a
+          // Resource Authorization Server. The realm's allow is not
+          // inherited by passing nothing: a server that is one narrows or
+          // refuses after the realm has permitted.
+          resourceAs: authorizationServers.resourceAuthorization(
+            self.profileOf(req)),
           request: req });
         if (redeemed.ok === false) {
           errorCodes.mark(res, redeemed.code);
@@ -21493,15 +21514,48 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_request',
                                typeProblem.description);
       }
-      // A WAG AND AN ID-JAG ARE REDEEMED HERE AND NEVER ISSUED (#3028). Asked
-      // for one, this used to answer with an access token.
+      // A WAG IS REDEEMED AND NEVER ISSUED (#3028). An ID-JAG is issued
+      // only by a server that advertises issuance, and the assertion is
+      // not itself an access decision: the Resource Authorization Server
+      // decides that at redemption. Asked for one, this used to answer
+      // with an access token.
       if (AgentAssertion.isGrantType(body.requested_token_type)) {
-        errorCodes.mark(res, 'STS-AGENT-0603');
-        log.debug("Leaving OAuth2Server.tokenGrant(). An agent grant asked " +
-                  "for.");
-        return self.oauthError(res, 400, 'invalid_request',
-                               'This authorization server does not issue ' +
-                               'that requested_token_type.');
+        const asked = String(body.requested_token_type || '').trim();
+        if (asked !== 'urn:ietf:params:oauth:token-type:id-jag') {
+          errorCodes.mark(res, 'STS-AGENT-0603');
+          log.debug("Leaving OAuth2Server.tokenGrant(). A workload " +
+                    "grant was asked for.");
+          return self.oauthError(res, 400, 'invalid_request',
+                                 'This authorization server does not ' +
+                                 'issue a workload authorization grant.');
+        }
+        const made = IdentityAssertionIssue.issue({
+          profileId: self.profileOf(req), issuer: self.issuerOf(base),
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          audiences: bodyValues(req, body, 'audience'),
+          resources: requestedResources, scope: String(body.scope || ''),
+          subjectToken: subjectToken,
+          subjectTokenType: String(body.subject_token_type || '').trim(),
+          algorithm: self.accessTokenAlg(req),
+          dpopJkt: dpopJkt || '',
+          sessionLive: function (sid: string): boolean {
+            const held = authn.sessionById(String(sid || ''));
+            return !!held && !authn.sessionEnded(held);
+          }
+        });
+        if (made.ok === false) {
+          errorCodes.mark(res, made.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). No identity " +
+                    "assertion.");
+          // error-code: none — identity_assertion_issue.ts's own, marked
+          // above.
+          return self.oauthError(res, made.status, made.error,
+                                 made.sentence);
+        }
+        log.debug("Leaving OAuth2Server.tokenGrant(). An identity " +
+                  "assertion.");
+        return respond(made.response);
       }
       // NOR IS EITHER A TOKEN TO EXCHANGE: each is redeemed at its own grant.
       // Asked in both modes, because development reads a token it cannot

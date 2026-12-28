@@ -5700,7 +5700,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
-| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion authorization grant, which this service does not issue (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant, which this service does not issue, or for an identity assertion at an authorization server that redeems one and does not issue one (#3028). | — |
 | `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
 | `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
 | `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
@@ -5864,6 +5864,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0897` | The registration of an agent failed part way and was taken back, or the agent could not be made: the log line says why. Check that agents.registrationSponsor names an enabled person (#3309). | HTTP 503 |
 | `STS-AGENT-0898` | Part of an agent's registration that was taken back is still there. The log line names the agent and the client: end the one and delete the other (#3309). | — |
 | `STS-AGENT-0899` | The sponsor that a publisher named for an agent was not asked. The agent is registered, and the person agents.registrationSponsor names still answers for it (#3309). | — |
+| `STS-AGENT-0900` | An identity assertion was not issued because the client did not authenticate. Nothing was issued (#3028). | HTTP 401 invalid_client |
+| `STS-AGENT-0901` | An identity assertion was not issued because audience did not name exactly one authorization server. Nothing was issued (#3028). | HTTP 400 invalid_target |
+| `STS-AGENT-0902` | An identity assertion was not issued because the subject token was not an ID Token or a refresh token this authorization server issued for the client that asked. An access token is not an identity assertion. A refresh token that fails its own check is recorded under that check. Nothing was issued (#3028). | HTTP 400 invalid_request |
+| `STS-AGENT-0903` | An identity assertion was not redeemed because this Resource Authorization Server does not trust the assertion's issuer. The platform registration is not this server's allow list. Nothing was issued (#3028). | HTTP 400 invalid_grant |
+| `STS-AGENT-0904` | An identity assertion was not redeemed because this Resource Authorization Server's own policy refused it or narrowed it to nothing. The identity provider's decision and the realm policy are not this server's allow. Nothing was issued (#3028). | HTTP 400 access_denied |
 | `STS-AGENT-0920` | A call was sent again with the state of one that waits for a person, and no request of that agent, session and call waits (#3328). The state is wrong, belongs to another call or caller, or its request is gone. | the gateway answers its client 403 |
 | `STS-AGENT-0921` | Whether a call that waits for a person was approved could not be read, or what the other nodes wrote could not be, so the call was refused and nobody was asked (#3328). | the gateway answers its client 503 |
 
@@ -7310,6 +7315,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-1141` | A settings save was refused before its check: an entry of a setting drawn as rows of pairs has an empty part, or holds the character that separates the entries or the parts, and would have been stored as something else (#3256). Nothing was saved. | none (a console refusal, drawn on the page) |
 | `STS-ADMIN-1142` | Two-person approval is on, and the group of an administrator role or of the Agent Supervisors was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1143` | A Resource Authorization Server's configuration (resource_authorization) was not stored because it was not an object of issuers and an optional policy, or null to clear it. Nothing was changed. It is not a discovery member (#3028). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

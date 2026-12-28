@@ -2307,12 +2307,37 @@ profile is an authorization server in its own right, with its own endpoints
 and its own audience. **A credential does not cross between them**: a code
 issued by one is refused at another's token endpoint.
 
+The page lists the realm's default authorization server as well as every
+named profile. The realm's default authorization server is the identity
+provider: it issues an identity assertion. A named Resource Authorization
+Server redeems one. That default server is the unprefixed endpoints. It is
+listed even when no profile named `default` is stored, and opening the row
+does not create a profile. A profile whose id is `default` is that same
+server.
+
 Any metadata member can be set, including one this service has never heard of.
 Members marked *enforced* on the page drive the endpoints — response types,
 grant types, PKCE methods, client authentication methods, DPoP algorithms, the
 request object and introspection lists, and the authorization details types —
 so narrowing one narrows that server alone. Any other member is published and
-reported as **drift**. A name nobody configured is created with the defaults the
+reported as **drift**, except `resource_authorization`.
+
+`resource_authorization` configures that profile as a **Resource
+Authorization Server** for an identity assertion (ID-JAG). It names the
+identity-provider issuers this server trusts, the federation relationship
+that resolves each subject, and the policy that narrows what is issued or
+refuses it. It is server configuration. It is not a discovery member, it is
+not published, and it is not drift. The Resource Authorization Server is
+the recommended place to redeem an ID-JAG. The identity provider's
+issuance is not the decision to allow the API. One realm may have several,
+and they do not share an allow.
+[Agent tokens](agent-tokens.md#a-person-from-an-outside-identity-provider)
+says how redemption uses it. Set it with
+`POST /admin-api/authorization-servers/set` and
+`member` `resource_authorization`. `null` clears it. `remove` and `reset`
+of that name clear it and do not publish an absence.
+
+A name nobody configured is created with the defaults the
 first time it is used. One that was deleted is not, until somebody creates it
 again. `GET|POST /admin-api/authorization-servers` does the same from a script.
 

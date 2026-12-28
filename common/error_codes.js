@@ -27324,8 +27324,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0603',
     summary: 'A token exchange was refused because it asked for a workload ' +
-      'authorization grant or an identity assertion authorization grant, ' +
-      'which this service does not issue (#3028).',
+      'authorization grant, which this service does not issue, or for an ' +
+      'identity assertion at an authorization server that redeems one and ' +
+      'does not issue one (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0604',
     summary: 'A token exchange was refused because its subject_token or its ' +
@@ -28125,6 +28126,36 @@ const CODES = [
       'agent is registered, and the person agents.registrationSponsor names ' +
       'still answers for it (#3309).',
     spec: '' },
+  // Identity assertions (#3028): 0900 to 0904. 0873 and 0874 already
+  // name the back-channel request and the portal's find-people refusal.
+  { code: 'STS-AGENT-0900',
+    summary: 'An identity assertion was not issued because the client did ' +
+      'not authenticate. Nothing was issued (#3028).',
+    spec: 'HTTP 401 invalid_client' },
+  { code: 'STS-AGENT-0901',
+    summary: 'An identity assertion was not issued because audience did ' +
+      'not name exactly one authorization server. Nothing was issued ' +
+      '(#3028).',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0902',
+    summary: 'An identity assertion was not issued because the subject ' +
+      'token was not an ID Token or a refresh token this authorization ' +
+      'server issued for the client that asked. An access token is not ' +
+      'an identity assertion. A refresh token that fails its own check ' +
+      'is recorded under that check. Nothing was issued (#3028).',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0903',
+    summary: 'An identity assertion was not redeemed because this Resource ' +
+      'Authorization Server does not trust the assertion\'s issuer. The ' +
+      'platform registration is not this server\'s allow list. Nothing was ' +
+      'issued (#3028).',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0904',
+    summary: 'An identity assertion was not redeemed because this Resource ' +
+      'Authorization Server\'s own policy refused it or narrowed it to ' +
+      'nothing. The identity provider\'s decision and the realm policy are ' +
+      'not this server\'s allow. Nothing was issued (#3028).',
+    spec: 'HTTP 400 access_denied' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
       'person, and no request of that agent, session and call waits ' +
@@ -35069,6 +35100,12 @@ const CODES = [
       'role or of the Agent Supervisors was to be created with members in ' +
       'it. It is created with nobody in it, and each member is added by an ' +
       'act of its own, which a second administrator approves (#3279).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1143',
+    summary: 'A Resource Authorization Server\'s configuration ' +
+      '(resource_authorization) was not stored because it was not an ' +
+      'object of issuers and an optional policy, or null to clear it. ' +
+      'Nothing was changed. It is not a discovery member (#3028).',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

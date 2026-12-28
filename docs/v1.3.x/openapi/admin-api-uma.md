@@ -105,6 +105,8 @@ Scope: `admin:read`.
 | `endpoints.grant_management_endpoint` | string |  |  |
 | `endpoints.grant_types_supported` | list |  |  |
 | `endpoints.grant_types_supported[]` | string |  |  |
+| `endpoints.identity_chaining_requested_token_types_supported` | list |  |  |
+| `endpoints.identity_chaining_requested_token_types_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_alg_values_supported` | list |  |  |
 | `endpoints.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_enc_values_supported` | list |  |  |

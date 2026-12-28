@@ -70,5 +70,7 @@
   "removeNote": "Etwas anderes als das Zurücksetzen: Zurücksetzen macht eine Überschreibung rückgängig, dies veröffentlicht eine ABWESENHEIT.",
   "deleteHeading": "Diesen Autorisierungsserver löschen",
   "delete": "Löschen",
-  "deleteNote": "Die beiden URLs antworten weiter &mdash; mit dem eigenen Dokument dieses Dienstes &mdash; weil ein unkonfigurierter Pfad immer so bedient wurde."
+  "deleteNote": "Die beiden URLs antworten weiter &mdash; mit dem eigenen Dokument dieses Dienstes &mdash; weil ein unkonfigurierter Pfad immer so bedient wurde.",
+  "defaultRole": "Der Standard-Autorisierungsserver des Realm ist der Identitätsanbieter: er stellt eine Identitätszusicherung aus. Ein benannter Ressourcen-Autorisierungsserver löst eine ein.",
+  "realmDefault": "der Standard des Realm"
 }

@@ -70,5 +70,7 @@
   "removeNote": "Iba sa pag-reset nito: ina-undo ng reset ang override, samantalang nagpa-publish ito ng KAWALAN.",
   "deleteHeading": "Burahin ang authorization server na ito",
   "delete": "Burahin",
-  "deleteNote": "Patuloy na sasagot ang dalawang URL — gamit ang sariling document ng serbisyong ito — dahil ganoon palaging inihahatid ang path na hindi naka-configure."
+  "deleteNote": "Patuloy na sasagot ang dalawang URL — gamit ang sariling document ng serbisyong ito — dahil ganoon palaging inihahatid ang path na hindi naka-configure.",
+  "defaultRole": "Ang default na authorization server ng realm ang identity provider: naglalabas ito ng identity assertion. Ang isang pinangalanang Resource Authorization Server ang nagre-redeem nito.",
+  "realmDefault": "ang default ng realm"
 }

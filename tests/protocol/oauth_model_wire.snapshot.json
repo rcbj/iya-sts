@@ -113,6 +113,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -829,6 +832,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -1567,6 +1573,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -2014,6 +2023,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -8297,6 +8309,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -9007,6 +9022,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -9739,6 +9757,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -10180,6 +10201,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -14968,6 +14992,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -15677,6 +15704,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -16408,6 +16438,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -16848,6 +16881,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -21582,6 +21618,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -22056,6 +22095,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -22552,6 +22594,9 @@
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
+    "identity_chaining_requested_token_types_supported": [
+     "urn:ietf:params:oauth:token-type:id-jag"
+    ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
     "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported": true,
@@ -22825,6 +22870,9 @@
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
+       ],
+       "identity_chaining_requested_token_types_supported": [
+        "urn:ietf:params:oauth:token-type:id-jag"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
