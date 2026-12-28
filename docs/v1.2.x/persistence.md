@@ -435,6 +435,22 @@ node server.js
   `authn.sessionWindow=on` are refused there.
 - **Refused:** cells, the bulk import, cell conversion and the risk dataset
   installer need PostgreSQL itself, and say so if asked to run on MariaDB.
+- **A server shared with other accounts.** Several processes of this service
+  learn what the others wrote from the change log, and a process gives up
+  waiting for a missing change-log number only when the database shows that
+  nothing can still write it. Without the `PROCESS` privilege the service's
+  account can list only its own statements; it counts the others, and while
+  a statement of another account is running (another application on the same
+  server, somebody at a prompt, the owner running an upgrade script) such
+  numbers are kept. Nothing is lost by that, but on a server that is never
+  quiet, or one that is itself a replica of another, they are kept for good
+  and the change log is no longer trimmed (`STS-STORE-0219` says so). Give the
+  service's account `PROCESS` there (`GRANT PROCESS ON *.* TO 'sts_app'@'%'`):
+  it then sees every statement, and a number waits only for the statements
+  that were running when it was first asked about. `PROCESS` also lets the
+  account read the text of every other account's statements, values
+  included: give it a server of its own, or accept that. A server of its own
+  needs nothing.
 - **Key lengths.** MariaDB's index keys are bounded, so a directory entry
   whose normalised DN is longer than 352 characters (or a realm id longer than
   64) is refused when it is created or renamed (`STS-LDAP-0204`). PostgreSQL
