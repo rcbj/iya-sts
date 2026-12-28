@@ -313,8 +313,12 @@ asks for the next token, and who may ask for a decision.
 
 It does the whole flow itself. In its `mcp` configuration:
 
-- `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
-  and the realm's `jwks_uri`, and with `preserveToken: true`. agentgateway
+- `jwtAuth` with `mode: strict`, the issuer of the agent's tokens, the
+  gateway's audience and that issuer's `jwks_uri`, and with
+  `preserveToken: true`. The issuer is the realm's, or a Resource
+  Authorization Server's where the gateway is mapped to one and the agent
+  redeems an identity assertion there, as the
+  [tutorial](agentgateway-tutorial-hands-on.md) does. agentgateway
   otherwise takes the token off the request before it asks for the decision,
   and the realm would not know who is calling. An agent whose token is bound
   to a key sends it as `Authorization: DPoP`, and agentgateway looks for
