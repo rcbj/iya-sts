@@ -101,13 +101,14 @@ class CellRouting {
       const realms = require('./realms');
       const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
       const run = (fn: () => void) => realm ? realms.run(realm, fn) : fn();
-      run(function () {
+      // Nor is somebody whose home answered for them in this request.
+      require('./cell_people').without(() => run(function () {
         // The subject resolver `ldap_server.js` fills: a name answers a
         // subject, and a subject a name, only for an entry held here.
         found = kind === 'uuid'
           ? !!helpers.nameForSubject('urn:uuid:' + value)
           : !!helpers.subjectForName(value);
-      });
+      }));
     } catch (e) {
       log.debug("Caught in CellRouting.residentHere(): " +
                 ((e && e.message) || e));
@@ -155,6 +156,31 @@ class CellRouting {
                'the request is served here as if the person were unknown.');
       return '';
     });
+  }
+
+  /**
+   * Finds the cells several people are homed in, in one read of the index.
+   * Unlike `homeOf()` it says when it cannot say.
+   *
+   * @param realmId - the realm
+   * @param asked - each a 'name' or a 'uuid', and its value
+   * @returns a promise of a cell id for each, in order; '' for one nobody
+   *   knows. It rejects where the index cannot be read.
+   */
+  async homesOf(realmId: string, asked: { kind: string, value: string }[]):
+      Promise<string[]> {
+    log.debug("Entering CellRouting.homesOf(). " + asked.length);
+    const d = this.driver();
+    const digests = asked.map((one) =>
+      CellRouting.digest(realmId, one.kind, one.value));
+    if (!d || digests.some((one) => !one)) {
+      log.debug("Leaving CellRouting.homesOf(). No index to ask.");
+      throw new Error('there is no routing index to ask');
+    }
+    const found: Record<string, string> =
+      await d.routeLookupMany(realmId, digests);
+    log.debug("Leaving CellRouting.homesOf().");
+    return digests.map((one) => String(found[String(one)] || ''));
   }
 
   /**
@@ -240,6 +266,8 @@ const routing = new CellRouting();
 export = {
   CellRouting: CellRouting,
   digest: CellRouting.digest,
+  homesOf: (realmId: string, asked: { kind: string, value: string }[]):
+    Promise<string[]> => routing.homesOf(realmId, asked),
   homeOf: (realmId: string, kind: string, value: string): Promise<string> =>
     routing.homeOf(realmId, kind, value),
   claimName: (realmId: string, name: string, cellId: string) =>

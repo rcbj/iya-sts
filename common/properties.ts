@@ -686,6 +686,8 @@ class CommonProperties {
 
   /** The most rows a full agent register drops at one write (#3028). */
   static readonly AGENT_STORE_BATCH = 100;
+  // common/agent_approvals.ts: how many states of one waiting call are good.
+  static readonly AGENT_CALL_TICKETS = 8;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others
@@ -947,6 +949,23 @@ class CommonProperties {
   // is counted here only, so a flood cannot queue the store's few
   // connections in front of every other door's count
   static readonly SHARED_COUNTS_IN_FLIGHT = 16;
+  // common/cell_people.ts: how many people one question asks a cell about,
+  // how many one request asks for, how often it looks again for whom an
+  // answer led to, how deep a body is read for names, and how long a name is
+  static readonly CELL_PEOPLE_BATCH = 250;
+  static readonly CELL_PEOPLE_MAX = 1000;
+  static readonly CELL_PEOPLE_ROUNDS = 3;
+  static readonly CELL_PEOPLE_DEPTH = 8;
+  static readonly CELL_PEOPLE_NAME = 1024;
+  // common/cell_approvals.ts: how long the list of what waits for a person
+  // waits for the other cells, how many requests and how many standing
+  // approvals one of them may answer with, how much of a clock's difference
+  // between two cells is none, and how long a tag that stands for a cell is
+  static readonly CELL_APPROVALS_ANSWER_MS = 3000;
+  static readonly CELL_APPROVALS_ROWS = 100;
+  static readonly CELL_APPROVALS_STANDING = 50;
+  static readonly CELL_APPROVALS_SKEW_S = 60;
+  static readonly CELL_APPROVALS_TAG = 22;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js

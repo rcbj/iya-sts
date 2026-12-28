@@ -329,7 +329,8 @@ macOS apps.
 [A cluster in AWS](aws-cluster.md) ·
 [A CDN in front of a cloud deployment](cdn.md) ·
 [Several regions (cells)](cells.md) ·
-[How cells work](cells-concepts.md)
+[How cells work](cells-concepts.md) ·
+[Keycloak migration](keycloak-migration.md)
 
 **For contributors** —
 [Repository layout](layout.md) ·

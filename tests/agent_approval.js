@@ -102,7 +102,7 @@ function world(over) {
         return w.claimsDown ? Promise.resolve({ ok: false, reason: 'store' })
           : claims.claim(opts);
       },
-      release: claims.release
+      release: claims.release, digestOf: claims.digestOf
     },
     approvers: {
       of: function () {
@@ -749,7 +749,7 @@ async function limits(t) {
   down.claimsDown = false;
   await down.book.answer(down.id(), 'alice', true, {});
   down.claimsDown = true;
-  says(t, await down.settle(), 'invalid_request', 'STS-AGENT-0496',
+  says(t, await down.settle(), 'temporarily_unavailable', 'STS-AGENT-0496',
     'I. and so is a spend');
   down.claimsDown = false;
   t.equal((await down.settle()).ok, true, 'I. which spent nothing');

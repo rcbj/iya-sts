@@ -258,6 +258,9 @@ utilities
 # launchers run with the image's copy of the tree, MOCK_STS_DIR).
 !utilities/register-remote-pep.js
 !utilities/pep-assertion-request.js
+# The Keycloak migration tool (#2945). It runs on the host or from the
+# image; the in-process test requires it.
+!utilities/keycloak_migrate.js
 
 # models/generated/ is written by the image build itself (build-typescript.sh
 # runs models/tools/generate.mjs). A host copy, from a run of the generator or
