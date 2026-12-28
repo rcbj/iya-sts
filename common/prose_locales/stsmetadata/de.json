@@ -372,7 +372,7 @@
     "text": "full: registriert einen Client, gibt seine Anmeldedaten und ein Registration Access Token zurück; eine Software Statement (Abschnitt 2.3) wird gegen den Schlüssel dieses Vertrauensbereichs oder den eines deklarierten Herausgebers geprüft, ihre Claims haben Vorrang und sie wird unverändert zurückgegeben, beide Statement-Fehler aus Abschnitt 3.2.2 werden zurückgegeben, und die Konsole sowie /admin-api stellen Statements als dieser Vertrauensbereich aus. Der registrierte Scope (Abschnitt 2) ist die Liste, die dem Client ausgestellt werden darf (oauthAllowedScope), und wird zurückgegeben; eine Registrierung darf die eigenen geschützten Scopes dieses Dienstes nicht deklarieren. Die Vorgaben aus Abschnitt 2 werden angewandt, gespeichert und zurückgegeben (client_secret_basic, authorization_code, code), grant_types und response_types werden gegeneinander geprüft und an den Token- und Autorisierungsendpunkten ERZWUNGEN, jwks und jwks_uri zusammen werden abgelehnt, und eine jwks_uri wird unter der ausgehenden Richtlinie geholt und zwischengespeichert (#120). Ein Initial Access Token (Abschnitt 3) wird nicht ausgestellt; eine vertrauenswürdige Software Statement ist die Antwort dieses Dienstes auf einen geschlossenen Endpunkt."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial: KONSUMIERT, nicht veröffentlicht. /admin/applications/new liest das Metadatendokument einer geschützten Ressource — eingefügt, hochgeladen oder von einer URL geholt —, prüft jedes Mitglied aus Abschnitt 2 und die Übereinstimmung der Ressource aus Abschnitt 3.3 und legt daraus eine Anwendung an. Dieser Dienst veröffentlicht keine eigenen Metadaten geschützter Ressourcen, liest keinen Parameter resource_metadata aus WWW-Authenticate (Abschnitt 5) und prüft signed_metadata nicht."
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4826,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "ein Parameter"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

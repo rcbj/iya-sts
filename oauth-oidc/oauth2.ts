@@ -2434,8 +2434,47 @@ class OAuth2Server {
       return metadata;
     }
     authorizationServers.apply(metadata, self.profileOf(req));
+    // RFC 9728 section 4, after the profile, so an override or a removal
+    // cannot replace the list. Only the resources this profile was
+    // configured with, and only those whose origin is this response's.
+    // Absent when there are none: an empty array is not the member.
+    delete (metadata as Json).protected_resources;
+    const published = self.publishedProtectedResources(req);
+    if (published.length) {
+      (metadata as Json).protected_resources = published;
+    }
     log.debug("Leaving OAuth2Server.asMetadata().");
     return metadata;
+  }
+
+  // Resource identifiers this profile publishes that a client of THIS
+  // response can fetch here. A foreign origin is configuration, not a
+  // pointer at another host.
+  private publishedProtectedResources(req: Req): string[] {
+    const { log, baseUrlOf, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.publishedProtectedResources().");
+    const ids = authorizationServers.protectedResourceIdentifiers(
+      this.profileOf(req));
+    let origin = '';
+    try {
+      origin = new URL(baseUrlOf(req)).origin;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.publishedProtectedResources(): " +
+                ((e && e.message) || e));
+      origin = '';
+    }
+    const out = ids.filter(function (one: string): boolean {
+      try {
+        return !!origin && new URL(one).origin === origin;
+      } catch (err) {
+        log.debug("Caught in OAuth2Server.publishedProtectedResources(): " +
+                  ((err && err.message) || err));
+        return false;
+      }
+    });
+    log.debug("Leaving OAuth2Server.publishedProtectedResources(). " +
+              out.length);
+    return out;
   }
 
   // Which authorization server profile this request selected. The two discovery
@@ -3387,6 +3426,97 @@ class OAuth2Server {
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
     log.debug("Leaving OAuth2Server.sendAsMetadata().");
+  }
+
+  // -------------------------------------------------------------------------
+  // RFC 9728 SECTION 3 — PROTECTED RESOURCE METADATA (#3028).
+  //
+  // Published only for a resource an administrator configured on a
+  // Resource Authorization Server. The URL is the insertion form: the
+  // well-known segment between the host and the resource path, so a
+  // realm's resource is `/.well-known/oauth-protected-resource/realm/<id>/…`
+  // and arrives here with the default realm still ambient. The identifier
+  // is rebuilt from `baseUrlOf` after that realm is entered. It is not
+  // read from a query, a body or a header, and nothing is fetched.
+  // A path that names no configured resource is Express's 404, the same
+  // answer as a discovery path that names nothing (STS-OAUTH-0594).
+  // -------------------------------------------------------------------------
+  private protectedResourceMetadata(req: Req, res: Res, next: Json,
+                                    suffix: unknown): any {
+    const { log, errorCodes, realms } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.protectedResourceMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata()." +
+                " Redirected.");
+      return;
+    }
+    const raw = String(suffix || '').replace(/^\/+|\/+$/g, '');
+    const segments = raw ? raw.split('/') : [];
+    if (segments.some(function (one: string): boolean {
+      return one === '' || one === '.' || one === '..';
+    })) {
+      errorCodes.mark(res, 'STS-OAUTH-1058');
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata(). A dot.");
+      next();
+      return;
+    }
+    let realm = realms.current();
+    let rest = segments;
+    if (realms.isDefault() && segments[0] === 'realm' &&
+        segments.length >= 2) {
+      const named = realms.get(segments[1]);
+      if (named && segments[1] !== realms.DEFAULT_ID) {
+        realm = named;
+        rest = segments.slice(2);
+      }
+    }
+    const answer = function () {
+      return self.sendProtectedResourceMetadata(req, res, next, rest);
+    };
+    if (realm === realms.current()) {
+      log.debug("Leaving OAuth2Server.protectedResourceMetadata(). Here.");
+      return realms.run(realm, answer);
+    }
+    log.debug("Leaving OAuth2Server.protectedResourceMetadata().");
+    return self.deps.runInPreparedRealm(realm, answer)
+      .catch(function (e: any) {
+        // The realm could not be prepared. Fail the request, as the
+        // discovery path does, rather than answer from the realm that
+        // is still ambient.
+        log.debug("Caught in OAuth2Server.protectedResourceMetadata(): " +
+                  ((e && e.message) || e));
+        next(e);
+      });
+  }
+
+  // The document, once the realm that would store the resource is ambient.
+  private sendProtectedResourceMetadata(req: Req, res: Res, next: Json,
+                                        rest: string[]): void {
+    const { log, errorCodes, baseUrlOf, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.sendProtectedResourceMetadata().");
+    const path = rest.join('/');
+    const base = baseUrlOf(req);
+    const identifier = base + (path ? '/' + path : '');
+    const found = authorizationServers.findProtectedResource(identifier);
+    const profileId = found && found.profileId;
+    const at = base + (profileId &&
+      profileId !== authorizationServers.DEFAULT_ID ? '/' + profileId : '');
+    const doc = found
+      ? authorizationServers.protectedResourceDocument(found.entry,
+        this.issuerOf(at)) : null;
+    if (!doc || doc.resource !== identifier) {
+      errorCodes.mark(res, 'STS-OAUTH-1058');
+      log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata()." +
+                " None.");
+      next();
+      return;
+    }
+    res.status(HttpStatus.OK)
+       .type('application/json')
+       .set('Cache-Control', 'no-store')
+       .send(JSON.stringify(doc, null, 2));
+    log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata().");
   }
 
   // ---------------------------------------------------------------------------
@@ -27167,6 +27297,19 @@ class OAuth2Server {
       // `[realm/<id>][/<server>]` (#119) — see issuerPathTarget().
       return self.discoveryForPath(req, res, next, req.params[0],
                                    self.sendAsMetadata.bind(self));
+    });
+
+    // RFC 9728 section 3. Off until a Resource Authorization Server is
+    // configured with the resource the path names. The inserted form is
+    // the only one registered: a realm prefix is part of the resource
+    // path and is entered in the handler, not by app.js.
+    app.get('/.well-known/oauth-protected-resource',
+            function (req, res, next) {
+      return self.protectedResourceMetadata(req, res, next, '');
+    });
+    app.get('/.well-known/oauth-protected-resource/*',
+            function (req, res, next) {
+      return self.protectedResourceMetadata(req, res, next, req.params[0]);
     });
 
     // WebFinger (#119): at the host root, answering for every realm.

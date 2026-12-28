@@ -2337,6 +2337,48 @@ says how redemption uses it. Set it with
 `member` `resource_authorization`. `null` clears it. `remove` and `reset`
 of that name clear it and do not publish an absence.
 
+#### Protected resource metadata
+
+A Resource Authorization Server can publish
+[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource
+metadata for a resource an administrator configured on it. Nothing is
+published until that configuration is present, and a document is not
+published for any other audience.
+
+The document is served at the URL RFC 9728 section 3 builds by inserting
+`/.well-known/oauth-protected-resource` between the host and the resource
+path. A resource in a realm is
+`/.well-known/oauth-protected-resource/realm/<id>/…`. The `resource`
+member is that identifier. The answer is `application/json` with
+`Cache-Control: no-store`. A path that names nothing configured is a 404.
+A query does not choose the document.
+
+`authorization_servers` is this Resource Authorization Server's own
+issuer. The document may also carry the scopes, bearer methods, resource
+name, authorization-detail types and token-binding flags the administrator
+set. An empty list is omitted. A flag is included when it was set,
+including when it is false. The document does not carry `jwks_uri` or
+`signed_metadata`, and it does not carry a URL taken from the request.
+
+That server's discovery documents, the RFC 8414 document and the OpenID
+Provider document, name those resources in `protected_resources` when the
+list is not empty. The member is computed after the profile is applied, so
+an override cannot replace it. A resource whose origin is not this
+response's origin is left out. Another authorization server in the realm
+does not gain the member.
+
+Which issuers the server trusts stays unpublished. Setting the list does
+not fetch a URL. A caller-supplied address is not retrieved, and a
+discovery pointer names only a document this server itself serves.
+
+Configure it on the same `resource_authorization` object, with
+`POST /admin-api/authorization-servers/set`, `member`
+`resource_authorization`, and `protectedResources` inside the value. Each
+entry's `resource` is an `https` URL with no user information, query,
+fragment or trailing slash, written in canonical form. `null` clears the
+role, including the list. `protected_resources` is not set, removed or
+reset as a discovery member.
+
 A name nobody configured is created with the defaults the
 first time it is used. One that was deleted is not, until somebody creates it
 again. `GET|POST /admin-api/authorization-servers` does the same from a script.
@@ -2559,6 +2601,11 @@ The record of each item below, with why it is missing and whether it is coming, 
 * An initial access token for registration.
 * A foreign `subject_token` issuer in product mode.
 * Enrichment of declared `authorization_details` types (RFC 9396 section 7).
+* Reading a `resource_metadata` challenge, publishing protected resource
+  metadata for every audience, and verifying `signed_metadata`
+  (RFC 9728). A Resource Authorization Server publishes a document only
+  for a resource an administrator configured, and names those resources
+  in `protected_resources`.
 
 Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a client's encryption key that carries an `x5c` is held to that certificate; a bare key is left alone. See the `encryption-recipient` row of the [use cases](pki-use-cases.md).
 

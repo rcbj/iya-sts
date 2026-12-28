@@ -534,6 +534,8 @@
   "endpoints.route./federation/jwks/:id.name": "An OpenID Connect relationship's encryption key (#168)",
   "endpoints.route./.well-known/oauth-authorization-server.name": "Authorization Server Metadata",
   "endpoints.route./.well-known/oauth-authorization-server/*.name": "Authorization Server Metadata (issuer with a path)",
+  "endpoints.route./.well-known/oauth-protected-resource.name": "Protected Resource Metadata",
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": "Protected Resource Metadata (a resource path)",
   "endpoints.route./.well-known/webfinger.name": "WebFinger issuer discovery",
   "endpoints.route./.well-known/openid-configuration.name": "OpenID Provider Configuration",
   "endpoints.route./.well-known/openid-configuration/*.name": "OpenID Provider Configuration (RFC 8414 inserted-path form)",

@@ -71,6 +71,15 @@
 // this name is the exception because publishing it would be the disclosure
 // the draft forbids, and because it changes what the token endpoint does.
 //
+// `protectedResources` on that same object is publication configuration
+// (#3028). It is not the object `resource_authorization`, and it is not a
+// discovery member of its own. Absent, or an empty list, this server
+// publishes no protected resource metadata. Each entry is one resource
+// identifier and the RFC 9728 members an administrator set for it. The
+// well-known document and `protected_resources` on this server's own
+// discovery document are built from it. The trust list stays unpublished,
+// and `view()` still does not return this configuration.
+//
 // ---------------------------------------------------------------------------
 // A PROFILE IS THE AUTHORIZATION SERVER, NOT A DOCUMENT ABOUT ONE.
 //
@@ -662,6 +671,13 @@ const MAX_PROFILES = OauthOidcProperties.MAX_PROFILES;
 // The reserved name of a Resource Authorization Server's configuration.
 // It is not a discovery member. See the file header.
 const RESOURCE_AUTHORIZATION = 'resource_authorization';
+// RFC 9728 section 4. Refused as an override: the list is computed from
+// `protectedResources`, not stored in the document by name.
+const PROTECTED_RESOURCES_MEMBER = 'protected_resources';
+// RFC 9728 section 3. The same path `protected_resource_metadata.ts` reads.
+// Not imported from there: that module requires this one.
+const PROTECTED_RESOURCE_WELL_KNOWN =
+  '/.well-known/oauth-protected-resource';
 const CHANGE_CLAIM_MS = OauthOidcProperties.PROFILE_CHANGE_CLAIM_MS;
 const CHANGE_READS = OauthOidcProperties.PROFILE_CHANGE_READS;
 const CHANGE_READ_MS = OauthOidcProperties.PROFILE_CHANGE_READ_MS;
@@ -1420,7 +1436,8 @@ class AuthorizationServers {
     const bad = 'resource_authorization is this server\'s own ' +
       'configuration, not a discovery member. It is an object whose ' +
       'issuers are { issuer, federation }, with an optional policy of ' +
-      'deny, scopes and resources, or null to clear it.';
+      'deny, scopes and resources, an optional protectedResources ' +
+      'list, or null to clear it.';
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       log.debug("Leaving AuthorizationServers." +
                 "resourceAuthorizationProblem(). Not an object.");
@@ -1429,7 +1446,8 @@ class AuthorizationServers {
     const row = value as Json;
     const names = Object.keys(row);
     if (!names.every(function (one: string): boolean {
-      return one === 'issuers' || one === 'policy';
+      return one === 'issuers' || one === 'policy' ||
+        one === 'protectedResources';
     }) || !Array.isArray(row.issuers)) {
       log.debug("Leaving AuthorizationServers." +
                 "resourceAuthorizationProblem(). The shape.");
@@ -1478,7 +1496,8 @@ class AuthorizationServers {
   }
 
   // The stored copy. `null` and `false` clear the role.
-  private resourceAuthorizationStored(value: unknown): Json | null {
+  private resourceAuthorizationStored(value: unknown,
+                                      id: unknown): Json | null {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.resourceAuthorizationStored().");
     if (value === null || value === false) {
@@ -1507,9 +1526,328 @@ class AuthorizationServers {
       }
       stored.policy = policy;
     }
+    const read = this.readProtectedResources(value, String(id || ''));
+    if (read.entries.length) {
+      stored.protectedResources = read.entries;
+    }
     log.debug("Leaving AuthorizationServers.resourceAuthorizationStored(). " +
               issuers.length);
     return stored;
+  }
+
+  // Why `protectedResources` cannot be stored, or null when it can. A
+  // missing list, and `null` or `false` for the whole configuration, are
+  // not this failure: the first publishes nothing and the second clears
+  // the role.
+  private protectedResourceProblem(value: unknown, id: string): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.protectedResourceProblem().");
+    const read = this.readProtectedResources(value, id);
+    log.debug("Leaving AuthorizationServers.protectedResourceProblem().");
+    return read.problem;
+  }
+
+  // The validated list, or the reason it was refused. Entries are the
+  // stored shape: camelCase, empty lists omitted, a boolean kept when set.
+  private readProtectedResources(value: unknown, id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.readProtectedResources().");
+    if (value === null || value === false || !value ||
+        typeof value !== 'object' || Array.isArray(value) ||
+        (value as Json).protectedResources === undefined) {
+      log.debug("Leaving AuthorizationServers.readProtectedResources()." +
+                " None.");
+      return { problem: null, entries: [] };
+    }
+    const list = (value as Json).protectedResources;
+    if (!Array.isArray(list)) {
+      log.debug("Leaving AuthorizationServers.readProtectedResources()." +
+                " Not a list.");
+      return { problem: this.protectedResourceRefusal('shape'),
+               entries: [] };
+    }
+    if (list.length > OauthOidcProperties.PROTECTED_RESOURCES_MAX) {
+      log.debug("Leaving AuthorizationServers.readProtectedResources()." +
+                " Too many.");
+      return { problem: this.protectedResourceRefusal('cap'), entries: [] };
+    }
+    const seen: Record<string, boolean> = {};
+    const entries: Json[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const one = this.oneProtectedResource(list[i], seen, id);
+      if (typeof one === 'string') {
+        log.debug("Leaving AuthorizationServers.readProtectedResources()." +
+                  " An entry.");
+        return { problem: one, entries: [] };
+      }
+      entries.push(one);
+    }
+    log.debug("Leaving AuthorizationServers.readProtectedResources(). " +
+              entries.length);
+    return { problem: null, entries: entries };
+  }
+
+  // One stored entry, or the sentence that refuses it.
+  private oneProtectedResource(entry: unknown, seen: Record<string, boolean>,
+                               id: string): Json | string {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.oneProtectedResource().");
+    const bad = this.protectedResourceRefusal('shape');
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " Shape.");
+      return bad;
+    }
+    const row = entry as Json;
+    const allowed = ['resource', 'scopes', 'bearerMethods', 'resourceName',
+                     'authorizationDetailsTypes',
+                     'tlsClientCertificateBoundAccessTokens',
+                     'dpopBoundAccessTokensRequired'];
+    if (!Object.keys(row).every(function (key: string): boolean {
+      return allowed.indexOf(key) >= 0;
+    })) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " A key.");
+      return bad;
+    }
+    const resource = this.canonicalResource(row.resource);
+    if (!resource) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource(). URL.");
+      return bad;
+    }
+    if (!this.resourceServedHere(resource)) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " Realm.");
+      return this.protectedResourceRefusal('realm', resource);
+    }
+    if (seen[resource]) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " Duplicate.");
+      return this.protectedResourceRefusal('duplicate');
+    }
+    const owner = this.resourceOwner(resource, id);
+    if (owner) {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " Owned.");
+      return this.protectedResourceRefusal('owner', owner);
+    }
+    const stored: Json = { resource: resource };
+    if (row.scopes !== undefined) {
+      const scopes = this.resourceStrings(row.scopes,
+        OauthOidcProperties.RESOURCE_VALUES_MAX);
+      if (!scopes) {
+        log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                  " Scopes.");
+        return bad;
+      }
+      if (scopes.length) {
+        stored.scopes = scopes;
+      }
+    }
+    if (row.bearerMethods !== undefined) {
+      const methods = this.resourceStrings(row.bearerMethods,
+        OauthOidcProperties.RESOURCE_VALUES_MAX);
+      if (!methods) {
+        log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                  " Bearer methods.");
+        return bad;
+      }
+      if (methods.length) {
+        stored.bearerMethods = methods;
+      }
+    }
+    if (row.resourceName !== undefined) {
+      const name = this.resourceText(row.resourceName);
+      if (!name) {
+        log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                  " Name.");
+        return bad;
+      }
+      stored.resourceName = name;
+    }
+    if (row.authorizationDetailsTypes !== undefined) {
+      const types = this.resourceStrings(row.authorizationDetailsTypes,
+        OauthOidcProperties.RESOURCE_VALUES_MAX);
+      if (!types) {
+        log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                  " Authorization details.");
+        return bad;
+      }
+      if (types.length) {
+        stored.authorizationDetailsTypes = types;
+      }
+    }
+    if (row.tlsClientCertificateBoundAccessTokens !== undefined &&
+        typeof row.tlsClientCertificateBoundAccessTokens !== 'boolean') {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource()." +
+                " Certificate binding.");
+      return bad;
+    }
+    if (typeof row.tlsClientCertificateBoundAccessTokens === 'boolean') {
+      stored.tlsClientCertificateBoundAccessTokens =
+        row.tlsClientCertificateBoundAccessTokens;
+    }
+    if (row.dpopBoundAccessTokensRequired !== undefined &&
+        typeof row.dpopBoundAccessTokensRequired !== 'boolean') {
+      log.debug("Leaving AuthorizationServers.oneProtectedResource(). DPoP.");
+      return bad;
+    }
+    if (typeof row.dpopBoundAccessTokensRequired === 'boolean') {
+      stored.dpopBoundAccessTokensRequired =
+        row.dpopBoundAccessTokensRequired;
+    }
+    seen[resource] = true;
+    log.debug("Leaving AuthorizationServers.oneProtectedResource().");
+    return stored;
+  }
+
+  // The https identifier RFC 9728 section 3 builds a URL from, or null.
+  // The stored string is that identifier, so a default port or a
+  // mixed-case host is written the way a client will ask for it.
+  private canonicalResource(value: unknown): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.canonicalResource().");
+    const text = this.resourceText(value);
+    if (!text) {
+      log.debug("Leaving AuthorizationServers.canonicalResource(). Empty.");
+      return null;
+    }
+    let url: URL;
+    try {
+      url = new URL(text);
+    } catch (e) {
+      log.debug("Caught in AuthorizationServers.canonicalResource(): " +
+                ((e && (e as Error).message) || e));
+      log.debug("Leaving AuthorizationServers.canonicalResource()." +
+                " Not a URL.");
+      return null;
+    }
+    const path = url.pathname;
+    const originOnly = path === '/';
+    const canonical = originOnly ? url.origin : url.origin + path;
+    const segments = originOnly ? [] : path.slice(1).split('/');
+    const dotted = segments.some(function (one: string): boolean {
+      return one === '' || one === '.' || one === '..';
+    });
+    const wellKnown = PROTECTED_RESOURCE_WELL_KNOWN;
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        url.search || url.hash || (!originOnly &&
+          path.charAt(path.length - 1) === '/') || dotted ||
+        path === wellKnown || path.indexOf(wellKnown + '/') === 0 ||
+        text !== canonical) {
+      log.debug("Leaving AuthorizationServers.canonicalResource(). No.");
+      return null;
+    }
+    log.debug("Leaving AuthorizationServers.canonicalResource().");
+    return canonical;
+  }
+
+  // The realm whose well-known URL reconstructs this identifier. A path
+  // under `/realm/<id>` of a realm that exists is that realm. Anything
+  // else, including a host this process does not answer, is the default
+  // realm: the host is not dialled, and a foreign origin is stored and
+  // then left out of every document.
+  private servingRealmId(identifier: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.servingRealmId().");
+    let path = '/';
+    try {
+      path = new URL(identifier).pathname;
+    } catch (e) {
+      log.debug("Caught in AuthorizationServers.servingRealmId(): " +
+                ((e && (e as Error).message) || e));
+      path = '/';
+    }
+    const segments = path === '/' ? [] :
+      path.replace(/^\/+|\/+$/g, '').split('/');
+    if (segments[0] === 'realm' && segments.length >= 2 &&
+        segments[1] !== realms.DEFAULT_ID && realms.get(segments[1])) {
+      log.debug("Leaving AuthorizationServers.servingRealmId(). " +
+                segments[1]);
+      return segments[1];
+    }
+    log.debug("Leaving AuthorizationServers.servingRealmId(). The default.");
+    return realms.DEFAULT_ID;
+  }
+
+  // Whether the ambient realm is the one the well-known request will
+  // search. A resource configured in the wrong realm would be stored and
+  // never served.
+  private resourceServedHere(identifier: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceServedHere().");
+    const ok = this.servingRealmId(identifier) === realms.current().id;
+    log.debug("Leaving AuthorizationServers.resourceServedHere(). " + ok);
+    return ok;
+  }
+
+  // Another profile in this realm that already publishes the identifier,
+  // or null. This profile's current list is replaced, so it is not an
+  // owner of its own resource.
+  private resourceOwner(identifier: string, exceptId: string): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceOwner().");
+    let owner: string | null = null;
+    this.deps.profiles.forEach(function (row: Json, profileId: string) {
+      if (owner || row.deleted || String(profileId) === exceptId) {
+        return;
+      }
+      const list = row.resourceAs && row.resourceAs.protectedResources;
+      if (!Array.isArray(list)) {
+        return;
+      }
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].resource === identifier) {
+          owner = String(profileId);
+        }
+      }
+    });
+    log.debug("Leaving AuthorizationServers.resourceOwner(). " +
+              (owner || 'none'));
+    return owner;
+  }
+
+  // The sentence a refused list is answered with. No error code, and not
+  // the name of the trust-list configuration.
+  private protectedResourceRefusal(kind: string, extra?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.protectedResourceRefusal().");
+    let text = 'protectedResources was not stored. Each entry needs an ' +
+      'https resource identifier with no userinfo, query, fragment or ' +
+      'trailing slash, and may name scopes, bearer methods, a resource ' +
+      'name, authorization detail types and the two token-binding ' +
+      'flags. Nothing was changed.';
+    if (kind === 'cap') {
+      text = 'A Resource Authorization Server publishes at most ' +
+        OauthOidcProperties.PROTECTED_RESOURCES_MAX +
+        ' protected resources. Nothing was changed.';
+    } else if (kind === 'realm') {
+      const served = this.servingRealmId(String(extra || ''));
+      const here = realms.current().id;
+      text = 'That resource is served in the "' + served +
+        '" realm, and this authorization server is in the "' + here +
+        '" realm. Nothing was changed.';
+    } else if (kind === 'duplicate') {
+      text = 'That resource is already in this list. Nothing was changed.';
+    } else if (kind === 'owner') {
+      text = 'That resource is already published by the authorization ' +
+        'server "' + extra + '". One resource has one server. Nothing ' +
+        'was changed.';
+    }
+    log.debug("Leaving AuthorizationServers.protectedResourceRefusal().");
+    return text;
+  }
+
+  // `protected_resources` is not a member an administrator sets by name.
+  private protectedResourcesMemberRefusal(): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers." +
+              "protectedResourcesMemberRefusal().");
+    log.debug("Leaving AuthorizationServers." +
+              "protectedResourcesMemberRefusal().");
+    return 'protected_resources is published from a Resource ' +
+      'Authorization Server\'s configuration. It is not set, removed ' +
+      'or reset as a discovery member. Nothing was changed.';
   }
 
   // Clears the role and any copy that was published by mistake. Returns
@@ -1543,7 +1881,8 @@ class AuthorizationServers {
    * editing the stored row.
    *
    * @param id - the profile id; the default server when it is empty
-   * @returns `{ issuers, policy }` or null
+   * @returns the stored issuers and policy, or null.
+   *   `protectedResources` is included only when any are published
    */
   resourceAuthorization(id: unknown): Json | null {
     const { log } = this.deps;
@@ -1595,6 +1934,108 @@ class AuthorizationServers {
   }
 
   /**
+   * The protected resource configured under an identifier in this realm,
+   * or null. A copy of the entry: the caller cannot edit the stored row.
+   *
+   * @param identifier - the resource identifier, exactly as stored
+   * @returns `{ profileId, entry }`, or null
+   */
+  findProtectedResource(identifier: unknown): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.findProtectedResource().");
+    const want = String(identifier || '');
+    let found: Json | null = null;
+    this.deps.profiles.forEach(function (row: Json, profileId: string) {
+      if (found || row.deleted) {
+        return;
+      }
+      const list = row.resourceAs && row.resourceAs.protectedResources;
+      if (!Array.isArray(list)) {
+        return;
+      }
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].resource === want) {
+          found = { profileId: String(profileId),
+                    entry: JSON.parse(JSON.stringify(list[i])) };
+        }
+      }
+    });
+    log.debug("Leaving AuthorizationServers.findProtectedResource(). " +
+              (found ? 'yes' : 'no'));
+    return found;
+  }
+
+  /**
+   * The resource identifiers one profile publishes, or an empty list when
+   * it is not a Resource Authorization Server or the list is off.
+   *
+   * @param id - the profile id
+   * @returns the identifiers, copied
+   */
+  protectedResourceIdentifiers(id: unknown): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers." +
+              "protectedResourceIdentifiers().");
+    const row = this.resourceAuthorization(id);
+    const list = row && row.protectedResources;
+    const out: string[] = [];
+    if (Array.isArray(list)) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && typeof list[i].resource === 'string') {
+          out.push(list[i].resource);
+        }
+      }
+    }
+    log.debug("Leaving AuthorizationServers." +
+              "protectedResourceIdentifiers(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The RFC 9728 document for one stored entry. `authorization_servers`
+   * is the issuer the caller supplies, which is this profile's own.
+   * Empty lists are omitted. A boolean is included when it was set,
+   * including false. No URL from the entry is added beyond `resource`.
+   *
+   * @param entry - the stored entry
+   * @param issuer - this authorization server's issuer identifier
+   * @returns the document
+   */
+  protectedResourceDocument(entry: Json, issuer: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.protectedResourceDocument().");
+    const doc: Json = {
+      resource: entry && entry.resource,
+      authorization_servers: [String(issuer || '')]
+    };
+    if (entry && entry.scopes && entry.scopes.length) {
+      doc.scopes_supported = entry.scopes.slice();
+    }
+    if (entry && entry.bearerMethods && entry.bearerMethods.length) {
+      doc.bearer_methods_supported = entry.bearerMethods.slice();
+    }
+    if (entry && entry.resourceName) {
+      doc.resource_name = entry.resourceName;
+    }
+    if (entry && entry.authorizationDetailsTypes &&
+        entry.authorizationDetailsTypes.length) {
+      doc.authorization_details_types_supported =
+        entry.authorizationDetailsTypes.slice();
+    }
+    if (entry &&
+        typeof entry.tlsClientCertificateBoundAccessTokens === 'boolean') {
+      doc.tls_client_certificate_bound_access_tokens =
+        entry.tlsClientCertificateBoundAccessTokens;
+    }
+    if (entry && typeof entry.dpopBoundAccessTokensRequired === 'boolean') {
+      doc.dpop_bound_access_tokens_required =
+        entry.dpopBoundAccessTokensRequired;
+    }
+    log.debug("Leaving AuthorizationServers.protectedResourceDocument().");
+    return doc;
+  }
+
+  /**
    * Overrides one member of a profile.
    *
    * @param id - the profile id
@@ -1639,11 +2080,22 @@ class AuthorizationServers {
         value = rawValue;
       }
     }
+    // RFC 9728 section 4. The name is computed from a Resource
+    // Authorization Server's protectedResources. Storing it here would
+    // let an override replace that list.
+    if (name === PROTECTED_RESOURCES_MEMBER) {
+      log.debug("Leaving AuthorizationServers.setMember(). Not a " +
+                "discovery member.");
+      return errorCodes.mark({ ok: false, errors: [
+        this.protectedResourcesMemberRefusal()] }, 'STS-ADMIN-1145');
+    }
     // THE RESOURCE AUTHORIZATION SERVER (#3028). Not a discovery member:
     // storing it in overrides would publish the issuer allow list, which
     // the draft forbids, and would leave the token endpoint unchanged.
     // Cleared by null or false. A copy that was published by an earlier
-    // mistake is taken out of overrides and removed.
+    // mistake is taken out of overrides and removed. Both refusals are
+    // decided before anything is dropped, so a bad list leaves the role
+    // as it was.
     if (name === RESOURCE_AUTHORIZATION) {
       const problem = this.resourceAuthorizationProblem(value);
       if (problem) {
@@ -1652,23 +2104,40 @@ class AuthorizationServers {
         return errorCodes.mark({ ok: false, errors: [problem] },
                                 'STS-ADMIN-1143');
       }
+      const resources = this.protectedResourceProblem(value,
+        String(id || ''));
+      if (resources) {
+        log.debug("Leaving AuthorizationServers.setMember(). The " +
+                  "protected resources.");
+        return errorCodes.mark({ ok: false, errors: [resources] },
+                                'STS-ADMIN-1144');
+      }
       this.dropResourceAuthorization(profile, name);
-      profile.resourceAs = this.resourceAuthorizationStored(value);
+      profile.resourceAs = this.resourceAuthorizationStored(value, id);
       this.save(id, profile);
       const trusted = profile.resourceAs
         ? profile.resourceAs.issuers.length : 0;
+      const published = profile.resourceAs &&
+        Array.isArray(profile.resourceAs.protectedResources)
+        ? profile.resourceAs.protectedResources.length : 0;
       log.info('authorization_servers: profile "' + id + '" ' +
                (profile.resourceAs
                  ? 'is a Resource Authorization Server, trusting ' +
-                   trusted + ' identity provider(s). Not published.'
+                   trusted + ' identity provider(s). The trust list is ' +
+                   'not published. Publishing ' + published +
+                   ' protected resource(s).'
                  : 'is not a Resource Authorization Server.'));
       log.debug("Leaving AuthorizationServers.setMember(). Resource " +
                 "authorization.");
       return { ok: true, profile: this.view(id),
                message: profile.resourceAs
                  ? '"' + id + '" redeems an identity assertion as a ' +
-                   'Resource Authorization Server. That configuration is ' +
-                   'not a discovery member and is not published.'
+                   'Resource Authorization Server. The trusted issuers ' +
+                   'are not a discovery member and are not published.' +
+                   (published
+                     ? ' ' + published + ' protected resource(s) are ' +
+                       'published.'
+                     : '')
                  : '"' + id + '" is not a Resource Authorization Server. ' +
                    'Nothing about that role is published.' };
     }
@@ -1776,6 +2245,12 @@ class AuthorizationServers {
       log.debug("Leaving AuthorizationServers.removeMember().");
       return { ok: false, errors: ['Which member?'] };
     }
+    if (name === PROTECTED_RESOURCES_MEMBER) {
+      log.debug("Leaving AuthorizationServers.removeMember(). Not a " +
+                "discovery member.");
+      return errorCodes.mark({ ok: false, errors: [
+        this.protectedResourcesMemberRefusal()] }, 'STS-ADMIN-1145');
+    }
     // Not an absence in the document: the role is server configuration,
     // and publishing "this member is absent" would still name it.
     if (name === RESOURCE_AUTHORIZATION) {
@@ -1830,6 +2305,12 @@ class AuthorizationServers {
                                    '".'] };
     }
     const name = String(member || '').trim();
+    if (name === PROTECTED_RESOURCES_MEMBER) {
+      log.debug("Leaving AuthorizationServers.resetMember(). Not a " +
+                "discovery member.");
+      return errorCodes.mark({ ok: false, errors: [
+        this.protectedResourcesMemberRefusal()] }, 'STS-ADMIN-1145');
+    }
     if (name === RESOURCE_AUTHORIZATION) {
       const had = this.dropResourceAuthorization(profile, name);
       this.save(id, profile);
@@ -2096,6 +2577,10 @@ export = {
   resourceAuthorization: slot.forward('resourceAuthorization'),
   isResourceAuthorization: slot.forward('isResourceAuthorization'),
   issuesIdentityAssertion: slot.forward('issuesIdentityAssertion'),
+  findProtectedResource: slot.forward('findProtectedResource'),
+  protectedResourceIdentifiers:
+    slot.forward('protectedResourceIdentifiers'),
+  protectedResourceDocument: slot.forward('protectedResourceDocument'),
   defaultListed: slot.forward('defaultListed'),
   setMember: slot.forward('setMember'),
   removeMember: slot.forward('removeMember'),

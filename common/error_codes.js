@@ -13966,6 +13966,16 @@ const CODES = [
       'except sts-admin-console, sts-user-portal, sts-report and ' +
       'sts-remote-pep while their method is none.',
     spec: '401 invalid_client' },
+  // The protected-resource 404 took 1056 on this branch before #3477
+  // landed that number on develop. 1058 is the next free code.
+  { code: 'STS-OAUTH-1058',
+    summary: 'No protected resource metadata is published at this URL. ' +
+      'A document is served only for a resource an administrator ' +
+      'configured on a Resource Authorization Server in this realm, ' +
+      'and only at the well-known URL that resource identifier builds ' +
+      '(RFC 9728 section 3). Nothing is published for any other ' +
+      'audience.',
+    spec: 'HTTP 404 (Express)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -35126,8 +35136,24 @@ const CODES = [
   { code: 'STS-ADMIN-1143',
     summary: 'A Resource Authorization Server\'s configuration ' +
       '(resource_authorization) was not stored because it was not an ' +
-      'object of issuers and an optional policy, or null to clear it. ' +
-      'Nothing was changed. It is not a discovery member (#3028).',
+      'object of issuers, an optional policy and an optional ' +
+      'protectedResources list, or null to clear it. Nothing was ' +
+      'changed. It is not a discovery member (#3028).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1144',
+    summary: 'A Resource Authorization Server\'s protectedResources list ' +
+      'was not stored. An entry was not an https resource identifier ' +
+      '(a fragment, userinfo, query, trailing slash, the well-known ' +
+      'path itself, a dot segment, a non-canonical form), or the list ' +
+      'was too long, duplicated a resource, named a path another realm ' +
+      'serves, or was not a list of entries. Nothing was changed ' +
+      '(#3028).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1145',
+    summary: 'The name protected_resources was refused as a discovery ' +
+      'override, removal or reset. The list is published only from a ' +
+      'Resource Authorization Server\'s protectedResources ' +
+      'configuration. Nothing was changed (#3028).',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

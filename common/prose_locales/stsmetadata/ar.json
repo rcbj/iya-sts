@@ -372,7 +372,7 @@
     "text": "full: يسجّل عميلًا، ويعيد بيانات اعتماده ورمز وصول للتسجيل؛ ويُتحقق من بيان برمجي (القسم 2.3) مقابل مفتاح نطاق الثقة هذا أو مفتاح ناشر مصرَّح به، وتُقدَّم مطالباته ويُعاد من دون تعديل، ويُعاد كلا خطأي البيان في القسم 3.2.2، وتصدر وحدة التحكم و/admin-api البيانات بوصفها نطاق الثقة هذا. نطاق الصلاحية المسجّل (القسم 2) هو القائمة التي يجوز إصدارها للعميل (oauthAllowedScope) ويُعاد؛ ولا يجوز للتسجيل أن يصرّح بنطاقات الصلاحية المحمية الخاصة بهذه الخدمة. تُطبَّق افتراضيات القسم 2 وتُخزَّن وتُعاد (client_secret_basic وauthorization_code وcode)، ويُفحص grant_types وresponse_types كل منهما مقابل الآخر ويُفرَضان في نقطتي نهاية الرمز والتفويض، ويُرفض وجود jwks وjwks_uri معًا، ويُجلب jwks_uri بموجب السياسة الصادرة ويُخزَّن مؤقتًا (#120). لا يُصدر رمز وصول أوّلي (القسم 3)؛ والبيان البرمجي الموثوق هو جواب هذه الخدمة عن نقطة نهاية مغلقة."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial: مُستهلَك، لا منشور. يقرأ /admin/applications/new وثيقة البيانات الوصفية لمورد محمي — ملصقة أو مرفوعة أو مجلوبة من URL — ويتحقق من كل عضو في القسم 2 ومن تطابق المورد في القسم 3.3، وينشئ تطبيقًا منها. لا تنشر هذه الخدمة بيانات وصفية لمورد محمي خاص بها، ولا تقرأ معامل resource_metadata في WWW-Authenticate (القسم 5)، ولا تتحقق من signed_metadata."
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4826,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "معلمة"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

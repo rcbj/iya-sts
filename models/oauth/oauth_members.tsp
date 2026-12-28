@@ -152,6 +152,14 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OpenID for Verifiable Credential Issuance 1.0 section 12.3" })
   `pre-authorized_grant_anonymous_access_supported`?: boolean;
 
+  /** Resource identifiers this authorization server can be used with
+   * (RFC 9728 section 4). Present only when a Resource Authorization
+   * Server was configured with at least one, and only those
+   * identifiers. Not an override.
+   */
+  @member(#{ cite: "RFC 9728 section 4" })
+  protected_resources?: string[];
+
   @member(#{ cite: "RFC 9126 section 5" })
   pushed_authorization_request_endpoint?: string;
 

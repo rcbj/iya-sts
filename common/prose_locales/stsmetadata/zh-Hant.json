@@ -372,7 +372,7 @@
     "text": "full：註冊用戶端，傳回其認證資料與註冊存取權杖；軟體聲明（第 2.3 節）會依此領域的金鑰或已宣告發行者的金鑰驗證，其宣告具有優先權並原封不動地傳回，第 3.2.2 節的兩種聲明錯誤都會傳回，而主控台與 /admin-api 會以此領域的身分簽發聲明。已註冊的範圍（第 2 節）即該用戶端可被簽發的清單（oauthAllowedScope），並會傳回；註冊不得宣告本服務自己的受保護範圍。第 2 節的預設值會被套用、儲存並傳回（client_secret_basic、authorization_code、code），grant_types 與 response_types 會相互檢查並在權杖與授權端點「強制執行」，同時提供 jwks 與 jwks_uri 會被拒絕，而 jwks_uri 會依對外原則擷取並快取（#120）。不簽發初始存取權杖（第 3 節）；受信任的軟體聲明是本服務對封閉端點的答案。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial：「取用」而非發布。/admin/applications/new 會讀取受保護資源的中繼資料文件——貼上、上傳或從 URL 擷取——檢查第 2 節的每個成員以及第 3.3 節的資源比對，並據以建立應用程式。本服務不發布自己的受保護資源中繼資料，不讀取 WWW-Authenticate 的 resource_metadata 參數（第 5 節），也不驗證 signed_metadata。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4826,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "一個參數"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

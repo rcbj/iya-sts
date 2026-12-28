@@ -372,7 +372,7 @@
     "text": "full: क्लाइंट पंजीकृत करता है, उसके क्रेडेंशियल और एक पंजीकरण एक्सेस टोकन लौटाता है; software statement (अनुभाग 2.3) इस विश्वास क्षेत्र की कुंजी या घोषित प्रकाशक की कुंजी के विरुद्ध सत्यापित होता है, उसके क्लेम को अग्रता मिलती है और वह अपरिवर्तित लौटाया जाता है, अनुभाग 3.2.2 की दोनों statement त्रुटियाँ लौटाई जाती हैं, तथा कंसोल और /admin-api इस विश्वास क्षेत्र के रूप में statement जारी करते हैं। पंजीकृत स्कोप (अनुभाग 2) वह सूची है जो क्लाइंट को जारी की जा सकती है (oauthAllowedScope) और लौटाई जाती है; पंजीकरण इस सेवा के अपने संरक्षित स्कोप घोषित नहीं कर सकता। अनुभाग 2 के डिफ़ॉल्ट लागू, संग्रहीत और लौटाए जाते हैं (client_secret_basic, authorization_code, code), grant_types और response_types एक-दूसरे के विरुद्ध जाँचे जाते हैं और टोकन तथा प्राधिकरण एंडपॉइंट पर लागू होते हैं, jwks और jwks_uri एक साथ अस्वीकृत होते हैं, तथा jwks_uri आउटबाउंड नीति के अंतर्गत प्राप्त कर कैश किया जाता है (#120)। प्रारंभिक एक्सेस टोकन (अनुभाग 3) जारी नहीं होता; विश्वसनीय software statement बंद एंडपॉइंट के प्रति इस सेवा का उत्तर है।"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial: उपभोग किया जाता है, प्रकाशित नहीं। /admin/applications/new किसी संरक्षित संसाधन का मेटाडेटा दस्तावेज़ पढ़ता है — चिपकाया गया, अपलोड किया गया या URL से प्राप्त — हर अनुभाग 2 सदस्य और अनुभाग 3.3 का resource मिलान जाँचता है, और उससे एक अनुप्रयोग बनाता है। यह सेवा अपना कोई संरक्षित-संसाधन मेटाडेटा प्रकाशित नहीं करती, WWW-Authenticate का resource_metadata पैरामीटर नहीं पढ़ती (अनुभाग 5), और signed_metadata सत्यापित नहीं करती।"
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4826,5 +4826,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "एक पैरामीटर"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

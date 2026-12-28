@@ -140,6 +140,9 @@ const APPLICATIONS = [
     prefixes: ['/oauth2', '/authn-api/consent', '/status-lists',
                '/.well-known/openid-configuration',
                '/.well-known/oauth-authorization-server',
+               // A configured resource's metadata (#3028). The `/*` route
+               // is this prefix with the resource path after it.
+               '/.well-known/oauth-protected-resource',
                '/.well-known/webfinger'],
     exact: [] },
   { id: 'saml2', label: 'SAML 2.0', session: true,
