@@ -1049,7 +1049,8 @@ async function make(root, spec, gateway, state) {
       const byToken = can.takesToken || !!asked.identity;
       const token = byToken ? await subject() : undefined;
       forGateway = forGateway || token;
-      body.tools.push({ name: name, url: route ? lab + '/outbound/' + route
+      body.tools.push({ name: name, version: asked.version,
+        url: route ? lab + '/outbound/' + route
         : at.url, access: byToken ? { audience: w.audience,
           scope: wanted.join(' '), subjectToken: token,
           subjectTokenType: asked.subjectTokenType,
@@ -1106,6 +1107,7 @@ async function make(root, spec, gateway, state) {
    *   shows as the actor token; `message`; `services`; `peers`; `scopes`;
    *   `details` by service; `meta` by tool; `pauseAfter`;
    *   `pauseAt: 'call'`, which waits with the model's first call to make;
+   *   `version`, the MCP version the agent speaks, or the earlier one;
    *   `known`, by service, the tools somebody told the agent of, which it
    *   tries though the gateway did not list them. For an agent of another
    *   organization: `identity`, `{ issuer, token }` from `signInAt()`;
