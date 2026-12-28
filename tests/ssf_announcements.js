@@ -276,9 +276,11 @@ function childMain() {
       }
       return receivers.acceptPolled(surface, token);
     };
-    take('user-portal', who, 'agent-approval', 'waiting');
-    take('user-portal', who, 'sign-in-request', 'waiting', true);
-    take('user-portal', who, 'something-else', 'waiting');
+    // acceptPolled awaits the act before keepAttention, so the keep is
+    // not visible until that promise settles (#2614).
+    await take('user-portal', who, 'agent-approval', 'waiting');
+    await take('user-portal', who, 'sign-in-request', 'waiting', true);
+    await take('user-portal', who, 'something-else', 'waiting');
     const mine = attention.of(who, 0);
     note(mine.length === 1 && mine[0].kind === 'agent-approval' &&
          mine[0].path === '/agent-approvals' &&
@@ -287,7 +289,7 @@ function childMain() {
          'later; a tampered one and an unknown kind are not',
          JSON.stringify([mine, portal.aud]));
     const started = Date.now() - 1;
-    take('user-portal', who, 'agent-approval', 'settled');
+    await take('user-portal', who, 'agent-approval', 'settled');
     note(attention.of(who, 0).length === 0 &&
          attention.of(who, started).map(function (one) {
            return one.state;
