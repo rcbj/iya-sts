@@ -83,8 +83,8 @@ Scope: `admin:read`.
 | `agents.hostSessions.rows[].permits` | integer | yes | Access evaluations about an agent that its policy permitted. The application's own policy may still have denied one. |
 | `agents.hostSessions.rows[].registered` | integer | yes | Agents registered. |
 | `agents.hostSessions.rows[].riskDecisions` | integer | yes | Risk decisions recorded about an agent. |
-| `agents.hostSessions.rows[].sessionsEnded` | integer | yes | Execution sessions ended. |
-| `agents.hostSessions.rows[].sessionsStarted` | integer | yes | Execution sessions opened. |
+| `agents.hostSessions.rows[].sessionsEnded` | integer | yes | Agent sessions ended. |
+| `agents.hostSessions.rows[].sessionsStarted` | integer | yes | Agent sessions opened. |
 | `agents.hostSessions.rows[].tokensIssued` | integer | yes | Token requests answered with a token for an agent. |
 | `agents.hostSessions.rows[].tokensRefused` | integer | yes | Token requests about an agent that were refused, its client having been accepted. |
 | `agents.hostSessions.rows[].unique` | integer | yes | Different agents, each counted once. In the realm the count outlives the agent. |
@@ -94,8 +94,8 @@ Scope: `admin:read`.
 | `agents.present` | integer | yes | Agents that have not ended: not revoked, not terminated and not expired. |
 | `agents.registered` | integer | yes | Agents registered. |
 | `agents.riskDecisions` | integer | yes | Risk decisions recorded about an agent. |
-| `agents.sessionsEnded` | integer | yes | Execution sessions ended. |
-| `agents.sessionsStarted` | integer | yes | Execution sessions opened. |
+| `agents.sessionsEnded` | integer | yes | Agent sessions ended. |
+| `agents.sessionsStarted` | integer | yes | Agent sessions opened. |
 | `agents.tokensIssued` | integer | yes | Token requests answered with a token for an agent. |
 | `agents.tokensRefused` | integer | yes | Token requests about an agent that were refused, its client having been accepted. |
 | `agents.unique` | integer | yes | Different agents, each counted once. In the realm the count outlives the agent. |

@@ -292,7 +292,7 @@ model TokenRequest {
   exchange_semantics?: string;
 
   /**
-   * The execution session an agent's exchange or assertion grant runs in.
+   * The agent session an agent's exchange or assertion grant runs in.
    * Omitted, the agent's newest live one is used, or one is opened.
    */
   @param(#{ maxLength: 128, cite: "this service's own (#3028)" })

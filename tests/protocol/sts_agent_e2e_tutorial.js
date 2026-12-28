@@ -1000,7 +1000,7 @@ async function notPaid(s) {
   const paid = await s.ask('assistant', { person: 'alice', message: PAY,
     services: ['payroll'], subjectTokenType: ID_TOKEN });
   await s.stopped(paid, 'payroll-pay', '6. nobody was paid');
-  const no = await decisions(s, 'pay', since, 'false');
+  const no = await decisions(s, 'payroll.pay', since, 'false');
   s.check('6. the answer to paying was no', function () {
     assert.ok(no.indexOf('false') >= 0 && no.indexOf('true') < 0,
               no.join(' '));
@@ -1191,8 +1191,14 @@ async function waits(s, own) {
   // Granted first: where the gateway cannot, the proof of it calls a
   // granted operation that needs an approval.
   const grant = await delegates(s, own, ['payroll.read', 'payroll.pay'],
-                                ['payroll.read', 'pay']);
-  if (!(await s.can('approves'))) {
+                                ['payroll.read', 'payroll.pay']);
+  // Where the assistant redeems its assertion at the payroll service's
+  // server, it asks for the approval there itself, as the draft has it,
+  // and the gateway only carries the call (`agent_assistant.js`,
+  // `askApproval()`). Otherwise the gateway asks for it in its exchange at
+  // the realm, where the token for paying is issued.
+  const redeems = AT_SERVER.indexOf(s.gateway.name) >= 0;
+  if (!redeems && !(await s.can('approves'))) {
     log.debug('Leaving waits(). The gateway cannot.');
     return;
   }
