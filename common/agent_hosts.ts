@@ -42,11 +42,23 @@
 // open must not rewrite the host an owner is changing. The realm is
 // never the caller's to name.
 //
-// THE CLIENT ID IS AN INDEX. hostForClient returns the host id only
-// when exactly one host stores that exact client id. None, or two,
-// is ''. An empty client id is ''. The lookup does not walk the hosts,
-// does not open a session and does not resolve the client id under
-// ou=agents.
+// A HOST NAMES ONE APPLICATION, ALWAYS (#3521, rcbj 2026-12-28). Every
+// protocol this service speaks has the same application object, and each
+// protocol has its own identifier for it; a host maps to the application,
+// never to one protocol's identifier. The application is required at a
+// create and at every update, and has to be in the realm's register. A body
+// may still name a `clientId` instead: it is resolved to the one application
+// that registers it, and refused when none or two do. A host stored before
+// this, with a client id and no application, keeps working through that
+// client id, and its next update names its application (the client id's, if
+// one registers it). A gateway is an application and needs no host.
+//
+// THE APPLICATION IS AN INDEX. hostForClient returns the host id only when
+// exactly one host names an application that registers that client id (a
+// host stored before applications, by its client id, counts too). None, or
+// two, is ''. An empty client id is ''. The lookup reads the application
+// register's index and the hosts' own; it does not walk the hosts, does not
+// open a session and does not resolve the client id under ou=agents.
 //
 // COUNTERS ARE THE SESSION ROWS. live is the sessions still open.
 // unique is every session id this host has counted, including one
@@ -62,11 +74,12 @@
 // is not dropped to make room. A realm holds at most 1000 hosts, and an
 // administrator deletes one to make room.
 //
-// ONE HOST A CLIENT. A client id two hosts store would be neither's, and
-// every agent on both would stop, so the second one is refused when it is
+// ONE HOST AN APPLICATION. An application two hosts name would be neither's,
+// and every agent on both would stop, so the second one is refused when it is
 // named, on whichever node: `createClaimed()` and `updateClaimed()`, which
-// the doors call, take the client id with a cluster claim before the host is
-// written. The claim outlasts the time every process needs to have the row,
+// the doors call, take the application with a cluster claim before the host
+// is written. A host stored by a client id of the application counts as
+// naming it. The claim outlasts the time every process needs to have the row,
 // whose index refuses from then on, and it is given back when the host lets
 // go of the client or is deleted.
 //
@@ -108,8 +121,15 @@ const NO_SESSION = 'No such session.';
 
 const NOT_LIVE = 'That session is not live.';
 
-const CLIENT_TAKEN = 'Another agent host already has that client.';
 
+const NAME_APPLICATION = 'Name the application the host runs, by its ' +
+  'identifier.';
+const NO_APPLICATION = 'No application in this realm has that identifier.';
+const CLIENT_NOT_APPLICATION = 'That client id is not one of the ' +
+  'application\'s.';
+const CLIENT_NO_APPLICATION = 'Name the application: no application, or ' +
+  'more than one, registers that client id.';
+const APPLICATION_TAKEN = 'Another agent host already has that application.';
 const CLIENT_UNSURE = 'Whether another agent host has that client could ' +
   'not be checked.';
 
@@ -205,6 +225,16 @@ interface HostDeps {
   metrics(): any;
   /** The cluster's one-time claims. */
   claims(): any;
+  /** The realm's application register (`applications.js`). */
+  applications(): HostApplications;
+}
+
+/** What the register asks the application register. */
+interface HostApplications {
+  /** The application with this registry identifier, or null. */
+  get(identifier: string): { identifier: string, fields?: any } | null;
+  /** Every application that registers this OAuth client id. */
+  everyForClientId(clientId: string): Array<{ identifier: string }>;
 }
 
 interface Caller {
@@ -230,12 +260,17 @@ interface HostRow {
   owners: string[];
   operators: string[];
   roles: string[];
+  /**
+   * The application's registry identifier (#3521). '' only on a host stored
+   * before it, which is found by its client id.
+   */
+  application?: string;
   clientId: string;
   spiffeIds: string[];
   realm: string;
   /** How many times each field was written, which is what merges. */
   revs: Record<string, number>;
-  /** The claim the client id was taken with, to give it back by. */
+  /** The claim the application was taken with, to give it back by. */
   clientClaim?: ClaimHandle | null;
 }
 
@@ -277,6 +312,7 @@ interface HostView {
   owners: string[];
   operators: string[];
   roles: string[];
+  application: string;
   clientId: string;
   spiffeIds: string[];
   realm: string;
@@ -291,6 +327,7 @@ interface HostReport {
   unique: number;
   ended: number;
   oldestEnded: string;
+  application: string;
   clientId: string;
   realm: string;
 }
@@ -355,7 +392,21 @@ interface ListNo {
 
 /** The fields an update changes, each merged by its own write count. */
 const FIELDS = ['displayName', 'owners', 'operators', 'roles',
-  'spiffeIds', 'clientId'];
+  'spiffeIds', 'clientId', 'application'];
+
+/**
+ * What a host's claim is filed under: its application, or the client id of a
+ * host stored before applications.
+ *
+ * @param row - the host
+ * @returns the key, or ''
+ */
+function claimKeyOf(row: HostRow): string {
+  // On the path of every merge: no Entering/Leaving pair, which would drown
+  // the log.
+  return row.application ? 'app:' + row.application
+    : (row.clientId ? 'client:' + row.clientId : '');
+}
 
 /**
  * What two processes' copies of one host become: field by field, the
@@ -371,20 +422,26 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   const out = Object.assign({}, mine, { revs: {} }) as HostRow;
   const target = out as unknown as Record<string, unknown>;
   FIELDS.forEach(function (name) {
+    // A host stored before #3521 has no `application` and no count of it.
     const one = AgentStore.later(
-      { rev: mine.revs[name],
-        value: (mine as unknown as Record<string, unknown>)[name] },
-      { rev: theirs.revs[name],
-        value: (theirs as unknown as Record<string, unknown>)[name] });
+      { rev: mine.revs[name] || 0,
+        value: (mine as unknown as Record<string, unknown>)[name] || '' },
+      { rev: theirs.revs[name] || 0,
+        value: (theirs as unknown as Record<string, unknown>)[name] || '' });
     target[name] = one.value;
     out.revs[name] = one.rev;
   });
-  // The claim goes with the client id it took. Where both have that id, the
-  // one that wrote it more often, and one order at a tie.
+  // The claim goes with the application, or the client id, it took. Where
+  // both have that one, the one that wrote it more often, and one order at a
+  // tie.
+  const key = claimKeyOf(out);
+  const counted = function (one: HostRow): number {
+    return (one.revs.application || 0) + (one.revs.clientId || 0);
+  };
   const holders = [mine, theirs].filter(function (one) {
-    return one.clientId === out.clientId && !!one.clientClaim;
+    return !!key && claimKeyOf(one) === key && !!one.clientClaim;
   }).sort(function (a, b) {
-    return b.revs.clientId - a.revs.clientId ||
+    return counted(b) - counted(a) ||
       ((a.clientClaim as ClaimHandle).reservation <
        (b.clientClaim as ClaimHandle).reservation ? 1 : -1);
   });
@@ -438,7 +495,8 @@ function searchKeys(row: HostRow): string[] {
   // On the path of every index read: no Entering/Leaving pair, which would
   // drown the log.
   const out = new Set<string>();
-  wordsOf(row.displayName + ' ' + row.clientId).forEach(function (word) {
+  wordsOf(row.displayName + ' ' + row.clientId + ' ' +
+          (row.application || '')).forEach(function (word) {
     let start = '';
     for (const sign of word) {
       start += sign;
@@ -455,7 +513,8 @@ const HOST_ROWS = {
   tombstone: true,
   indexBy: function (row: HostRow): string[] {
     return [EVERY].concat(searchKeys(row),
-      row.clientId ? ['client:' + row.clientId] : [])
+      row.clientId ? ['client:' + row.clientId] : [],
+      row.application ? ['app:' + row.application] : [])
       .concat(row.owners.concat(row.operators).map(function (dn) {
         return 'steward:' + (agentParty.AgentParty.keyOf(dn) ||
           stewardKey(dn));
@@ -612,6 +671,9 @@ class AgentHosts {
       },
       claims: function (): any {
         return require('../cluster/cluster_claims');
+      },
+      applications: function (): HostApplications {
+        return require('./applications');
       }
     };
   }
@@ -621,13 +683,40 @@ class AgentHosts {
    *
    * @returns stores no other instance sees
    */
-  static localStores(): Pick<HostDeps, 'hosts' | 'sessions' | 'party'> {
+  static localStores(): Pick<HostDeps, 'hosts' | 'sessions' | 'party' |
+      'applications'> {
     helpers.log.debug("Entering AgentHosts.localStores().");
     helpers.log.debug("Leaving AgentHosts.localStores().");
     return {
       hosts: AgentStore.local<HostRow>(HOST_ROWS),
       sessions: AgentStore.local<SessionRow>(SESSION_ROWS),
+      applications: AgentHosts.namesakeApplications,
       party: agentParty.AgentParty.asWritten()
+    };
+  }
+
+  /**
+   * An application register for a test, in which every identifier is an
+   * application and each client id is registered by the application of the
+   * same name, and by no other: the ordinary case, where an application's
+   * identifier is its client id.
+   *
+   * @returns the register
+   */
+  static namesakeApplications(): HostApplications {
+    helpers.log.debug("Entering AgentHosts.namesakeApplications().");
+    const one = function (name: string): { identifier: string,
+        fields: any } | null {
+      const id = String(name || '').trim();
+      return id ? { identifier: id, fields: { oauthClientId: [id] } } : null;
+    };
+    helpers.log.debug("Leaving AgentHosts.namesakeApplications().");
+    return {
+      get: one,
+      everyForClientId: function (clientId: string) {
+        const found = one(clientId);
+        return found ? [found] : [];
+      }
     };
   }
 
@@ -900,6 +989,7 @@ class AgentHosts {
       owners: this.placesOf(row.owners),
       operators: this.placesOf(row.operators),
       roles: row.roles.slice(),
+      application: row.application || '',
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
       realm: row.realm,
@@ -927,6 +1017,7 @@ class AgentHosts {
       unique: counts.live + counts.ended,
       ended: counts.ended,
       oldestEnded: counts.oldest,
+      application: row.application || '',
       clientId: row.clientId,
       realm: row.realm
     };
@@ -1236,25 +1327,17 @@ class AgentHosts {
       }
       spiffeIds = parsed.values;
     }
-    let clientId = '';
-    if (this.has(body, 'clientId')) {
-      if (typeof body.clientId !== 'string') {
-        const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
-        log.debug("Leaving AgentHosts.create(). Bad client id.");
-        return refused;
-      }
-      clientId = body.clientId.trim();
-      if (clientId.length > TEXT_MAX) {
-        const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
-        log.debug("Leaving AgentHosts.create(). Long client id.");
-        return refused;
-      }
+    const mapped = this.mapping(body, null);
+    if (mapped.ok === false) {
+      log.debug("Leaving AgentHosts.create(). No application.");
+      return mapped;
     }
-    if (clientId && this.deps.hosts.count('client:' + clientId)) {
-      const refused = this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
-      log.debug("Leaving AgentHosts.create(). The client is taken.");
+    if (this.applicationTaken(mapped.application, '')) {
+      const refused = this.refuse('STS-AGENT-0926', APPLICATION_TAKEN);
+      log.debug("Leaving AgentHosts.create(). The application is taken.");
       return refused;
     }
+    const clientId = mapped.clientId;
     if (this.deps.hosts.size() >= HOST_CAP) {
       const refused = this.refuse('STS-AGENT-0310', HOSTS_FULL);
       log.debug("Leaving AgentHosts.create(). Full.");
@@ -1270,6 +1353,7 @@ class AgentHosts {
       owners: this.boundOf(owners.values),
       operators: this.boundOf(operators),
       roles: roles,
+      application: mapped.application,
       clientId: clientId,
       spiffeIds: spiffeIds,
       realm: this.deps.realm(),
@@ -1335,34 +1419,36 @@ class AgentHosts {
   }
 
   /**
-   * Takes a client id for one host, runs the write that names it, and keeps
-   * the claim only if the host now holds it. Two nodes naming one client at
-   * the same moment are told apart here: the row of one has not reached the
-   * other yet, and the claim has.
+   * Takes an application for one host, runs the write that names it, and
+   * keeps the claim only if the host now holds it. Two nodes naming one
+   * application at the same moment are told apart here: the row of one has
+   * not reached the other yet, and the claim has.
    *
-   * @param clientId - the client id to take, or '' when none is
+   * @param application - the application to take, or '' when the write
+   *   takes none
+   * @param self - the host being changed, or '' for a new one
    * @param write - the write, which runs in one turn
    * @returns the write's answer, or a refusal
    */
-  private async withClient(clientId: string,
+  private async withClaim(application: string, self: string,
       write: () => HostOk | Refused): Promise<HostOk | Refused> {
     const { log, hosts, claims, realmSince } = this.deps;
-    log.debug("Entering AgentHosts.withClient().");
-    if (!clientId) {
+    log.debug("Entering AgentHosts.withClaim().");
+    if (!application) {
       const plain = write();
-      log.debug("Leaving AgentHosts.withClient(). No client.");
+      log.debug("Leaving AgentHosts.withClaim(). Nothing to take.");
       return plain;
     }
-    if (hosts.keys('client:' + clientId).length) {
-      log.debug("Leaving AgentHosts.withClient(). Held.");
-      return this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
+    if (this.applicationTaken(application, self)) {
+      log.debug("Leaving AgentHosts.withClaim(). Held.");
+      return this.refuse('STS-AGENT-0926', APPLICATION_TAKEN);
     }
     const store = claims();
     // THE REALM'S OWN INSTANT IS PART OF WHAT IS CLAIMED. A claim is filed
     // under the realm's id and outlives the realm, so one made again under
     // that id would be refused a client no host of it has. Every node holds
     // the same `createdAt` (`persistence.js`, `realmInstance()`).
-    const value = JSON.stringify([clientId, realmSince()]);
+    const value = JSON.stringify(['app:' + application, realmSince()]);
     const ask = function (): Promise<any> {
       return store.claim({ scope: CLIENT_SCOPE, value: value,
                            ttlMs: CLIENT_CLAIM_MS });
@@ -1371,16 +1457,16 @@ class AgentHosts {
     // A host that has just let go of the client gives its claim back once
     // its write has committed, which may be a moment after it was answered.
     for (let i = 0; i < CLIENT_RETRIES && claimed.reason === 'used' &&
-         !hosts.keys('client:' + clientId).length; i += 1) {
+         !hosts.keys('app:' + application).length; i += 1) {
       await new Promise(function (resolve) {
         setTimeout(resolve, CLIENT_RETRY_MS);
       });
       claimed = await ask();
     }
     if (claimed.ok !== true) {
-      log.debug("Leaving AgentHosts.withClient(). Not claimed.");
+      log.debug("Leaving AgentHosts.withClaim(). Not claimed.");
       return claimed.reason === 'used'
-        ? this.refuse('STS-AGENT-0580', CLIENT_TAKEN)
+        ? this.refuse('STS-AGENT-0926', APPLICATION_TAKEN)
         : this.refuse('STS-AGENT-0584', CLIENT_UNSURE);
     }
     writeScope.compensate(function () {
@@ -1395,25 +1481,197 @@ class AgentHosts {
     if (!written) {
       await store.release(claimed.handle);
     }
-    log.debug("Leaving AgentHosts.withClient(). " + answer.ok);
+    log.debug("Leaving AgentHosts.withClaim(). " + answer.ok);
     return answer;
   }
 
   /**
-   * The client id a body names, trimmed as the write trims it.
+   * The application a write would leave a host naming, or '' where the
+   * write is refused, which is the write's to say.
    *
    * @param body - the request's body
-   * @returns the client id, or ''
+   * @param row - the host it changes, or null for a new one
+   * @returns the application's identifier, or ''
    */
-  private clientIn(body: unknown): string {
+  private applicationIn(body: unknown, row: HostRow | null): string {
     const { log } = this.deps;
-    log.debug("Entering AgentHosts.clientIn().");
-    const row = this.objectOf(body);
-    const named = row && this.has(row, 'clientId')
-      ? this.text(row.clientId) : '';
-    log.debug("Leaving AgentHosts.clientIn().");
-    // One too long is the write's to refuse.
-    return named.length > TEXT_MAX ? '' : named;
+    log.debug("Entering AgentHosts.applicationIn().");
+    const record = this.objectOf(body);
+    const mapped = record ? this.mapping(record, row) : null;
+    log.debug("Leaving AgentHosts.applicationIn().");
+    return mapped && mapped.ok === true ? mapped.application : '';
+  }
+
+  /**
+   * The application a write names, and the client id it leaves: from
+   * `application`, from `clientId` (the one application that registers it),
+   * or what the host already names. A host stored before #3521 is given its
+   * client id's. Whatever is left, an application in this realm's register
+   * is required.
+   *
+   * @param body - the request's body
+   * @param row - the host it changes, or null for a new one
+   * @returns the two, or a refusal
+   */
+  private mapping(body: Record<string, any>, row: HostRow | null):
+      { ok: true, application: string, clientId: string } | Refused {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.mapping().");
+    let named: string | null = null;
+    if (this.has(body, 'application')) {
+      if (typeof body.application !== 'string' ||
+          body.application.trim().length > TEXT_MAX) {
+        const refused = this.refuse('STS-AGENT-0922', NAME_APPLICATION);
+        log.debug("Leaving AgentHosts.mapping(). Bad application.");
+        return refused;
+      }
+      // An empty field names nothing: what else is named, or the host's own,
+      // decides, and with nothing at all it is refused below.
+      named = body.application.trim() || null;
+    }
+    let client: string | null = null;
+    if (this.has(body, 'clientId')) {
+      if (typeof body.clientId !== 'string' ||
+          body.clientId.trim().length > TEXT_MAX) {
+        const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
+        log.debug("Leaving AgentHosts.mapping(). Bad client id.");
+        return refused;
+      }
+      client = body.clientId.trim();
+    }
+    const register = this.deps.applications();
+    let application = '';
+    if (named !== null) {
+      const found = register.get(named);
+      if (!found) {
+        const refused = this.refuse('STS-AGENT-0923', NO_APPLICATION);
+        log.debug("Leaving AgentHosts.mapping(). No such application.");
+        return refused;
+      }
+      application = String(found.identifier);
+    }
+    const before = row ? row.application || '' : '';
+    let clientId = client !== null ? client : (row ? row.clientId : '');
+    if (client) {
+      const owners = this.ownersOf(client);
+      if (application && owners.indexOf(application) < 0) {
+        const refused = this.refuse('STS-AGENT-0924',
+          CLIENT_NOT_APPLICATION);
+        log.debug("Leaving AgentHosts.mapping(). Another's client.");
+        return refused;
+      }
+      if (!application) {
+        if (owners.length !== 1) {
+          const refused = this.refuse('STS-AGENT-0925',
+            CLIENT_NO_APPLICATION);
+          log.debug("Leaving AgentHosts.mapping(). No one application.");
+          return refused;
+        }
+        application = owners[0];
+      }
+    }
+    if (!application) {
+      application = before;
+    }
+    if (!application && clientId) {
+      // Stored before #3521: its client id's application, if only one has
+      // it.
+      const owners = this.ownersOf(clientId);
+      application = owners.length === 1 ? owners[0] : '';
+    }
+    if (!application) {
+      const refused = this.refuse('STS-AGENT-0922', NAME_APPLICATION);
+      log.debug("Leaving AgentHosts.mapping(). None.");
+      return refused;
+    }
+    if (client === null && clientId && application !== before &&
+        this.ownersOf(clientId).indexOf(application) < 0) {
+      // The client id was the application's the host no longer names.
+      clientId = '';
+    }
+    log.debug("Leaving AgentHosts.mapping().");
+    return { ok: true, application: application, clientId: clientId };
+  }
+
+  /**
+   * The OAuth client ids a host's agents use: those its application
+   * registers, and the client id of a host stored before #3521.
+   *
+   * @param host - the host, as a view or a row
+   * @returns the client ids, without repeats
+   */
+  clientIdsOf(host: { application?: string, clientId?: string }): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.clientIdsOf().");
+    const out: string[] = [];
+    const found = host && host.application
+      ? this.deps.applications().get(String(host.application)) : null;
+    [].concat(found && found.fields ? found.fields.oauthClientId || [] : [])
+      .map(String).concat(host && !host.application && host.clientId
+        ? [String(host.clientId)] : [])
+      .forEach(function (one: string) {
+        if (one && out.indexOf(one) < 0) {
+          out.push(one);
+        }
+      });
+    log.debug("Leaving AgentHosts.clientIdsOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The identifiers of the applications that register a client id.
+   *
+   * @param clientId - the client id
+   * @returns the identifiers, without repeats
+   */
+  private ownersOf(clientId: string): string[] {
+    // On the path of every token an agent asks for: no Entering/Leaving
+    // pair, which would drown the log.
+    const out: string[] = [];
+    if (!clientId) {
+      return out;
+    }
+    for (const one of this.deps.applications().everyForClientId(clientId) ||
+         []) {
+      const id = String((one && one.identifier) || '');
+      if (id && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether a host other than `self` names this application, or was stored
+   * before #3521 under one of its client ids.
+   *
+   * @param application - the application's identifier
+   * @param self - the host being changed, or ''
+   * @returns true when another has it
+   */
+  private applicationTaken(application: string, self: string): boolean {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.applicationTaken().");
+    const others = function (ids: string[]): string[] {
+      return ids.filter(function (one) {
+        return one !== self;
+      });
+    };
+    if (others(hosts.keys('app:' + application)).length) {
+      log.debug("Leaving AgentHosts.applicationTaken(). Named.");
+      return true;
+    }
+    const found = this.deps.applications().get(application);
+    const ids = found && found.fields
+      ? [].concat(found.fields.oauthClientId || []).map(String) : [];
+    const stored = ids.some((clientId) => {
+      return others(hosts.keys('client:' + clientId)).some(function (one) {
+        const row = hosts.get(one);
+        return !!row && !row.application && row.clientId === clientId;
+      });
+    });
+    log.debug("Leaving AgentHosts.applicationTaken(). " + stored);
+    return stored;
   }
 
   /**
@@ -1446,9 +1704,10 @@ class AgentHosts {
       Promise<HostOk | Refused> {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.createClaimed().");
-    const out = await this.withClient(this.clientIn(bodyIn), () => {
-      return this.create(callerIn, bodyIn);
-    });
+    const out = await this.withClaim(this.applicationIn(bodyIn, null), '',
+      () => {
+        return this.create(callerIn, bodyIn);
+      });
     log.debug("Leaving AgentHosts.createClaimed(). " + out.ok);
     return out;
   }
@@ -1466,16 +1725,17 @@ class AgentHosts {
     const { log, hosts } = this.deps;
     log.debug("Entering AgentHosts.updateClaimed().");
     const id = this.text(idIn);
-    const named = this.clientIn(bodyIn);
     const held = hosts.get(id);
+    const named = held ? this.applicationIn(bodyIn, held) : '';
     let before: HostRow | null = null;
-    const out = await this.withClient(
-      held && named !== held.clientId ? named : '', () => {
+    const out = await this.withClaim(
+      held && named !== (held.application || '') ? named : '', id, () => {
         before = hosts.get(id);
         return this.update(callerIn, idIn, bodyIn);
       });
     const old = before as HostRow | null;
-    if (out.ok === true && old && old.clientId !== out.host.clientId) {
+    if (out.ok === true && old && claimKeyOf(old) !==
+        claimKeyOf(out.host as unknown as HostRow)) {
       this.letGo(old.clientClaim);
     }
     log.debug("Leaving AgentHosts.updateClaimed(). " + out.ok);
@@ -1613,29 +1873,47 @@ class AgentHosts {
   }
 
   /**
-   * Every host bound to a client id. There is one, unless two processes each
-   * made one at the same moment. `hostForClient()` says '' for those, as it
-   * does for none, and a hold at either still counts.
+   * Every host bound to a client id: every host that names an application
+   * registering it, and one stored before #3521 under it. There is one,
+   * unless two processes each made one at the same moment, or two
+   * applications register the client id. `hostForClient()` says '' for those,
+   * as it does for none, and a hold at either still counts.
    *
    * @param clientId - the client's id
-   * @returns the ids, read off the index
+   * @returns the ids, read off the indexes
    */
   hostsOfClient(clientId: unknown): string[] {
-    const { log } = this.deps;
+    const { log, hosts } = this.deps;
     log.debug("Entering AgentHosts.hostsOfClient().");
     const key = this.text(clientId);
-    const out = key ? this.deps.hosts.keys('client:' + key).slice() : [];
+    const out: string[] = [];
+    const add = function (id: string): void {
+      if (out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    };
+    if (key) {
+      this.ownersOf(key).forEach(function (application) {
+        hosts.keys('app:' + application).forEach(add);
+      });
+      hosts.keys('client:' + key).forEach(function (id) {
+        const row = hosts.get(id);
+        if (row && !row.application && row.clientId === key) {
+          add(id);
+        }
+      });
+    }
     log.debug("Leaving AgentHosts.hostsOfClient(). " + out.length);
     return out;
   }
 
   /**
-   * The one host an administrator bound to this client id.
+   * The one host whose application registers this client id.
    *
-   * The index answers. It is not a walk of the hosts. Zero hosts,
-   * or two with that exact client id, is ''. An empty client id is
-   * ''. This grants nothing and opens no session. A client id is
-   * not an agent id and is not resolved under ou=agents.
+   * The indexes answer: the application register's and the hosts'. It is
+   * not a walk of the hosts. Zero hosts, or two, is ''. An empty client id
+   * is ''. This grants nothing and opens no session. A client id is not an
+   * agent id and is not resolved under ou=agents.
    *
    * @param clientId - the client the server already authenticated
    * @returns that host's id, or ''
@@ -1643,17 +1921,8 @@ class AgentHosts {
   hostForClient(clientId: unknown): string {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.hostForClient().");
-    const key = this.text(clientId);
-    let found = '';
-    if (key) {
-      const hits = this.deps.hosts.keys('client:' + key);
-      if (hits.length === 1) {
-        const row = this.deps.hosts.get(hits[0]);
-        if (row && row.clientId === key) {
-          found = row.id;
-        }
-      }
-    }
+    const hits = this.hostsOfClient(clientId);
+    const found = hits.length === 1 ? hits[0] : '';
     log.debug("Leaving AgentHosts.hostForClient().");
     return found;
   }
@@ -1758,26 +2027,18 @@ class AgentHosts {
       }
       displayName = name;
     }
-    let clientId = row.clientId;
-    if (this.has(body, 'clientId')) {
-      if (typeof body.clientId !== 'string') {
-        const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
-        log.debug("Leaving AgentHosts.update(). Bad client id.");
-        return refused;
-      }
-      const named = body.clientId.trim();
-      if (named.length > TEXT_MAX) {
-        const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
-        log.debug("Leaving AgentHosts.update(). Long client id.");
-        return refused;
-      }
-      clientId = named;
-      if (clientId && clientId !== row.clientId &&
-          this.deps.hosts.count('client:' + clientId)) {
-        const refused = this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
-        log.debug("Leaving AgentHosts.update(). The client is taken.");
-        return refused;
-      }
+    // Every update names the application, or leaves the one the host has:
+    // a host stored before #3521 is given its client id's.
+    const mapped = this.mapping(body, row);
+    if (mapped.ok === false) {
+      log.debug("Leaving AgentHosts.update(). No application.");
+      return mapped;
+    }
+    if (mapped.application !== (row.application || '') &&
+        this.applicationTaken(mapped.application, id)) {
+      const refused = this.refuse('STS-AGENT-0926', APPLICATION_TAKEN);
+      log.debug("Leaving AgentHosts.update(). The application is taken.");
+      return refused;
     }
     const next: Record<string, unknown> = {
       displayName: displayName,
@@ -1785,21 +2046,25 @@ class AgentHosts {
       operators: this.boundOf(operators),
       roles: roles,
       spiffeIds: spiffeIds,
-      clientId: clientId
+      clientId: mapped.clientId,
+      application: mapped.application
     };
     // Only a field that changed counts as written, so a rename here and
     // an owner removed on another node are both kept.
     const written = this.deps.hosts.change(id, function (copy) {
       const target = copy as unknown as Record<string, unknown>;
+      const claimedAs = claimKeyOf(copy);
       FIELDS.forEach(function (name) {
-        if (JSON.stringify(target[name]) !== JSON.stringify(next[name])) {
+        if (JSON.stringify(target[name] === undefined ? '' : target[name]) !==
+            JSON.stringify(next[name])) {
           target[name] = next[name];
-          copy.revs[name] += 1;
-          if (name === 'clientId') {
-            copy.clientClaim = null;
-          }
+          copy.revs[name] = (copy.revs[name] || 0) + 1;
         }
       });
+      // The claim was of what the host no longer names.
+      if (claimKeyOf(copy) !== claimedAs) {
+        copy.clientClaim = null;
+      }
     });
     const out = { ok: true as const, host: this.view(written || row) };
     log.debug("Leaving AgentHosts.update().");

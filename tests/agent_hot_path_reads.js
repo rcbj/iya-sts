@@ -62,6 +62,29 @@ function childMain() {
     const k = kit.registers();
     require(ROOT_DIR + '/common/config')
       .setOverride('ldap.maxEntries', '100000');
+    // Every host names an application of its own (#3521), and the register
+    // of hosts is filled to its cap below. A thousand entries under
+    // ou=applications would be a fixture of their own, past
+    // applications.max, so the names of the hosts that fill it (FILL) are
+    // applications of a register beside the realm's. Every other name, the
+    // measured agents' clients among them, is read from the realm's own.
+    const FILL = 'filler-';
+    const registered = require(ROOT_DIR + '/common/applications');
+    const filler = function (name) {
+      return { identifier: name, fields: { oauthClientId: [name] } };
+    };
+    k.hosts.deps.applications = function () {
+      return {
+        get: function (name) {
+          return String(name).indexOf(FILL) === 0 ? filler(name)
+            : registered.get(name);
+        },
+        everyForClientId: function (clientId) {
+          return String(clientId).indexOf(FILL) === 0 ? [filler(clientId)]
+            : registered.everyForClientId(clientId);
+        }
+      };
+    };
     // An operation with no class needs an approval.
     require(ROOT_DIR + '/common/config')
       .setOverride('agents.operationClasses', 'read=read,openid=read');
@@ -196,9 +219,11 @@ function childMain() {
       kit.session(k, it.urn, row.id);
       // The register holds HOST_CAP hosts, and two are there.
       if (made < MANY - 2) {
+        // A host names an application (#3521), each one here its own.
+        const runs = FILL + made + '-' + web;
         const at = kit.must(k.hosts.create({ administrator: true,
           name: 'the-admin' }, { displayName: 'host ' + made,
-          owners: [w.owner.dn] }), 'a host').host.id;
+          owners: [w.owner.dn], application: runs }), 'a host').host.id;
         kit.must(await k.holds.place({ hostId: at, hosts: [{ id: at }],
           userId: w.owner.name }, 'the-admin'), 'a hold');
       }

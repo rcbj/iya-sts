@@ -1505,7 +1505,7 @@ Scope: `admin:write`.
 
 **Agent hosts and their counters (#3028)**
 
-One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
+One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name, its application or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
 
 **Mirrors** `GET /admin/agent-hosts` on the admin console.
 
@@ -1544,6 +1544,7 @@ Scope: `admin:read`.
 | `filter` | object |  |  |
 | `filter.q` | string | yes |  |
 | `host` | object |  |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1559,6 +1560,7 @@ Scope: `admin:read`.
 | `host.spiffeIds[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `hosts` | list |  |  |
+| `hosts[].application` | string | yes | The application the host runs (#3521), as in a host's own answer. |
 | `hosts[].clientId` | string | yes |  |
 | `hosts[].displayName` | string | yes |  |
 | `hosts[].ended` | integer | yes |  |
@@ -1631,7 +1633,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Every host names one: omitted, the application that registers `clientId` is taken, and with neither it is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted is none. Without `application`, it names the application that registers it, and one that no application, or more than one, registers is refused (STS-AGENT-0925); with it, it has to be one of that application's (STS-AGENT-0924). A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
@@ -1647,6 +1650,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1778,6 +1782,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1832,7 +1837,7 @@ Scope: `admin:write`.
 
 **What an agent host may be created with, and which of it is required**
 
-The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
+The create's fields in `createFields`, each with `required` — `displayName`, `owners` and `application` are the three the create refuses without (STS-AGENT-0245, STS-AGENT-0249, STS-AGENT-0922); the rest are optional. `clientId` is not among them: the create still takes it, and with no `application` it names the application that registers it. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
 
 **Mirrors** `GET /admin/agent-hosts/new` on the admin console.
 
@@ -1881,7 +1886,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session. |
 | `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
 | `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
 | `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
@@ -1899,6 +1905,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |

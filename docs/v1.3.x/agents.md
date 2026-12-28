@@ -877,16 +877,24 @@ registration is refused while its sponsor is not a person who can sign in.
 An agent host is where an agent's client runs: an agent runtime, a laptop
 fleet, a build system. A gateway the agent calls through is not its host,
 and has no host of its own: a gateway is an application, never an agent.
-**An agent whose host is not known is refused.** The host is found
-from the OAuth client that asks for the token: exactly one host in the realm
-has to store that client id. A client on no host, or on two, is an agent
-with no host, and no token is issued about it. The same is asked of an
+**An agent whose host is not known is refused.**
+
+**Every host names one application**, the same application object every
+protocol uses, by its identifier. The host is found from that application:
+the OAuth client that asks for the token belongs to an application, and
+exactly one host in the realm has to name it. A client whose application is
+on no host, or a client id two applications register with a host each, is an
+agent with no host, and no token is issued about it. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
-`owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
+`owners` and `application`, and optionally `operators`, `roles` and
+`spiffeIds`. In place of `application` it takes a `clientId`, and the host
+names the one application that registers that client id; a client id no
+application registers, or two do, is refused. The application has to be in
+the realm's register.
 An owner or an operator is a person or a group in the realm's directory, by
 name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
@@ -894,17 +902,22 @@ three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
 group that owns the host, changes its owners and operators there, and sees its
 roles. The owner changes the roles through `POST /account-api/agent-hosts/host`.
-An operator sees the host and changes none of the three. A client id belongs to
-one host: a second host that names it is refused, on any node, and so is one
-that names it at the same moment. The client can be named again once its host
-lets go of it or is deleted.
+An operator sees the host and changes none of the three. An application belongs
+to one host: a second host that names it is refused, on any node, and so is one
+that names it at the same moment. The application can be named again once its
+host lets go of it or is deleted.
+
+**A host made before every host named an application** keeps working by its
+client id. It shows the client id where the application would be, and its next
+change names an application: the one that registers its client id, where
+exactly one does, or the one the change names.
 
 `GET /admin-api/agent-hosts` answers a page of the hosts with their session
 counters: `live` now, and `unique` over the host's life. A page has 50 rows
 unless `per` asks for another number, 300 at most, and `page` is which one.
-`q` finds a host by the beginnings of words of its name or its client id, all
-of which have to match, or by its whole id. It does not find the middle of a
-word.
+`q` finds a host by the beginnings of words of its name, its application or
+its client id, all of which have to match, or by its whole id. It does not
+find the middle of a word.
 
 `?host=<id>` is one host, with a page of its live `sessions` and one of the
 `agents` that run on it: those with an active or suspended credential of the
@@ -1319,10 +1332,10 @@ to be ticked. A reader who may not write sees the hosts and no form.
 ### Registering a host — `/admin/agent-hosts/new`
 
 **New agent host**, above the list, opens the page. The **name** and one
-**owner** are required. The OAuth client, the operators, the SPIFFE IDs and the
-roles can wait, but the agents of a client run on no host until a host names
-it. The page of an agent whose host is not registered leads here with the
-client filled in. `GET /admin-api/agent-hosts/new` answers the same fields,
+**owner** and the **application** are required. The operators, the SPIFFE IDs
+and the roles can wait. The page of an agent whose host is not registered
+leads here with its client filled in as the application, and the search
+beside the field finds the application when it is named otherwise. `GET /admin-api/agent-hosts/new` answers the same fields,
 each with whether the create refuses without it, and the create is `POST
 /admin-api/agent-hosts/create`.
 

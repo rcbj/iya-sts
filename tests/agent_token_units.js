@@ -68,7 +68,10 @@ function world() {
   const id = made.agent.id;
   const client = 'units-client-' + STAMP;
   agents.act('activate', { id: id }, ACTOR);
-  applications.createApplication({ identifier: client });
+  // The application registers its client id, which finds the host
+  // (#3521).
+  applications.createApplication({ identifier: client,
+    protocols: ['oauth2'], fields: { oauthClientId: [client] } });
   agents.act('issueCredential', { id: id, kind: 'oauth-client',
     ref: client }, ACTOR);
   hosts.create({ administrator: true, name: ACTOR, realm: 'example' },

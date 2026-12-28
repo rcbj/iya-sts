@@ -88,11 +88,17 @@ function delegationOf(from, agent, sponsor) {
   return made.ok ? made.relationship.id : '';
 }
 
+let hostsMade = 0;
+
+// Every host names an application of its own (#3521); `run()` installs the
+// register in which each identifier is one.
 function hostOf(owners, operators) {
   log.debug('Entering hostOf().');
+  hostsMade += 1;
   const made = hosts.create({ dn: 'uid=the-admin,ou=users,dc=example,dc=com',
     administrator: true }, { displayName: 'faults ' + STAMP, owners: owners,
-    operators: operators || [] });
+    operators: operators || [],
+    application: 'faults-' + STAMP + '-' + hostsMade });
   log.debug('Leaving hostOf().');
   return made.ok ? made.host.id : '';
 }
@@ -478,14 +484,20 @@ async function run(t) {
   log.debug('Entering run().');
   t.check(typeof adminRbac === 'object', 'fixture: the roster is loaded');
   model(t);
-  await people(t);
-  await callers(t);
-  for (const mode of ['development', 'product']) {
-    try {
-      await directory(t, mode);
-    } finally {
-      config.clearOverride('global.mode');
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    await people(t);
+    await callers(t);
+    for (const mode of ['development', 'product']) {
+      try {
+        await directory(t, mode);
+      } finally {
+        config.clearOverride('global.mode');
+      }
     }
+  } finally {
+    hosts.deps.applications = register;
   }
   log.debug('Leaving run().');
 }
