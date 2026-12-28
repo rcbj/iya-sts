@@ -339,6 +339,7 @@ done.
 | `acme.maxSpentNonces` | `STS_ACME_MAX_SPENT_NONCES` | `10000` | yes | Spent nonces a realm remembers. A history still full of live ones answers the next request `badNonce` rather than forget one, which would let it be replayed. **At the default that is about 33 requests a second, sustained; past it every ACME request in the realm is refused until nonces expire**, and any client able to fetch a nonce and sign a request can cause it. Raise it for a busier realm. |
 | `acme.orderLifetimeS` | `STS_ACME_ORDER_LIFETIME_S` | `86400` | yes | How long an order stays pending or ready before it expires with its authorizations. |
 | `acme.eabLifetimeS` | `STS_ACME_EAB_LIFETIME_S` | `604800` | yes | How long an EAB key may wait before it binds an account; each binds one account and no other. |
+| `acme.minAccountRsaBits` | `STS_ACME_MIN_ACCOUNT_RSA_BITS` | `2048` (`3072` in product) | yes | The smallest RSA key an account may register or sign with. Nothing under 2048 is accepted. Set it to 2048 to keep the RSA-2048 account keys many clients use, without lowering `keys.peerRsaMinBits`. |
 
 The nine leaf profiles are `tls-server`, `tls-client`, `tls-server-client`,
 `digital-signature`, `key-encipherment`, `code-signing`, `email`,

@@ -1631,6 +1631,8 @@ The door of the portal's `POST /portal/activate`.
 
 One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.
 
+In a service of several regions the list holds what waits in every region that answers and may say so. `elsewhere` names the others: say that something may be missing where the reason is `silent`. `region` asks for one region's own page.
+
 The door of the portal's `GET /portal/agent-approvals`.
 
 Scope: `account:manage`.
@@ -1640,6 +1642,7 @@ Scope: `account:manage`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `page` | query | string |  | The page, from 1. |
+| `region` | query | string |  | One region's own page, by the `region` of an `elsewhere` entry. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1647,12 +1650,20 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `elsewhere` | list |  | In a service of several regions: those whose requests are not all here. |
+| `elsewhere[]` | object |  | A region whose requests are not all in the list. |
+| `elsewhere[].reason` | one of `silent`, `withheld`, `more` | yes | `silent`: it did not answer, so something may be missing. `withheld`: the realm's transfer rules let it say only how many there are. `more`: it holds more than were sent. |
+| `elsewhere[].region` | string | yes | The region, for the query's `region`. |
+| `elsewhere[].standing` | integer | yes | How many standing approvals are there and are not in the list. |
+| `elsewhere[].view` | boolean | yes | Whether the region's own page can be opened with `region`. |
+| `elsewhere[].waiting` | integer | yes | How many requests wait there and are not in the list. |
 | `kind` | one of `tasks` |  |  |
 | `paging` | object |  | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
+| `region` | string |  | With the query's `region`: the one region this page is of. |
 | `rows` | list |  |  |
 | `rows[]` | object |  | One transaction an agent asks this person to approve. |
 | `rows[].agentId` | string |  | The agent that asks, which may be a gateway the acting agent went through. |
@@ -1676,6 +1687,7 @@ Scope: `account:manage`.
 | `rows[].message` | string |  | The `binding_message` of an agent that asked over CIBA, in its own words. |
 | `rows[].operation` | string |  | What the agent wants to do. |
 | `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
+| `rows[].region` | string |  | The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else. |
 | `rows[].relationshipId` | string |  | The delegation the agent acts on. |
 | `rows[].repeat` | object |  | What a person who approves this may let the agent repeat. Absent where the agent's policy allows none. |
 | `rows[].repeat.choose` | boolean | yes | Whether the person may choose fewer of either. |
@@ -1705,6 +1717,7 @@ Scope: `account:manage`.
 | `standing[].limits[].value` | string | yes |  |
 | `standing[].maxRuns` | integer | yes |  |
 | `standing[].operation` | string | yes |  |
+| `standing[].region` | string |  | The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else. |
 | `standing[].relationshipId` | string | yes |  |
 | `standing[].resource` | string | yes |  |
 | `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
@@ -1767,7 +1780,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**503**: Who approves could not be read, so nothing is listed. Try again after `Retry-After`.
+**503**: Who approves could not be read, so nothing is listed. Try again after `Retry-After`. Or the region asked for did not answer.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1791,7 +1804,7 @@ Scope: `account:manage`.
 
 **Approves or denies one agent transaction, or revokes a standing approval**
 
-`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.
 
 The door of the portal's `POST /portal/agent-approvals`.
 
@@ -1815,6 +1828,7 @@ Scope: `account:manage`.
 | `id` | string | yes | The request's id, or the standing approval's. |
 | `limits` | list, or string |  |  |
 | `limits[]` | string |  |  |
+| `region` | string |  | The `region` of the row, where it has one. |
 | `runs` | string |  | How many runs, this one included, where the person may choose. Left out, the policy's. |
 | `standing` | one of `yes` |  | With `approve`: let the agent repeat it. |
 
@@ -1869,13 +1883,21 @@ Scope: `account:manage`.
 | `error` | string |  |  |
 | `errors` | list | yes |  |
 | `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean | yes |  |
 | `stepUp` | object |  |  |
 | `stepUp.acrValues` | string |  |  |
 | `stepUp.maxAge` | number |  |  |
 | `stepUp.prompt` | string |  |  |
 
-**503**: Whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded. Try again after `Retry-After`.
+**503**: With `Retry-After`: whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded; try again. Without it: the region that holds the request could not be reached, or did not say what became of the answer; read the list again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2119,91 +2141,10 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `go` | string | yes | The portal page that lists it. |
 | `id` | string | yes | The new delegation's id. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
-| `view` | object |  |  |
-| `view.agents` | list | yes | The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to. |
-| `view.agents[].id` | string | yes |  |
-| `view.agents[].name` | string | yes |  |
-| `view.agents[].purpose` | string | yes |  |
-| `view.depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
-| `view.kind` | one of `delegations` | yes |  |
-| `view.offer` | object, or null | yes | What a person can let one agent do. It decides nothing: a grant is checked again. |
-| `view.offer.agent` | string | yes |  |
-| `view.offer.agents` | list | yes | The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`. |
-| `view.offer.agents[].id` | string | yes |  |
-| `view.offer.agents[].name` | string | yes |  |
-| `view.offer.agents[].purpose` | string | yes |  |
-| `view.offer.backupGroup` | string | yes | The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it. |
-| `view.offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
-| `view.offer.groups[].cn` | string | yes |  |
-| `view.offer.groups[].dn` | string | yes |  |
-| `view.offer.name` | string | yes |  |
-| `view.offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
-| `view.offer.operations[].asks` | boolean, or null | yes |  |
-| `view.offer.operations[].class` | one of `read`, `reversible`, `consequential` | yes |  |
-| `view.offer.operations[].name` | string | yes |  |
-| `view.offer.permissions` | list | yes | The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself. |
-| `view.offer.permissions[].at` | list | yes |  |
-| `view.offer.permissions[].at[]` | string |  |  |
-| `view.offer.permissions[].description` | string | yes |  |
-| `view.offer.permissions[].descriptions` | list | yes | The description in other languages. |
-| `view.offer.permissions[].descriptions[].tag` | string | yes |  |
-| `view.offer.permissions[].descriptions[].text` | string | yes |  |
-| `view.offer.permissions[].held` | boolean | yes |  |
-| `view.offer.permissions[].name` | string | yes |  |
-| `view.offer.permissions[].scopes` | list | yes |  |
-| `view.offer.permissions[].scopes[]` | string |  |  |
-| `view.offer.purpose` | string | yes |  |
-| `view.offer.sponsored` | boolean | yes | Whether you are the agent's sponsor, who alone may let it run with nobody present. |
-| `view.offer.through` | list | yes | The applications it passes through that define no permission. |
-| `view.offer.through[]` | string |  |  |
-| `view.paging` | object | yes | One page of a portal list. |
-| `view.paging.page` | integer |  |  |
-| `view.paging.pages` | integer |  |  |
-| `view.paging.per` | integer |  |  |
-| `view.paging.total` | integer |  |  |
-| `view.rows` | list | yes |  |
-| `view.rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
-| `view.rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
-| `view.rows[].agentName` | string | yes | The agent's registered name, or empty. |
-| `view.rows[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
-| `view.rows[].allows[]` | string |  |  |
-| `view.rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
-| `view.rows[].audiences` | list | yes |  |
-| `view.rows[].audiences[]` | string |  |  |
-| `view.rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
-| `view.rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
-| `view.rows[].byName` | string |  | That agent's registered name, or empty. |
-| `view.rows[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
-| `view.rows[].delegateNames[]` | string |  |  |
-| `view.rows[].delegates` | list | yes | The agents it may be passed to. |
-| `view.rows[].delegates[]` | string |  |  |
-| `view.rows[].depth` | integer | yes | How many hops it covers, including itself. |
-| `view.rows[].expiresAt` | string | yes |  |
-| `view.rows[].history` | list | yes |  |
-| `view.rows[].history[]` | object |  | One change to a delegation. |
-| `view.rows[].history[].act` | string | yes |  |
-| `view.rows[].history[].at` | string | yes |  |
-| `view.rows[].history[].from` | string | yes |  |
-| `view.rows[].history[].to` | string | yes |  |
-| `view.rows[].history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
-| `view.rows[].id` | string | yes |  |
-| `view.rows[].mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
-| `view.rows[].notBefore` | string | yes | When it may first be used, or empty. |
-| `view.rows[].operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
-| `view.rows[].operationClasses[]` | string |  |  |
-| `view.rows[].operations` | list | yes |  |
-| `view.rows[].operations[]` | string |  |  |
-| `view.rows[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
-| `view.rows[].places[]` | string |  |  |
-| `view.rows[].resources` | list | yes |  |
-| `view.rows[].resources[]` | string |  |  |
-| `view.rows[].scopes` | list | yes |  |
-| `view.rows[].scopes[]` | string |  |  |
-| `view.rows[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
-| `view.rows[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

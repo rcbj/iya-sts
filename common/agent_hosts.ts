@@ -94,8 +94,7 @@ const NAME_OWNER_DN = 'Name an owner by distinguished name.';
 
 const NAME_OPERATOR_DN = 'Name an operator by distinguished name.';
 
-const NAME_SOMEBODY = 'Name owners and operators that are in this directory. ' +
-  'In a service of several cells, name a person in the cell they are homed in.';
+const NAME_SOMEBODY = 'Name owners and operators that are in the directory.';
 
 const NAME_ROLES = 'Name the roles as a list.';
 
@@ -797,6 +796,8 @@ class AgentHosts {
     const { describe } = require('./agent_administration');
     const caller: Caller = describe({ name: dn || this.text(row.name),
       kind: 'person', sub: this.text(row.sub),
+      // This service's own act, in the realm it runs in.
+      realm: require('./realms').currentId(),
       standing: [row.administrator === true ? 'administrator' :
         'person'] });
     if (caller.kind === 'nobody' && dn) {

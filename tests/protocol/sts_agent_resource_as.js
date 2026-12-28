@@ -308,7 +308,7 @@ async function audiences() {
   // B's policy runs only once the resource is mapped to B. A resource
   // mapped to A is refused here as the wrong server, before that policy.
   await mapTool(SERVER_B);
-  await kit.refusedAs(BASE, 'STS-AGENT-0877', function () {
+  await kit.refusedAs(BASE, 'STS-AGENT-0904', function () {
     return redeem(state.b, SERVER_B);
   }, refused('access_denied'));
   await mapTool(SERVER_A);

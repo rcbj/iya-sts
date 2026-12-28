@@ -176,7 +176,6 @@ var config = {
     httpSignatureResponseAlg: "ES256",             // Signed response algorithm
     accessTokenRequireDpop: false,                 // Require DPoP for every access token
     accessTokenRequireMtls: false,                 // Require mutual TLS for every access token
-    accessTokenRequireSenderConstraint: false,     // Issue only sender-constrained access tokens
     openRegistration: false,                       // Open dynamic client registration (product mode)
     softwareStatementRequireTrustedIssuer: true,   // Refuse a software statement from an undeclared issuer
     softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
@@ -279,8 +278,6 @@ var config = {
     requestUriCacheS: 0,                           // request_uri content cache (s)
     requestObjectEncryptionCurve: "P-256",         // Request object encryption: EC curve
     pushedAuthorizationRequests: true,             // Pushed authorization requests (RFC 9126)
-    requirePushedAuthorizationRequests: false,     // Require pushed authorization requests
-    authorizationDetailsRequirePar: false,         // Accept authorization_details only in a pushed request
     parRequestUriLifetimeS: 60,                    // Pushed request_uri lifetime (seconds)
     parMaxRequests: 10000,                         // Pushed requests held at once
     parMaxBodyBytes: 65536,                        // Largest pushed authorization request (bytes)
@@ -671,6 +668,7 @@ var config = {
     offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
     postQuantumSigning: true,                  // Post-quantum signing
     storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
+    retainApplicationAssertionPrivateKey: false, // Keep an application assertion private key
     eddsaSigning: false,                       // EdDSA signing
     signingAlgorithms: "",                     // Signing algorithms this realm uses
     pqcOnly: false,                            // Sign post-quantum only
@@ -746,7 +744,7 @@ var config = {
     canonicalizationAlgorithm: "exclusive",            // XML canonicalization
     allowSha1Signatures: false,                        // Accept SHA-1 XML signatures
     xmlSignatureRsaExemptKeys: "",                     // RSA keys accepted under the XML signature floor
-    xmlSignatureRsaHonourGrandfathered: true,          // Keep accepting RSA keys registered before the floor
+    xmlSignatureRsaHonourGrandfathered: false,         // Keep accepting RSA keys registered before the floor
     organizationName: "sts",                           // Metadata OrganizationName
     organizationDisplayName: "Security token service", // Metadata OrganizationDisplayName
     organizationUrl: ""                                // Metadata OrganizationURL
@@ -1270,7 +1268,7 @@ var config = {
     signInTtlS: 300,                                        // Wallet sign-in lifetime (s)
     signInPollS: 3,                                         // Wallet sign-in page refresh (s)
     signInCrossDevice: false,                               // Wallet sign-in QR code (cross-device, relayable)
-    signInFormats: "dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc", // Wallet sign-in credential formats
+    signInFormats: "dc+sd-jwt,jwt_vc_json,mso_mdoc", // Wallet sign-in credential formats
     signInDcApiResponseMode: "dc_api.jwt",                  // Digital Credentials API response mode
     responseEncryptionKeyAlgs: "HPKE-10-KE,ECDH-ES",        // Encrypted response: key algorithms offered
     statusListMaxCacheS: 3600,                              // Longest a fetched status list is kept (s)
@@ -1445,6 +1443,7 @@ var config = {
     maxEvaluations: 64,                    // Evaluations one batch may carry
     maxBodyBytes: 262144,                  // Largest batch request (bytes)
     extAuthz: false,                       // Answer a gateway's external authorization checks
+    extAuthzHoldCalls: false,              // Let a call that needs an approval wait
     extAuthzMaxMessageBytes: 1048576,      // Largest external authorization check (bytes)
     signedMetadata: true,                  // Sign the AuthZEN metadata
     obligationsProfile: true,              // Hand obligations to a PEP that declares them
@@ -1617,7 +1616,6 @@ var config = {
     breachCacheSize: 5000,                                 // Range answers each process keeps
     breachTimeoutMs: 3000,                                 // Wait for the range API (milliseconds)
     mdsTrustAnchors: "",                                   // FIDO metadata trust anchors (PEM)
-    mdsAcceptRsa2048: true,                                // Accept FIDO metadata signed with RSA-2048
     mdsUrl: "",                                            // FIDO metadata BLOB address
     mdsRefreshS: 86400,                                    // Download the FIDO metadata every (seconds)
     mdsMaxBytes: 33554432,                                 // Largest FIDO metadata BLOB (bytes)
@@ -2105,6 +2103,8 @@ var config = {
     neverResources: "",              // Resources no agent may use
     reviewIntervalDays: 0,           // Review agents every (days)
     accountablePerson: "",           // Person who answers for the agents
+    registrationSponsor: "",         // Person who answers for agents that register themselves
+    registrationsWaiting: 20,        // Most registered agents that wait
     auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
     decisionRetentionDays: 30,       // Keep decisions about agents (days)
     decisionsKept: 10000,            // Most decisions about agents kept

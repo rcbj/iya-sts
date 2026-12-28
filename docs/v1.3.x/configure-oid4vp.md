@@ -44,9 +44,10 @@ Identifiers, its chain and its trust anchor.
 
 **What the Verifier supports.** A request is a DCQL query (`dcql_query`, with
 `credential_sets`); DIF Presentation Exchange (`presentation_definition`) is
-not supported. It asks for `dc+sd-jwt`, `jwt_vc_json`, `ldp_vc` or an ISO
+not supported. By default it asks for `dc+sd-jwt`, `jwt_vc_json` or an ISO
 mdoc (`mso_mdoc`, which this service also issues; see
-[Accept an ISO mdoc](#accept-an-iso-mdoc)). The response modes are `direct_post`, `direct_post.jwt`
+[Accept an ISO mdoc](#accept-an-iso-mdoc)). Name `ldp_vc` in
+`oid4vp.signInFormats` to ask for bbs-2023 as well. The response modes are `direct_post`, `direct_post.jwt`
 (encrypted) and, for SIOPv2, `form_post`; over the Digital Credentials API
 they are `dc_api.jwt` and `dc_api`.
 
@@ -395,7 +396,7 @@ for a wallet that needs it:
 | Setting | Default | Why you would change it |
 |---|---|---|
 | `oid4vp.signIn` | `true` | `false` removes the wallet from the screen; `/authn/wallet` then answers 403. |
-| `oid4vp.signInFormats` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | The formats asked for, in order. `tests/oid4vp_sign_in_formats.js` narrows it to `jwt_vc_json`. |
+| `oid4vp.signInFormats` | `dc+sd-jwt,jwt_vc_json,mso_mdoc` | The formats asked for, in order. Name `ldp_vc` to ask for bbs-2023 as well. |
 | `oid4vp.signInResponseMode` | `direct_post.jwt` | `direct_post` for a wallet that cannot encrypt. |
 | `oid4vp.signInClientIdPrefix` | `x509_hash` | `pre-registered` for a wallet that knows `oid4vp.clientId` out of band. |
 | `oid4vp.signInDcApiResponseMode` | `dc_api.jwt` | `dc_api` for a Digital Credentials API answer in the clear. |

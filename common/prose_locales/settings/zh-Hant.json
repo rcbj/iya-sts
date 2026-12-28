@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58（暫定） · 混合後量子：ML-DSA-44 與 Ed25519，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的演算法（僅限開發）"
@@ -2100,7 +2108,7 @@
     "text": "新的對方金鑰允許的最小 RSA 金鑰（位元）"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "此領域從他方接受的最小 RSA 金鑰：JWS（用戶端斷言、DPoP 證明、請求物件、合作方的 ID Token）、HTTP 訊息簽章、其所依賴的憑證（TLS 或 PKINIT 用戶端憑證、智慧卡、信任庫錨點），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 群組。1.2.0 首次執行時已註冊的金鑰，在 keys.peerRsaHonourGrandfathered 開啟期間按 2048 保留。產品模式預設 3072（NIST SP 800-57：約 128 位元安全強度），開發模式為 2048，即 RFC 7518 與 RFC 8230 的下限；產品模式不接受低於 2048 的金鑰。從 1.1.x 升級的安裝保留 2048（升級指令碼會儲存該值），直到維運人員調高。WebAuthn 通行金鑰（COSE）不在此列：RFC 8230 將其保持在 2048，Windows Hello 與 TPM 的證明金鑰為 RSA-2048。XML 簽章有自己的下限 saml.xmlSignatureMinRsaBits。"
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "在人員或應用程式上儲存外部憑證（add-certificate，透過主控台或 /admin-api）時，是否拒絕 RSA 金鑰低於 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的憑證，這兩個下限是該憑證在憑證登入及已簽署的 WS-Trust 請求中會遇到的。預設開啟，因此不會儲存每次使用都會被拒絕的憑證。關閉時照舊儲存，每次使用仍會拒絕它。已儲存的憑證永遠不會被重新判定。"
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -3492,7 +3508,7 @@
     "text": "僅簽發寄件者約束的存取權杖"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "預設關閉，除非該領域的每個用戶端都能綁定其權杖，否則應保持關閉（ASVS 5.0.0 10.3.5 與 10.4.14，#2183）。開啟後，權杖端點只向能綁定權杖的請求簽發存取權杖：DPoP 證明（RFC 9449）或連線的用戶端憑證（RFC 8705），二者任一，適用於每種授權類型。授權端點拒絕會在瀏覽器中簽發權杖的 response_type（隱含與混合 `token`），因為這種權杖永遠無法綁定。兩者都不傳送的用戶端會以 invalid_dpop_proof 被拒，並指明此設定。上面兩列在資源處拒絕未綁定的權杖；這一列拒絕簽發它。"
   },
   "oauth2.openRegistration|label": {
@@ -5315,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "在主控台、透過 /admin-api 或在使用者入口網站上簽發的 EAB 金鑰，在繫結帳戶之前可等待多久。每把金鑰只繫結一個帳戶，不能繫結其他帳戶。"
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "執行 EST 伺服器"
@@ -5736,7 +5760,7 @@
     "text": "要求推送授權要求"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "RFC 9126 section 4 的全域原則：授權端點會拒絕任何未攜帶此服務於 /oauth2/par 簽發之 request_uri 的要求，在此伺服器上回應 invalid_request 與 400。以 require_pushed_authorization_requests 發佈。預設為關閉，因為每個傳送一般授權要求的用戶端都會被拒絕。用戶端可以透過其項目上的 oauthRequirePushedAuthorizationRequests（註冊時的 require_pushed_authorization_requests）對自己提出同樣的要求，具名授權伺服器的設定檔也可以發佈它。"
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5744,8 +5768,16 @@
     "text": "僅在推送的請求中接受 authorization_details"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "預設關閉（ASVS 5.0.0 10.4.15，#2185）。開啟後，授權端點會在本伺服器上以 invalid_request 與 400 拒絕攜帶 RFC 9396 authorization_details 且未經由 /oauth2/par 簽發之 request_uri 送達的請求，使豐富授權請求永遠不會出現在瀏覽器的網址中。以值傳遞的已簽署請求物件也會被拒絕：它同樣經過瀏覽器。不含 authorization_details 的請求不受影響；上面一列使每個請求都必須推送。"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -6528,7 +6560,7 @@
     "text": "繼續接受在下限之前註冊的 RSA 金鑰"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "合作方低於 saml.xmlSignatureMinRsaBits 的 RSA 金鑰，若在本領域首次執行 1.2.0 時已註冊（保留舊有，STS-SAML-0122），是否仍可驗證 XML 簽章。之後註冊的金鑰無論此設定如何都會被拒絕。1.2.x 期間預設開啟；1.3.0 將其關閉，因此請將每個保留金鑰的摘要加入 saml.xmlSignatureRsaExemptKeys 以繼續使用。"
   },
   "saml.organizationName|label": {
@@ -8492,7 +8524,7 @@
     "text": "錢包登入憑證格式"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "錢包登入依偏好順序要求的憑證格式：每種一個 DCQL 憑證查詢，並以一個憑證集合表示任一種皆可。每種都只有在為此要求提供新的持有者證明——Key Binding JWT、VP JWT、Data Integrity 證明或 mdoc 裝置簽章——時才會登入。未知的名稱會被忽略；完全沒有則表示四者全部。只回應其讀到之第一個查詢的錢包，會以此處的第一種格式回應。只有此領域簽發的 mso_mdoc 才能讓人登入。"
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -9799,6 +9831,14 @@
     "en": "b64cf448640f6909",
     "text": "開啟後，主接聽程式會回應 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他閘道會為其收到的每個要求呼叫該方法。每次檢查成為一次 AuthZEN 評估，由應用程式的閘道規則（appExtAuthzRule）命名，並由相同的原則決定。閘道的驗證方式與 AuthZEN 呼叫端相同。關閉時，該方法回應 UNIMPLEMENTED。"
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "讓需要核准的呼叫等待"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "開啟後，閘道詢問的、須由人員核准的代理工具呼叫不會被拒絕：系統會詢問該人員，並告知代理重新傳送該呼叫（MCP 2026-07-28，「input required」）。核准僅對該呼叫有效，且只能使用一次。使用較舊 MCP 版本的代理仍會像以前一樣被拒絕。"
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "最大的外部授權檢查（位元組）"
@@ -11000,7 +11040,7 @@
     "text": "接受以 RSA-2048 簽署的 FIDO 中繼資料"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "對 FIDO MDS3 BLOB 的簽章及其簽署憑證的金鑰，採用 RFC 7518 的 2048 位元 RSA 下限，而非 `keys.peerRsaMinBits`（#3005）。FIDO 以 RSA-2048 金鑰簽署 BLOB，任何部署都無法選擇該長度；因此開啟時（預設）真實的 BLOB 可在產品模式下載入，而產品模式對對方金鑰的下限是 3072。關閉時採用 `keys.peerRsaMinBits`，FIDO 目前的 BLOB 將被拒絕。低於 2048 位元的金鑰在兩種情況下都會被拒絕，憑證鏈的其他檢查照常進行。"
   },
   "risk.mdsUrl|label": {
@@ -15006,6 +15046,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "在使用者入口網站中閱讀並簽署該領域代理程式問責記錄的唯一人員的使用者名稱。留空（預設）則無人簽署。它不賦予對代理程式的任何權利。只有安全管理員可以變更。"
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "對自行註冊的代理負責的人員"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "在用戶端註冊端點使用 agent_registration 成員自行註冊的每個 AI 代理的擁有者和擔保人的使用者名稱。留空（預設值）時，沒有代理可以自行註冊，也不識別該成員。這樣的代理處於待定狀態，在其擁有者或管理員啟用之前什麼也不能做。存取控制原則規定誰的代理可以註冊。只有安全性管理員可以變更。"
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "等待中的已註冊代理的最大數量"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "可以同時處於待定狀態的自行註冊代理的數量。超過後，註冊會被拒絕，直到其中一些被啟用或終止。"
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

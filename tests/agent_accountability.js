@@ -93,6 +93,7 @@ function world() {
 function caller(dn) {
   log.debug('Entering caller().');
   const out = Object.assign(administration.describe({ name: 'vera',
+    realm: require('../common/realms').currentId(),
     kind: 'person', standing: ['person'], door: 'portal' }),
   // No directory entry is behind them, now or when they are asked about again.
   { kind: 'person', dn: dn, keys: [String(dn).toLowerCase()],

@@ -216,13 +216,14 @@ header has `typ` `oauth-id-jag+jwt`. The realm finds the agent from the client,
 which has to be the `client_id` of the assertion.
 
 The recommended deployment is two authorization servers. The realm's default
-authorization server is the identity provider: it authenticates the person
-and may issue the assertion. The subject of that request is an ID Token or
-a refresh token this server issued to the authenticated client. An access
-token is not an identity assertion. A refresh token lets the client ask
-again without another sign-in. The answer has `token_type` `N_A` and no
-refresh token. That issuance is not the decision to allow the
-API. The assertion is redeemed at a **Resource Authorization Server**, a
+authorization server is the identity provider: it issues an identity
+assertion. A named Resource Authorization Server redeems one. The subject
+of that request is an ID Token or a refresh token this server issued to the
+authenticated client. An access token is not an identity assertion. A
+refresh token lets the client ask again without another sign-in. The answer
+has `token_type` `N_A` and no refresh token. That issuance is not the
+decision to allow the API. The assertion is redeemed at a **Resource
+Authorization Server**, a
 named authorization server
 ([several of them](oauth-oidc.md#multiple-authorization-servers--adminauthorization-servers))
 whose issuer identifier is the assertion's `aud`. A redemption presented
@@ -262,6 +263,130 @@ The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it, or with one that lists no
 operations, is refused with `access_denied`. Identity is not authority.
+
+### Claims in an issued identity assertion
+
+An identity assertion this service issues always carries `iss`, `sub`,
+`aud`, `client_id`, `iat`, `exp` and `jti`. `sub` is copied from the
+subject token. A pairwise subject is not computed. `client_id` is the
+client that authenticated for the request. `jti` is a new identifier.
+The header's `typ` is `oauth-id-jag+jwt`.
+
+Of the draft's optional claims, these are the ones this service copies:
+
+| Claim | Copied when |
+|---|---|
+| `auth_time` | The subject token's `auth_time` is a number |
+| `amr` | The subject token's `amr` is a non-empty array |
+| `scope` | The request asked. That value, not an entitlement |
+| `resource` | The request named one. A string, or an array |
+
+Mail, name and `preferred_username` are not copied. Neither are `email`,
+`acr`, `authorization_details`, `act`, `tenant`, `aud_tenant`, `aud_sub`
+and `sub_id`.
+
+### The deployment section 4.1 assumes
+
+[Section 4.1](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html#section-4.1)
+of the identity-assertion draft constrains the deployment. This service
+already meets that constraint. No setting and no extra syntax were added
+for it.
+
+The client is a relying party of the identity provider: it authenticates,
+and the subject token is an ID Token or a refresh token this server
+issued to that same client. An access token is not a subject. A SAML
+assertion is not accepted as one.
+
+For each identity provider a Resource Authorization Server trusts, that
+server recognizes the issuer, resolves the assertion's `sub` to the one
+person linked on the federation relationship configured for that issuer,
+and associates the assertion with the client that presents it. That
+client has to authenticate, has to be the assertion's `client_id`, and
+has to be an agent's client. The server may trust more than one identity
+provider. Resolving the subject does not create a person. A name or a
+mail address links nobody.
+
+The Resource Authorization Server does not ask for consent again when
+the assertion is redeemed. It applies its own policy, and it may narrow
+what it issues or refuse. A delegation has to exist already. Redeeming
+an assertion never makes one.
+
+The audience is one issuer identifier, as RFC 8414 section 2 defines it.
+The draft permits an implementation-specific audience, such as a URN.
+This service does not add that syntax.
+
+### Where a spent identity assertion is remembered
+
+No cache was added for the ID-JAG token type. A redeemed assertion is
+recorded in the used-assertion history this service already keeps
+(`common/used_assertions.js`, the cache `oauth2.used-assertions`). The
+row's issuer is `agent-platform:` followed by the registration's id, a
+space and the assertion's issuer, and the identifier is the assertion's
+`jti`. Format, issuer and identifier are one key, shared with every
+other use of that document.
+
+| Store | Where the rows are | A cluster |
+|---|---|---|
+| `memory`, the default | This process; gone at a restart | Not shared |
+| postgres | `sts_used_assertions`, one insert on its key | Shared |
+| ldif | A file per realm, copied in this process | No |
+
+On postgres the unique key is what the nodes agree on. The change log
+is not.
+
+A full history refuses the next assertion
+(`oauth2.assertionReplayCacheSize`) rather than forgetting a live one.
+A row lasts until the assertion expires. It records that the `jti` was
+spent. It does not keep the assertion. A reservation becomes permanent
+when the token response succeeds, and is released when it does not.
+
+### Privacy of an identity assertion
+
+[Section 10](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html#section-10)
+of the same draft is what this service acts on here.
+
+The client can read the assertion. This service copies `sub`, copies
+`auth_time` and `amr` when the subject token has them, and copies
+`scope` and `resource` when the request asked. It does not copy mail,
+name, `preferred_username` or `email`. It does not compute a pairwise
+`sub`, and it does not set `aud_sub` or `sub_id`.
+
+Redeeming an assertion does not provision an account. The person is the
+one already linked. A name or a mail address in the assertion links
+nobody.
+
+Which identity providers a Resource Authorization Server trusts is not
+published in its discovery document.
+
+A refusal is `invalid_grant`, `invalid_request`, `invalid_target` or
+`access_denied`. The sentence does not add a mail address, a name, or
+whether someone holds a license.
+
+Issuance is an audit record. The used-assertion history keeps the spent
+`jti` until the assertion expires and does not keep the assertion.
+Cross-app access is the delegation that already has to exist. Retiring
+that delegation is how the access ends.
+
+Alice's own sign-in is a different set of tokens. The application she
+signed in to holds her access token, her ID token, her refresh token and
+the session those belong to. The exchange does not give her the agent's
+token, the gateway's token, or the tool's token. Each of those is
+addressed to the next party and stays there.
+
+The assertion is good once. Its `jti` is reserved in the
+[used-assertion history](jwt-assertions.md), one row the cluster shares when
+the store is postgres, so a second presentation is `invalid_grant` on
+every node. A token response spends the reservation. Any other response
+releases it, and the same assertion can be presented again. An issuer
+with one tenant sends no `tenant` claim, and the realm does not look for
+one. The claim is there only when that issuer's registration says it has
+several tenants, because the same `sub` is then a different person in
+each.
+
+The tool never sees the assertion. Redeeming it returns an access token,
+and the tool is shown only that token. The one-time use is enforced on
+the assertion's `jti` at the authorization server that accepts it, before
+that token exists.
 
 ## Transaction Tokens
 

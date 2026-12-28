@@ -162,7 +162,13 @@ async function run(t) {
   const fedId = 'gf-' + stamp;
   const person = 'gf' + stamp.slice(-8);
   const ANCHORS = 'saml2.metadataTrustAnchors';
+  t.check(config.value('saml.xmlSignatureRsaHonourGrandfathered') === false &&
+          config.value('keys.peerRsaHonourGrandfathered') === false,
+          'A0. both grandfather settings are off by default since 1.3.0');
   config.setOverride(ANCHORS, keys.anchor.cert.b64);
+  // The rest of this file is the upgrade record. The flag is what makes
+  // a recorded key verify; the default is off (#3486).
+  config.setOverride('saml.xmlSignatureRsaHonourGrandfathered', true);
   try {
     // Registered before the upgrade step: development mode has no floor,
     // and add-certificate held none before #2602 (its switch off here).
@@ -359,6 +365,9 @@ async function run(t) {
     t.check(!offed.ok && offed.code === 'STS-KEYS-0255',
             'F1. with saml.xmlSignatureRsaHonourGrandfathered off the key is ' +
             'refused', JSON.stringify(offed));
+    // withSettings clears the override rather than putting the outer true
+    // back. The view and the later product verifies read the live setting.
+    config.setOverride('saml.xmlSignatureRsaHonourGrandfathered', true);
     const view = grandfathered.view('application');
     const row = view.keys.find(function (one) {
       return one.thumbprint === digest(keys.sp);
@@ -477,6 +486,7 @@ async function run(t) {
     }
   } finally {
     config.clearOverride(ANCHORS);
+    config.clearOverride('saml.xmlSignatureRsaHonourGrandfathered');
     takeRecord();
     putBack(before);
     applications.deleteApplication(sp);

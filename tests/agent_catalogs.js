@@ -51,7 +51,7 @@ const ABOUT = /agent/i;
 const SAME = {
   fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
        'Attestations', 'Description', 'Note', 'Notifications', 'Score',
-       'Session', 'Transaction',
+       'Session', 'Transaction', 'agents',
        '{count, plural, one {# agent} other {# agents}}'],
   es: ['no', 'No', 'Roles'],
   fil: ['Agent', 'Agent / DN', 'Digest', 'Resource', 'Score', 'Session',
@@ -440,9 +440,12 @@ function literals(html) {
   const out = shown.map(function (piece) {
     return piece.replace(/&[a-z0-9#]+;/gi, ' ').trim();
   }).filter(function (piece) {
-    // A date and time as it is typed is no word.
-    return /\p{L}/u.test(piece) && !/^[\d-]+T[\d:]+Z$/.test(piece) &&
-      IDENTIFIERS.indexOf(piece) < 0;
+    // A timestamp the pages type (`2001-07-01 00:00:00Z`, or with a T) is
+    // no word, including one beside a count or an arrow. A name left
+    // beside one still is.
+    const words = piece.replace(
+      /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, ' ');
+    return /\p{L}/u.test(words) && IDENTIFIERS.indexOf(piece) < 0;
   });
   log.debug("Leaving literals(). " + out.length);
   return out;
@@ -599,5 +602,7 @@ module.exports = {
   name: 'agent_catalogs',
   describe: 'every string about agents is translated in the nine ' +
             'languages, and no agent page draws an English literal (#3028)',
+  // Each agent page's views, for `agent_console_fields.js`.
+  VIEWS: VIEWS,
   run: run
 };

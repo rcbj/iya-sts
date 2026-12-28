@@ -919,7 +919,13 @@ a client certificate is `tls_client_auth` or `self_signed_tls_client_auth`.
 **`none` cannot be held with any other method**, because it is what makes a
 client public; a save that ticks it beside another is refused
 (`STS-REG-0207`). Registration (RFC 7591) reports the first method held, since
-its `token_endpoint_auth_method` is a single value. Each method needs something
+its `token_endpoint_auth_method` is a single value. In product,
+`oauth2.requirePublicKeyClientAuthentication` refuses the three secret
+methods and any public client other than `sts-admin-console`,
+`sts-user-portal`, `sts-report` and `sts-remote-pep`. A recipe below that
+uses `client_secret_basic` needs
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` on a product
+install. Development leaves the setting off. Each method needs something
 more on the application:
 
 | Method | What the application needs | How the client presents it | Job |

@@ -183,7 +183,10 @@ class PortalDelegate {
     const out = await this.lookUp(ctx, req, res, caller, query,
       { action: 'portal.delegation.search', bucket: 'portal-delegate-search',
         looking: 'a delegate', page: '/portal/delegate',
-        failed: 'portalDelegate.searchFailed' });
+        failed: 'portalDelegate.searchFailed',
+        find: (typed: string): Json =>
+          this.deps.credentials.findDelegateCandidates(caller.username,
+            typed) });
     log.debug("Leaving PortalDelegate.search().");
     return out;
   }
@@ -199,16 +202,17 @@ class PortalDelegate {
    * @param query - the checked query
    * @param about - `action`, the audit row's; `bucket`, the limit's; and, for
    *   the row's sentence, what is `looking` for and on which `page`; and
-   *   `failed`, the message for a directory that did not answer
+   *   `failed`, the message for a directory that did not answer; and `find`,
+   *   which asks it, answering `people` or `groups`
    * @returns a promise of nothing
    */
   async lookUp(ctx: AccountContext, req: Json, res: Json,
                caller: AccountCaller, query: Json,
                about: { action: string; bucket: string; looking: string;
                         page: string; failed: string;
-                        groups?: (dn: string) => boolean }
+                        find: (typed: string) => Json }
                ): Promise<unknown> {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering PortalDelegate.lookUp(). " + about.action);
     const who = caller.username;
     const typed = String(query.q || '').trim();
@@ -244,10 +248,7 @@ class PortalDelegate {
     }
     let found: Json = null;
     try {
-      found = about.groups ? Object.assign({ ok: true },
-        require('../ldap/ldap_server').groupCandidates(typed,
-          about.groups)) :
-        await credentials.findDelegateCandidates(who, typed);
+      found = await about.find(typed);
     } catch (e) {
       log.debug("Caught in PortalDelegate.lookUp(): " +
                 ((e && e.message) || e));
@@ -262,7 +263,7 @@ class PortalDelegate {
       return ctx.refuse(res, 503, 'STS-PORTAL-0622',
                         t.text(about.failed));
     }
-    if (about.groups) {
+    if (found.groups) {
       record('success', undefined, 'searched for ' + about.looking + ' (' +
              found.groups.length + ' shown)', { shown: found.groups.length,
                                                 more: !!found.more });

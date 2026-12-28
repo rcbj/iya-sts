@@ -137,7 +137,7 @@ class IdentityAssertionIssue {
     const clientId = String(input.clientId || '');
     if (input.clientAuthenticated !== true || !clientId) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The client.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0887',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0900',
         'invalid_client',
         'The client that asks for an identity assertion has to ' +
         'authenticate.', HttpStatus.UNAUTHORIZED);
@@ -149,7 +149,7 @@ class IdentityAssertionIssue {
     const kind = String(input.subjectTokenType || '');
     if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE) {
       log.debug("Leaving IdentityAssertionIssue.mint(). Not an identity.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0875',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The subject_token of an identity assertion has to be an ID ' +
         'Token or a refresh token. An access token is not an identity ' +
@@ -158,7 +158,7 @@ class IdentityAssertionIssue {
     const audience = IdentityAssertionIssue.oneAudience(input.audiences);
     if (!audience) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0888',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0901',
         'invalid_target',
         'Name the one authorization server the identity assertion is ' +
         'for, in audience.');
@@ -183,7 +183,7 @@ class IdentityAssertionIssue {
           'invalid_grant',
           'The refresh token is expired, so no identity assertion is ' +
           'issued from it.')
-        : IdentityAssertionIssue.refusal('STS-AGENT-0875',
+        : IdentityAssertionIssue.refusal('STS-AGENT-0902',
           'invalid_request',
           'The ID Token is expired, so no identity assertion is issued ' +
           'from it.');
@@ -221,6 +221,8 @@ class IdentityAssertionIssue {
     } else if (resources.length > 1) {
       payload.resource = resources;
     }
+    // certificate-header: none — an identity assertion is verified against
+    // the issuer's JWKS by `kid`, and names no certificate.
     const signed = helpers.signJwt(payload, {
       grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
       client_id: clientId
@@ -269,7 +271,7 @@ class IdentityAssertionIssue {
     if (ids.length !== 1) {
       log.debug("Leaving IdentityAssertionIssue.resourceMapping(). " +
                 "Several.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0878',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0905',
         'invalid_target',
         'Name resources that are mapped to one authorization server.');
     }
@@ -285,7 +287,7 @@ class IdentityAssertionIssue {
       ? ' Put "' + issuer + '" in audience.'
       : ' audience has to be that authorization server\'s issuer.';
     log.debug("Leaving IdentityAssertionIssue.resourceMapping(). Refused.");
-    return IdentityAssertionIssue.refusal('STS-AGENT-0878', 'invalid_target',
+    return IdentityAssertionIssue.refusal('STS-AGENT-0905', 'invalid_target',
       'The resources are mapped to "' + mapped + '".' + where);
   }
 
@@ -357,7 +359,7 @@ class IdentityAssertionIssue {
         !IdentityAssertionIssue.hears(claims, clientId) ||
         OTHER_TYPS.indexOf(typ) >= 0) {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims().");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0875',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The ID Token could not be verified as one this authorization ' +
         'server issued for the client that asks.');

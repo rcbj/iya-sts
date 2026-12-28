@@ -1267,6 +1267,10 @@
     "en": "526e50868f08b23d",
     "text": "एक AI एजेंट का क्रेडेंशियल जारी किया, घुमाया या बदला गया"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "एक AI एजेंट ने स्वयं को पंजीकृत किया और सक्रिय किए जाने की प्रतीक्षा में है"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "एक AI एजेंट के लिए वर्कलोड अनुप्रमाणन दर्ज किया गया"
@@ -1462,6 +1466,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "एजेंट के जोखिम में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "एक व्यक्ति ने एजेंट पृष्ठ पर नामित करने के लिए किसी को खोजा"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "एक व्यक्ति ने अपनी जगह पूछे जाने के लिए एक समूह खोजा"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

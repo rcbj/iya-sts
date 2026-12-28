@@ -340,7 +340,35 @@ async function checkRuntime(t) {
   rt.discardViews();
   t.check(JSON.stringify(rt.typed) === '{}',
     'F. and with a change of account');
+  await checkAnswered(t);
   log.debug('Leaving checkRuntime().');
+}
+
+// The page after its form was answered, at the address that names an agent.
+async function checkAnswered(t) {
+  log.debug('Entering checkAnswered().');
+  const at = DELEGATIONS + '?agent=7';
+  const rt = portal({});
+  await rt.go(at);
+  type(rt.form());
+  rt.dirty = true;
+  await rt.answered(DELEGATIONS, { status: HttpStatus.BAD_REQUEST,
+    json: { ok: false, errors: ['No.'] } });
+  t.check(rt.at() === at && held(rt.form())[0] === 'urn:uuid:1' &&
+    held(rt.form())[4] === '' && rt.dirty === true,
+  'H. a refused form is still there with what was typed, less a password',
+  JSON.stringify([rt.at(), held(rt.form())]));
+  await rt.answered(DELEGATIONS, { status: HttpStatus.OK,
+    json: { ok: true, message: 'Delegated.', go: DELEGATIONS } });
+  t.check(rt.at() === DELEGATIONS &&
+    rt.seen.asked.pop() === '/account-api/agent-delegations',
+  'H. one that was accepted leads to the list, away from the agent',
+  rt.at());
+  await rt.go(at);
+  t.check(held(rt.form())[0] === '' && rt.dirty === false,
+    'H. and what was sent is not typed in again', JSON.stringify(
+      held(rt.form())));
+  log.debug('Leaving checkAnswered().');
 }
 
 function checkLanguages(t) {

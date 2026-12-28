@@ -296,7 +296,9 @@ An order naming any other profile is then refused `invalidProfile`.
 the realm's `keys.peerRsaMinBits` (3072 in product mode, 2048 in
 development) is refused (`STS-ENROLL-0099`; ACME `badPublicKey`, EST 400,
 SCEP `badAlg`): every enrolled certificate is presented back to the realm at
-a sign-in, a re-enrollment or a renewal, where that floor applies. Use RSA
+a sign-in, a re-enrollment or a renewal, where that floor applies. A
+PKCS#10 request is also refused at parse time against the same floor
+(`STS-ENROLL-0031`). Use RSA
 3072 or an elliptic-curve key (`openssl req -newkey rsa:3072`, lego
 `--key-type RSA3072`, certbot `--rsa-key-size 3072`).
 

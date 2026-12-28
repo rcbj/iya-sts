@@ -1284,7 +1284,7 @@
     "text": "提供推送授權要求端點 POST /oauth2/par，並在兩份探索文件中以 pushed_authorization_request_endpoint 發佈它。客戶端透過後端通道推送授權要求的參數，以與權杖端點相同的方式驗證，並取得一次性的 request_uri 供瀏覽器傳送。關閉時會移除該成員，端點回應 404，因此可以演練客戶端退回一般授權要求的行為。已簽發的 request_uri 在到期前仍可使用（RFC 9126 section 5）。"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "RFC 9126 section 4 的全域原則：授權端點會拒絕任何未攜帶此服務於 /oauth2/par 簽發之 request_uri 的要求，在此伺服器上回應 invalid_request 與 400。以 require_pushed_authorization_requests 發佈。預設為關閉，因為每個傳送一般授權要求的客戶端都會被拒絕。客戶端可以透過其項目上的 oauthRequirePushedAuthorizationRequests（註冊時的 require_pushed_authorization_requests）對自己提出同樣的要求，具名授權伺服器的設定檔也可以發佈它。"
   },
   "oauth2.parRequestsPerMinute|label": {

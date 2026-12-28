@@ -7065,9 +7065,18 @@ and no `protected_resources` on discovery. The document's
 `authorization_servers` is this server's issuer. A resource on another
 origin is stored and left out of every document this response serves.
 The trust list stays unpublished. Nothing is fetched. A path that names
-no configured resource is Express's 404 (`STS-OAUTH-1056`). Setting,
+no configured resource is Express's 404 (`STS-OAUTH-1058`). Setting,
 removing or resetting the name `protected_resources` is
 `STS-ADMIN-1145`; a list that cannot be stored is `STS-ADMIN-1144`.
+**Draft section 4.1's deployment is already what this code does**, and
+nothing was added for it. The argument is
+`docs/v1.3.x/agent-tokens.md`, *The deployment section 4.1 assumes*. For
+each identity provider a Resource Authorization Server is configured to
+trust, redemption recognizes that issuer, resolves `sub` to the one linked
+person, and binds the assertion to the authenticated client. A SAML subject
+and an access token as the subject stay refused. The pairwise `sub` the
+draft describes later is not computed, and there is no ID-JAG cache of its
+own: a spent `jti` is the used-assertion history.
 
 **An application mapped to an authorization server is issued an access
 token only there** (`oauthResourceAuthorizationServer`, read by
@@ -7075,7 +7084,7 @@ token only there** (`oauthResourceAuthorizationServer`, read by
 realm's default server. A stored id that is not `default` is that
 profile even when no such profile is stored. `accessTokenPlan()` asks
 it of every audience, including the client's own names, and refuses
-`invalid_target` (`STS-AGENT-0878`) when the issuing profile is another
+`invalid_target` (`STS-AGENT-0905`) when the issuing profile is another
 one. An audience that names no registered application is not asked. A
 redemption asks the same question in `asked()`, before the assertion is
 spent. An identity assertion that names resources is issued only when
@@ -7227,7 +7236,9 @@ lost something.
   authorization, a sign-out and a withdrawal of consent leave the rest to the
   `oauth2.authorization-revocation` job, and so do a compromised device, a
   signal a hosted surface received and a withdrawn signing key, whose
-  sessions are ended with the tokens as they can be read.
+  sessions are ended with the tokens as they can be read. A signal the
+  surface COLLECTED stays queued instead (`ssf/CLAUDE.md`, #2614), and only a
+  row of it that will not open is left to the job.
 * **What was left is a change of its own** in the job's store, with a time
   before which it is not tried again, under a key that is not its `id`. A node
   of an earlier release looks a change up by its `id`, so it leaves these
@@ -7244,7 +7255,28 @@ lost something.
   of the job says once how many it could not do.
 * **What still counts what it could read**: the family of a replayed code or
   refresh token and of a refresh refused for its consent, where the family's
-  own mark is what refuses it; and an index key holding more than
-  `BY_INDEX_LIMIT` rows, which answers the first of them.
+  own mark is what refuses it.
 
-`tests/unread_revocation.js`.
+**More tokens than one question answers (#2614).** A revoked token stays filed
+until it expires, so a second question without a cursor would answer the same
+rows again.
+
+* **Whoever can wait reads on to the end**: `admin_stats.revokeUnderAsync()`
+  (a received signal, the console's revocation of a subject) walks page after
+  page (`walkFiled()`) and answers once all are revoked.
+* **An act that cannot wait asks once**, revokes what it got, and takes a full
+  answer for "not all read": the job does the rest. A global sign-out leaves
+  one too (`logout/logout.ts`), for what was issued before it began, by the
+  person's name and by their subject: the entry that joins the two may be gone
+  when the job runs.
+* **The job walks too, about `ROWS_PER_SLICE` records in one run of one
+  change**, so that one subject does not hold up a realm. What is left of the
+  chunk takes its place, each unit with where it had come to, and the claim's
+  value counts such steps, so each is done by one node. No wait is added: the
+  next run goes on. A walk that could not read everything says so at its end
+  and is tried again from the beginning, as before.
+* **The records of one refresh family are all read at once**, synchronously:
+  the answer to `/oauth2/revoke` depends on it, and nobody would read the rest
+  later.
+
+`tests/unread_revocation.js`, `tests/revocation_beyond_a_page.js`.

@@ -2627,6 +2627,18 @@ Listeners", the HTTPS listener that exists as the default, and "an arbitrary
   runs on every page's links and GET forms; a POST form keeps its action,
   which `WebForms.resolve()` and `WebAnswers.PEP_ROUTES_PAGE` read
   (`tests/xacml_pep_console.js` XL, `tests/console_web_bundle.js` F0x).
+* **A FIELD THAT NAMES SOMETHING OF THE REALM IS DRAWN BY `searched()`**
+  (rcbj, 2026-12-25; #3028), with the console's search: the templates'
+  parameters, a Match's and an expression's literal, a PEP's entry and
+  application, the AuthZEN caller and scope, and Try a decision. The table is
+  `admin-ui/web_xacml_fields.ts`. **The role-based template's form says what a role
+  is compared with** (`rolesFrom()`, `XacmlFields.foldRoles()`): the realm's
+  roles by default, else a named attribute with no search. An empty list is
+  sent as `,`, because `build()` takes its own default for an empty answer and
+  API callers rely on that. **A new template parameter, or a new
+  attribute, that holds a person, group, application, role, agent, host,
+  delegation or device owes a row there**; a new text box owes a search or its
+  reason in `FREE` of `tests/xacml_console_fields.js`.
 * **`multipleAccounts`** (#1760, rcbj: "support multiple authenticated
   users within a tab"), a route member, false by default and normalised
   onto every route; true needs the `session` mechanism (`STS-XACML-0257`).
@@ -4520,6 +4532,10 @@ One that holds the rules decides alone, or an administrator could not change
 them. Upgrading the stored document was the alternative: it would rewrite an
 administrator's policy without asking. Every other question is still one
 evaluation.
+
+**The standing `registrant` is an agent that registers itself (#3309).** It
+has no relation to the agent it asks for, so its rows give it one act, the
+registration, and nothing on an agent that exists.
 
 **Only a plain Permit permits.** The access gate allows when enforcement is
 off, and in development when it faults; `decide()` reads that as no decision

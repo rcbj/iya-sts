@@ -69,13 +69,15 @@ class AgentPlatformsPage {
    * @param name - the field
    * @param value - its value now
    * @param max - the maximum length
+   * @param more - optional; other attributes of the box
    * @returns the HTML
    */
-  static text(t: Json, name: string, value: unknown, max: number): string {
+  static text(t: Json, name: string, value: unknown, max: number,
+              more: string = ''): string {
     return AgentPlatformsPage.field(t, name, '<input type="text" ' +
       'id="platforms-' + name + '" name="' + name + '" size="48" ' +
       'maxlength="' + String(max) + '" value="' +
-      WebKit.esc(String(value || '')) + '">');
+      WebKit.esc(String(value || '')) + '"' + more + '>');
   }
 
   /**
@@ -103,8 +105,10 @@ class AgentPlatformsPage {
 
   /**
    * The fields of a registration. What it IS (the grant, the issuer and the
-   * tenant) is asked for once and not on a change. The sponsor is searched
-   * for, and after a search the form is drawn as it was filled in.
+   * tenant) is asked for once and not on a change. What this realm has is
+   * searched for: the sponsor, the audiences, the host, the operations and
+   * the federation relationship. After a search the form is drawn as it was
+   * filled in.
    *
    * @param t - the translator
    * @param p - the registration, or null for a new one
@@ -118,6 +122,9 @@ class AgentPlatformsPage {
                                                       : 'register']);
     const list = (value: unknown): string =>
       ([] as unknown[]).concat(value as Json || []).join(' ');
+    const find = (name: string): string => '<div class="fg">' +
+      AgentPeople.cell(t, name, t.html(NS + name), v[name], PAGE, s.finds,
+        name === 'sponsor' ? undefined : '') + '</div>';
     const wag = !p || p.profile === 'wag';
     const yes = String(v.firstUse) === 'true';
     const identity = p ? '' :
@@ -130,25 +137,24 @@ class AgentPlatformsPage {
       page.text(t, 'tenantClaim', v.tenantClaim, 1024) +
       page.text(t, 'tenantValue', v.tenantValue, 1024);
     return AgentPeople.defaultButton(t.html(NS + (p ? 'update'
-      : 'register'))) + page.text(t, 'name', v.name, 256) + identity +
+      : 'register'))) + page.text(t, 'name', v.name, 256,
+        ' data-existing="issuers"') + identity +
       page.field(t, 'jwks', '<textarea id="platforms-jwks" name="jwks" ' +
         'rows="6" cols="64" maxlength="65536">' +
         WebKit.esc(String(v.jwks || '')) + '</textarea>') +
       page.text(t, 'jwksUri', v.jwksUri, 1024) +
       page.text(t, 'scopes', list(v.scopes), 8192) +
-      page.text(t, 'audiences', list(v.audiences), 8192) +
-      (wag ? AgentPeople.cell(t, 'sponsor', t.html(NS + 'sponsor'), v.sponsor,
-                              PAGE, s.finds) +
-        page.text(t, 'host', v.host, 1024) +
+      find('audiences') +
+      (wag ? find('sponsor') + find('host') +
         page.field(t, 'firstUse', '<select id="platforms-firstUse" ' +
           'name="firstUse"><option value="false"' +
           (yes ? '' : ' selected') + '>' + t.html(NS + 'no') +
           '</option><option value="true"' + (yes ? ' selected' : '') +
           '>' + t.html(NS + 'yes') + '</option></select>') +
-        page.text(t, 'operations', list(v.operations), 8192) +
+        find('operations') +
         page.text(t, 'agentLimit', v.agentLimit || '', 3) +
         page.text(t, 'delegationDays', v.delegationDays || '', 3) : '') +
-      (!p || !wag ? page.text(t, 'federation', v.federation, 1024) : '');
+      (!p || !wag ? find('federation') : '');
   }
 
   /**

@@ -789,6 +789,18 @@ class WebKit {
     return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z');
   }
 
+  /**
+   * An instant an answer gives, a text or milliseconds, as `whenText()` has
+   * it. What is no instant is drawn as it is.
+   *
+   * @param at - the instant
+   * @returns the text; a dash when there is none
+   */
+  static instantText(at) {
+    const ms = typeof at === 'number' ? at : Date.parse(String(at || ''));
+    return Number.isFinite(ms) ? WebKit.whenText(ms) : String(at || '—');
+  }
+
   // A long opaque value, shortened for the table but recoverable: the full
   // string is the title attribute, so it can be hovered and read. Truncating
   // with no way back would make the jti column decorative, and the jti is the
@@ -2315,7 +2327,10 @@ class WebKit {
    * @param redraw - the route the grid's round trips post to
    * @param t - optional; the translator (#539), the default when left out
    * @param opts - optional, for `principals`: `kinds`, what may be chosen
-   *   (`people`, `groups`, `applications`), and `many` for a list
+   *   (`people`, `groups`, `applications`, `agents`), and `many` for a list;
+   *   for a kind of `web_agent_finds.ts`: `word` and `noun`, its messages'
+   *   cases; `called`, the field's name in the messages where the attribute
+   *   is not one; and `handles`, where a DN is not what is chosen
    * @returns the search as HTML
    */
   static fieldSearchOf(attribute, kind, found, redraw,
@@ -2327,17 +2342,20 @@ class WebKit {
     const accepted = kind === 'principals' ? (opts && opts.kinds) || ['people']
       : kind === 'parties' ? ['people', 'applications'] : [];
     const parties = accepted.length > 0;
-    const replaces = parties && !(opts && opts.many);
+    const own = opts && opts.word ? opts : null;
+    const replaces = (parties || !!own) && !(opts && opts.many);
     const which = found && accepted.indexOf(found.which) >= 0
       ? found.which : 'people';
-    const noun = kind === 'groups' || (parties && which === 'groups')
-      ? 'group' : parties && which === 'people' ? 'person' : 'application';
+    const noun = own ? own.noun : kind === 'groups' || (parties && which === 'groups')
+      ? 'group' : parties && which === 'people' ? 'person'
+        : parties && which === 'agents' ? 'agent' : 'application';
     // THE WORDS ARE MESSAGES (#539): the noun and the kind are `select`
     // parameters, so a translation says each case whole.
-    const searched = kind === 'principals'
+    const searched = own ? own.word : kind === 'principals'
       ? (accepted.length > 1 ? 'principals' : 'people')
       : kind === 'groups' ? 'groups' : parties ? 'parties' : 'applications';
     const action = WebKit.esc(redraw + '#fgc-' + attribute);
+    const called = (opts && opts.called) || attribute;
     const button = function (name, value, label, tipText, cls?, off?) {
       return '<button type="submit" class="secondary ' + (cls || '') +
         '" name="' + name + '" value="' + WebKit.esc(value) +
@@ -2346,9 +2364,14 @@ class WebKit {
         WebKit.esc(label) + '</button>';
     };
     const boxTip = t.text('consoleKit.find.boxTip',
-                          { kind: searched, n: WebKit.FIND_PER_PAGE });
+                          { kind: own ? 'people' : searched,
+                            n: WebKit.FIND_PER_PAGE });
     const placeholder = t.text('consoleKit.find.placeholder',
-                               { kind: searched });
+      { kind: accepted.indexOf('agents') >= 0 ? 'handles'
+        : accepted.join(' ') === 'people applications' ? 'parties'
+          : searched });
+    const handles = opts && opts.handles
+      ? t.text('consoleKit.find.find.tip', { kind: 'people' }) : '';
     const kindRadio = function (value, label, tipText) {
       return '<label class="fg-radio"' + WebKit.tip(tipText) + '>' +
         '<input type="radio" name="fgkind.' + WebKit.esc(attribute) +
@@ -2357,17 +2380,19 @@ class WebKit {
     };
     const kinds = accepted.length > 1
       ? '<div class="fg-bool fg-kinds" role="radiogroup" aria-label="' +
-        WebKit.esc(t.text('consoleKit.find.what', { attribute: attribute })) +
+        WebKit.esc(t.text('consoleKit.find.what', { attribute: called })) +
         '">' +
         accepted.map(function (one) {
           return one === 'groups'
             ? kindRadio(one, t.text('consoleKit.find.groups'),
-                        t.text('consoleKit.find.groups.tip'))
-            : one === 'applications'
-              ? kindRadio(one, t.text('consoleKit.find.applications'),
-                          t.text('consoleKit.find.applications.tip'))
-              : kindRadio('people', t.text('consoleKit.find.people'),
-                          t.text('consoleKit.find.people.tip'));
+                        handles || t.text('consoleKit.find.groups.tip'))
+            : one === 'agents'
+              ? kindRadio(one, t.text('consoleKit.find.agents'), handles)
+              : one === 'applications'
+                ? kindRadio(one, t.text('consoleKit.find.applications'),
+                  handles || t.text('consoleKit.find.applications.tip'))
+                : kindRadio('people', t.text('consoleKit.find.people'),
+                  handles || t.text('consoleKit.find.people.tip'));
         }).join('') + '</div>'
       : '';
     // The placeholder was drawn unescaped and still is, through esc(): it
@@ -2378,10 +2403,11 @@ class WebKit {
       '" value="' + WebKit.esc(found ? found.query : '') + '" ' +
       'placeholder="' + WebKit.esc(placeholder) + '" aria-label="' +
       WebKit.esc(t.text('consoleKit.find.for', { placeholder: placeholder,
-                                                attribute: attribute })) +
+                                                attribute: called })) +
       '"' + WebKit.tip(boxTip) + '>' +
       button('fgsearch', attribute, t.text('consoleKit.find.find'),
-             t.text('consoleKit.find.find.tip', { kind: searched }),
+             t.text('consoleKit.find.find.tip',
+                    { kind: own ? 'people' : searched }),
              'fg-findbtn') +
       '</div>';
     if (!found) {
@@ -2398,7 +2424,7 @@ class WebKit {
         ? button('fgadd', attribute + '|' + one.value,
                  t.text('consoleKit.find.use'),
                  t.text('consoleKit.find.use.tip',
-                        { value: one.value, attribute: attribute }), 'fg-add')
+                        { value: one.value, attribute: called }), 'fg-add')
         : button('fgadd', attribute + '|' + one.value,
                  t.text('consoleKit.find.add'),
                  t.text('consoleKit.find.add.tip', { value: one.value }),
@@ -2418,8 +2444,10 @@ class WebKit {
               ? '<span class="fg-hit-kind">' + WebKit.esc(one.kind) +
                 '</span> ' + WebKit.esc(one.label) +
                 (one.value ? ' ' + WebKit.shortened(one.value, 60) : '')
-              : WebKit.shortened(one.value, 60) +
-                (one.label ? ' ' + WebKit.esc(one.label) : '')) +
+              // Found by its name, so the name is first.
+              : (one.named && one.label ? WebKit.esc(one.label) + ' ' : '') +
+                WebKit.shortened(one.value, 60) +
+                (one.label && !one.named ? ' ' + WebKit.esc(one.label) : '')) +
             '</span>' + pick(one) + '</div>';
         }).join('');
     const pager = found.failed || found.pages <= 1 ? ''

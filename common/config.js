@@ -4484,6 +4484,25 @@ const SETTINGS = [
                  'not yet assigned by IANA, and few authenticators make one ' +
                  'yet.' },
 
+  // RSA-2048 PASSKEYS (#3486, ASVS 5.0.0 11.2.3). RFC 8230's floor is
+  // 2048, and Windows Hello and a TPM attestation key are that size, so
+  // #2479 held COSE and the webauthn-attestation purpose to 2048 in every
+  // mode. A default product install now holds them to keys.peerRsaMinBits.
+  // On restores RFC 8230's 2048 without lowering that floor for every
+  // other peer key. Development stays on. Under 2048 is refused either
+  // way. This service's own keys are not this setting.
+  { key: 'webauthn.acceptRsa2048', group: 'WebAuthn',
+    label: 'Accept an RSA-2048 passkey',
+    env: 'STS_WEBAUTHN_ACCEPT_RSA2048', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true, runtime: true,
+    description: 'Whether an RSA passkey, and a webauthn-attestation ' +
+                 'certificate, may be 2048 bits. On keeps RFC 8230\'s ' +
+                 '2048, which is what Windows Hello and a TPM attestation ' +
+                 'key are, and is the development default. Off holds them ' +
+                 'to `keys.peerRsaMinBits` (3072 in product), the product ' +
+                 'default since 1.3.0. A key under 2048 bits is refused ' +
+                 'either way. This service\'s own keys are not covered.' },
+
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
   { key: 'webauthn.insecureAlgorithms', group: 'WebAuthn',
@@ -5312,7 +5331,8 @@ const SETTINGS = [
   // upgrade-1.1.0.sql (the #1589 precedent), so an upgrade refuses nothing
   // it accepted. Readers: `common/crypto.js`'s `peerRsaFloorBits()` (the
   // JOSE doors, HTTP message signatures, certificates) and
-  // `pkinitAcceptedGroups()`. COSE (WebAuthn) is not one: RFC 8230's 2048.
+  // `pkinitAcceptedGroups()`. COSE and a webauthn-attestation certificate
+  // follow `webauthn.acceptRsa2048` (#3486): off holds them to this floor.
   { key: 'keys.peerRsaMinBits', group: 'Key material',
     label: 'Smallest RSA key a new peer key may have (bits)',
     env: 'STS_KEYS_PEER_RSA_MIN_BITS', type: 'int',
@@ -5332,9 +5352,11 @@ const SETTINGS = [
                  'nothing under 2048 is accepted in product. An ' +
                  'installation upgraded from 1.1.x keeps 2048 (the upgrade ' +
                  'script stores it) until an operator raises it. WebAuthn ' +
-                 'passkeys (COSE) are not covered: RFC 8230 holds them to ' +
-                 '2048, and Windows Hello and TPM attestation keys are ' +
-                 'RSA-2048. XML signatures have their own floor, ' +
+                 'passkeys and webauthn-attestation certificates follow ' +
+                 'webauthn.acceptRsa2048: off holds them to this floor, and ' +
+                 'on keeps RFC 8230\'s 2048, which Windows Hello and a TPM ' +
+                 'attestation key are. This service\'s own keys stay at ' +
+                 '2048. XML signatures have their own floor, ' +
                  'saml.xmlSignatureMinRsaBits.' },
   // The non-XML half of #2461's waiver hung on the SAML setting
   // `saml.xmlSignatureRsaHonourGrandfathered`. This is its own name; its
@@ -5380,6 +5402,29 @@ const SETTINGS = [
                  'use of which would be refused is not stored. Off stores ' +
                  'it as before, and each use still refuses it. A ' +
                  'certificate already stored is never re-judged.' },
+  // ONE HOLDER OF AN APPLICATION ASSERTION KEY (#3486, ASVS 5.0.0 11.1.1).
+  // Off, the issue answer carries the private half once and the entry
+  // stores an empty one, which is what clears a key already there. On
+  // restores the sealed copy and the answer does not repeat it. This
+  // service's own console, portal and debugger keys pass retainPrivateKey
+  // and are always stored: this service is the holder that signs with
+  // them. A person's issued key is unchanged (#3036). A key already stored
+  // stays until it is replaced.
+  { key: 'keys.retainApplicationAssertionPrivateKey', group: 'Key material',
+    label: 'Keep an application assertion private key',
+    env: 'STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Whether an application\'s issued RFC 7523 or RFC 7522 ' +
+                 'assertion private key is stored on its entry, sealed, as ' +
+                 'well as handed to the operator once. Off, the default in ' +
+                 'every mode since 1.3.0: the entry stores an empty private ' +
+                 'key and the issue answer carries the key once, so one ' +
+                 'holder has it. On restores the sealed copy on the entry ' +
+                 'and the answer does not repeat it. A key already stored ' +
+                 'stays until it is replaced. This service\'s own console, ' +
+                 'portal and debugger keys are always stored: this service ' +
+                 'is the holder that signs with them. A person\'s issued ' +
+                 'key is unchanged.' },
   // EdDSA JOSE SIGNING AS A SWITCH (#1292, 2026-11-03, rcbj: "make the
   // default be whatever passes OIDC conformance"). The OpenID conformance
   // suite's nimbus throws `unknown key type 'OKP'` on an Ed25519 or Ed448
@@ -8325,19 +8370,21 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Issue only sender-constrained access tokens',
     env: 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT, and meant to stay off unless every ' +
-                 'client of the realm can bind its tokens (ASVS 5.0.0 ' +
-                 '10.3.5 and 10.4.14, #2183). On, the token endpoint issues ' +
-                 'an access token only to a request that binds it: a DPoP ' +
-                 'proof (RFC 9449) or the client certificate of the ' +
-                 'connection (RFC 8705), either one, for every grant. The ' +
-                 'authorization endpoint refuses a response_type that would ' +
-                 'mint a token in the browser (implicit and hybrid `token`), ' +
-                 'which could never be bound. A client that sends neither ' +
-                 'is refused with invalid_dpop_proof naming this setting. ' +
-                 'The two rows above refuse an unbound token at the ' +
-                 'resources; this one refuses to mint it.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.3.5 and 10.4.14, #3477). On, an access token is ' +
+                 'issued only to a request that binds it, by a DPoP proof ' +
+                 '(RFC 9449) or the client certificate of the connection ' +
+                 '(RFC 8705), either one, for every grant, and a resource ' +
+                 'refuses a presented token bound to neither. The ' +
+                 'authorization endpoint refuses a response_type that ' +
+                 'would mint a token in the browser (implicit and hybrid ' +
+                 '`token`), which could never be bound. A client that ' +
+                 'sends neither binding is refused with invalid_dpop_proof ' +
+                 'naming this setting. Set ' +
+                 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false ' +
+                 'to mint and accept bearer tokens. The two rows above ' +
+                 'still require one named binding and stay off.' },
 
   { key: 'oauth2.openRegistration', group: 'OAuth 2.0 / OIDC',
     label: 'Open dynamic client registration (product mode)',
@@ -11397,6 +11444,25 @@ const SETTINGS = [
     description: 'How long an EAB key issued on the console, through ' +
                  '/admin-api or on the user portal may wait before it binds ' +
                  'an account. Each binds one account and no other.' },
+  // THE ACCOUNT KEY'S OWN FLOOR (#3486, ASVS 5.0.0 11.2.3). Both doors
+  // read it: registration (`checkAccountKey`, STS-ACME-0021) and the
+  // account signature (`verifyFlattened`, which asks crypto.js for this
+  // number rather than keys.peerRsaMinBits). Setting it to 2048 keeps an
+  // RSA-2048 account key without lowering every other peer JOSE key.
+  // Nothing under 2048 is accepted. Development stays at 2048.
+  { key: 'acme.minAccountRsaBits', group: 'ACME',
+    label: 'Smallest RSA account key (bits)',
+    env: 'STS_ACME_MIN_ACCOUNT_RSA_BITS', type: 'int',
+    dflt: strongerInProduct(3072, 2048), derived: true,
+    min: 2048, max: 16384, runtime: true,
+    description: 'The smallest RSA key an ACME account may register or ' +
+                 'sign with. Product defaults to 3072, development to ' +
+                 '2048. Nothing under 2048 is accepted. Set it to 2048 to ' +
+                 'keep accepting the RSA-2048 account keys RFC 8555 ' +
+                 'clients commonly use, without lowering ' +
+                 '`keys.peerRsaMinBits` for every other peer key. Both the ' +
+                 'account registration and the account signature are held ' +
+                 'to this number.' },
 
   { key: 'est.enabled', group: 'EST', label: 'Run the EST server',
     env: 'STS_EST_ENABLED', type: 'bool', dflt: true, runtime: true,
@@ -12183,14 +12249,16 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Require pushed authorization requests',
     env: 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'RFC 9126 section 4\'s global policy: the authorization ' +
-                 'endpoint refuses, with invalid_request and a 400 on this ' +
-                 'server, any request that does not carry a request_uri this ' +
-                 'service issued at /oauth2/par. Published as ' +
-                 'require_pushed_authorization_requests. OFF by default, ' +
-                 'because every client sending a plain authorization request ' +
-                 'would be refused. A client can ask the same of itself with ' +
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'RFC 9126 section 4\'s global policy, on in product and ' +
+                 'off in development (ASVS 5.0.0 10.4.13, #3477): the ' +
+                 'authorization endpoint refuses, with invalid_request and ' +
+                 'a 400 on this server, any request that does not carry a ' +
+                 'request_uri this service issued at /oauth2/par. Published ' +
+                 'as require_pushed_authorization_requests. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false ' +
+                 'to allow a request in the browser\'s query. A client can ' +
+                 'ask the same of itself with ' +
                  'oauthRequirePushedAuthorizationRequests on its entry ' +
                  '(require_pushed_authorization_requests at registration), ' +
                  'and a named authorization server\'s profile can publish ' +
@@ -12200,17 +12268,43 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Accept authorization_details only in a pushed request',
     env: 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT (ASVS 5.0.0 10.4.15, #2185). On, the ' +
-                 'authorization endpoint refuses, with invalid_request and a ' +
-                 '400 on this server, a request that carries RFC 9396 ' +
-                 'authorization_details and did not come through a ' +
-                 'request_uri issued at /oauth2/par, so a rich ' +
-                 'authorization request never travels in the browser\'s ' +
-                 'address. A signed request object passed by value is ' +
-                 'refused too: it travels in the browser as well. A request ' +
-                 'with no authorization_details is not affected; the row ' +
-                 'above makes every request pushed.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.15, #2185, #3477). On, the authorization endpoint ' +
+                 'refuses, with invalid_request and a 400 on this server, ' +
+                 'a request that carries RFC 9396 authorization_details and ' +
+                 'did not come through a request_uri issued at ' +
+                 '/oauth2/par, so a rich authorization request never ' +
+                 'travels in the browser\'s address. A signed request ' +
+                 'object passed by value is refused too: it travels in the ' +
+                 'browser as well. A request with no authorization_details ' +
+                 'is not affected. Set ' +
+                 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false to ' +
+                 'accept them on the front channel.' },
+
+  { key: 'oauth2.requirePublicKeyClientAuthentication',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Require public-key client authentication',
+    env: 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION',
+    type: 'bool', dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.16, #3477). On, a client authenticates with a ' +
+                 'replay-resistant public-key method: private_key_jwt, ' +
+                 'tls_client_auth, self_signed_tls_client_auth, ' +
+                 'saml2_bearer or an attestation method. A shared secret ' +
+                 '(client_secret_basic, client_secret_post, ' +
+                 'client_secret_jwt) is refused invalid_client, and so is ' +
+                 'a public client, except sts-admin-console, ' +
+                 'sts-user-portal, sts-report and sts-remote-pep while ' +
+                 'their method is none. Those four stay public: the three ' +
+                 'browsers cannot hold a private key, and the remote PEP ' +
+                 'proves its key on the grant assertion rather than as ' +
+                 'client authentication. An omitted method is ' +
+                 'client_secret_basic and is refused. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=' +
+                 'false to allow secrets and other public clients. ' +
+                 'Discovery omits the refused methods while this is on.' },
 
   { key: 'oauth2.parRequestUriLifetimeS', group: 'OAuth 2.0 / OIDC',
     label: 'Pushed request_uri lifetime (seconds)',
@@ -13780,20 +13874,22 @@ const SETTINGS = [
                  'entry that is no key\'s digest matches nothing. Empty by ' +
                  'default.' },
   // #2404's upgrade step (rcbj's decision on the review of #2408): the keys
-  // registered under the floor before 1.2.0 keep verifying through 1.2.x.
-  // 1.3.0 turns this default off.
+  // registered under the floor before 1.2.0 kept verifying through 1.2.x.
+  // Off by default since 1.3.0 (#3486). Turn it on, or list each digest in
+  // saml.xmlSignatureRsaExemptKeys, to keep those keys verifying.
   { key: 'saml.xmlSignatureRsaHonourGrandfathered', group: 'SAML',
     label: 'Keep accepting RSA keys registered before the floor',
     env: 'STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED', type: 'bool',
-    dflt: true, runtime: true,
+    dflt: false, runtime: true,
     description: 'Whether a partner\'s RSA key under ' +
                  'saml.xmlSignatureMinRsaBits that was already registered ' +
                  'when 1.2.0 first ran in this realm (grandfathered, ' +
                  'STS-SAML-0122) keeps verifying XML signatures. A key ' +
-                 'registered afterwards is refused whatever this says. On by ' +
-                 'default through 1.2.x; 1.3.0 turns it off, so add each ' +
-                 'grandfathered key\'s digest to ' +
-                 'saml.xmlSignatureRsaExemptKeys to keep it.' },
+                 'registered afterwards is refused whatever this says. Off ' +
+                 'by default since 1.3.0 (it was on through 1.2.x). Turn ' +
+                 'it on, or add each grandfathered key\'s digest to ' +
+                 'saml.xmlSignatureRsaExemptKeys, to keep those keys ' +
+                 'verifying.' },
 
   { key: 'saml.organizationName', group: 'SAML',
     label: 'Metadata OrganizationName',
@@ -16992,7 +17088,7 @@ const SETTINGS = [
   { key: 'oid4vp.signInFormats', group: 'OID4VP',
     label: 'Wallet sign-in credential formats',
     env: 'OID4VP_SIGN_IN_FORMATS', type: 'csv',
-    dflt: 'dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc', runtime: true,
+    dflt: 'dc+sd-jwt,jwt_vc_json,mso_mdoc', runtime: true,
     // Mirrors oid4vc/vc_verifier.ts's SIGN_IN_FORMATS, and `dc sd-jwt`, which
     // its reader turns back into dc+sd-jwt.
     csvValues: ['dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc',
@@ -17004,8 +17100,10 @@ const SETTINGS = [
                  'only with a fresh holder proof — a Key Binding JWT, a VP ' +
                  'JWT, a Data Integrity proof, or an mdoc device ' +
                  'signature — for this request. Unknown names are ' +
-                 'ignored; none at all means all four. A wallet that ' +
-                 'answers only the first query it reads answers in the ' +
+                 'ignored; none at all means the three (dc+sd-jwt, ' +
+                 'jwt_vc_json and mso_mdoc); name ldp_vc to ask for it. ' +
+                 'A wallet that answers only the first query it reads ' +
+                 'answers in the ' +
                  'first format here. An mso_mdoc signs somebody in only ' +
                  'when this realm issued it.' },
 
@@ -19358,6 +19456,16 @@ const SETTINGS = [
                  'decided by the same policies. The gateway authenticates ' +
                  'as an AuthZEN caller does. Off, the method answers ' +
                  'UNIMPLEMENTED.' },
+  { key: 'authzen.extAuthzHoldCalls', group: 'AuthZEN',
+    label: 'Let a call that needs an approval wait',
+    env: 'STS_AUTHZEN_EXT_AUTHZ_HOLD_CALLS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'When on, an agent\'s tool call that a gateway asks about ' +
+                 'and that a person has to approve is not refused: the ' +
+                 'person is asked, and the agent is told to send the call ' +
+                 'again (MCP 2026-07-28, "input required"). The approval ' +
+                 'is good for that call alone, once. An agent that speaks ' +
+                 'an older version of MCP is refused as before.' },
   { key: 'authzen.extAuthzMaxMessageBytes', group: 'AuthZEN',
     label: 'Largest external authorization check (bytes)',
     env: 'STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES', type: 'int',
@@ -21232,24 +21340,26 @@ const SETTINGS = [
                  'shipped with this service. Set it only to pin a different ' +
                  'root, or for a test BLOB.' },
 
-  // FIDO SIGNS THE BLOB WITH RSA-2048 (#3005, rcbj 2026-12-19: "have the
-  // default be to accept the current MDS3 ... digital signature key size.
-  // We have no control over that."). keys.peerRsaMinBits is about a key a
-  // PARTNER chose; FIDO's is chosen by FIDO for every relying party there
-  // is, so held to it product refused the real BLOB.
+  // FIDO SIGNS THE BLOB WITH RSA-2048 (#3005). #3005 (rcbj 2026-12-19)
+  // asked for the default to accept that size, because no deployment
+  // chooses it. #3486 turns the product default off: a default product
+  // install holds the BLOB to keys.peerRsaMinBits, and an operator who
+  // needs the real BLOB turns this on. Development stays on, so the suite
+  // keeps loading the BLOB. The flag is what restores the old behaviour.
   { key: 'risk.mdsAcceptRsa2048', group: 'Risk',
     label: 'Accept FIDO metadata signed with RSA-2048',
-    env: 'STS_RISK_MDS_ACCEPT_RSA2048', type: 'bool', dflt: true,
-    runtime: true,
+    env: 'STS_RISK_MDS_ACCEPT_RSA2048', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true, runtime: true,
     description: 'Holds the FIDO MDS3 BLOB\'s signature, and its signing ' +
                  'certificate\'s key, to the 2048-bit RSA floor of RFC 7518 ' +
                  'rather than to `keys.peerRsaMinBits` (#3005). FIDO signs ' +
                  'the BLOB with an RSA-2048 key, and no deployment chooses ' +
-                 'that size, so on — the default — the real BLOB loads in ' +
-                 'product mode, whose peer floor is 3072. Off holds it to ' +
-                 '`keys.peerRsaMinBits`, and FIDO\'s current BLOB is then ' +
-                 'refused. A key under 2048 bits is refused either way, and ' +
-                 'every other check of the chain is made as before.' },
+                 'that size. On, the real BLOB loads in product mode, whose ' +
+                 'peer floor is 3072. Off, the product default since 1.3.0, ' +
+                 'holds it to `keys.peerRsaMinBits`, and FIDO\'s current ' +
+                 'BLOB is then refused. Development stays on. A key under ' +
+                 '2048 bits is refused either way, and every other check ' +
+                 'of the chain is made as before.' },
 
   { key: 'risk.mdsUrl', group: 'Risk',
     label: 'FIDO metadata BLOB address',
@@ -26947,6 +27057,25 @@ const SETTINGS = [
                  'portal. Empty, the default, nobody signs it. It gives ' +
                  'no right over an agent. Only a Security Administrator ' +
                  'may change it.' },
+  { key: 'agents.registrationSponsor', group: 'Agents',
+    label: 'Person who answers for agents that register themselves',
+    env: 'STS_AGENTS_REGISTRATION_SPONSOR', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the owner and sponsor of every AI agent ' +
+                 'that registers itself at the client registration ' +
+                 'endpoint, with the agent_registration member. Empty, the ' +
+                 'default, no agent registers itself and the member is not ' +
+                 'understood. Such an agent is pending and can do nothing ' +
+                 'until its owner or an administrator activates it. The ' +
+                 'access-control policy says whose agents may register. ' +
+                 'Only a Security Administrator may change it.' },
+  { key: 'agents.registrationsWaiting', group: 'Agents',
+    label: 'Most registered agents that wait',
+    env: 'STS_AGENTS_REGISTRATIONS_WAITING', type: 'int',
+    dflt: 20, min: 1, max: 1000, runtime: true,
+    description: 'How many agents that registered themselves may be pending ' +
+                 'at once. Past it, a registration is refused until some of ' +
+                 'them are activated or ended.' },
   { key: 'agents.auditTrailExport', group: 'Agents',
     label: 'Export an agent\'s audit trail ' +
            '(draft-sharif-agent-audit-trail-12)',

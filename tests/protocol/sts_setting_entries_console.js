@@ -599,19 +599,75 @@ async function theWidths(driver, name) {
   log.debug("Leaving theWidths().");
 }
 
-// Chosen on the page: a person's own language goes before the browser's.
+// What the browser sent since this was last asked, and what became of each:
+// the browser's own record, which has a request that is still waiting and a
+// page that was loaded again.
+async function sentSince(driver) {
+  log.debug("Entering sentSince().");
+  const sent = new Map();
+  (await driver.manage().logs().get("performance")).forEach(function (entry) {
+    const event = JSON.parse(entry.message).message;
+    const about = event.params || {};
+    if (event.method === "Network.requestWillBeSent") {
+      sent.set(about.requestId, { from: entry.timestamp, said: "no answer",
+        what: about.type + " " + about.request.method + " " +
+              about.request.url.split("?")[0] });
+    }
+    const row = sent.get(about.requestId);
+    if (!row) {
+      return;
+    }
+    if (event.method === "Network.responseReceived") {
+      row.said = about.response.status + " after " +
+        (entry.timestamp - row.from) + " ms";
+    }
+    if (event.method === "Network.loadingFinished") {
+      row.said += ", whole after " + (entry.timestamp - row.from) + " ms (" +
+        about.encodedDataLength + " bytes)";
+    }
+    if (event.method === "Network.loadingFailed") {
+      row.said = about.errorText + " after " +
+        (entry.timestamp - row.from) + " ms";
+    }
+  });
+  log.debug("Leaving sentSince(). " + sent.size);
+  return Array.from(sent.values()).map(function (row) {
+    return "  " + new Date(row.from).toISOString() + " " + row.what + ": " +
+      row.said;
+  });
+}
+
+// Chosen on the page: a person's own language goes before the browser's. In
+// the realm the person is of, where their entry is that keeps it.
 async function inArabic(driver) {
   log.debug("Entering inArabic().");
-  await openInRealm(driver, "/admin/config");
-  await driver.executeScript(`
+  await driver.get(base + "/admin/config?realm=default");
+  await waitForDrawn(driver);
+  await sentSince(driver);
+  const chosen = await driver.executeScript(`
     const list = document.getElementById('console-language');
-    list.value = 'ar';
+    list.value = 'ar-EG';
     list.dispatchEvent(new Event('change', { bubbles: true }));
+    return list.value;
   `);
-  await driver.wait(function () {
-    return driver.executeScript(
-      "return document.documentElement.dir === 'rtl';");
-  }, 20000, "the page was not drawn in Arabic");
+  assert.strictEqual(chosen, "ar-EG", "the chooser offers no ar-EG");
+  try {
+    await driver.wait(function () {
+      return driver.executeScript(
+        "return document.documentElement.dir === 'rtl';");
+    }, 20000, "the page was not drawn in Arabic");
+  } catch (e) {
+    throw new Error(e.message + ": " + (await driver.getAllWindowHandles())
+      .length + " window(s), and the page says " + await driver.executeScript(
+      "return location.href + ' ' + document.documentElement.lang + ' ' + " +
+      // Whether a sign-in is waited for.
+      "((document.getElementById('reauth-bar') || {}).innerText || " +
+      "'no sign-in asked for') + ' ' + " +
+      "Array.from(document.querySelectorAll('.err, .ok, .warn'))" +
+      ".map(function (one) { return one.innerText; }).join(' | ');") +
+      "\nSent since the choice:\n" + (await sentSince(driver)).join("\n"),
+    { cause: e });
+  }
   await waitForDrawn(driver);
   log.debug("Leaving inArabic().");
 }
@@ -622,6 +678,7 @@ function browser(language, width) {
   options.addArguments("--headless=new", "--no-sandbox",
       "--disable-dev-shm-usage", "--window-size=" + width + ",1200");
   options.setUserPreferences({ "intl.accept_languages": language });
+  options.setLoggingPrefs({ performance: "ALL" });
   browserFlags.addBrowserAccessFlags(options, base);
   log.debug("Leaving browser().");
   return new Builder().forBrowser("chrome").setChromeOptions(options)
@@ -653,7 +710,9 @@ async function setUp() {
   log.debug("Entering setUp().");
   await apiOk("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net",
-    name: "Setting entries test realm",
+    // Longer than a narrow window is wide, in the chooser of the realms.
+    name: "Setting entries test realm, whose name is a whole sentence so " +
+      "that the list of realms is wider than a narrow window is",
     description: "Created by tests/protocol/sts_setting_entries_console.js " +
                  "(#3256); the runner removes it once the job passes."
   });

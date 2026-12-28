@@ -59,7 +59,8 @@ class Typed {
   private static forms(doc: Json): Map<string, Json> {
     const out = new Map<string, Json>();
     const forms = doc && doc.querySelectorAll
-      ? Array.from(doc.querySelectorAll('.main form[method="post"]')) : [];
+      ? Array.from(doc.querySelectorAll('.main form[method="post"], ' +
+        '.main form[data-typed]')) : [];
     forms.forEach(function (form: Json): void {
       const parts = WebPageState.partsOf(form);
       if (parts) {

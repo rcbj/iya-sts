@@ -70,5 +70,7 @@
   "removeNote": "Different from resetting it: reset undoes an override, this publishes an ABSENCE.",
   "deleteHeading": "Delete this authorization server",
   "delete": "Delete",
-  "deleteNote": "The two URLs go on answering &mdash; with this service's own document &mdash; because an unconfigured path has always been served that way."
+  "deleteNote": "The two URLs go on answering &mdash; with this service's own document &mdash; because an unconfigured path has always been served that way.",
+  "defaultRole": "The realm's default authorization server is the identity provider: it issues an identity assertion. A named Resource Authorization Server redeems one.",
+  "realmDefault": "the realm's default"
 }

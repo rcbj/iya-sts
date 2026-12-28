@@ -303,11 +303,12 @@ const PURPOSES: Purpose[] = [
       'expired attestation certificate makes the statement untrusted.',
     sites: ['authn/webauthn_attestation.ts'],
     anchors: ['caller', 'signer-truststore'],
-    // RSA at 2048, not keys.peerRsaMinBits (#2479): a TPM attestation key
-    // is RSA-2048 by the TPM's design and no authenticator can be asked for
-    // another, as `crypto.js`'s `verifyCoseSignature()` argues for the
-    // credential's own key. Every caller spreads the leaf rule into
-    // `certificateFieldProblem()`, so the flag reaches each of them.
+    // The leaf asks RFC 8230's 2048 (#2479): a TPM attestation key is
+    // RSA-2048 and no authenticator can be asked for another.
+    // fieldChecks() drops rfcRsaFloor when webauthn.acceptRsa2048 is off,
+    // so product holds the certificate to keys.peerRsaMinBits (#3486).
+    // The option stays on this static leaf: a runtime change is read at
+    // the check, not baked in.
     leaf: Object.assign(leaf(SIGNS), { rfcRsaFloor: true }),
     selfSigned: 'refuse', validity: 'now', revocation: 'required',
     exemptions: [],
@@ -1093,6 +1094,15 @@ class CertificateTrust {
     // is never read from a request; under 2048 is still refused.
     if (opts.rfcRsaFloor === true) {
       options.rfcRsaFloor = true;
+    }
+    // webauthn.acceptRsa2048 (#3486). Off holds a webauthn-attestation
+    // leaf to keys.peerRsaMinBits. On leaves the leaf's rfcRsaFloor, which
+    // is 2048. Read after the assign, and after a caller's own option, so
+    // the static leaf is not the place the setting lives. The retry below
+    // still sets the option for a key this process holds.
+    if (verdict.purpose === 'webauthn-attestation' &&
+        config.value('webauthn.acceptRsa2048') === false) {
+      delete options.rfcRsaFloor;
     }
     let problems = stsCrypto.certificateFieldProblems(der, options);
     // THIS PROCESS'S OWN SIGNING CERTIFICATE (#2479). keys.peerRsaMinBits is

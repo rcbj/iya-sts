@@ -319,6 +319,7 @@
     - { title: A CDN in front of a cloud deployment, url: /cdn.html }
     - { title: Several regions (cells), url: /cells.html }
     - { title: How cells work, url: /cells-concepts.html }
+    - { title: Keycloak migration, url: /keycloak-migration.html }
 
 - section: For contributors
   items:

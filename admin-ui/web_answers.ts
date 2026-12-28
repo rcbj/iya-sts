@@ -48,6 +48,7 @@
 
 import kit = require('./web_kit');
 import WebMask = require('../common/web_mask');
+import XacmlFields = require('./web_xacml_fields');
 
 type Json = any;
 
@@ -86,11 +87,12 @@ const CREATE_PAGES = ['/admin/groups/new', '/admin/roles/new',
 
 // AN AGENT'S OWNER, SPONSOR, DEPUTY AND OPERATORS (#3256), and an agent
 // host's owners and operators (#3271), are searched for on its page and on
-// its create page. A search is told apart from an act by
-// `fgsearch` and `fgadd` alone, which no other form there carries.
+// its create page, and the person of a hold (#3028) on the page of holds.
+// A search is told apart from an act by `fgsearch` and `fgadd` alone, which no other form there carries.
 const AGENT_PAGES = ['/admin/agents', '/admin/agents/new',
                      '/admin/agent-hosts', '/admin/agent-hosts/new',
-                     '/admin/agent-platforms'];
+                     '/admin/agent-platforms', '/admin/agent-holds',
+                     '/admin/agent-delegations'];
 
 // AN APPLICATION'S OWNERS TAB (#604), the same arrangement.
 const APPLICATION_OWNERS_PAGE = '/admin/applications/owners';
@@ -426,6 +428,23 @@ class WebAnswers {
   }
 
   /**
+   * A filter's fields without those of a field's search, which are no part
+   * of the address the filter leads to.
+   *
+   * @param fields - the form's fields
+   * @returns the fields without them
+   */
+  static withoutSearch(fields: Json): Json {
+    const out: Json = {};
+    Object.keys(fields || {}).forEach(function (name: string): void {
+      if (!/^fg(find|kind|page)\./.test(name)) {
+        out[name] = fields[name];
+      }
+    });
+    return out;
+  }
+
+  /**
    * Whether a press is one of a field search's buttons.
    *
    * @param page - the console path the form posts to
@@ -433,11 +452,39 @@ class WebAnswers {
    * @returns true for Find, Previous, Next and Add on an application's grid
    */
   static isFieldSearch(page: string, fields: Json): boolean {
-    return (page === '/admin/applications/edit' ||
+    return (WebAnswers.isXacmlSearch(page, fields) ||
+            page === '/admin/applications/edit' ||
             page === SERVICE_ACCOUNT_PAGE || page === GROUP_OWNERS_PAGE ||
             page === ROLE_OWNERS_PAGE || page === APPLICATION_OWNERS_PAGE ||
             page === PEP_ROUTES_PAGE || AGENT_PAGES.indexOf(page) >= 0) &&
       (WebAnswers.has(fields, 'fgsearch') || WebAnswers.has(fields, 'fgadd'));
+  }
+
+  /**
+   * Whether a press is a search of a field of Protocols → XACML that names
+   * something of this realm (`web_xacml_fields.ts`).
+   *
+   * @param page - the console path the form posts to
+   * @param fields - the form's fields, the submitter's among them
+   * @returns true for one of them
+   */
+  static isXacmlSearch(page: string, fields: Json): boolean {
+    return XacmlFields.isPage(page) &&
+      (WebAnswers.has(fields, 'fgsearch') || WebAnswers.has(fields, 'fgadd')) &&
+      XacmlFields.accepts(WebAnswers.fieldSearchOf(fields).attribute);
+  }
+
+  /**
+   * Whether a press is a search of a field that is searched where it stands,
+   * on whatever page it is (`AgentPeople.live()`).
+   *
+   * @param fields - the form's fields, the submitter's among them
+   * @returns true for one of them
+   */
+  static isLiveSearch(fields: Json): boolean {
+    return (WebAnswers.has(fields, 'fgsearch') ||
+            WebAnswers.has(fields, 'fgadd')) &&
+      XacmlFields.isLive(WebAnswers.fieldSearchOf(fields).attribute);
   }
 
   // `fgsearch` is `<attribute>` (Find: page one) or `<attribute>|<page>`
@@ -463,7 +510,7 @@ class WebAnswers {
       // WHICH KIND a `parties` search asks for (#461): the toggle's value,
       // people unless it says applications. Ignored by the other kinds.
       // A service account's `owners` search (#600) asks people or GROUPS.
-      which: ['applications', 'groups'].indexOf(
+      which: ['applications', 'groups', 'agents'].indexOf(
         WebAnswers.one(fields, 'fgkind.' + attribute)) >= 0
         ? WebAnswers.one(fields, 'fgkind.' + attribute) : 'people',
       query: WebAnswers.one(fields, 'fgfind.' + attribute).trim(),
@@ -890,6 +937,18 @@ class WebAnswers {
     const ok = !!(answer && answer.ok);
     const errors = (answer && answer.errors) ||
       (answer && answer.why ? [String(answer.why)] : []);
+    // A REFUSED FORM OF PROTOCOLS → XACML with a searched field keeps what
+    // was entered (#3028), under the refusal.
+    const refused = !ok && XacmlFields.isPage(page)
+      ? XacmlFields.refusedKey(action, fields) : '';
+    if (refused) {
+      const state = (json && json.state) || {};
+      return { json: Object.assign({}, json, { state: Object.assign({}, state,
+        { finds: {}, drafts: Object.assign({}, state.drafts,
+                                           { [refused]: fields }) }) }),
+               banner: kit.refusalBanner(errors.length ? errors
+                                                       : ['Refused.']) };
+    }
     if (page === '/admin/users/new' && !ok) {
       // THE REFUSAL FLOATS (#1066), in the sticky banner the application
       // screens use (`kit.flash()`), so it stays in view over a form a

@@ -451,8 +451,8 @@ function childMain() {
     }
     note(coded('STS-AGENT-0603') === 2, '2. a workload grant is still not ' +
       'issued', coded('STS-AGENT-0603'));
-    note(coded('STS-AGENT-0875') === 2, '2. an access token is not an ' +
-      'identity assertion', coded('STS-AGENT-0875'));
+    note(coded('STS-AGENT-0902') === 2, '2. an access token is not an ' +
+      'identity assertion', coded('STS-AGENT-0902'));
     const resourceAs = 'https://resource-' + stamp + '.example.com';
     const fromRefresh = await as(plain, { grant_type: EXCHANGE,
       requested_token_type: TYPE + 'id-jag',
@@ -1085,7 +1085,6 @@ function childMain() {
       'person may no longer use', shutApi);
 
     // --- 7. An approval asked for over CIBA (#3322).
-    const approvals = require(ROOT_DIR + '/common/agent_approvals');
     const ciba7 = agentOf('ciba7');
     const row7 = delegate(ciba7, { approval: 'ciba' });
     const detail7 = function (id, extra) {
@@ -1225,8 +1224,8 @@ function childMain() {
             'urn:openid:params:grant-type:ciba',
           auth_req_id: made.json.auth_req_id });
           note(end === 'approved' ? !!got.json.access_token
-            : refusedAs(got, HttpStatus.BAD_REQUEST, end === 'denied' ? 'access_denied'
-              : 'expired_token'),
+            : refusedAs(got, HttpStatus.BAD_REQUEST, end === 'denied'
+              ? 'access_denied' : 'expired_token'),
           '7. ping, ' + end + ': and what it then asks for is answered so',
           brief(got));
         }

@@ -32,6 +32,10 @@
 //   L. a fault anywhere is a 503 in the protocol's message, never an HTTP
 //      status or a gRPC error, and so is a policy that cannot be decided
 //   M. an unknown opaque token is counted for the gateway
+//   N. (#3328) with authzen.extAuthzHoldCalls on, a call that needs an
+//      approval is answered "input required" to a client that says it speaks
+//      MCP 2026-07-28 in its header and its body; approved, the same call is
+//      a yes once; the policy is asked again when it is spent
 //   I. no answer holds an error code, and each refusal has an audit row
 //   J. two realms' checks by turns, on one connection and on six: each is
 //      decided and audited in its own realm
@@ -424,6 +428,12 @@ async function childBody() {
   r = await call({ http: as(alice, tool('remove')) });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'E. and one it does not', brief(r));
+  const hidden = JSON.stringify(r.raw);
+  for (const name of ['nowhere', 'REMOVE']) {
+    r = await call({ http: as(alice, tool(name)) });
+    t.check(JSON.stringify(r.raw) === hidden, 'E. a tool there is no rule ' +
+      'for is refused in the same words: ' + name, brief(r));
+  }
 
   // -- F ------------------------------------------------------------------
   // A value that no door here writes, as another tool may leave one.
@@ -927,6 +937,100 @@ async function childBody() {
     '192.0.2.7' && counted.many > 0 && counted.many < 2000,
   'M. only an address is counted, and up to its limit',
   JSON.stringify(counted));
+
+  // -- N ------------------------------------------------------------------
+  const h = inRealm(function () {
+    const owner = world.person(k, 'extholds');
+    const it = world.agent(k, owner);
+    const held = world.grant(k, owner.dn, it.urn,
+                             Object.assign({ approval: 'ciba' }, terms));
+    return { owner: owner, agent: it, relationship: held.id,
+             session: world.session(k, it.urn, held.id, audience) };
+  });
+  const holder = await agentToken(h);
+  const WAITS = '2026-07-28';
+  const held = function (args, more, headers, version, name) {
+    return as(holder, rpc({ id: 7, method: 'tools/call', params:
+      Object.assign({ name: name || 'pay', arguments: args,
+        _meta: version === '' ? {}
+          : { 'io.modelcontextprotocol/protocolVersion': version || WAITS } },
+      more || {}) }, Object.assign({ 'mcp-protocol-version': WAITS,
+        'mcp-method': 'tools/call' }, headers || {})));
+  };
+  const waiting = function () {
+    return inRealm(function () {
+      return approvals.waitingFor(h.owner.name);
+    });
+  };
+  const refusedAsBefore = async function (what, http) {
+    const got = await call({ http: http });
+    t.check(got.status === HttpStatus.FORBIDDEN &&
+      got.body.error === 'approval_required' && !waiting().length,
+    'N. ' + what + ' is refused as before, and nobody is asked', brief(got));
+  };
+  await refusedAsBefore('a call while the setting is off', held(shown));
+  set('authzen.extAuthzHoldCalls', true);
+  await refusedAsBefore('a client of an older version',
+    held(shown, {}, { 'mcp-protocol-version': '2025-11-25' }, '2025-11-25'));
+  const headless = held(shown);
+  delete headless.headers['mcp-protocol-version'];
+  await refusedAsBefore('a call whose gateway dropped the header', headless);
+  await refusedAsBefore('a call whose body names no version',
+    held(shown, {}, {}, ''));
+  r = await call({ http: held({ payee: 'Acme' }) });
+  t.check(r.status === HttpStatus.FORBIDDEN && !waiting().length,
+    'N. a call that a person cannot be shown is refused', brief(r));
+  r = await call({ http: held({}, {}, {}, '', 'remove') });
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
+    'N. so is one that no approval would permit', brief(r));
+  r = await call({ http: held(shown) });
+  const state = ((r.body || {}).result || {}).requestState;
+  t.check(r.status === HttpStatus.OK && r.body.id === 7 &&
+    r.body.jsonrpc === '2.0' && !!state &&
+    r.body.result.resultType === 'input_required' &&
+    Object.keys(r.body.result).length === 2 && r.raw.status.code === 7,
+  'N. a call that needs an approval waits', brief(r));
+  t.check(waiting().length === 1 && waiting()[0].payee === 'Acme' &&
+    waiting()[0].amount === '10.00' && waiting()[0].operation === 'mcp.call' &&
+    waiting()[0].details[0].value === 'inv-1',
+  'N. the person is shown all of it', JSON.stringify(waiting()));
+  r = await call({ http: held(shown, { requestState: state }) });
+  t.check(r.status === HttpStatus.OK && waiting().length === 1 &&
+    r.body.result.requestState === state, 'N. it still waits', brief(r));
+  const yes = await inRealm(function () {
+    return approvals.answer(waiting()[0].id, h.owner.name, true,
+                            { amr: ['pwd'] });
+  });
+  t.check(yes.ok === true, 'setup: approved', JSON.stringify(yes));
+  r = await call({ http: held(Object.assign({}, shown, { amount: '99.00' }),
+                              { requestState: state }) });
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'not_approved',
+    'N. approved, and another amount: no', brief(r));
+  const once = await Promise.all(Array.from({ length: 10 }, function () {
+    return call({ http: held(shown, { requestState: state }) });
+  }));
+  t.check(once.filter(function (one) {
+    return one.ok;
+  }).length === 1, 'N. sent ten times at once, it is let through once',
+  once.map(function (one) {
+    return one.ok ? 'yes' : one.status;
+  }).join());
+  r = await call({ http: held(shown, { requestState: state }) });
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'not_approved',
+    'N. and not again', brief(r));
+  r = await call({ http: held(shown) });
+  const later = r.body.result.requestState;
+  await inRealm(function () {
+    return approvals.answer(waiting()[0].id, h.owner.name, true, {});
+  });
+  inRealm(function () {
+    return world.must(require(ROOT + '/common/agent_delegations').revoke(
+      h.relationship), 'the delegation revoked');
+  });
+  r = await call({ http: held(shown, { requestState: later }) });
+  t.check(!r.ok, 'N. approved, and the delegation then revoked: no',
+    brief(r));
+  set('authzen.extAuthzHoldCalls', false);
 
   // -- I ------------------------------------------------------------------
   t.check(!answers.some(function (one) {

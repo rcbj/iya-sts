@@ -1035,9 +1035,10 @@ class SigningRotation {
   // A failure is recorded (STS-KEYS-0299) and undoes nothing: the key is
   // already withdrawn and its certificate stays revoked. The register and
   // the sessions are store-backed, so every node sees what was ended. Where
-  // the register could not all be read, what could be is ended now and the
-  // job of `oauth-oidc/authorization_revocation.ts` calls this again
-  // (`again`) until it could.
+  // the register could not all be read, or holds more than is read at once,
+  // what could be is ended now and the job of
+  // `oauth-oidc/authorization_revocation.ts` ends the rest a page at a time
+  // (`withdrawSignerRest()`).
   // ---------------------------------------------------------------------------
   /**
    * Revokes the tokens a withdrawn signing key signed and ends the sessions
@@ -1046,14 +1047,13 @@ class SigningRotation {
    * @param realmId - the realm id
    * @param unit - the key's signing unit
    * @param kid - the key's id
-   * @param options - `{ compromised, requestedBy }`, and `again` where the
-   *   job tries what could not be read before
+   * @param options - `{ compromised, requestedBy }`
    * @returns `{ tokensRevoked, sessionsEnded, accounts, failed }`, with
    *   `unread` where not every token could be read
    */
   withdrawSigner(realmId: string, unit: string, kid: string,
                  options?: Json): Json {
-    const { log, realms, errorCodes, audit } = this.deps;
+    const { log, realms } = this.deps;
     const o = options || {};
     log.debug("Entering SigningRotation.withdrawSigner(). " + kid);
     const self = this;
@@ -1075,19 +1075,10 @@ class SigningRotation {
                   ((e && e.message) || e));
         out.unread = !!(e && e.unread);
         records = (e && e.records) || [];
-        if (!o.again || !out.unread) {
-          problems.push('not every token it signed could be read' +
-                        (out.unread ? ', and the rest are tried again: '
-                          : ': ') + ((e && e.message) || e));
-        }
+        problems.push('not every token it signed could be read' +
+                      (out.unread ? ', and the rest are tried again: '
+                        : ': ') + ((e && e.message) || e));
       }
-      const sessionIds: string[] = [];
-      records.forEach(function (record: Json): void {
-        const sid = String((record && record.sessionId) || '');
-        if (sid && sessionIds.indexOf(sid) < 0) {
-          sessionIds.push(sid);
-        }
-      });
       try {
         out.tokensRevoked = register.revokeSignedBy(kid, 'signing-key',
           { initiatingEntity: o.requestedBy ? 'admin' : 'policy' });
@@ -1101,33 +1092,10 @@ class SigningRotation {
                         ((e && e.message) || e));
         }
       }
-      const authn = self.deps.authn();
-      sessionIds.forEach(function (sid: string): void {
-        try {
-          const session = authn.sessionById(sid);
-          if (!session) {
-            return;
-          }
-          const ended = authn.endSessionById(sid, 'a session whose tokens ' +
-            via, o.requestedBy ? 'admin' : 'policy');
-          if (ended) {
-            out.sessionsEnded++;
-            const name = session.chosen !== false &&
-                         session.authenticated !== false
-              ? String((session.user && session.user.username) || '') : '';
-            if (name && out.accounts.indexOf(name) < 0) {
-              out.accounts.push(name);
-            }
-          }
-        } catch (e) {
-          out.failed++;
-          problems.push('session ' + sid + ' could not be ended: ' +
-                        ((e && e.message) || e));
-        }
-      });
+      self.endSessionsOf(records, via, !!o.requestedBy, out, problems);
       // After the sessions: the job of another node may do the rest at once,
       // and what is ended here is reported here.
-      if (out.unread && !o.again) {
+      if (out.unread) {
         self.deps.leftovers().revocationLeft({
           change: 'signing-key-withdrawn', target: kid,
           actor: String(o.requestedBy || ''), why: via,
@@ -1140,6 +1108,118 @@ class SigningRotation {
     if (o.compromised) {
       this.tellRisc(realmId, out.accounts);
     }
+    this.sayNotAllEnded(realmId, unit, kid, problems);
+    log.info('signing rotation: the "' + realmId + '" realm\'s ' + unit +
+             ' key ' + kid + ' is withdrawn (' +
+             (o.compromised ? 'keyCompromise' : 'grace limit') + '): ' +
+             out.tokensRevoked + ' token(s) revoked, ' + out.sessionsEnded +
+             ' session(s) ended.');
+    log.debug("Leaving SigningRotation.withdrawSigner().");
+    return out;
+  }
+
+  /**
+   * The rest of `withdrawSigner()`, for the job: a page of the key's tokens at
+   * a time, their sessions ended with them, for about as many rows as `walk`
+   * says.
+   *
+   * @param realmId - the realm id
+   * @param unit - the key's signing unit
+   * @param kid - the key's id
+   * @param options - `{ compromised, requestedBy }`
+   * @param walk - `{ from, rows }`: where to begin, and after about how many
+   *   rows to stop
+   * @returns a promise of `revoked`, `rows`, and `next`, where the following
+   *   call begins, or null; it rejects where not every token could be read,
+   *   with `revoked` and `rows`
+   */
+  async withdrawSignerRest(realmId: string, unit: string, kid: string,
+                           options: Json, walk: Json): Promise<Json> {
+    const { log, realms } = this.deps;
+    log.debug("Entering SigningRotation.withdrawSignerRest(). " + kid);
+    const self = this;
+    const o = options || {};
+    const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
+    const via = o.compromised
+      ? 'its signing key was revoked for keyCompromise'
+      : 'its signing key\'s grace after revocation ended';
+    const out: Json = { sessionsEnded: 0, accounts: [], failed: 0 };
+    const problems: string[] = [];
+    let done: Json = null;
+    let failure: any = null;
+    try {
+      done = await realms.run(realm, function (): Promise<Json> {
+        return self.deps.tokens().revokeSignedByAsync(kid, 'signing-key',
+          { initiatingEntity: o.requestedBy ? 'admin' : 'policy' }, walk,
+          function (records: Json[]): void {
+            self.endSessionsOf(records, via, !!o.requestedBy, out, problems);
+          });
+      });
+    } catch (e: any) {
+      log.debug("Caught in SigningRotation.withdrawSignerRest(): " +
+                ((e && e.message) || e));
+      failure = e || new Error('it failed');
+    }
+    // What was ended is told, whatever was not.
+    if (o.compromised) {
+      this.tellRisc(realmId, out.accounts);
+    }
+    this.sayNotAllEnded(realmId, unit, kid, problems);
+    if (failure) {
+      log.debug("Leaving SigningRotation.withdrawSignerRest(). Not all read.");
+      throw failure;
+    }
+    log.debug("Leaving SigningRotation.withdrawSignerRest(). " +
+              done.revoked);
+    return done;
+  }
+
+  // Ends the live sessions some of a withdrawn key's tokens were issued
+  // under, each once, in the ambient realm; counted in `out`, and what failed
+  // in `problems`. A session already ended by an earlier page is none.
+  private endSessionsOf(records: Json[], via: string, asked: boolean,
+                        out: Json, problems: string[]): void {
+    const { log } = this.deps;
+    log.debug("Entering SigningRotation.endSessionsOf().");
+    const sessionIds = new Set<string>();
+    records.forEach(function (record: Json): void {
+      if (record && record.sessionId) {
+        sessionIds.add(String(record.sessionId));
+      }
+    });
+    const authn = this.deps.authn();
+    sessionIds.forEach(function (sid: string): void {
+      try {
+        const session = authn.sessionById(sid);
+        if (!session) {
+          return;
+        }
+        const ended = authn.endSessionById(sid, 'a session whose tokens ' +
+          via, asked ? 'admin' : 'policy');
+        if (ended) {
+          out.sessionsEnded++;
+          const name = session.chosen !== false &&
+                       session.authenticated !== false
+            ? String((session.user && session.user.username) || '') : '';
+          if (name && out.accounts.indexOf(name) < 0) {
+            out.accounts.push(name);
+          }
+        }
+      } catch (e) {
+        out.failed++;
+        problems.push('session ' + sid + ' could not be ended: ' +
+                      ((e && e.message) || e));
+      }
+    });
+    log.debug("Leaving SigningRotation.endSessionsOf().");
+  }
+
+  // What a withdrawal could not end: one line and one audit row.
+  private sayNotAllEnded(realmId: string, unit: string, kid: string,
+                         problems: string[]): void {
+    const { log, errorCodes, audit } = this.deps;
+    log.debug("Entering SigningRotation.sayNotAllEnded(). " +
+              problems.length);
     if (problems.length) {
       log.error(errorCodes.tag('STS-KEYS-0299') + 'signing rotation: the "' +
                 realmId + '" realm\'s ' + unit + ' key ' + kid + ' is ' +
@@ -1155,17 +1235,11 @@ class SigningRotation {
       } catch (e) {
         // The log line above says it; an audit that cannot be written
         // changes nothing about the withdrawal.
-        log.debug("Caught in SigningRotation.withdrawSigner(): " +
+        log.debug("Caught in SigningRotation.sayNotAllEnded(): " +
                   ((e && e.message) || e));
       }
     }
-    log.info('signing rotation: the "' + realmId + '" realm\'s ' + unit +
-             ' key ' + kid + ' is withdrawn (' +
-             (o.compromised ? 'keyCompromise' : 'grace limit') + '): ' +
-             out.tokensRevoked + ' token(s) revoked, ' + out.sessionsEnded +
-             ' session(s) ended.');
-    log.debug("Leaving SigningRotation.withdrawSigner().");
-    return out;
+    log.debug("Leaving SigningRotation.sayNotAllEnded().");
   }
 
   // A RISC sessions-revoked for each account named, in the realm, at once.
@@ -2234,5 +2308,6 @@ export = {
   rotationView: slot.forward('rotationView'),
   pinSigningKey: slot.forward('pinSigningKey'),
   unpinSigningKey: slot.forward('unpinSigningKey'),
-  withdrawSigner: slot.forward('withdrawSigner')
+  withdrawSigner: slot.forward('withdrawSigner'),
+  withdrawSignerRest: slot.forward('withdrawSignerRest')
 };

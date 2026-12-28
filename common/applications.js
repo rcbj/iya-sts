@@ -9150,14 +9150,38 @@ function generalizedTime(when) {
  * @param record - `pki.issueSigningKeyPair()`'s `issued`
  * @returns the attribute and value pairs
  */
-function issuedJwtKeyPairValues(record) {
+// Whether an application's assertion private key is kept on its entry
+// (#3486, ASVS 11.1.1). Off, the default in every mode, the entry stores
+// an empty private key and the issue answer carries the key once. On
+// restores the sealed copy. opts.retainPrivateKey is this service holding
+// its own console, portal and debugger key, which is always stored.
+function retainApplicationAssertionPrivateKey(opts) {
+  log.debug("Entering retainApplicationAssertionPrivateKey().");
+  const keep = (opts && opts.retainPrivateKey === true) ||
+    config.value('keys.retainApplicationAssertionPrivateKey') === true;
+  log.debug("Leaving retainApplicationAssertionPrivateKey(). " + keep);
+  return keep;
+}
+
+// The private-key attribute's value: the PEM while it is retained, and an
+// empty string otherwise. The attribute is always written, so an empty
+// value clears a private half that was stored before.
+function assertionPrivateKeyValue(record, opts) {
+  log.debug("Entering assertionPrivateKeyValue().");
+  const pem = retainApplicationAssertionPrivateKey(opts)
+    ? String((record && record.privateKeyPem) || '') : '';
+  log.debug("Leaving assertionPrivateKeyValue().");
+  return pem;
+}
+
+function issuedJwtKeyPairValues(record, opts) {
   log.debug("Entering issuedJwtKeyPairValues().");
   log.debug("Leaving issuedJwtKeyPairValues().");
   return [
     ['oauthAssertionJwks', JSON.stringify(record.jwks)],
     ['oauthAssertionCertificate', record.certificatePem],
     ['oauthAssertionCertificateChain', (record.chainPem || []).join('')],
-    ['oauthAssertionPrivateKey', record.privateKeyPem],
+    ['oauthAssertionPrivateKey', assertionPrivateKeyValue(record, opts)],
     ['oauthAssertionKid', record.kid],
     ['oauthAssertionExpiresAt', generalizedTime(new Date(record.notAfter))],
     // `issued` for a key pair generated here; an upload's record says which
@@ -9176,11 +9200,12 @@ function issuedJwtKeyPairValues(record) {
  *
  * @param identifier - the application's identifier
  * @param record - `pki.issueSigningKeyPair()`'s `issued`
+ * @param opts - `retainPrivateKey`, for a key this service itself holds
  * @returns `ok`, or the attribute that failed and its errors
  */
-function storeIssuedJwtKeyPair(identifier, record) {
+function storeIssuedJwtKeyPair(identifier, record, opts) {
   log.debug("Entering storeIssuedJwtKeyPair(). " + identifier);
-  const writes = issuedJwtKeyPairValues(record);
+  const writes = issuedJwtKeyPairValues(record, opts);
   for (let i = 0; i < writes.length; i++) {
     const done = updateApplication(identifier, {
       attribute: writes[i][0], mode: 'set', value: writes[i][1] });
@@ -21444,6 +21469,8 @@ module.exports = {
   HOSTED_SURFACE_CLIENT_IDS: HOSTED_SURFACE_CLIENT_IDS,
   issuedJwtKeyPairValues: issuedJwtKeyPairValues,
   storeIssuedJwtKeyPair: storeIssuedJwtKeyPair,
+  retainApplicationAssertionPrivateKey: retainApplicationAssertionPrivateKey,
+  assertionPrivateKeyValue: assertionPrivateKeyValue,
   // #221 P5: the application credential-change diff, for its test.
   flushCredentialWrites: flushCredentialWrites,
   noteDirectoryWrite: noteDirectoryWrite,

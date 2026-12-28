@@ -1267,6 +1267,10 @@
     "en": "526e50868f08b23d",
     "text": "أُصدرت بيانات اعتماد وكيل ذكاء اصطناعي أو دُوّرت أو غُيّرت"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "سجّل وكيل ذكاء اصطناعي نفسه وينتظر التفعيل"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "سُجّل تصديق عبء عمل لوكيل ذكاء اصطناعي"
@@ -1462,6 +1466,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "رُفضت كتابة في مخاطر وكيل"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "بحث شخص عن شخص آخر ليسميه في صفحة وكيل"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "بحث شخص عن مجموعة تُسأل بدلاً منه"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

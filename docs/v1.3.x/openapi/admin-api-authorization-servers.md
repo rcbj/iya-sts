@@ -87,6 +87,8 @@ Scope: `admin:read`.
 | `capabilities` | object |  | What this service builds of the RFC 8414 document this server publishes, held to RFC 8414's members as this service emits them, with a removed member taken out and an overridden one left to `overrides` (#2671): the published document is this with `overrides` over it, which is what the server's endpoints enforce. |
 | `capabilities.acr_values_supported` | list |  |  |
 | `capabilities.acr_values_supported[]` | string |  |  |
+| `capabilities.agent_registration_versions_supported` | list |  |  |
+| `capabilities.agent_registration_versions_supported[]` | string |  |  |
 | `capabilities.assertion_encryption_alg_values_supported` | list |  |  |
 | `capabilities.assertion_encryption_alg_values_supported[]` | string |  |  |
 | `capabilities.assertion_encryption_enc_values_supported` | list |  |  |

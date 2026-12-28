@@ -26,7 +26,9 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import DocLinks = require('../common/web_doc_links');
+import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -141,7 +143,7 @@ class AgentDelegationsPage {
         esc(one.sponsor || '—'),
         AgentDelegationsPage.texts(one.operations),
         AgentDelegationsPage.word(t, 'state', { state: String(one.state) }),
-        esc(one.expiresAt || '—')], one.id);
+        esc(WebKit.instantText(one.expiresAt))], one.id);
     }), empty);
   }
 
@@ -166,7 +168,6 @@ class AgentDelegationsPage {
    * @returns the HTML
    */
   static list(t: Json, v: Json): string {
-    const esc = WebKit.esc;
     const word = AgentDelegationsPage.word;
     const filter = v.filter || {};
     const paging = Object.assign({ pages: 1, param: 'page', noun: '' },
@@ -179,19 +180,21 @@ class AgentDelegationsPage {
       }
     });
     const nav = WebKit.pageNavPair(PAGE, params, paging, t);
+    // What the filter held when a search was pressed, or else what was asked.
+    const state = v.state || {};
+    const now = AgentPeople.draftOf(state, '', 'agent') || filter;
     const field = function (name: string): string {
-      return '<label for="delegations-' + name + '">' +
-        word(t, 'filter.' + name) + '</label><input type="text" ' +
-        'id="delegations-' + name + '" name="' + name + '" size="36" ' +
-        'maxlength="1024" value="' + esc(filter[name] || '') + '">';
+      return AgentPeople.cell(t, name, word(t, 'filter.' + name), now[name],
+        PAGE, state.finds, '');
     };
     const options = [''].concat(STATES).map(function (one: string): string {
       return '<option value="' + one + '"' +
-        (one === String(filter.state || '') ? ' selected' : '') + '>' +
+        (one === String(now.state || '') ? ' selected' : '') + '>' +
         word(t, one ? 'state' : 'anyState', { state: one }) + '</option>';
     }).join('');
     const form = '<form method="get" action="' + PAGE + '">' +
-      '<div class="formrow">' + field('agent') + field('person') +
+      AgentPeople.defaultButton(word(t, 'apply')) + '<div class="fg">' +
+      field('agent') + field('person') + '</div><div class="formrow">' +
       '<label for="delegations-state">' + word(t, 'filter.state') +
       '</label><select id="delegations-state" name="state">' + options +
       '</select><button type="submit">' + word(t, 'apply') +
@@ -221,8 +224,9 @@ class AgentDelegationsPage {
       '<input type="hidden" name="action" value="' + action + '">' +
       '<input type="hidden" name="id" value="' + esc(id) + '">' +
       '<label for="' + input + '">' + word(t, 'reason') + '</label> ' +
-      '<input type="text" id="' + input + '" name="reason" size="32" ' +
-      'maxlength="1024"> <button type="submit"' +
+      ReasonField.control(action === 'revoke' ? 'withdraw' : action, t,
+                          { id: input, max: 1024 }) +
+      ' <button type="submit"' +
       (action === 'revoke' ? ' class="danger"' : '') + '>' +
       word(t, 'act', { act: action }) + '</button></form>';
   }
@@ -290,8 +294,8 @@ class AgentDelegationsPage {
       ['delegate', AgentDelegationsPage.party(row.delegate,
                                               self.delegateName)],
       ['sponsor', esc(row.sponsor || '—')],
-      ['from', esc(row.notBefore || '—')],
-      ['expires', esc(row.expiresAt || '—')],
+      ['from', esc(WebKit.instantText(row.notBefore))],
+      ['expires', esc(WebKit.instantText(row.expiresAt))],
       ['depth', esc(String(row.depth))],
       ['delegates', ([] as string[]).concat(row.delegates || []).map(
         function (one: string): string {
@@ -331,21 +335,24 @@ class AgentDelegationsPage {
       ['session', 'audience', 'opened', 'expires', 'live'],
       (v.sessions || []).map(function (one: Json): string {
         return AgentDelegationsPage.row(['<code>' + esc(one.id) + '</code>',
-          esc(one.audience), esc(one.openedAt), esc(one.expiresAt),
+          esc(one.audience), esc(WebKit.instantText(one.openedAt)),
+          esc(WebKit.instantText(one.expiresAt)),
           word(t, 'live', { live: one.live ? 'yes' : 'no' })]);
       }), 'noSessions');
     const waiting = AgentDelegationsPage.table(t, 'waiting',
       ['activity', 'asked', 'expires'],
       (v.waiting || []).map(function (one: Json): string {
-        return AgentDelegationsPage.row([doing(one), esc(one.at),
-          esc(one.expiresAt)]);
+        return AgentDelegationsPage.row([doing(one),
+          esc(WebKit.instantText(one.at)),
+          esc(WebKit.instantText(one.expiresAt))]);
       }), 'noWaiting');
     const standing = AgentDelegationsPage.table(t, 'standing',
       ['activity', 'by', 'runs', 'expires', 'state'],
       (v.standing || []).map(function (one: Json): string {
         return AgentDelegationsPage.row([doing(one), esc(one.chosenBy),
           esc(String(one.runs)) + ' / ' + esc(String(one.maxRuns)),
-          esc(one.endsAt), word(t, 'state', { state: String(one.state) })]);
+          esc(WebKit.instantText(one.endsAt)),
+          word(t, 'state', { state: String(one.state) })]);
       }), 'noStanding');
     return sessions + WebKit.note(word(t, 'endedSessions') +
       ' <a href="/admin/agents?agent=' + esc(encodeURIComponent(agent)) +
@@ -365,11 +372,12 @@ class AgentDelegationsPage {
     return AgentDelegationsPage.table(t, 'history',
       ['when', 'change', 'who', 'reason'],
       history.slice().reverse().map(function (one: Json): string {
-        return AgentDelegationsPage.row([esc(one.at),
+        return AgentDelegationsPage.row([esc(WebKit.instantText(one.at)),
           word(t, 'change', { act: String(one.act) }),
           esc(one.actor || '—') + (one.through ? '<br>' +
             word(t, 'through', { door: String(one.through) }) : ''),
-          one.reason ? '<q>' + esc(one.reason) + '</q>' : '—']);
+          one.reason ? '<q>' + esc(ReasonField.said(one.reason, t)) + '</q>'
+            : '—']);
       }), 'empty');
   }
 

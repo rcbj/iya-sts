@@ -72,21 +72,6 @@ class AgentHostPages {
   }
 
   /**
-   * One labelled box of lines. A string array is one value a line.
-   *
-   * @param label - the label, already HTML
-   * @param name - the field's name
-   * @param value - the lines
-   * @returns the HTML
-   */
-  static lines(label: string, name: string, value: unknown): string {
-    const text = Array.isArray(value) ? value.join('\n') : '';
-    return '<p><label>' + label + '<br><textarea name="' +
-      kit.esc(name) + '" rows="3" cols="60">' + kit.esc(text) +
-      '</textarea></label></p>';
-  }
-
-  /**
    * Distinguished names, as text. Not a field.
    *
    * @param values - the DNs
@@ -114,23 +99,6 @@ class AgentHostPages {
   static placed(role: unknown, t: Json): string {
     return role ? t.html('portalAgents.host.place',
       { place: String(role) }) : '';
-  }
-
-  /**
-   * One editable list: its heading, the lines and the save button.
-   *
-   * @param id - the host id
-   * @param name - the field's name
-   * @param value - the lines
-   * @param label - the label, already HTML
-   * @param save - the button's label, already HTML
-   * @returns the HTML
-   */
-  static editor(id: string, name: string, value: unknown, label: string,
-                save: string): string {
-    return AgentHostPages.form(AgentHostPages.hiddenId(id) +
-      AgentHostPages.lines(label, name, value) +
-      '<button type="submit">' + save + '</button>', '');
   }
 
   /**
@@ -214,8 +182,8 @@ class AgentHostPages {
 
   /**
    * One host. No id draws the card and no form. An owner is offered
-   * operators, owners and, folded, the lists as they are stored. The last
-   * owner has no Remove.
+   * operators and owners. The last owner has no Remove. The roles are shown:
+   * an administrator gives them.
    * An operator is offered no form: none of the three is an operator's.
    *
    * @param view - `{ kind, host, role }`
@@ -235,11 +203,6 @@ class AgentHostPages {
     const owns = role === 'owner' || role === 'both';
     const id = String(host.id || '');
     const rolesLabel = t.html('portalAgents.host.roles');
-    const typed = function (name: string, save: string): string {
-      return AgentHostPages.editor(id, name, host[name],
-        t.html('portalAgents.host.' + name),
-        t.html('portalAgents.host.' + save));
-    };
     return heading +
       '<p><strong>' + kit.esc(host.displayName || id) + '</strong></p>' +
       '<p class="sub">' + AgentHostPages.placed(role, t) + '</p>' +
@@ -250,10 +213,7 @@ class AgentHostPages {
       '<h3>' + rolesLabel + '</h3>' +
       AgentHostPages.listed(host.roles, t) +
       '<p class="sub">' + t.html('portalAgents.host.policyNote') + '</p>' +
-      (owns ? '<details><summary>' + t.html('portalAgents.offer.details') +
-        '</summary>' + typed('roles', 'saveRoles') +
-        typed('operators', 'saveOperators') +
-        typed('owners', 'saveOwners') + '</details>' : '') + '</div>';
+      '</div>';
   }
 
   /**

@@ -34,6 +34,7 @@ interface PeopleDeps {
   administration(): Json;
   hosts(): Json;
   delegate(): Json;
+  credentials(): Json;
 }
 
 /**
@@ -60,7 +61,8 @@ class PortalAgentPeople {
       log: helpers.log,
       administration: (): Json => require('../common/agent_administration'),
       hosts: (): Json => require('../common/agent_hosts'),
-      delegate: (): Json => require('./portal_delegate')
+      delegate: (): Json => require('./portal_delegate'),
+      credentials: (): Json => require('../common/credentials')
     };
   }
 
@@ -99,20 +101,22 @@ class PortalAgentPeople {
    * @param query - the checked query
    * @returns a promise of nothing
    */
-  async search(ctx: AccountContext, req: Json, res: Json,
+  async findSomebody(ctx: AccountContext, req: Json, res: Json,
                caller: AccountCaller, query: Json): Promise<unknown> {
     const { log } = this.deps;
-    log.debug("Entering PortalAgentPeople.search().");
+    log.debug("Entering PortalAgentPeople.findSomebody().");
     if (!this.mayName(PortalAgentDoor.who(caller))) {
-      log.debug("Leaving PortalAgentPeople.search(). Not theirs.");
+      log.debug("Leaving PortalAgentPeople.findSomebody(). Not theirs.");
       return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0874',
                         NOT_THEIRS);
     }
     const out = await this.deps.delegate().lookUp(ctx, req, res, caller,
       query, { action: 'agent.people.search', bucket: 'portal-agent-people',
                looking: 'a person', page: 'the portal\'s agent pages',
-               failed: 'portalAgents.people.failed' });
-    log.debug("Leaving PortalAgentPeople.search().");
+               failed: 'portalAgents.people.failed',
+               find: (typed: string): Json => this.deps.credentials()
+                 .findDelegateCandidates(caller.username, typed) });
+    log.debug("Leaving PortalAgentPeople.findSomebody().");
     return out;
   }
 
@@ -133,7 +137,7 @@ class PortalAgentPeople {
         query: ModelZod.query('account', 'findAgentPeople'),
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
-          return self.search(ctx, req, res, caller, input.query);
+          return self.findSomebody(ctx, req, res, caller, input.query);
         } }
     ];
     log.debug("Leaving PortalAgentPeople.accountOperations().");

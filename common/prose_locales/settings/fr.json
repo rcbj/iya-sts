@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (provisoire) · post-quantique hybride : ML-DSA-44 et Ed25519, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Utiliser des algorithmes non sûrs (développement uniquement)"
@@ -2100,7 +2108,7 @@
     "text": "Plus petite clé RSA qu'une nouvelle clé de partenaire peut avoir (bits)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "La plus petite clé RSA que ce domaine accepte d'un tiers : un JWS (une assertion client, une preuve DPoP, un objet de requête, l'ID Token d'un partenaire), une signature de message HTTP, un certificat sur lequel il s'appuie (un certificat client TLS ou PKINIT, une carte à puce, une ancre de magasin de confiance), et le plus petit groupe Diffie-Hellman RFC 3526 que PKINIT propose. Une clé déjà enregistrée lors du premier démarrage de 1.2.0 est maintenue à 2048 tant que keys.peerRsaHonourGrandfathered est activé. Le mode produit vaut 3072 par défaut (NIST SP 800-57 : environ 128 bits de sécurité), le mode développement 2048, le plancher de RFC 7518 et RFC 8230 ; rien sous 2048 n'est accepté en mode produit. Une installation mise à niveau depuis 1.1.x conserve 2048 (le script de mise à niveau l'enregistre) jusqu'à ce qu'un opérateur l'augmente. Les passkeys WebAuthn (COSE) ne sont pas concernées : RFC 8230 les maintient à 2048, et les clés d'attestation Windows Hello et TPM sont en RSA-2048. Les signatures XML ont leur propre plancher, saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "Indique si le stockage d'un certificat externe sur une personne ou une application (add-certificate, dans la console ou /admin-api) refuse un certificat dont la clé RSA est inférieure à keys.peerRsaMinBits ou à saml.xmlSignatureMinRsaBits, les planchers qu'il rencontre lors d'une connexion par certificat et sur une requête WS-Trust signée. Activé par défaut, de sorte qu'un certificat dont chaque usage serait refusé n'est pas stocké. Désactivé, il est stocké comme avant, et chaque usage le refuse toujours. Un certificat déjà stocké n'est jamais réévalué."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -3492,7 +3508,7 @@
     "text": "Émettre uniquement des jetons d’accès contraints à l’expéditeur"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "DÉSACTIVÉ PAR DÉFAUT, et à laisser désactivé sauf si chaque client du domaine peut lier ses jetons (ASVS 5.0.0 10.3.5 et 10.4.14, #2183). Activé, le point de terminaison de jeton n’émet un jeton d’accès qu’à une requête qui le lie : une preuve DPoP (RFC 9449) ou le certificat client de la connexion (RFC 8705), l’un ou l’autre, pour chaque type d’autorisation. Le point de terminaison d’autorisation refuse un response_type qui émettrait un jeton dans le navigateur (`token` implicite et hybride), qui ne pourrait jamais être lié. Un client qui n’envoie ni l’un ni l’autre est refusé avec invalid_dpop_proof nommant ce réglage. Les deux lignes ci-dessus refusent un jeton non lié aux ressources ; celle-ci refuse de l’émettre."
   },
   "oauth2.openRegistration|label": {
@@ -5315,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "Durée pendant laquelle une clé EAB émise dans la console, via /admin-api ou sur le portail utilisateur peut attendre avant de lier un compte. Chacune lie un seul compte et aucun autre."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "Exécuter le serveur EST"
@@ -5736,7 +5760,7 @@
     "text": "Exiger des requêtes d’autorisation poussées"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "La politique globale de la RFC 9126 section 4 : le point de terminaison d’autorisation refuse, avec invalid_request et un 400 sur ce serveur, toute requête qui ne porte pas une request_uri émise par ce service sur /oauth2/par. Publié en tant que require_pushed_authorization_requests. DÉSACTIVÉ par défaut, car chaque client envoyant une requête d’autorisation simple serait refusé. Un client peut exiger la même chose de lui-même avec oauthRequirePushedAuthorizationRequests sur son entrée (require_pushed_authorization_requests à l’enregistrement), et le profil d’un serveur d’autorisation nommé peut le publier."
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5744,8 +5768,16 @@
     "text": "N’accepter authorization_details que dans une requête poussée"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "DÉSACTIVÉ PAR DÉFAUT (ASVS 5.0.0 10.4.15, #2185). Activé, le point de terminaison d’autorisation refuse, avec invalid_request et une 400 sur ce serveur, une requête qui porte des authorization_details RFC 9396 et n’est pas passée par un request_uri émis à /oauth2/par, afin qu’une requête d’autorisation enrichie ne transite jamais par l’adresse du navigateur. Un objet de requête signé passé par valeur est refusé aussi : il transite lui aussi par le navigateur. Une requête sans authorization_details n’est pas concernée ; la ligne ci-dessus rend toute requête poussée."
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -6528,7 +6560,7 @@
     "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
   },
   "saml.organizationName|label": {
@@ -8492,7 +8524,7 @@
     "text": "Formats d’attestation pour la connexion par portefeuille"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "Les formats d’attestation qu’une connexion par portefeuille demande, par ordre de préférence : une requête d’attestation DCQL pour chacun, et un credential set indiquant que n’importe laquelle convient. Chacun ne connecte qu’avec une preuve de détenteur récente — un Key Binding JWT, un VP JWT, une preuve Data Integrity ou une signature d’appareil mdoc — pour cette requête. Les noms inconnus sont ignorés ; aucun nom signifie les quatre. Un portefeuille qui ne répond qu’à la première requête qu’il lit répond dans le premier format indiqué ici. Un mso_mdoc ne connecte quelqu’un que si ce domaine l’a émis."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -9799,6 +9831,14 @@
     "en": "b64cf448640f6909",
     "text": "Lorsque ce réglage est activé, l’écouteur principal répond à la méthode gRPC envoy.service.auth.v3.Authorization/Check, qu’Envoy et d’autres passerelles appellent pour chaque requête qu’elles détiennent. Chaque contrôle devient une évaluation AuthZEN, nommée par les règles de passerelle de l’application (appExtAuthzRule), et les mêmes politiques la décident. La passerelle s’authentifie comme un appelant AuthZEN. Désactivé, la méthode répond UNIMPLEMENTED."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Laisser attendre un appel qui nécessite une approbation"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Si activé, l'appel d'outil d'un agent sur lequel une passerelle interroge et qu'une personne doit approuver n'est pas refusé : la personne est sollicitée, et l'agent est invité à renvoyer l'appel (MCP 2026-07-28, « input required »). L'approbation ne vaut que pour cet appel, une seule fois. Un agent qui parle une version plus ancienne de MCP est refusé comme avant."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Plus grand contrôle d’autorisation externe (octets)"
@@ -11000,7 +11040,7 @@
     "text": "Accepter les métadonnées FIDO signées en RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "Soumet la signature du BLOB FIDO MDS3, et la clé de son certificat de signature, au seuil RSA de 2048 bits de la RFC 7518 plutôt qu'à `keys.peerRsaMinBits` (#3005). FIDO signe le BLOB avec une clé RSA-2048, et aucun déploiement ne choisit cette taille : activé — par défaut — le vrai BLOB se charge en mode produit, dont le seuil pour un pair est 3072. Désactivé, il est soumis à `keys.peerRsaMinBits`, et le BLOB actuel de FIDO est alors refusé. Une clé de moins de 2048 bits est refusée dans les deux cas, et toutes les autres vérifications de la chaîne sont faites comme avant."
   },
   "risk.mdsUrl|label": {
@@ -15006,6 +15046,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "Le nom d’utilisateur de la seule personne qui lit et signe le registre de responsabilité des agents du domaine dans le portail utilisateur. Vide, la valeur par défaut, personne ne le signe. Cela ne donne aucun droit sur un agent. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Personne qui répond des agents qui s’enregistrent eux-mêmes"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "Le nom d’utilisateur du propriétaire et parrain de chaque agent d’IA qui s’enregistre lui-même au point d’enregistrement des clients avec le membre agent_registration. Vide, la valeur par défaut, aucun agent ne s’enregistre lui-même et le membre n’est pas compris. Un tel agent est en attente et ne peut rien faire tant que son propriétaire ou un administrateur ne l’a pas activé. La politique de contrôle d’accès dit quels agents peuvent s’enregistrer. Seul un administrateur de sécurité peut le modifier."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Nombre maximal d’agents enregistrés en attente"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Combien d’agents qui se sont enregistrés eux-mêmes peuvent être en attente en même temps. Au-delà, un enregistrement est refusé jusqu’à ce que certains soient activés ou terminés."
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

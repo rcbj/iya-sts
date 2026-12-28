@@ -7909,6 +7909,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-operations', group: 'Management API',
+    name: 'Agent operations', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The operations this realm has named for its ' +
+          'agents, each with its class and whether it is forbidden. ' +
+          'Mirrors GET /admin/agents.' },
   { path: '/admin-api/agents/new', group: 'Management API',
     name: 'New agent form', specs: ['openapi'],
     what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +
@@ -11355,7 +11360,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'unapproved_software_statement. The client_id prefix, the random ' +
           'sizes and ' +
           'client_secret_expires_at are settings ' +
-          '(oauth2.registeredClientIdPrefix and its neighbours).' },
+          '(oauth2.registeredClientIdPrefix and its neighbours). While ' +
+          'agents.registrationSponsor names a person, the member ' +
+          'agent_registration, an extension of this service, registers an ' +
+          'AI agent with the client: both or neither, the agent pending and ' +
+          'owned by that person.' },
   { path: '/oauth2/register/:client_id', group: 'OAuth 2.0 / OIDC',
     name: 'Registered client management', specs: ['rfc7592', 'rfc6750'],
     what: 'Read, update or delete a registered client, guarded by its ' +

@@ -73,6 +73,8 @@ import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
 import PeopleField = require('./web_people_field');
 import GroupField = require('./web_group_field');
+import AddsField = require('./web_adds_field');
+import ReasonField = require('../common/web_reason_field');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
 import PivCertificateDialog = require('./web_piv_certificate');
@@ -989,6 +991,8 @@ class PortalRuntime extends SpaClient {
     }
     const t = this.t;
     const doc = this.env.document;
+    AddsField.names(doc);
+    ReasonField.names(doc);
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
       WebSafeDom.insert(done.form || main,
@@ -1352,6 +1356,8 @@ class PortalRuntime extends SpaClient {
     const typed = this.typed[this.drawnAt];
     delete this.typed[this.drawnAt];
     this.dirty = Typed.put(this.env.document, typed);
+    AddsField.names(this.env.document);
+    ReasonField.names(this.env.document);
   }
 
   /**
@@ -1948,8 +1954,15 @@ class PortalRuntime extends SpaClient {
     }
     this.flash = said;
     if (json.go) {
+      // What was typed was sent.
+      this.dirty = this.dirty && json.ok === false;
       await this.go(String(json.go));
       return;
+    }
+    // A refused form of the Agents tabs is drawn again with what it held.
+    if (json.ok === false && AgentTabs.of(this.view && this.view.page &&
+                                          this.view.page.path)) {
+      this.typed[this.drawnAt] = Typed.keep(this.env.document);
     }
     await this.route();
   }
@@ -2114,7 +2127,7 @@ class PortalRuntime extends SpaClient {
   attend(one: Json): void {
     const banner = this.announcements;
     const kind = String((one && one.kind) || '');
-    const path = kit.BASE + String((one && one.path) || '');
+    const path = this.prefix + kit.BASE + String((one && one.path) || '');
     if (!banner) {
       return;
     }
@@ -2351,6 +2364,8 @@ class PortalRuntime extends SpaClient {
     DelegatePages.wire(doc, this.env.window || {}, find, this.t);
     PeopleField.wire(doc, this.env.window || {}, find, this.t);
     GroupField.wire(doc, this.env.window || {}, find, this.t);
+    AddsField.wire(doc);
+    ReasonField.wire(doc);
   }
 
   // A LIST WHOSE OPTIONS FOLLOW A CHOICE (2026-10-16, `/portal/wallet`'s

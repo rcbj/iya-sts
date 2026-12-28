@@ -572,6 +572,17 @@ function jobFakes(options) {
         calls.filedUnder.push({ keys: keys, how: how });
         return register.filter(predicate).length;
       },
+      // The job's doors: the same, later.
+      revokeHeldByAsync: async function (name, kinds, via, how, predicate) {
+        return { revoked: deps.stats.revokeHeldBy(name, kinds, via, how,
+                                                  predicate),
+                 rows: 1, next: null };
+      },
+      revokeFiledUnderAsync: async function (keys, predicate, via, how) {
+        return { revoked: deps.stats.revokeFiledUnder(keys, predicate, via,
+                                                      how),
+                 rows: 1, next: null };
+      },
       carriedKey: require('../common/admin_stats').carriedKey,
       applicationOfToken: function () {
         return '';
@@ -623,7 +634,8 @@ function jobFakes(options) {
     now: function () {
       return AT;
     },
-    slice: 100
+    slice: 100,
+    rowsPerSlice: 1000
   };
   log.debug("Leaving jobFakes().");
   return { deps: deps, calls: calls };

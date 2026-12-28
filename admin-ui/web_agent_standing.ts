@@ -128,9 +128,11 @@ class AgentStandingPage {
       '</code></a></td><td>' + esc(row.operation) + '<br><code>' +
       esc(row.resource) + '</code></td><td>' +
       AgentStandingPage.limits(t, row) + '</td><td>' + esc(row.chosenBy) +
-      '<br>' + esc(row.at) + '</td><td>' + esc(String(row.runs)) + ' / ' +
-      esc(String(row.maxRuns)) + '</td><td>' + esc(row.endsAt) +
-      '</td><td>' + t.html('consoleAgentStanding.state', {
+      '<br>' + esc(WebKit.instantText(row.at)) + '</td><td>' +
+      esc(String(row.runs)) + ' / ' +
+      esc(String(row.maxRuns)) + '</td><td>' + 
+      esc(WebKit.instantText(row.endsAt)) + '</td><td>' +
+      t.html('consoleAgentStanding.state', {
         state: String(row.state === 'ended' ? row.reason : row.state) }) +
       '</td>' + (write ? '<td>' + AgentStandingPage.acts(t, row) + '</td>'
         : '') + '</tr>';

@@ -113,6 +113,7 @@ function s256(value) {
  *   `peers`, `issuers` (a name, or `{ name, people }` where some of the
  *   people have an account), `rules` (the model's), `classes`, `overrides`,
  *   `unattended`, the agents that also run with nobody present,
+ *   `shortens`, an agent must not see the tools it may not call,
  *   `backends`: `{ name, kind, records, over }`, kind `saml` or `kerberos`,
  *   which take no token of this service's (`over: 'ws-trust'` for a ticket
  *   asked for at that endpoint). A service whose tools name one as their
@@ -319,9 +320,8 @@ async function make(root, spec, gateway, state) {
       'security.outboundAllowedHosts': 'private,loopback,' +
         new URL(landing).hostname }, w.front.caFile
       ? { 'ssf.pushCaFile': w.front.caFile } : {}, { 'mail.transport': 'off',
-      'authzen.callerAuthentication': gateway.asksByEnvoy ||
-        gateway.asksWithCertificate ? 'mtls' : 'bearer' },
-    w.kerberosRealm ? {
+      'authzen.callerAuthentication': gateway.asksWithCertificate ||
+        gateway.asksByEnvoy ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
       'krb5.realm': w.kerberosRealm, 'krb5.enabled': true,
       'oauth2.tokenExchangeKerberosOutput': true,
       'wstrust.issueKerberos': true } : {},
@@ -565,12 +565,10 @@ async function make(root, spec, gateway, state) {
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
     oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
 
-  // A gateway that asks by external authorization. Its certificate is one
-  // the realm issued, which is also how the realm is chosen, and the rules
-  // on the gateway's API say which question each request is. A tool has an
-  // act of its own, and whatever only opens the connection or lists tools
-  // is `list`. The film sets `asksByEnvoy`. A protocol job does not, and
-  // keeps the branch below.
+  // A gateway that asks by external authorization. Its certificate is one the
+  // realm issued, which is also how the realm is chosen, and the rules on the
+  // gateway's API say which question each request is. A tool has an act of
+  // its own, and whatever only opens the connection or lists tools is `list`.
   async function asksByEnvoy() {
     log.debug('Entering asksByEnvoy().');
     await application(pep, null, { oauthAllowedScope: [],
@@ -893,6 +891,42 @@ async function make(root, spec, gateway, state) {
   };
 
   /**
+   * What the application checks of an ID token: the signature with the
+   * published key, who issued it, whom it is for, that it is still good, and
+   * that it answers this sign-in.
+   *
+   * @param {string} idToken - the ID token
+   * @param {string} nonce - what the application sent
+   * @returns {Promise<object>} its header and its claims
+   */
+  w.checksIdToken = async function (idToken, nonce) {
+    log.debug('Entering checksIdToken().');
+    assert.ok(idToken, 'the sign-in brought no ID token');
+    const parts = idToken.split('.');
+    const read = (part) => JSON.parse(Buffer.from(part, 'base64url')
+      .toString('utf8'));
+    const header = read(parts[0]);
+    const claims = read(parts[1]);
+    const jwk = (await kit.call('GET', w.metadata.jwks_uri)).json.keys
+      .find((one) => one.kid === header.kid);
+    assert.ok(jwk, 'the key of the ID token is not published');
+    const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    const signed = Buffer.from(parts[0] + '.' + parts[1]);
+    const signature = Buffer.from(parts[2], 'base64url');
+    const hash = 'sha' + String(header.alg).slice(2);
+    assert.ok(/^(RS|ES)(256|384|512)$/.test(header.alg), header.alg);
+    assert.ok(crypto.verify(hash, signed, jwk.kty === 'EC'
+      ? { key: key, dsaEncoding: 'ieee-p1363' } : key, signature),
+    'the ID token\'s signature');
+    assert.strictEqual(claims.iss, w.metadata.issuer);
+    assert.ok([].concat(claims.aud).includes(web), 'its audience');
+    assert.ok(claims.exp > Date.now() / 1000, 'it has expired');
+    assert.strictEqual(claims.nonce, nonce, 'its nonce');
+    log.debug('Leaving checksIdToken().');
+    return { header, claims };
+  };
+
+  /**
    * A person signs in to the application their agent is in, in their own
    * browser, for a token addressed to one place.
    *
@@ -907,19 +941,14 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering signIn(). ' + who);
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
-    // A film names the sign-in, so the picture can show the nonce that was
-    // sent. A protocol job sends none, and still receives only the access
-    // token from this function.
-    const nonce = process.env.STORY
-      ? crypto.randomBytes(16).toString('base64url') : '';
+    const nonce = crypto.randomBytes(12).toString('hex');
     const address = w.metadata.authorization_endpoint + '?' +
-      new URLSearchParams(Object.assign({ response_type: 'code',
-        client_id: web, redirect_uri: landing,
-        scope: audience ? w.permissions(audience, wanted || scopes)
-          .join(' ') : 'openid',
-        state: state, code_challenge: s256(verifier),
+      new URLSearchParams({ response_type: 'code', client_id: web,
+        redirect_uri: landing, scope: audience ? ['openid'].concat(
+          w.permissions(audience, wanted || scopes)).join(' ') : 'openid',
+        state: state, nonce: nonce, code_challenge: s256(verifier),
         code_challenge_method: 'S256',
-        resource: audience || site }, nonce ? { nonce: nonce } : {}));
+        resource: audience || site });
     const landed = new URL(await w.people[who].visit(address, landing));
     assert.strictEqual(landed.searchParams.get('state'), state, who +
       '\'s sign-in ended with ' + landed.searchParams.get('error'));
@@ -929,19 +958,15 @@ async function make(root, spec, gateway, state) {
     assert.ok(got.json.access_token, who + '\'s token: ' + got.status + ' ' +
       got.text.slice(0, 300));
     const token = got.json.access_token;
+    // OpenID Connect: the ID token says who signed in, and the application
+    // checks it as Core 1.0 section 3.1.3.7 says before it uses anything.
+    w.idToken = await w.checksIdToken(got.json.id_token, nonce);
     w.secrets[who + '\'s token ' + Object.keys(w.secrets).length] = token;
-    if (got.json.id_token) {
-      const parts = String(got.json.id_token).split('.');
-      w.rawIdToken = got.json.id_token;
-      w.idToken = { header: JSON.parse(Buffer.from(parts[0], 'base64url')
-        .toString('utf8')), claims: JSON.parse(Buffer.from(parts[1],
-        'base64url').toString('utf8')) };
-      w.nonce = String(w.idToken.claims.nonce || nonce || '');
-      w.people[who].sub = w.idToken.claims.sub;
-    } else {
-      w.people[who].sub = JSON.parse(Buffer.from(token.split('.')[1],
-        'base64url').toString('utf8')).sub;
-    }
+    // The ID token checked above is also what a task may show as its
+    // subject token, and the film shows its nonce.
+    w.rawIdToken = got.json.id_token;
+    w.nonce = nonce;
+    w.people[who].sub = w.idToken.claims.sub;
     log.debug('Leaving signIn().');
     return token;
   };

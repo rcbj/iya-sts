@@ -491,6 +491,7 @@ class AgentHoldsApi {
     log.debug("Leaving AgentHoldsApi.pageOf(). " + found.total);
     return { ok: true, holds: holds, total: found.total, filter: filter,
       hosts: hosts, person: where.person,
+      hostsMore: (where.hosts || []).length > HOSTS_MAX,
       // The offset is this module's, and JSON leaves out what is undefined.
       paging: Object.assign(agents.pageOf(query, found.total),
                             { noun: '', offset: undefined }) };
@@ -605,14 +606,15 @@ class AgentHoldsApi {
         log.debug("Leaving AgentHoldsApi.perform(). It names a hold.");
         return;
       }
-      const result = await this.ask(action, body, caller.name);
+      const actor = String(caller.name || '');
+      const result = await this.ask(action, body, actor);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
         log.debug("Leaving AgentHoldsApi.perform(). Refused.");
         return;
       }
       if (action === 'place' || action === 'restore') {
-        this.recorded(caller.name, action, result.hold);
+        this.recorded(actor, action, result.hold);
       }
       this.sendJson(res, HttpStatus.OK, result);
       log.debug("Leaving AgentHoldsApi.perform().");

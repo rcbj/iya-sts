@@ -108,7 +108,8 @@ class TokenStanding {
     const sub = String(claims.sub || '');
     const yes = require('./agents').actorIsAgent({
       name: String(helpers.nameForSubject(sub) || claims.username || ''),
-      sub: sub, clientId: String(claims.client_id || ''),
+      kind: '', sub: sub, clientId: String(claims.client_id || ''),
+      realm: require('./realms').currentId(),
       parties: AgentAdministration.partiesOf(claims) });
     log.debug("Leaving TokenStanding.namesAgent(). " + yes);
     return yes;

@@ -295,6 +295,7 @@ import issuanceGate = require('../common/issuance_gate');
 // `error_codes` that reaches `helpers` and `pki` lazily, so requiring it here
 // closes no cycle and moves no route.
 import signingHistory = require('../common/signing_history');
+import CallerIdentity = require('../common/caller_identity');
 const SAML2_SP_KIND = adminActions.SAML2_SP_KIND;
 const SAML11_RP_KIND = adminActions.SAML11_RP_KIND;
 const SAML_ASSERTION_KEYS = adminActions.SAML_ASSERTION_KEYS;
@@ -11054,7 +11055,16 @@ class AdminViews {
     const { log, authorizationServers } = this.deps;
     const self = this;
     log.debug("Entering AdminViews.asListJson().");
-    const all = authorizationServers.list();
+    // `list()` is the stored profiles. The realm's default authorization
+    // server is the unprefixed endpoints whether or not a profile named
+    // `default` was stored, and the page lists it. Prepending it here
+    // leaves `list()` as the stored set, which other readers filter.
+    const stored = authorizationServers.list();
+    const hasDefault = stored.some(function (row) {
+      return row && row.id === authorizationServers.DEFAULT_ID;
+    });
+    const all = hasDefault ? stored
+      : [authorizationServers.defaultListed()].concat(stored);
     const paged = this.pagedRows(req.query, all,
                                  { noun: 'authorization servers' });
     const paging = paged.paging;
@@ -11112,7 +11122,13 @@ class AdminViews {
   asDetailJson(req, id) {
     const { log, oauth2, authorizationServers } = this.deps;
     log.debug("Entering AdminViews.asDetailJson(). id=" + id);
-    const profile = authorizationServers.get(id);
+    // Opening the default row does not create a profile. The synthetic
+    // view has an empty `createdAt`, which is how the page knows there
+    // is nothing to set or delete.
+    let profile = authorizationServers.get(id);
+    if (!profile && String(id || '') === authorizationServers.DEFAULT_ID) {
+      profile = authorizationServers.defaultListed();
+    }
     if (!profile) {
       log.debug("Leaving AdminViews.asDetailJson(). No such profile.");
       return { profile: null, json: { found: false, id: id } };
@@ -12692,7 +12708,8 @@ class AdminViews {
     const caller = (req && req.adminApiCaller) || null;
     const claimsState = this.applicationClaimsState(row,
       (req && req.query && String(req.query.claimsUser || '').trim()) ||
-      (caller && caller.kind === 'person' ? String(caller.name || '') : ''));
+      (caller && caller.kind === 'person' ? CallerIdentity.nameHere(caller)
+                                         : ''));
     const lifetimesState = this.applicationTokenLifetimesState(row);
     const attempts = this.applicationAuthenticationEvents(req, row);
     log.debug("Leaving AdminViews.applicationDetailJson().");

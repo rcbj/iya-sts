@@ -144,6 +144,10 @@ interface Kind {
 // ---------------------------------------------------------------------------
 const progress = realms.map({ persist: 'post_login.progress',
                               onDemand: { maxEntries: 20000 } });
+// A token loss is a one-shot trigger for U9 (#2013), separate from the
+// recovery-assurance hold: it must be recorded even when that policy is off.
+const lostTokenAt = realms.map({ persist: 'post_login.lost_token',
+                                 onDemand: { maxEntries: 20000 } });
 
 /**
  * What a person is due, as `dueFor()` answers it.
@@ -213,6 +217,9 @@ class PostLogin {
    * The activity a profile names today.
    */
   static readonly PQC_MIGRATION = PQC_MIGRATION;
+  static readonly CODE_TO_PASSKEY = PostLoginKinds.CODE_TO_PASSKEY;
+  static readonly LOST_TOKEN_REPLACEMENT =
+    PostLoginKinds.LOST_TOKEN_REPLACEMENT;
 
   // The table's activities that loaded, by id (`kindsAsked()`); a row that
   // failed is not kept, and is tried again.
@@ -536,6 +543,9 @@ class PostLogin {
         if (row.id === PQC_MIGRATION) {
           loaded[row.id] = this.passkeyKind();
           out.push(loaded[row.id]);
+        } else if (row.id === PostLoginKinds.LOST_TOKEN_REPLACEMENT) {
+          loaded[row.id] = this.lostTokenKind();
+          out.push(loaded[row.id]);
         }
         return;
       }
@@ -566,6 +576,22 @@ class PostLogin {
     });
     log.debug("Leaving PostLogin.kindsAsked(). " + out.length + ".");
     return out;
+  }
+
+  /** The lost-token replacement is a passkey enrollment triggered by the
+   * durable marker written by HardwareTokens when the last credential is
+   * retired. */
+  private lostTokenKind(): Kind {
+    return {
+      id: PostLoginKinds.LOST_TOKEN_REPLACEMENT, exposure: 'other',
+      enabledIn: (p) => p.lostTokenEnabled === true,
+      turnedOn: (p) => Object.assign({}, p, { lostTokenEnabled: true }),
+      timing: (r) => ({ snoozeDays: Number(r.lostTokenSnoozeDays) || 1,
+                        graceDays: Number(r.lostTokenGraceDays) || 0 }),
+      due: (username) => lostTokenAt.has(String(username || '').toLowerCase())
+        ? { reason: 'none', enforceable: true,
+            method: 'register', fallback: 'none' } : null
+    };
   }
 
   // THE RUNNING STARTED ACTIVITIES of one activity in this realm (#1126),
@@ -1129,6 +1155,21 @@ const slot = new InstanceSlot<PostLogin>(
 
 slot.buildNowUnlessDeferred();
 
+/** Records U9's one-shot trigger, independent of recovery assurance. */
+function noteLostToken(username: string): boolean {
+  const name = String(username || '').trim().toLowerCase();
+  if (!name) {
+    return false;
+  }
+  lostTokenAt.set(name, Date.now());
+  return true;
+}
+
+/** Clears U9 only after the replacement passkey was registered. */
+function clearLostToken(username: string): boolean {
+  return lostTokenAt.delete(String(username || '').trim().toLowerCase());
+}
+
 /**
  * Who is due a post-login activity, and what they did about it (#1096). The
  * exports forward to the instance the composition root installs.
@@ -1146,6 +1187,10 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   PQC_MIGRATION: PostLogin.PQC_MIGRATION,
+  CODE_TO_PASSKEY: PostLogin.CODE_TO_PASSKEY,
+  LOST_TOKEN_REPLACEMENT: PostLogin.LOST_TOKEN_REPLACEMENT,
+  noteLostToken: noteLostToken,
+  clearLostToken: clearLostToken,
   stateOf: slot.forward('stateOf'),
   canRegister: slot.forward('canRegister'),
   lane: slot.forward('lane'),

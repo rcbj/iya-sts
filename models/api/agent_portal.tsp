@@ -60,6 +60,8 @@ model AgentPortalStanding {
   `limits`: AgentPortalStandingLimit[];
   `scopes`: string[];
   `audiences`: string[];
+  @js(#{`description`:"The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else."})
+  `region`?: string;
   `chosenBy`: string;
   @js(#{`description`:"The runs taken. The approved transaction itself is the first."})
   `runs`: integer;
@@ -77,6 +79,8 @@ model AgentPortalActor {
 @js(#{`description`:"One transaction an agent asks this person to approve."})
 model AgentPortalApprovalRow {
   `id`?: string;
+  @js(#{`description`:"The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else."})
+  `region`?: string;
   @js(#{`description`:"`approved` is an approval the agent has not used yet, which can be withdrawn."})
   `state`?: "pending" | "approved";
   @js(#{`description`:"The agents the request came through, from the register: the one that acts for the person first, and the one that asks last."})
@@ -140,8 +144,26 @@ model AgentPortalHost {
   `role`?: "" | "owner" | "operator" | "both";
 }
 
+@js(#{`description`:"A region whose requests are not all in the list."})
+model AgentPortalElsewhere {
+  @js(#{`description`:"The region, for the query's `region`."})
+  `region`: string;
+  @js(#{`description`:"`silent`: it did not answer, so something may be missing. `withheld`: the realm's transfer rules let it say only how many there are. `more`: it holds more than were sent."})
+  `reason`: "silent" | "withheld" | "more";
+  @js(#{`description`:"How many requests wait there and are not in the list."})
+  `waiting`: integer;
+  @js(#{`description`:"How many standing approvals are there and are not in the list."})
+  `standing`: integer;
+  @js(#{`description`:"Whether the region's own page can be opened with `region`."})
+  `view`: boolean;
+}
+
 model AgentPortalTaskList {
   `kind`?: "tasks";
+  @js(#{`description`:"With the query's `region`: the one region this page is of."})
+  `region`?: string;
+  @js(#{`description`:"In a service of several regions: those whose requests are not all here."})
+  `elsewhere`?: AgentPortalElsewhere[];
   `rows`?: AgentPortalApprovalRow[];
   @js(#{`description`:"How many requests wait for an answer. A request that was approved and is not used yet is listed and is not counted."})
   `waiting`?: integer;
@@ -292,7 +314,8 @@ model AgentPortalDelegationGranted {
   @js(#{`description`:"The new delegation's id."})
   `id`: string;
   `message`: string;
-  `view`?: AgentPortalDelegationList;
+  @js(#{`description`:"The portal page that lists it."})
+  `go`: string;
 }
 
 model AgentPortalDelegationChanged {
@@ -366,7 +389,7 @@ model AgentPortalAnswered {
     `operationId`:"getAgentApprovalTasks",
     `tags`:#["Approval tasks"],
     `summary`:"Approval tasks waiting for you",
-    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
+    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.\n\nIn a service of several regions the list holds what waits in every region that answers and may say so. `elsewhere` names the others: say that something may be missing where the reason is `silent`. `region` asks for one region's own page.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
     `parameters`:#[
       #{
         `name`:"page",
@@ -375,6 +398,13 @@ model AgentPortalAnswered {
         `schema`:null,
         `description`:"The page, from 1.",
         `example`:"1"
+      },
+      #{
+        `name`:"region",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"One region's own page, by the `region` of an `elsewhere` entry."
       }
     ],
     `responses`:#{
@@ -395,7 +425,7 @@ model AgentPortalAnswered {
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `503`:#{
-        `description`:"Who approves could not be read, so nothing is listed. Try again after `Retry-After`.",
+        `description`:"Who approves could not be read, so nothing is listed. Try again after `Retry-After`. Or the region asked for did not answer.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -409,6 +439,7 @@ model AgentPortalAnswered {
   })
 op getAgentApprovalTasks(
   @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:64}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: AgentPortalTaskList,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -440,7 +471,7 @@ op getAgentApprovalTasks(
     `operationId`:"answerAgentApproval",
     `tags`:#["Approval tasks"],
     `summary`:"Approves or denies one agent transaction, or revokes a standing approval",
-    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
+    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
     `parameters`:#[
 
     ],
@@ -462,7 +493,7 @@ op getAgentApprovalTasks(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `503`:#{
-        `description`:"Whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded. Try again after `Retry-After`.",
+        `description`:"With `Retry-After`: whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded; try again. Without it: the region that holds the request could not be reached, or did not say what became of the answer; read the list again.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -483,6 +514,8 @@ op answerAgentApproval(
     `action`: "approve" | "deny" | "revoke";
     @js(#{`description`:"The request's id, or the standing approval's.",`maxLength`:64})
     `id`: string;
+    @js(#{`description`:"The `region` of the row, where it has one.",`maxLength`:64})
+    `region`?: string;
     @js(#{`description`:"With `deny`: end the request's execution session too."})
     `endSession`?: "yes";
     @js(#{`description`:"With `approve`: let the agent repeat it."})
@@ -504,6 +537,7 @@ op answerAgentApproval(
   `responses/403/content/application~1json/schema`: {
     `ok`: boolean;
     `errors`: (string)[];
+    `messages`?: RefusalMessages;
     `error`?: string;
     `stepUp`?: WithAcrValuesPromptMaxAge
   },

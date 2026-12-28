@@ -453,13 +453,18 @@ function person(who) {
     const before = await script(ids);
     const values = {};
     Object.keys(terms).forEach(function (name) {
+      // The agent is the page's, and its form has it already.
+      if (name === 'agent') {
+        return;
+      }
       values[name] = typeof terms[name] === 'boolean' ? terms[name]
         : [].concat(terms[name]).join(' ');
     });
-    // The typed form is folded.
+    // The typed form is folded, on the agent's own page.
+    await open(PORTAL + '?agent=' + encodeURIComponent(terms.agent));
     await script('document.querySelectorAll("#agent-by-hand").forEach(' +
       'function (one) { one.open = true; });');
-    await press('the grant', { form: 'form[data-integer~=expiresInDays]',
+    await press('the grant', { form: '#agent-by-hand form',
                                values: values });
     const problem = (await told()).error;
     assert.strictEqual(problem, '', 'the grant was refused: ' + problem);

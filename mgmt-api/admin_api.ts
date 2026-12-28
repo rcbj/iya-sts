@@ -148,6 +148,7 @@ import serverProse = require('../common/server_prose');
 // picture the console draws (#1768). A library; it registers nothing.
 import pictureSvg = require('../admin-ui/picture_svg');
 import PageLocale = require('../common/page_locale');
+import CallerIdentity = require('../common/caller_identity');
 import oidcRp = require('../common/oidc_rp');
 import lingeringClose = require('../common/lingering_close');
 // A service account's owner bound, which the document states (#600). A
@@ -385,6 +386,8 @@ import xacmlModel = require('../xacml/xacml_model');
 import AjvModule = require('ajv');
 import addFormatsModule = require('ajv-formats');
 import responseChecks = require('../common/response_models');
+// Whether people homed in other cells stand (#3259). A library.
+import cellPeople = require('../common/cell_people');
 
 const Ajv: any = AjvModule;
 const addFormats: any = addFormatsModule;
@@ -2707,7 +2710,7 @@ class AdminApi {
    * @returns `{ status, body }`
    */
   replayHeld(row, approver): Promise<any> {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
     const entry = (ROUTES || []).filter(function (one) {
@@ -2887,7 +2890,10 @@ class AdminApi {
         timer.unref();
       }
       try {
-        const answered = entry.handler(req, res, next);
+        const answered: any = /agent/.test(url)
+          ? cellPeople.about(req, res, row.body || {}, function () {
+            return entry.handler(req, res, next);
+          }) : entry.handler(req, res, next);
         if (answered && typeof answered.then === 'function') {
           answered.then(function () {
             return undefined;
@@ -4990,8 +4996,11 @@ class AdminApi {
           // (development's adminApi.authRequired) there is none, and the
           // body's `name` stands in, as the heartbeat's does without a
           // certificate.
-          const pep = self.callerNameOf(res) ||
-            (self.tokenRequired() ? '' : String((body && body.name) || ''));
+          // A PEP is registered in one realm, and its name is looked up as
+          // one of this realm's only when it is of this realm.
+          const caller = (res.locals && res.locals.apiCaller) || null;
+          const pep = caller ? CallerIdentity.nameHere(caller)
+            : (self.tokenRequired() ? '' : String((body && body.name) || ''));
           const PepAudit = require('../xacml/pep_audit');
           const answer = PepAudit.record(body, pep, {
             log: log,
@@ -5685,10 +5694,12 @@ class AdminApi {
           // AND THE LANGUAGE IT IS DRAWN IN (#539 phase 5): the negotiation
           // for this administrator and the console's own client, and the
           // console's catalogs along its chain, for the browser's translator.
-          self.sendJson(res, 200, Object.assign(
-            admin.shellJson(req, gate, gate),
-            { locale: self.consoleLocale(req, res,
-              req.query && req.query.catalogs === 'files') }));
+          self.aboutCaller(res, function () {
+            self.sendJson(res, 200, Object.assign(
+              admin.shellJson(req, gate, gate),
+              { locale: self.consoleLocale(req, res,
+                req.query && req.query.catalogs === 'files') }));
+          });
           log.debug("Leaving the management API console shell endpoint.");
         } },
 
@@ -5714,7 +5725,9 @@ class AdminApi {
         mirrors: 'GET /admin',
         handler: function (req, res) {
           log.debug("Entering the console language endpoint.");
-          self.consoleSetLanguage(req, res);
+          self.aboutCaller(res, function () {
+            self.consoleSetLanguage(req, res);
+          });
           log.debug("Leaving the console language endpoint.");
         } },
 
@@ -13623,6 +13636,32 @@ class AdminApi {
   // THE CONSOLE'S LANGUAGE (#539 phase 5), for the signed-in person and the
   // console's own client id.
   /**
+   * Runs what a handler does about the caller's own entry, and answers 403
+   * where the realm that issued their token is no longer known.
+   *
+   * @param res - the response
+   * @param fn - what to run
+   * @returns nothing
+   */
+  aboutCaller(res, fn: () => void): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.aboutCaller().");
+    try {
+      fn();
+    } catch (e) {
+      log.debug("Caught in AdminApi.aboutCaller(): " +
+                ((e && e.message) || e));
+      if (errorCodes.codeOf(e) !== 'STS-CORE-0195') {
+        throw e;
+      }
+      errorCodes.mark(res, 'STS-CORE-0195');
+      this.sendJson(res, HttpStatus.FORBIDDEN, { error: 'forbidden',
+                                               errors: [e.message] });
+    }
+    log.debug("Leaving AdminApi.aboutCaller().");
+  }
+
+  /**
    * Answers the console's `locale` member: the negotiation, the catalogs
    * along its chain and the offered locales.
    *
@@ -13638,15 +13677,21 @@ class AdminApi {
       application: String(oidcRp.SURFACES.admin.clientId),
       username: caller && caller.kind === 'person' ? String(caller.name) : ''
     };
-    const out = asFiles ? PageLocale.consoleLanguage(req, page)
-      : PageLocale.consoleData(req, page);
+    // In the CALLER'S OWN realm: what they chose and what their groups'
+    // locale profile says are on their entry there, whichever realm the
+    // console is showing.
+    const out = CallerIdentity.inOwnRealm(caller, function () {
+      return asFiles ? PageLocale.consoleLanguage(req, page)
+        : PageLocale.consoleData(req, page);
+    });
     log.debug("Leaving AdminApi.consoleLocale(). " + out.negotiated.locale);
     return out;
   }
 
   /**
    * Handles `POST /admin-api/console/language`: writes or removes the
-   * caller's own preferredLanguage and answers the console's language data.
+   * caller's own preferredLanguage, on their entry in the realm that issued
+   * their token, and answers the console's language data.
    *
    * @param req - the request
    * @param res - the response
@@ -13676,17 +13721,20 @@ class AdminApi {
     }
     const who = String(caller.name);
     const editor = require('../ldap/person_editor');
-    const current = String(require('../common/locale_policy')
-      .preferredLanguageOf(who) || '');
-    const written = tag
-      ? editor.update(who, { attribute: 'preferredLanguage', mode: 'set',
-                             value: tag },
-                      { actor: who, via: 'the admin console' })
-      : (current
+    const written = CallerIdentity.inOwnRealm(caller, function () {
+      if (tag) {
+        return editor.update(who, { attribute: 'preferredLanguage',
+                                    mode: 'set', value: tag },
+                             { actor: who, via: 'the admin console' });
+      }
+      const current = String(require('../common/locale_policy')
+        .preferredLanguageOf(who) || '');
+      return current
         ? editor.update(who, { attribute: 'preferredLanguage',
                                mode: 'remove', value: current },
                         { actor: who, via: 'the admin console' })
-        : { ok: true });
+        : { ok: true };
+    });
     if (!written || !written.ok) {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-I18N-0009');
       this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
@@ -13794,8 +13842,11 @@ class AdminApi {
       holds: this.heldAdminRoles(res, roles),
       expiresAt: caller ? caller.expiresAt : null,
       // The account menu's picture (#719): this realm's copy, a person's only.
+      // And of somebody of this realm only: another realm's address is not
+      // served under this one.
       photo: caller && caller.kind === 'person'
-        ? require('../common/profile_photo').pathFor(String(caller.name)) : '',
+        ? require('../common/profile_photo')
+          .pathFor(CallerIdentity.nameHere(caller)) : '',
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
@@ -14443,9 +14494,18 @@ class AdminApi {
         const dpopRequired = realms.run(realms.get(tokenRealm), function () {
           return senderConstraints.accessTokenDpopRequired();
         });
+        // The either-one rule follows the same split (#3477). Read in the
+        // ambient realm, a realm that left it on would refuse the
+        // service-wide API client's bearer the moment the default realm
+        // had turned it off.
+        const senderConstraintRequired = realms.run(
+          realms.get(tokenRealm), function () {
+            return senderConstraints.issuanceConstraintRequired();
+          });
         const required = senderConstraints.accessTokenRefusal({
           where: 'the management API',
           dpopRequired: dpopRequired,
+          senderConstraintRequired: senderConstraintRequired,
           clientBound: clientBound,
           boundJkt: boundJkt,
           proofOk: proofOk,
@@ -14464,7 +14524,7 @@ class AdminApi {
                   ' error="' + required.error + '", scope="' + scopesWanted +
                   '"');
           // error-code: none — marked above with the refusal's own code, one of
-          // STS-OAUTH-0527 to 0531.
+          // STS-OAUTH-0527 to 0531 or STS-OAUTH-1056.
           return self.sendJson(res, 401, { error: required.error,
                                            errors: [required.description] });
         }
@@ -14926,10 +14986,33 @@ class AdminApi {
             next(err);
           }
         };
-        self.warmGateRows(claims, tokenRealm).then(runAdmit, function (e) {
+        // AND A CALLER HOMED IN ANOTHER CELL (#3259) is judged on what
+        // their home says of them now, for an operation on agents.
+        const judged = function () {
+          if (!cellPeople.asking() || !/\/agent/.test(req.path)) {
+            return runAdmit();
+          }
+          const callers = [String(claims.sub || '')].filter(Boolean);
+          const asked = cellPeople.prepare({ claims: [claims] });
+          return asked.then(function () {
+            return realms.run(realms.get(tokenRealm), async function () {
+              await cellPeople.prepare({ people: callers });
+              return cellPeople.unknown(callers);
+            });
+          }).then(function (code) {
+            if (!code) {
+              return runAdmit();
+            }
+            errorCodes.mark(res, code);
+            // error-code: none — `code`, marked above
+            return self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false, errors: [cellPeople.SENTENCE] });
+          }).catch(next);
+        };
+        self.warmGateRows(claims, tokenRealm).then(judged, function (e) {
           log.debug("Caught in AdminApi.registerGate(): " +
                     ((e && e.message) || e));
-          runAdmit();
+          judged();
         });
         return;
       }
@@ -15035,10 +15118,9 @@ class AdminApi {
         if (scopes.indexOf('owner:write') < 0 || caller.kind !== 'person') {
           return false;
         }
-        return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
-                                                  dn, fields) ||
-          AdminApi.ownerMayChangeGroupMembers(String(caller.name || ''),
-                                              dn, fields);
+        const owner = CallerIdentity.nameHere(caller);
+        return AdminApi.ownerMayChangeRoleMembers(owner, dn, fields) ||
+          AdminApi.ownerMayChangeGroupMembers(owner, dn, fields);
       }
     };
   }
@@ -15298,6 +15380,19 @@ class AdminApi {
           '?format=svg. This operation answers the data alone.'] });
         return true;
       };
+      // AN OPERATION ON AGENTS, whose people may be homed in other cells
+      // (#3259): their homes are asked for whom it names before it runs.
+      const agentsToo = /\/agent/.test(path);
+      const ofAgents = function (req, res, next, input, run) {
+        const out: any = agentsToo ? cellPeople.about(req, res, input, run)
+          : run();
+        return !agentsToo || !out || typeof out.then !== 'function' ? out
+          : out.catch(function (e) {
+            log.debug("Caught in the management API's agent operation: " +
+                      ((e && e.message) || e));
+            next(e);
+          });
+      };
       if (entry.method === 'GET') {
         // A GET that `mirrors` exactly one Protocols page answers that page's
         // endpoints as well, which is rule 7 for the section `respond()` draws
@@ -15309,12 +15404,14 @@ class AdminApi {
                      protocolEndpoints.pages().indexOf(mirrored[1]) >= 0 ?
                      mirrored[1] : null;
         if (!page) {
-          app.get(path, function (req, res) {
+          app.get(path, function (req, res, next) {
             res.locals.proseRoute = proseRoute;
             if (consoleOnly(req, res) || queryRefused(req, res)) {
               return undefined;
             }
-            return entry.handler(req, res);
+            return ofAgents(req, res, next, req.query, function () {
+              return entry.handler(req, res);
+            });
           });
           return;
         }
@@ -15422,7 +15519,10 @@ class AdminApi {
               // context (rcbj on #1579, 2026-11-11), and a caller's own
               // `actor` is refused by the closed schema above like any
               // member the model does not declare.
-              return entry.handler(req, res);
+              return ofAgents(req, res, next, self.deps.parseBody(req) || {},
+                function () {
+                  return entry.handler(req, res);
+                });
             });
         };
         // THE WRITE BUDGET (#2247), last of the checks and before a hold,

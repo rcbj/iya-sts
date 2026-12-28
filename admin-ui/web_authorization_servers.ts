@@ -10,8 +10,12 @@
 // 2026-10-05).
 //
 // Draws `/admin/authorization-servers` from the answer of `GET
-// /admin-api/authorization-servers`: every named authorization server, its
-// overrides and drift, and the form that adds one.
+// /admin-api/authorization-servers`: the realm's default authorization
+// server and every named one, their overrides and drift, and the form
+// that adds one. The default server is the identity provider. It issues
+// an identity assertion. A named Resource Authorization Server redeems
+// one. An empty `createdAt` on the id `default` is that server when no
+// profile is stored, and the page then offers no set, remove or delete.
 //
 // A `web_` MODULE, on `web_kit.ts`'s terms: it requires other `web_` modules
 // only, logs nothing, and is bundled for a browser by `build-typescript.sh`.
@@ -35,8 +39,9 @@ const asLinks = function (t) {
 
 /**
  * Draws `/admin/authorization-servers` from the answer of `GET
- * /admin-api/authorization-servers`: every named authorization server, its
- * overrides and drift, and the form that adds one.
+ * /admin-api/authorization-servers`: the realm's default authorization
+ * server and every named one, their overrides and drift, and the form
+ * that adds one.
  *
  * A static utility class; it holds no state and takes no dependencies.
  */
@@ -77,7 +82,13 @@ class AuthorizationServersPage {
             row.urls.token) +
         '</code><div class="sub">' +
         t.html('consoleAuthorizationServers.metadataAt',
-               { url: row.urls.oidc }) + '</div></td><td>' + (row.autoCreated
+               { url: row.urls.oidc }) + '</div></td><td>' +
+        // `default` with no `createdAt` is the unprefixed server, which
+        // was not stored as a profile. It is not "configured".
+        (row.id === 'default' && !row.createdAt
+          ? '<span class="sub">' +
+            t.html('consoleAuthorizationServers.realmDefault') + '</span>'
+          : row.autoCreated
           ? '<span class="sub">' +
             t.html('consoleAuthorizationServers.askedFor') + '</span>'
           : '<span class="sub">' +
@@ -97,6 +108,7 @@ class AuthorizationServersPage {
                t.text('consoleAuthorizationServers.tileDrift')) +
       '</div>' +
       kit.note(t.html('consoleAuthorizationServers.intro')) +
+      kit.note(t.html('consoleAuthorizationServers.defaultRole')) +
       // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the list,
       // and the add section, its heading inside.
       kit.frame(nav.head +
@@ -246,14 +258,20 @@ class AuthorizationServersPage {
         '</td><td><a href="' +
         kit.esc(profile.urls.oidc) +
         '"><code>' + kit.esc(profile.urls.oidc) + '</code></a></td></tr>' +
-        '<tr><td>' + t.html('consoleAuthorizationServers.lastChanged') +
-        '</td><td><code>' + kit.esc(profile.changedAt) +
-        '</code></td></tr></table>' +
+        (profile.changedAt
+          ? '<tr><td>' + t.html('consoleAuthorizationServers.lastChanged') +
+            '</td><td><code>' + kit.esc(profile.changedAt) +
+            '</code></td></tr>'
+          : '') +
+        '</table>' +
         (drift.length
           ? kit.warn(t.html('consoleAuthorizationServers.driftWarn',
                             { n: drift.length }))
           : '<div class="ok">' +
             t.html('consoleAuthorizationServers.allAgree') + '</div>')) +
+        (profile.id === 'default'
+          ? kit.note(t.html('consoleAuthorizationServers.defaultRole'))
+          : '') +
         kit.frame('<h2>' + t.html('consoleAuthorizationServers.doesHeading') +
         '</h2><p class="sub">' +
         t.html('consoleAuthorizationServers.doesNote') +
@@ -302,7 +320,7 @@ class AuthorizationServersPage {
             '</th><th></th></tr>' +
             removedRows + '</table>')
           : '') +
-        kit.frame('<h2>' +
+        (profile.createdAt ? kit.frame('<h2>' +
         t.html('consoleAuthorizationServers.publishHeading') +
         '</h2>' +
         kit.note(t.html('consoleAuthorizationServers.publishNote')) +
@@ -366,7 +384,7 @@ class AuthorizationServersPage {
         t.html('consoleAuthorizationServers.delete') +
         '</button><span class="sub">' +
         t.html('consoleAuthorizationServers.deleteNote') +
-        '</span></div></form>') +
+        '</span></div></form>') : '') +
         AuthorizationServersPage.asCaveat(t) + asLinks(t);
     }
 

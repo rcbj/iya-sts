@@ -237,6 +237,7 @@ spoke ·
 **Agent identity** (draft for 1.3.0): an identity of its own for an AI
 agent, and how a person passes it a limited authority.
 [Agent identity](agent-identity.md) ·
+[Agents that register themselves](agent-registration.md) ·
 [Agent delegation](agent-delegation.md) ·
 [Agent sessions and tokens](agent-tokens.md) ·
 [Agent approvals](agent-approvals.md) ·
@@ -328,7 +329,8 @@ macOS apps.
 [A cluster in AWS](aws-cluster.md) ·
 [A CDN in front of a cloud deployment](cdn.md) ·
 [Several regions (cells)](cells.md) ·
-[How cells work](cells-concepts.md)
+[How cells work](cells-concepts.md) ·
+[Keycloak migration](keycloak-migration.md)
 
 **For contributors** —
 [Repository layout](layout.md) ·

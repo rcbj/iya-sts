@@ -36,7 +36,7 @@
 
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
-import realms = require('./realms');
+import CallerIdentity = require('./caller_identity');
 import model = require('../xacml/xacml_model');
 import policy = require('../xacml/agent_limits_policy');
 import xacmlRequest = require('../xacml/xacml_request');
@@ -100,7 +100,6 @@ interface Facts {
 
 interface AgentLimitsDeps {
   log: typeof log;
-  realms: Json;
   agents: () => Json;
   stewards: () => Json;
   directory: () => Json;
@@ -146,7 +145,6 @@ class AgentLimits {
     log.debug("Leaving AgentLimits.defaultDeps().");
     return {
       log: log,
-      realms: realms,
       agents: (): Json => require('./agents'),
       stewards: (): Json => require('./agent_stewards'),
       directory: (): Json => require('../ldap/ldap_server'),
@@ -167,21 +165,17 @@ class AgentLimits {
    * @returns `agent`, `` or `unreadable`
    */
   private callerIs(actor: Json): string {
-    const { log, realms: table } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AgentLimits.callerIs().");
     let out = '';
     try {
-      const issuing = String(actor.realm || '') || table.currentId();
-      const asked = Array.from(new Set([issuing, table.currentId()]));
-      asked.forEach((id) => {
-        const realm = table.get(id);
-        if (!realm) {
-          throw new Error('the realm of the caller is not here');
-        }
-        if (table.run(realm, () => this.deps.agents().actorIsAgent(actor))) {
-          out = 'agent';
-        }
-      });
+      // Of this realm, or of its own. One that carries no realm is of none,
+      // and is refused as unreadable.
+      const isAgent = (): boolean => this.deps.agents().actorIsAgent(actor);
+      if (isAgent() || (!CallerIdentity.isHere(actor) &&
+                        CallerIdentity.inOwnRealm(actor, isAgent))) {
+        out = 'agent';
+      }
     } catch (e) {
       log.debug("Caught in AgentLimits.callerIs(): " +
         ((e && (e as Error).message) || e));
@@ -202,8 +196,7 @@ class AgentLimits {
   private ownOf(actor: Json): Own {
     const { log } = this.deps;
     log.debug("Entering AgentLimits.ownOf().");
-    const out: Own = { here: !actor.realm ||
-      String(actor.realm) === String(this.deps.realms.currentId()),
+    const out: Own = { here: CallerIdentity.isHere(actor),
       names: new Set(), groups: new Set() };
     if (!out.here) {
       log.debug("Leaving AgentLimits.ownOf(). Another realm's.");

@@ -470,7 +470,7 @@ Scope: `admin:read`.
 
 **Delegation relationships, or one (#3028)**
 
-One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.
+One page of the relationships of the `agent` and the `person` named, or that `q` finds, newest first. With none of them, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.
 
 **Mirrors** `GET /admin/agent-delegations` on the admin console.
 
@@ -481,6 +481,7 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `relationship` | query | string |  | One relationship, by the id this service assigned. Empty is the list. |
+| `q` | query | string |  | Only relationships that name an agent with this text in its name or id, or a person with it in their username, on any side. Of the people the first ten are looked for, by three characters or more, and a whole username always. On its own, the id of one relationship finds that one. |
 | `agent` | query | string |  | Only relationships that this agent delegates or receives: its id, its urn or its distinguished name. |
 | `person` | query | string |  | Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too. |
 | `state` | query | string |  | What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing. |
@@ -508,8 +509,9 @@ Scope: `admin:read`.
 | `filter` | object |  | The list: what it was filtered by. |
 | `filter.agent` | string | yes |  |
 | `filter.person` | string | yes |  |
+| `filter.q` | string | yes |  |
 | `filter.state` | string | yes |  |
-| `more` | boolean |  | The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000. |
+| `more` | boolean |  | The list: older ones were not looked at. Without an agent, a person or a search the newest 200 of the realm are, and with one its newest 10,000. For a search, also that more agents or people match than were looked under. |
 | `ok` | boolean | yes |  |
 | `onward` | list |  | One relationship: the newest 50 its delegate passed on from it. |
 | `onward[].delegate` | string | yes |  |
@@ -1271,6 +1273,7 @@ Scope: `admin:read`.
 | `hosts[].displayName` | string | yes |  |
 | `hosts[].id` | string | yes |  |
 | `hosts[].mayPlace` | boolean | yes | Whether this caller may place a hold there now, by the access-control policy. It is decided again when it is asked for. |
+| `hostsMore` | boolean | yes | Whether there are more of them than `hosts` has. |
 | `ok` | boolean | yes |  |
 | `paging` | object | yes |  |
 | `paging.firstRow` | integer | yes |  |
@@ -1941,6 +1944,55 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agent-operations
+
+`getAgentOperations`
+
+**The operations this realm has named for its agents**
+
+Each operation in `agents.operationClasses` or `agents.neverOperations`, by name. An operation that neither names can still be delegated: it has no class, so it needs a person's approval.
+
+**Mirrors** `GET /admin/agents` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string |  | Only those with this text in their name, without case. |
+| `page` | query | integer |  | Which page to return, clamped. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of them.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `operations` | list | yes |  |
+| `operations[].class` | string | yes | read, reversible or consequential. Empty for one that has no class. |
+| `operations[].forbidden` | boolean | yes | Whether no agent of the realm may do it. |
+| `operations[].operation` | string | yes |  |
+| `paging` | object | yes |  |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+
+**503**: The realm's lists could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-platforms
 
 `getAgentPlatforms`
@@ -1958,6 +2010,9 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `platform` | query | string |  | One registration, by the id this service assigned. Omitted is all of them. |
+| `q` | query | string |  | Only those with this text in their name, issuer, tenant value or id, without case. |
+| `page` | query | integer |  | Which page to return, clamped. Without `q`, `page` and `per` the answer is all of them. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -1966,6 +2021,15 @@ Scope: `admin:read`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
+| `paging` | object |  | Only when `q`, `page` or `per` was asked. |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
 | `platforms` | list | yes |  |
 | `platforms[].agentLimit` | integer | yes |  |
 | `platforms[].audiences` | list | yes |  |
@@ -12333,7 +12397,7 @@ Scope: `admin:write`.
 
 **Started post-login activities in this realm (#1111)**
 
-Everything Directory → Post-login activities draws: `started`, every post-login activity started in the realm, newest first — `id`, `activity`, `groups` (their DNs; empty for the whole realm), `intervalDays`, `maxMails`, `perRun`, `state` (`running`, `paused`, `ended`), who started and last changed it and when — each with `run`, what its scheduler job has done (`passes` over the population, `read`, `mailed`, `notDue`, `heldBack`, `refused`, `lastRunAt`, `lastSummary`); the `activities` an administrator may start (`pqc-passkey-migration`, `pqc-mail-encryption`, `piv-reissue`; #2009), the `limits` of the numbers and of `groups`, whether a mail transport is `mailAvailable`, whether any post-login profile is `activityEnabled` for the passkey migration (the POLICY asking anybody by itself; a running started activity asks its own people at sign-in whatever it says, #1126) and `enabledActivities`, every activity some profile's own switch turns on, the job and how often it runs; and `groupChooser`, the start form's group search (#1123): `chosen` (the `groups` asked, each resolved — `found` false for a name this realm does not have) and `pane`, one page of the groups whose cn or DN contains `groupq`, 20 from `groupfrom` (a stale offset is clamped to the first page), the chosen ones left out (`total`, `matched`, `from`, `shown`: each `dn` and `cn`). The search reads the directory's group index, never its people. Who was mailed and where each person stands is the reports application's postLoginProgress source, not this operation.
+Everything Directory → Post-login activities draws: `started`, every post-login activity started in the realm, newest first — `id`, `activity`, `groups` (their DNs; empty for the whole realm), `intervalDays`, `maxMails`, `perRun`, `state` (`running`, `paused`, `ended`), who started and last changed it and when — each with `run`, what its scheduler job has done (`passes` over the population, `read`, `mailed`, `notDue`, `heldBack`, `refused`, `lastRunAt`, `lastSummary`); the `activities` an administrator may start (`pqc-passkey-migration`, `pqc-mail-encryption`, `piv-reissue`, `code-to-passkey`, `lost-token-replacement`; #2009, #2013), the `limits` of the numbers and of `groups`, whether a mail transport is `mailAvailable`, whether any post-login profile is `activityEnabled` for the passkey migration (the POLICY asking anybody by itself; a running started activity asks its own people at sign-in whatever it says, #1126) and `enabledActivities`, every activity some profile's own switch turns on, the job and how often it runs; and `groupChooser`, the start form's group search (#1123): `chosen` (the `groups` asked, each resolved — `found` false for a name this realm does not have) and `pane`, one page of the groups whose cn or DN contains `groupq`, 20 from `groupfrom` (a stale offset is clamped to the first page), the chosen ones left out (`total`, `matched`, `from`, `shown`: each `dn` and `cn`). The search reads the directory's group index, never its people. Who was mailed and where each person stands is the reports application's postLoginProgress source, not this operation.
 
 **Mirrors** `GET /admin/post-login-activities` on the admin console.
 
@@ -12635,7 +12699,7 @@ Scope: `admin:write`.
 
 **Start a post-login activity**
 
-Starts a post-login activity in this realm. AT SIGN-IN, from now, each person it reaches is asked to do it (#1126), under the rules of the post-login profile that reaches them — even where that profile is off, unless it is a NAMED profile that is off, which excludes them. BY MAIL, from the next run of the scheduler job `post-login.activity-mail` (every few minutes, or Run now on Monitoring → Scheduler) each person the activity is DUE for — it reaches them, the realm can make what it asks for, they have not done it — is mailed at the address on their entry a reminder to sign in, at most `maxMails` times and never twice inside `intervalDays`. `activity` is which one (#2009): `pqc-passkey-migration` (an ML-DSA passkey, the default), `pqc-mail-encryption` (an ML-KEM OpenPGP key or S/MIME certificate) or `piv-reissue` (a new PIV slot certificate from a post-quantum issuer, or before one expires), each mailed with its own message and asked under its own block of the post-login profile's rules. The mail's one link opens the sign-in page; it carries no credential, and the post-login activity does the work. `groups` narrows the people to the members of those groups: their UNION, a person in two of them read and mailed once; none means everybody in the realm. A group this realm does not have is refused (STS-AUTHN-0530); a second started activity for the same activity and the same groups is refused (STS-AUTHN-0492); bad values are STS-AUTHN-0490.
+Starts a post-login activity in this realm. AT SIGN-IN, from now, each person it reaches is asked to do it (#1126), under the rules of the post-login profile that reaches them — even where that profile is off, unless it is a NAMED profile that is off, which excludes them. BY MAIL, from the next run of the scheduler job `post-login.activity-mail` (every few minutes, or Run now on Monitoring → Scheduler) each person the activity is DUE for — it reaches them, the realm can make what it asks for, they have not done it — is mailed at the address on their entry a reminder to sign in, at most `maxMails` times and never twice inside `intervalDays`. `activity` is which one (#2009, #2013): `pqc-passkey-migration` (an ML-DSA passkey, the default), `pqc-mail-encryption` (an ML-KEM OpenPGP key or S/MIME certificate) or `piv-reissue` (a new PIV slot certificate from a post-quantum issuer, or before one expires), each mailed with its own message, and `code-to-passkey` (a passkey for a person whose only second factor is a one-time code) or `lost-token-replacement` (a replacement passkey after a hardware-token loss), which use the passkey migration's reminder. Each is asked under its own block of the post-login profile's rules. The mail's one link opens the sign-in page; it carries no credential, and the post-login activity does the work. `groups` narrows the people to the members of those groups: their UNION, a person in two of them read and mailed once; none means everybody in the realm. A group this realm does not have is refused (STS-AUTHN-0530); a second started activity for the same activity and the same groups is refused (STS-AUTHN-0492); bad values are STS-AUTHN-0490.
 
 **Mirrors** `POST /admin/post-login-activities` on the admin console.
 
@@ -12652,7 +12716,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `activity` | one of `pqc-passkey-migration`, `pqc-mail-encryption`, `piv-reissue` |  | The post-login activity: `pqc-passkey-migration` (a post-quantum passkey, the default), `pqc-mail-encryption` (a post-quantum mail-encryption key: OpenPGP or S/MIME) or `piv-reissue` (a new PIV slot certificate, #2009). |
+| `activity` | one of `pqc-passkey-migration`, `pqc-mail-encryption`, `piv-reissue`, `code-to-passkey`, `lost-token-replacement` |  | The post-login activity: `pqc-passkey-migration` (a post-quantum passkey, the default), `pqc-mail-encryption` (a post-quantum mail-encryption key: OpenPGP or S/MIME), `piv-reissue` (a new PIV slot certificate, #2009), `code-to-passkey` (a passkey in place of a one-time code, #2013) or `lost-token-replacement` (a replacement passkey after a lost hardware token, #2013). |
 | `groups` | list |  | Groups' cns or DNs, the people being the union of their members; empty or absent for everybody in the realm. |
 | `groups[]` | string |  |  |
 | `intervalDays` | integer |  | Days between two mails to one person (default 7). |

@@ -47,7 +47,7 @@ const AGENTS = '/admin/agents';
 const NEW = AGENTS + '/new';
 const PORTAL = '/portal/agents';
 const DELEGATIONS = '/portal/agent-delegations';
-const GRANT = 'form[data-integer~=expiresInDays]';
+const OTHER = '#agent-other form';
 const PICTURES = process.env.STS_TEST_SCREENSHOT_DIR || '';
 const TABS = ['agents', 'agent-hosts', 'agent-delegations', 'agent-holds',
   'agent-platforms', 'agent-standing', 'agent-risk', 'agent-accountability'];
@@ -306,19 +306,14 @@ async function whatWasTyped(w) {
   log.debug('Entering whatWasTyped().');
   const read = function () {
     return w.alice.script('const f = document.querySelector(arguments[0]);' +
-      ' return f ? [f.elements.agent.value, f.elements.scopes.value] : null;',
-    GRANT);
+      ' return f ? f.elements.agent.value : null;', OTHER);
   };
   await w.alice.open(DELEGATIONS);
   await w.alice.script(`
     const f = document.querySelector(arguments[0]);
-    [['agent', arguments[1]], ['scopes', 'payroll.read']].forEach(
-      function (one) {
-        f.elements[one[0]].value = one[1];
-        f.elements[one[0]].dispatchEvent(
-          new Event('input', { bubbles: true }));
-      });
-  `, GRANT, w.agent || 'an-agent');
+    f.elements.agent.value = arguments[1];
+    f.elements.agent.dispatchEvent(new Event('input', { bubbles: true }));
+  `, OTHER, w.agent || 'an-agent');
   await follow(w.alice, '/portal/agent-hosts');
   await follow(w.alice, DELEGATIONS);
   const kept = await read();
@@ -327,8 +322,8 @@ async function whatWasTyped(w) {
   const anew = await read();
   check('5. what was typed is there after a look at another tab, and not ' +
         'in a page loaded anew', function () {
-    assert.deepStrictEqual(kept, [w.agent || 'an-agent', 'payroll.read']);
-    assert.deepStrictEqual(anew, ['', '']);
+    assert.strictEqual(kept, w.agent || 'an-agent');
+    assert.strictEqual(anew, '');
   });
   log.debug('Leaving whatWasTyped().');
 }

@@ -19,7 +19,8 @@
 //                organization vouches for
 //   tools        the MCP endpoints: `[{ name, url, access }]`. `known` in one
 //                is the names of tools somebody told it of, which it tries
-//                though the endpoint did not list them
+//                though the endpoint did not list them. `version` is the
+//                MCP version to speak there, the earlier one without it
 //   model        `{ url, name, access }`, the chat completions base address
 //   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
 //                shown to the model as a tool that takes a `message`
@@ -52,7 +53,8 @@
 //
 // A task that waits answers `status: "waiting"` and a `run`, and a body of
 // `{ run }` goes on from there. It also waits by itself, where a gateway says
-// that a person has to approve a call: going on makes that call again.
+// that a person has to approve a call: going on makes that call again, with
+// the `requestState` it was given where the answer was "input required".
 // ===========================================================================
 
 const crypto = require("crypto");
@@ -434,7 +436,7 @@ class AgentAssistant {
         step.error = entered.error;
       } else {
         const client = new McpClient(entered.send, place.url,
-                                     entered.headers);
+                                     entered.headers, place.version);
         // A call that has to be approved asks for a second token for this
         // same place, from the access the first token was asked with.
         client.access = place.access || {};
@@ -640,19 +642,26 @@ class AgentAssistant {
         log.debug("Entering callFor().");
         log.debug("Leaving callFor().");
         return Object.assign({ name: name, arguments: args },
-          tool.meta ? { _meta: tool.meta } : {});
+          tool.meta ? { _meta: tool.meta } : {},
+          run.state ? { requestState: run.state } : {});
       };
       let r = await tool.client.request("tools/call", callFor());
+      // A gateway that holds the call for a person answers "input required"
+      // with a requestState, which the next call sends back (#3328).
       const read = function (answered) {
         log.debug("Entering read().");
-        const result = answered.result;
+        const waits = !!answered.result &&
+          answered.result.resultType === "input_required";
+        run.state = waits ? String(answered.result.requestState || "") : "";
+        const result = waits ? null : answered.result;
         step.status = answered.status;
         step.ok = !!result && result.isError !== true;
         step.error = answered.error
           ? String(answered.error.message || "refused")
-          : (step.ok ? "" : JSON.stringify(result).slice(0, 300));
-        step.reason = String(((answered.error || {}).data || {}).reason ||
-                             "");
+          : (waits ? "It waits for a person."
+            : (step.ok ? "" : JSON.stringify(result).slice(0, 300)));
+        step.reason = waits ? PENDING
+          : String(((answered.error || {}).data || {}).reason || "");
         step.result = step.ok ? result.structuredContent || result.content
           : null;
         log.debug("Leaving read(). " + step.ok);

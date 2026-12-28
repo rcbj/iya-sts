@@ -447,6 +447,8 @@ interface LogoutDeps {
   ldapServer: typeof ldapServer;
   gnapRevocation: typeof gnapRevocation;
   grantManagement: typeof grantManagement;
+  // The job a sign-out leaves the tokens to that it could not read (#2614).
+  leftovers: () => { revocationLeft(notice: any): void };
 }
 
 /**
@@ -538,7 +540,12 @@ class Logout {
       krb5Principals: krb5Principals,
       ldapServer: ldapServer,
       gnapRevocation: gnapRevocation,
-      grantManagement: grantManagement
+      grantManagement: grantManagement,
+      leftovers: function leftovers(): any {
+        helpers.log.debug("Entering leftovers().");
+        helpers.log.debug("Leaving leftovers().");
+        return require('../oauth-oidc/authorization_revocation');
+      }
     };
   }
 
@@ -975,6 +982,20 @@ class Logout {
     }
     log.debug("Leaving Logout.holdingsFor().");
     return ctx.holdings;
+  }
+
+  // A person's subject, or '' where the directory does not say.
+  private holderSubject(key: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Logout.holderSubject().");
+    let subject = '';
+    try {
+      subject = String(helpers.subjectForName(key) || '');
+    } catch (e) {
+      log.debug("Caught in Logout.holderSubject(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving Logout.holderSubject().");
+    return subject === key ? '' : subject;
   }
 
   // THE LIVE GNAP GRANTS A PERSON HOLDS (#432), from the index or read once
@@ -3557,6 +3578,7 @@ class Logout {
     log.debug("Entering Logout.terminate(). key=" + key + ", selected=" +
               ((selection && selection.length) || 'all'));
     const options = opts || {};
+    const began = Date.now();
     // Where the back-channel register stood before this act, so the result
     // lists what THIS act queued (2026-09-17, #36).
     const backchannelMark = backchannel.mark();
@@ -3738,6 +3760,25 @@ class Logout {
       }
     }
 
+    // EVERY TOKEN, AND NOT ONLY THE ONES LISTED (#2614): a person may hold
+    // more than one question of the register answers, or some could not be
+    // read. The job revokes the rest: what was issued before this act began.
+    const more = global && !!ctx.key &&
+      !!(this.holdingsFor(ctx) || {}).unread;
+    if (more) {
+      this.deps.leftovers().revocationLeft({
+        change: 'signed-out-everywhere', target: ctx.key, at: began,
+        actor: String(options.actor || ctx.key),
+        why: 'a protocol-independent logout at /logout',
+        // By name and by subject: the entry that says whose a subject is may
+        // be gone when the job runs (a disabled or removed person).
+        units: [String(ctx.key), this.holderSubject(ctx.key)].filter(Boolean)
+          .map((one) => {
+            return { person: one, everything: true, carried: {},
+                     entity: options.initiatingEntity || undefined };
+          }) });
+    }
+
     const unknownIds = Object.keys(unknown);
 
     // THE BACK-CHANNEL DELIVERIES THIS ACT QUEUED, with the state each has
@@ -3817,6 +3858,8 @@ class Logout {
                    'directory connections and do so as they apply the change ' +
                    'log.'
                  : '') +
+               (more ? ' Tokens beyond those listed are revoked by a ' +
+                       'background job.' : '') +
                (backchannelSummary ? ' ' + backchannelSummary : '')
     };
     if (acrossCluster.length) {

@@ -621,6 +621,9 @@ const CELL_MINTED = [
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.
   'post_login.progress',
+  // A hardware-token loss that left no passkey or PIV credential (#2013):
+  // one person's marker, written at the loss and read at the next sign-in.
+  'post_login.lost_token',
   // The learned passkey clients (#1112): which browsers failed an ML-DSA
   // registration here, with a digest of each person who failed. An
   // OBSERVATION of this cell's own traffic, as `attribute_sources.status`
@@ -796,16 +799,24 @@ const DUAL_CONTROL_SCOPE = 'admin.dual-control';
 // cell, so its changes are ordered across them.
 const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
 
+// ONE TRANSACTION OF AN AGENT (#3282, `common/agent_approvals.ts`): the
+// delegation is every cell's, so what is asked for and used under it is
+// claimed for all of them. The request itself stays in its cell.
+const AGENT_TRANSACTION_SCOPE = 'agent-approval-ask';
+const AGENT_SPEND_SCOPE = 'agent-approval';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
                              ROOT_REVOCATIONS_SCOPE,
                              YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE,
                              STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE,
-                             DUAL_CONTROL_SCOPE, PROFILE_CHANGE_SCOPE];
+                             DUAL_CONTROL_SCOPE, PROFILE_CHANGE_SCOPE,
+                             AGENT_TRANSACTION_SCOPE, AGENT_SPEND_SCOPE];
 
 // THE COUNTERS KEPT IN THE GLOBAL TIER (#2352). Every other counter — a
 // WebAuthn signature count, a TOTP step, an HOTP counter — is a credential's,
-// homed with its person in the cell.
-const GLOBAL_COUNTER_SCOPES = [POLICY_REVISION_SCOPE];
+// homed with its person in the cell. The runs of an agent's standing approval
+// (#3282, `common/agent_standing.ts`) are counted for every cell.
+const GLOBAL_COUNTER_SCOPES = [POLICY_REVISION_SCOPE, 'agent-standing'];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.

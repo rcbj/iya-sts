@@ -1300,6 +1300,8 @@ const ACTIONS = [
   { action: 'agent.credential', category: 'admin',
     label: 'An AI agent\'s credential was issued, rotated or ' +
            'changed' },
+  { action: 'agent.register', category: 'admin',
+    label: 'An AI agent registered itself and waits to be activated' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
   { action: 'agent.risk.assessed', category: 'admin',
@@ -1401,6 +1403,12 @@ const ACTIONS = [
     label: 'A write to an agent hold was refused' },
   { action: 'agent.risk.administration.refused', category: 'admin',
     label: 'A write to the risk of an agent was refused' },
+  // THE TWO SEARCHES BEHIND THE PORTAL'S AGENT FORMS (#3322): answered,
+  // refused or failed, as `portal.delegation.search` is.
+  { action: 'agent.people.search', category: 'authentication',
+    label: 'A person searched for somebody to name on an agent page' },
+  { action: 'agent.groups.search', category: 'authentication',
+    label: 'A person searched for a group to ask in their place' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',
@@ -3069,6 +3077,24 @@ function sessionDetail(info) {
   return copy;
 }
 
+// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539). A row is in the log of
+// the realm it is about, and says `actorRealm` in its detail where the actor
+// is of another. Read off the caller the gate verified, and only where the
+// row's actor IS that caller.
+function actorRealmOf(info) {
+  log.debug("Entering actorRealmOf().");
+  const req = ambientRequest();
+  const res = req && req.res;
+  const caller = (info && info.caller) ||
+    (res && res.locals && res.locals.apiCaller);
+  const realm = String((caller && caller.realm) || '');
+  const other = !!realm && !!(info && info.actor) &&
+    String(info.actor) === String(caller.name || '') &&
+    realm !== realms.currentId();
+  log.debug("Leaving actorRealmOf(). " + other);
+  return other ? realm : '';
+}
+
 // What `record()` stores. A string the caller passed, and that
 // `sessionDetail()` did not turn into an object, stays today's reading:
 // the summary, or `note` beside one.
@@ -3076,12 +3102,19 @@ function storedDetail(info) {
   log.debug("Entering storedDetail().");
   const given = info ? info.detail : undefined;
   const attached = sessionDetail(info);
+  const realm = actorRealmOf(info);
   if (typeof given === 'string' && attached === given) {
     const out = info.summary ? detailOf({ note: given }) : {};
+    if (realm) {
+      out.actorRealm = realm;
+    }
     log.debug("Leaving storedDetail(). A sentence.");
     return out;
   }
   const out = detailOf(attached);
+  if (realm) {
+    out.actorRealm = realm;
+  }
   log.debug("Leaving storedDetail().");
   return out;
 }
@@ -3718,6 +3751,8 @@ function recordHttp(req, res, detail) {
               statusOutcome,
     errorCode: errorCode,
     actor: actor,
+    // For `actorRealm`: `finish` may run outside the request's context.
+    caller: caller || undefined,
     target: path,
     channel: 'http',
     // Named from the request rather than left to the ambient source: a

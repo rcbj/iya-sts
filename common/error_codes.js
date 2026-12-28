@@ -1539,6 +1539,12 @@ const CODES = [
       'signs with saml.signatureAlgorithm instead; logged once per realm, ' +
       'surface and reason (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-CORE-0195',
+    summary: 'What is about a management API caller\'s own entry was not ' +
+      'done, because the realm that issued their token is not known here: ' +
+      'it was deleted while the request ran ' +
+      '(common/caller_identity.ts, #539).',
+    spec: 'HTTP 403, error forbidden' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -3394,6 +3400,63 @@ const CODES = [
     summary: 'A pushed authorization request another cell handed over was ' +
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0219',
+    summary: 'Whether somebody homed in another cell can act was not known: ' +
+      'their home cell could not be reached or answered something else, or ' +
+      'the routing index could not be read. What an agent, a delegation or ' +
+      'a host needed them for is refused as unavailable, and nobody is said ' +
+      'not to exist (#3259).',
+    spec: 'none — the answer is a 503; RFC 6749 section 4.1.2.1 ' +
+      'temporarily_unavailable at an OAuth endpoint' },
+  { code: 'STS-CELL-0220',
+    summary: 'The home cell of somebody an agent, a delegation or a host ' +
+      'names may not say whether they can act: the transfer policy did not ' +
+      'permit it, and the line names the rule. What needed them is refused ' +
+      'as unavailable. List the transfer in cells.permittedTransfers to ' +
+      'permit it (#3259).',
+    spec: 'none — the answer is a 503' },
+  { code: 'STS-CELL-0221',
+    summary: 'This cell did not tell another whether people homed here can ' +
+      'act, because the transfer policy did not permit it; the line names ' +
+      'the rule (#3259).',
+    spec: 'none — recorded, and the asking cell refuses' },
+  { code: 'STS-CELL-0222',
+    summary: 'Another cell did not say which approvals of agents\' ' +
+      'transactions wait there for a person homed here: it could not be ' +
+      'reached, did not answer in time, or could not say. The page says ' +
+      'that something may be missing (#3259).',
+    spec: 'none — a warning in the log; HTTP 503 for that cell\'s own page' },
+  { code: 'STS-CELL-0223',
+    summary: 'The approvals that wait here for people homed in another cell ' +
+      'are not released to it, because the transfer policy does not permit ' +
+      'it; the line names the rule. That cell is told only how many there ' +
+      'are (#3259).',
+    spec: 'none — recorded' },
+  { code: 'STS-CELL-0224',
+    summary: 'A person\'s answer to an agent\'s transaction was sent to the ' +
+      'cell that holds it, which did not say what became of it. It may ' +
+      'have been recorded there. It is not sent again; the person reads ' +
+      'the list again (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0225',
+    summary: 'A person\'s answer to an agent\'s transaction could not be ' +
+      'sent to the cell that holds it, so nothing was recorded (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0226',
+    summary: 'A list of approvals or an answer named a region that is none ' +
+      'for this person in this realm; refused as a request that does not ' +
+      'exist (#3259).',
+    spec: 'HTTP 400' },
+  { code: 'STS-CELL-0227',
+    summary: 'A cell asked about the approvals of somebody the routing ' +
+      'index does not home there, and was refused (#3259).',
+    spec: 'none — the operation fails at the asking cell' },
+  { code: 'STS-CELL-0228',
+    summary: 'An approver homed in another cell could not be told of an ' +
+      'agent\'s transaction: the routing index could not be read, or the ' +
+      'notice could not be queued. The request is on their list all the ' +
+      'same (#3259).',
     spec: 'none — a warning in the log' },
   { code: 'STS-CELL-0229',
     summary: 'An operation another cell asked was not answered: this process ' +
@@ -13887,6 +13950,25 @@ const CODES = [
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
   { code: 'STS-OAUTH-1056',
+    summary: 'A resource refused an access token that is not ' +
+      'sender-constrained while oauth2.accessTokenRequireSenderConstraint ' +
+      'is on: the token carries neither a proved DPoP binding nor a ' +
+      'matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either ' +
+      'binding is enough. A token bound to a key but presented without ' +
+      'the proof is refused here too.',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1057',
+    summary: 'Client authentication was refused because the method is not ' +
+      'a replay-resistant public-key method while ' +
+      'oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 ' +
+      '10.4.16, #3477). A shared secret and a public client are refused, ' +
+      'except sts-admin-console, sts-user-portal, sts-report and ' +
+      'sts-remote-pep while their method is none.',
+    spec: '401 invalid_client' },
+  // The protected-resource 404 took 1056 on this branch before #3477
+  // landed that number on develop. 1058 is the next free code.
+  { code: 'STS-OAUTH-1058',
     summary: 'No protected resource metadata is published at this URL. ' +
       'A document is served only for a resource an administrator ' +
       'configured on a Resource Authorization Server in this realm, ' +
@@ -23223,6 +23305,14 @@ const CODES = [
       'sending the attention event failed. What waits is stored and is on ' +
       'its page.',
     spec: 'none: logged' },
+  { code: 'STS-SSF-0177',
+    summary: 'The internal poll left a Security Event Token on its stream, ' +
+      'not acknowledged: the sessions and tokens it ends could not all be ' +
+      'read, or what was ended could not be written to the store (#2614). ' +
+      'What could be read was ended. Each run begins with it until it can ' +
+      'be done. A stream holds ssf.maxQueuedEvents meanwhile, and past that ' +
+      'its oldest event is dropped.',
+    spec: 'none — logged once when it begins, by each process that meets it' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -25135,6 +25225,15 @@ const CODES = [
       'verification and the format named no more specific code.',
     spec: 'HTTP 401 invalid_token or 403 insufficient_scope at a ' +
       'resource server (WWW-Authenticate: GNAP)' },
+  { code: 'STS-GNAP-0547',
+    summary: 'A GNAP access token was introspected as inactive (unknown, ' +
+      'revoked, expired, its grant ended, not for this resource server, ' +
+      'not bound as the request says, or not carrying the access asked). ' +
+      'The HTTP answer is RFC 9767 section 3.3 active false and does not ' +
+      'carry this code. A more specific code is recorded when the token ' +
+      'ended because its owner, its client or its agent delegation did.',
+    spec: 'HTTP 200 active false (RFC 9767 section 3.3); recorded, not ' +
+      'sent' },
   { code: 'STS-GNAP-0550',
     summary: 'The GNAP demonstration resource server was reached while it ' +
       'is turned off (gnap.demoResourceServer). ' +
@@ -26997,8 +27096,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0496',
     summary: 'An agent\'s token request was refused because the claim ' +
-      'store could not say whether the approval was already spent ' +
-      '(#3028).',
+      'store, which in a service of several cells is the one they share, ' +
+      'could not say whether the transaction was already asked for or ' +
+      'used (#3028, #3282). Nothing was issued; the request can be sent ' +
+      'again.',
     spec: '' },
   { code: 'STS-AGENT-0497',
     summary: 'An agent\'s transaction was refused because there is nobody ' +
@@ -27105,8 +27206,10 @@ const CODES = [
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0519',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
-      'because the directory could not say who was asking (#3028).',
-    spec: 'HTTP 403' },
+      'because the directory, or the register of agents, could not say who ' +
+      'was asking. Nothing was changed, and the request can be sent again ' +
+      '(#3028, #539).',
+    spec: 'HTTP 503 (500 over SCIM)' },
   { code: 'STS-AGENT-0520',
     summary: 'A person asked the user portal to create, delete, rename or ' +
       'bind an agent host, which an administrator does (#3028).',
@@ -27216,6 +27319,11 @@ const CODES = [
   { code: 'STS-AGENT-0584',
     summary: 'An agent host was not given a client, because the claim store ' +
       'could not say whether another host is taking it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0585',
+    summary: 'An agent\'s token request was refused because its transaction ' +
+      'was already asked for in another cell, which has the request. It is ' +
+      'approved and used there (#3282).',
     spec: '' },
   { code: 'STS-AGENT-0600',
     summary: 'A workload authorization grant or an identity assertion ' +
@@ -27858,6 +27966,11 @@ const CODES = [
     summary: 'How many tokens recording an OAuth client for an agent would ' +
       'revoke could not be read. Nothing was changed (#3028).',
     spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0832',
+    summary: 'The operations a realm has named for its agents ' +
+      '(agents.operationClasses, agents.neverOperations) could not be read ' +
+      'for a list of them (#3028).',
+    spec: 'HTTP 503' },
   // One credential reference bound by two processes at once: 0850 to 0869.
   { code: 'STS-AGENT-0850',
     summary: 'A credential reference was not bound to an agent because ' +
@@ -27937,8 +28050,8 @@ const CODES = [
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-AGENT-0872',
     summary: 'An agent host was given an owner or an operator this ' +
-      'directory does not hold. Nothing was stored. In a service of several ' +
-      'cells, name a person in the cell they are homed in (#3028).',
+      'directory does not hold, and, in a service of several cells, whose ' +
+      'home cell does not know either. Nothing was stored (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0873',
     summary: 'A backchannel authentication request named an ' +
@@ -27951,39 +28064,13 @@ const CODES = [
       'asked the portal\'s agent pages to find people (#3322).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0875',
-    summary: 'An identity assertion was not issued because the subject ' +
-      'token was not an ID Token or a refresh token this authorization ' +
-      'server issued for the client that asked. An access token is not ' +
-      'an identity assertion. A refresh token that fails its own check ' +
-      'is recorded under that check. Nothing was issued (#3028).',
-    spec: 'HTTP 400 invalid_request' },
-  { code: 'STS-AGENT-0876',
-    summary: 'An identity assertion was not redeemed because this Resource ' +
-      'Authorization Server does not trust the assertion\'s issuer. The ' +
-      'platform registration is not this server\'s allow list. Nothing was ' +
-      'issued (#3028).',
-    spec: 'HTTP 400 invalid_grant' },
-  { code: 'STS-AGENT-0877',
-    summary: 'An identity assertion was not redeemed because this Resource ' +
-      'Authorization Server\'s own policy refused it or narrowed it to ' +
-      'nothing. The identity provider\'s decision and the realm policy are ' +
-      'not this server\'s allow. Nothing was issued (#3028).',
-    spec: 'HTTP 400 access_denied' },
-  { code: 'STS-AGENT-0878',
-    summary: 'An access token was not issued, an identity assertion that ' +
-      'names a resource was not issued, or an identity assertion was not ' +
-      'redeemed, because the application that audience or resource names ' +
-      'is mapped to a different authorization server than the one that ' +
-      'was asked. Empty and the id default are the realm\'s default ' +
-      'authorization server. A stored id that is not default names that ' +
-      'profile even when the profile is missing. An audience or resource ' +
-      'that names no registered application is not refused for this. ' +
-      'Nothing was issued, and a redemption that is refused here does ' +
-      'not spend the assertion (#3028).',
-    spec: 'HTTP 400 invalid_target' },
-  // Agent Supervisors (#3271): 0880 to 0889. 0887 and 0888 are the
-  // identity-assertion refusals this branch had recorded as 0873 and 0874,
-  // which the film line already uses.
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because who was asking cannot be established in this realm: the ' +
+      'realm that issued their token is not known here, the directory has ' +
+      'no entry for them where the act needs one, or the register does ' +
+      'not say which agent they are (#539).',
+    spec: 'HTTP 403' },
+  // Agent Supervisors (#3271): 0880 to 0889.
   { code: 'STS-AGENT-0880',
     summary: 'An Agent Supervisor was refused an act that lifts a ' +
       'restriction, or a review, on an agent, a delegation or a hold that ' +
@@ -28017,15 +28104,106 @@ const CODES = [
       'access-control policy does not let read agents, asked for the ' +
       'supervision page (#3271).',
     spec: 'HTTP 403' },
-  { code: 'STS-AGENT-0887',
+  // Agents that register themselves (#3309): 0890 to 0899.
+  { code: 'STS-AGENT-0890',
+    summary: 'The access-control policy does not let whoever sent a client ' +
+      'registration register the agent it describes: by default only an ' +
+      'agent described in a trusted software statement registers itself ' +
+      '(#3309).',
+    spec: 'HTTP 403, access_denied' },
+  { code: 'STS-AGENT-0891',
+    summary: 'The agent_registration member of a client registration is not what ' +
+      'version 1 of the extension defines. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0892',
+    summary: 'A client registration named an owner or a sponsor for its agent ' +
+      'outside a trusted software statement. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0893',
+    summary: 'Another agent was registering itself in the realm at that moment. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0894',
+    summary: 'An agent could not register itself: the claim that keeps such ' +
+      'registrations one at a time, or the store behind it, did not answer. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0895',
+    summary: 'An agent was not registered because agents.registrationsWaiting ' +
+      'agents that registered themselves are pending already (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0896',
+    summary: 'An agent registered itself as an instance of its software that has a ' +
+      'client already. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0897',
+    summary: 'The registration of an agent failed part way and was taken back, or ' +
+      'the agent could not be made: the log line says why. Check that ' +
+      'agents.registrationSponsor names an enabled person (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0898',
+    summary: 'Part of an agent\'s registration that was taken back is still there. ' +
+      'The log line names the agent and the client: end the one and delete ' +
+      'the other (#3309).',
+    spec: '' },
+  { code: 'STS-AGENT-0899',
+    summary: 'The sponsor that a publisher named for an agent was not asked. The ' +
+      'agent is registered, and the person agents.registrationSponsor names ' +
+      'still answers for it (#3309).',
+    spec: '' },
+  // Identity assertions (#3028): 0900 to 0904. 0873 and 0874 already
+  // name the back-channel request and the portal's find-people refusal.
+  { code: 'STS-AGENT-0900',
     summary: 'An identity assertion was not issued because the client did ' +
       'not authenticate. Nothing was issued (#3028).',
     spec: 'HTTP 401 invalid_client' },
-  { code: 'STS-AGENT-0888',
+  { code: 'STS-AGENT-0901',
     summary: 'An identity assertion was not issued because audience did ' +
       'not name exactly one authorization server. Nothing was issued ' +
       '(#3028).',
     spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0902',
+    summary: 'An identity assertion was not issued because the subject ' +
+      'token was not an ID Token or a refresh token this authorization ' +
+      'server issued for the client that asked. An access token is not ' +
+      'an identity assertion. A refresh token that fails its own check ' +
+      'is recorded under that check. Nothing was issued (#3028).',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0903',
+    summary: 'An identity assertion was not redeemed because this Resource ' +
+      'Authorization Server does not trust the assertion\'s issuer. The ' +
+      'platform registration is not this server\'s allow list. Nothing was ' +
+      'issued (#3028).',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0904',
+    summary: 'An identity assertion was not redeemed because this Resource ' +
+      'Authorization Server\'s own policy refused it or narrowed it to ' +
+      'nothing. The identity provider\'s decision and the realm policy are ' +
+      'not this server\'s allow. Nothing was issued (#3028).',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0905',
+    summary: 'An access token was not issued, an identity assertion that ' +
+      'names a resource was not issued, or an identity assertion was not ' +
+      'redeemed, because the application that audience or resource names ' +
+      'is mapped to a different authorization server than the one that ' +
+      'was asked. Empty and the id default are the realm\'s default ' +
+      'authorization server. A stored id that is not default names that ' +
+      'profile even when the profile is missing. An audience or resource ' +
+      'that names no registered application is not refused for this. ' +
+      'Nothing was issued, and a redemption that is refused here does ' +
+      'not spend the assertion (#3028).',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0920',
+    summary: 'A call was sent again with the state of one that waits for a ' +
+      'person, and no request of that agent, session and call waits ' +
+      '(#3328). The state is wrong, belongs to another call or ' +
+      'caller, or its request is gone.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AGENT-0921',
+    summary: 'Whether a call that waits for a person was approved could ' +
+      'not be read, or what the other nodes wrote could not be, so ' +
+      'the call was refused and nobody was asked (#3328).',
+    spec: 'the gateway answers its client 503' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -32678,6 +32856,13 @@ const CODES = [
       'another one for the same application. Nothing was added, and it can ' +
       'be sent again.',
     spec: 'HTTP 400 at the door' },
+  { code: 'STS-AUTHZEN-0200',
+    summary: 'An access request was not made, because the directory could ' +
+      'not be read and so the entries it is about are not known (#539). ' +
+      'Nothing was recorded; the same request can be sent again.',
+    spec: 'HTTP 503, application/problem+json; the hosted form\'s ' +
+      'answer in the portal' },
+
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -33790,6 +33975,11 @@ const CODES = [
     summary: 'A rotation of the krbtgt key could not be queued on the ' +
       'scheduler (the scheduler is off, or refused the run).',
     spec: 'HTTP 400 { ok: false, errors } / 303 with error=' },
+  { code: 'STS-ADMIN-0612',
+    summary: 'A token was revoked; its jti and the revocation reason are ' +
+      'written to the service log, including when revocation runs inside a ' +
+      'scheduler job.',
+    spec: 'none (logged only)' },
   { code: 'STS-ADMIN-0620',
     summary: 'Regenerating an application\'s client secret was refused: the ' +
       'application is not in the registry.',
@@ -38667,6 +38857,20 @@ function codeOf(res) {
   return res[MARK] || '';
 }
 
+/**
+ * Takes the code off a response that is answered again
+ * (`common/cell_people.ts`): the refusal it was of was never sent.
+ *
+ * @param res - the response
+ */
+function clear(res) {
+  log.debug("Entering clear().");
+  if (codeOf(res)) {
+    res[MARK] = '';
+  }
+  log.debug("Leaving clear().");
+}
+
 // ---------------------------------------------------------------------------
 // The generic code for a failed HTTP response nothing marked.
 //
@@ -38923,6 +39127,7 @@ module.exports = {
   subsystemOf: subsystemOf,
   mark: mark,
   codeOf: codeOf,
+  clear: clear,
   fallbackFor: fallbackFor,
   tag: tag,
   markdown: markdown,

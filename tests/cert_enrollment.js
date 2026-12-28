@@ -345,6 +345,24 @@ async function checkCsr(t) {
               'an RSA-' + bits + ' key is refused in ' + m + ' (#35)');
     }
   }
+  // #3486: in product the request is held to keys.peerRsaMinBits. Setting
+  // that floor back to 2048 is what restores an RSA-2048 request.
+  const rsa2048 = await csrFor('rsa-2048');
+  const productSmall = await withOverride('global.mode', 'product',
+    function () {
+      return core.parseCsr(rsa2048.der);
+    });
+  t.equal(codeOf(productSmall), 'STS-ENROLL-0031',
+          'in product an RSA-2048 request is refused at the peer floor');
+  t.check(/3072/.test(JSON.stringify(productSmall)),
+          'and the refusal names 3072', JSON.stringify(productSmall));
+  const restored = await withOverride('global.mode', 'product', function () {
+    return withOverride('keys.peerRsaMinBits', 2048, function () {
+      return core.parseCsr(rsa2048.der);
+    });
+  });
+  t.check(restored.ok, 'at keys.peerRsaMinBits 2048 the same request is read',
+          JSON.stringify(restored && restored.errors));
 
   // A KEM key cannot sign, so no library will build such a request. Take a
   // good request and swap its SubjectPublicKeyInfo for an ML-KEM one: the key

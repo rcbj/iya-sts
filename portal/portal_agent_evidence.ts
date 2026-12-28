@@ -41,10 +41,10 @@ const NO_LINK = 'This page is opened from the link in the message.';
 
 // Who asked, rather than what was asked.
 const NOT_THIS_PERSON = ['STS-AGENT-0071', 'STS-AGENT-0270',
-  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0521', 'STS-AGENT-0532'];
+  'STS-AGENT-0518', 'STS-AGENT-0875', 'STS-AGENT-0521', 'STS-AGENT-0532'];
 
 // The claim, or the register, could not answer.
-const NOT_NOW = [UNCONFIRMED_CODE, 'STS-AGENT-0006'];
+const NOT_NOW = [UNCONFIRMED_CODE, 'STS-AGENT-0006', 'STS-AGENT-0519'];
 
 interface EvidenceDeps {
   log: { debug(message: string): void; error(message: string): void };

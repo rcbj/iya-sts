@@ -746,6 +746,7 @@ import UsersPage = require('./web_users');
 // page that draws them, read into the console's stylesheet: the console's
 // policy is `style-src 'self'`, with no 'unsafe-inline'.
 import CertificateDialogView = require('./web_certificate_dialog');
+import ReasonField = require('../common/web_reason_field');
 import ExplorerPage = require('./web_explorer');
 import PqcBadgeView = require('./web_pqc_badge');
 import RiskPage = require('./web_risk');
@@ -3830,7 +3831,10 @@ class AdminConsole {
       // window — CSS cannot subtract an offset it does not know, and the only
       // way to close that inch would be a script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
-      '.side{flex:0 0 13.5rem;position:sticky;top:1rem;max-height:calc(100vh ' +
+      // `min-width:0`, or a long realm name in the chooser is the column's
+      // least width, and a narrow window scrolls sideways.
+      '.side{flex:0 0 13.5rem;min-width:0;position:sticky;top:1rem;' +
+      'max-height:calc(100vh ' +
       '- 2rem);display:flex;flex-direction:column}' +
       // `min-width:0` on a flex child is what stops a wide table inside the
       // card from pushing the whole layout past the viewport: without it the
@@ -4239,8 +4243,9 @@ class AdminConsole {
       // `.formlabel` is a row's label that labels a GROUP rather than one
       // control (a `role="group"`'s name: the PEP route forms' Methods and
       // Mechanisms), drawn exactly as a row's `<label>` is.
+      // A label may hold a DN, which has no place of its own to break at.
       'label,.formrow .formlabel{font-size:.78em;font-weight:600;' +
-      'color:#555}' +
+      'color:#555;overflow-wrap:anywhere}' +
 
       // ---------------------------------------------------------------------
       // THE SEARCH PANE UNDER A CHOOSER (chooserPane()). `max-height` with
@@ -4674,6 +4679,12 @@ class AdminConsole {
       '.fg-required-row>td:first-child label::after{content:" *";' +
       'color:#b00020}' +
       '.fg-cell.fg-solo{max-width:28rem;margin:.4em 0 .8em}' +
+      // The role-based template (`XacmlPage.rolesFrom()`): a role of the
+      // realm is searched for, and another attribute is named.
+      'form:has([name=xroles][value=realm]:checked) ' +
+      '[name=p_roleAttribute],' +
+      'form:has([name=xroles][value=attribute]:checked) ' +
+      '[id^="fgc-xRoles."] :is(.fg-find,.fg-hint){display:none}' +
       // A directory create form's email and password boxes (#1132) too.
       '.fg-cell input[type=text],.fg-cell input[type=number],' +
       '.fg-cell input[type=email],.fg-cell input[type=password],' +
@@ -4791,6 +4802,9 @@ class AdminConsole {
       'justify-content:space-between;margin:.2em 0}' +
       '.fg-hit-name{min-width:0;overflow-wrap:anywhere;font-size:.9em}' +
       '.fg-hint,.fg-none{display:block;font-size:.85em;margin:.2em 0}' +
+      // The name of what a box holds the id of, beside the box.
+      '.fg-named{font-weight:600;margin:0 .4em;overflow-wrap:anywhere}' +
+      '.fg-named.state-none{font-weight:400}' +
       // appMayAct's search (#461): the people / applications toggle, and
       // each result's kind before its name.
       '.fg-kinds{margin-bottom:.3em;font-size:.9em}' +
@@ -4914,7 +4928,8 @@ class AdminConsole {
     // NO INLINE STYLE ANYWHERE IN THE CONSOLE (2026-11-10): what were
     // `style=""` attributes and `<style>` blocks drawn with a page are rules
     // here, so the shell's policy can drop 'unsafe-inline'.
-    const noInline = CertificateDialogView.CSS + ExplorerPage.scoped(
+    const noInline = CertificateDialogView.CSS + ReasonField.CSS +
+      ExplorerPage.scoped(
       '.api-explorer') + PqcBadgeView.CSS + UsersPage.CSS + RiskPage.CSS +
       '#geo-map{max-width:960px}' +
       '.geo-swatch{display:inline-block;vertical-align:middle;' +
@@ -8537,10 +8552,10 @@ class AdminConsole {
     // bearer token on the console's own stream, which `accept()` checks in
     // constant time with the audience and the signature. Registered above the
     // shell, which would answer a POST here 404 (STS-ADMIN-0843).
-    app.post('/admin/signals/receive', function (req, res) {
+    app.post('/admin/signals/receive', async function (req, res) {
       log.debug("Entering the admin console's Shared Signals receive " +
                 "endpoint.");
-      const taken = signals.accept(signals.ADMIN, req);
+      const taken = await signals.accept(signals.ADMIN, req);
       if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
                         'STS-ADMIN-0019');

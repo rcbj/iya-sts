@@ -62,7 +62,7 @@
 //       directory that never held them is, /report-api and the default
 //       audience are refused. An operator cannot delete them (#1393).
 //       T7d. AN APPLICATION MAPPED TO AN AUTHORIZATION SERVER (#3028) is
-//       planned only there (`STS-AGENT-0878`), including by its own client
+//       planned only there (`STS-AGENT-0905`), including by its own client
 //       id. Empty and a stored `default` are the realm's default server.
 //       A stored id still names that profile after the profile is removed.
 //       A sighting is not constrained. A base with no server segment stays
@@ -642,11 +642,11 @@ function mappingPlan(t, f, base, server) {
       base);
   });
   t.check(refused.concat(own).every(function (r) {
-    return r.code === 'STS-AGENT-0878' && r.error === 'invalid_target' &&
+    return r.code === 'STS-AGENT-0905' && r.error === 'invalid_target' &&
       r.description.indexOf(RAS) >= 0 &&
       r.description.indexOf(IDENTIFIER) < 0;
   }), 'T7d. a mapped audience, and the client\'s own client id, are ' +
-      'refused at the default server in either mode (STS-AGENT-0878)',
+      'refused at the default server in either mode (STS-AGENT-0905)',
       JSON.stringify(refused.concat(own)));
   const allowed = ['development', 'product'].map(function (m) {
     return askAt(m, [MAPPED], 'rt-oauth', asReq(RAS), base);
@@ -657,7 +657,7 @@ function mappingPlan(t, f, base, server) {
       JSON.stringify(allowed));
   const elsewhere = askAt('development', [API], 'rt-api-client', asReq(RAS),
     base);
-  t.check(elsewhere.code === 'STS-AGENT-0878' &&
+  t.check(elsewhere.code === 'STS-AGENT-0905' &&
       elsewhere.error === 'invalid_target',
     'T7d. an application with no mapping is refused at a named server',
     JSON.stringify(elsewhere));
@@ -665,14 +665,14 @@ function mappingPlan(t, f, base, server) {
     base);
   const atNamed = askAt('development', [EXPLICIT], 'rt-oauth', asReq(RAS),
     base);
-  t.check(!atDefault.code && atNamed.code === 'STS-AGENT-0878',
+  t.check(!atDefault.code && atNamed.code === 'STS-AGENT-0905',
     'T7d. a stored default is the realm\'s default server',
     JSON.stringify([atDefault, atNamed]));
   const permDefault = askAt('development', [PERM], 'rt-oauth', asReq(''),
     base);
   const permNamed = askAt('development', [PERM], 'rt-oauth', asReq(RAS),
     base);
-  t.check(permDefault.code === 'STS-AGENT-0878' && !permNamed.code,
+  t.check(permDefault.code === 'STS-AGENT-0905' && !permNamed.code,
     'T7d. a permission base is the same mapping',
     JSON.stringify([permDefault, permNamed]));
   const namedBase = askAt('development', [MAPPED], 'rt-oauth', null,
@@ -695,9 +695,9 @@ function mappingPlan(t, f, base, server) {
     base);
   const derivedGone = askAt('development', [MAPPED], 'rt-oauth', null,
     base + '/' + RAS);
-  t.check(!still.code && atHome.code === 'STS-AGENT-0878' &&
-      other.code === 'STS-AGENT-0878' &&
-      derivedGone.code === 'STS-AGENT-0878',
+  t.check(!still.code && atHome.code === 'STS-AGENT-0905' &&
+      other.code === 'STS-AGENT-0905' &&
+      derivedGone.code === 'STS-AGENT-0905',
     'T7d. the stored id still names that profile after it is removed, ' +
       'and a base that only looks like it is the default server',
     JSON.stringify([still, atHome, other, derivedGone]));
@@ -714,7 +714,7 @@ function mappingPlan(t, f, base, server) {
     JSON.stringify([same, sameSet, realmApp]));
   const realmBase = askAt('development', [REALM_AUD], 'rt-oauth', null,
     base);
-  t.check(realmBase.code === 'STS-AGENT-0878' &&
+  t.check(realmBase.code === 'STS-AGENT-0905' &&
       realmBase.description.indexOf(realmId) >= 0,
     'T7d. a base with no server segment stays the default server even ' +
       'when a profile id is the realm id',

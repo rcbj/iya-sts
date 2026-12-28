@@ -18,6 +18,7 @@
 // THE DRILL SAYS WHAT IT DOES BEFORE ITS BUTTON: it stops a live agent.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 import AgentPeople = require('./web_agent_people');
 
 type Json = any;
@@ -28,6 +29,11 @@ const LEVELS = ['', 'autonomous', 'semiAutonomous', 'supervised'];
 
 const LISTS = ['forbiddenOperations', 'forbiddenResources',
   'operationClasses', 'pauseConditions', 'pauseRules'];
+
+// Those of them that name something, which is searched for. The other two are
+// sentences and rules, in the words `agent_pause_rules.ts` gives.
+const NAMED = ['forbiddenOperations', 'forbiddenResources',
+  'operationClasses'];
 
 const RECORD = '/admin/agent-accountability';
 
@@ -97,7 +103,8 @@ class AgentGovernancePage {
     const drill = agent.lastDrill;
     return '<div class="wide"><table class="grid"><caption>' + word('heading') +
       '</caption><tbody>' +
-      row(word('validFrom'), agent.validFrom) +
+      row(word('validFrom'), agent.validFrom &&
+        WebKit.instantText(agent.validFrom)) +
       '<tr><th>' + word('autonomyLevel') + '</th><td>' +
       (agent.autonomyLevel ? word('level', { value: agent.autonomyLevel })
         : '—') + '</td></tr>' +
@@ -105,18 +112,19 @@ class AgentGovernancePage {
       row(word('operators'), agent.operators) +
       '<tr><th>' + word('sponsorOffer') + '</th><td>' + (offer
         ? word('offer', { value: String(offer.state || ''),
-          to: String(offer.to || ''), at: String(offer.at || '') }) : '—') +
+          to: String(offer.to || ''),
+          at: WebKit.instantText(offer.at) }) : '—') +
       '</td></tr>' +
       LISTS.map((name) => row(word(name), agent[name])).join('') +
       '<tr><th>' + word('review') + '</th><td>' +
       (review.due ? word(review.overdue ? 'overdue' : 'due',
-        { at: String(review.due) }) : word('noReview')) +
+        { at: WebKit.instantText(review.due) }) : word('noReview')) +
       (last && last.at ? '<br>' + word('lastReview', {
-        value: String(last.answer || ''), at: String(last.at),
+        value: String(last.answer || ''), at: WebKit.instantText(last.at),
         by: String(last.by || '') }) : '') + '</td></tr>' +
       '<tr><th>' + word('drill') + '</th><td>' + (drill
         ? word('lastDrill', { value: String(drill.state || ''),
-          at: String(drill.at || ''), by: String(drill.by || '') }) +
+          at: WebKit.instantText(drill.at), by: String(drill.by || '') }) +
           (drill.longestMs === null || drill.longestMs === undefined ? ''
             : '<br>' + word('drillLongest',
               { count: Number(drill.longestMs) })) : '—') +
@@ -142,9 +150,18 @@ class AgentGovernancePage {
     const input = AgentGovernancePage.input;
     const form = AgentGovernancePage.form;
     const text = 'type="text" size="32" maxlength="1024"';
-    const level = String(agent.autonomyLevel || '');
-    const drafts = (state || {}).drafts || {};
-    const rules = input('validFrom', word('validFrom'), agent.validFrom,
+    const finds = (state || {}).finds;
+    const offered = AgentPeople.draftOf(state, 'askSponsor', 'offer');
+    const button = t.html('consoleAgents.update');
+    // What the form held when a search was pressed, or else the agent's.
+    const now = AgentPeople.draftOf(state, 'update', NAMED[0]) ||
+      Object.assign({}, agent,
+                    { reviewEveryDays: (agent.review || {}).everyDays });
+    const level = String(now.autonomyLevel || '');
+    const texts = (name: string): string[] => ([] as unknown[])
+      .concat(now[name] || []).map(String).filter(Boolean);
+    const rules = AgentPeople.defaultButton(button) +
+      input('validFrom', word('validFrom'), now.validFrom,
       'type="text" size="32" maxlength="64"') +
       '<div class="formrow"><label for="agents-gov-level">' +
       word('autonomyLevel') + '</label><select id="agents-gov-level" ' +
@@ -153,15 +170,20 @@ class AgentGovernancePage {
         (one ? word('level', { value: one }) : word('noLevel')) +
         '</option>').join('') + '</select></div>' +
       input('reviewEveryDays', word('everyDays'),
-        (agent.review || {}).everyDays || 0,
+        now.reviewEveryDays || 0,
         'type="number" min="0" max="3650"') +
-      LISTS.map((name) =>
+      '<div class="fg">' + NAMED.map((name) => AgentPeople.cell(t, name,
+        word(name), texts(name), PAGE, finds, '')).join('') + '</div>' +
+      LISTS.filter((name) => NAMED.indexOf(name) < 0).map((name) =>
         '<fieldset><legend>' + word(name) + '</legend>' +
-        (agent[name] || []).concat(['', '']).map((value: string) =>
+        texts(name).concat(['', '']).map((value: string) =>
           '<input type="text" name="' + name + '" size="32" ' +
           'maxlength="1024" aria-label="' + word(name) + '" value="' +
           esc(value) + '">').join(' ') + '</fieldset>').join('');
-    const reason = input('reason', t.html('consoleAgents.reason'), '', text);
+    const reason = (act: string): string => '<div class="formrow"><label ' +
+      'for="agents-gov-reason">' + t.html('consoleAgents.reason') +
+      '</label>' + ReasonField.control(act, t, { id: 'agents-gov-reason',
+                                                 max: 1024 }) + '</div>';
     const answers = live.map((one) => '<div class="formrow"><label for="' +
       'agents-gov-' + esc(one.id) + '"><code>' + esc(one.id) + '</code> ' +
       esc(one.delegator) + ': ' + esc((one.operations || []).join(', ')) +
@@ -172,18 +194,20 @@ class AgentGovernancePage {
         '</option>').join('') + '</select></div>').join('');
     return { change: WebKit.frame('<h3>' + word('change') + '</h3>' +
       WebKit.note(word('changeNote')) + form(id, 'update', rules,
-        t.html('consoleAgents.update'))),
+        button)),
       offer: WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
         WebKit.note(word('askNote')) + form(id, 'askSponsor',
           AgentPeople.defaultButton(word('ask')) + '<div class="fg">' +
           AgentPeople.cell(t, 'offer', t.html('consoleAgents.sponsor'),
-            drafts.askSponsor ? AgentPeople.held(drafts.askSponsor, 'offer')
-              : '', PAGE, (state || {}).finds) + '</div>', word('ask'))),
+            offered ? AgentPeople.held(offered, 'offer') : '', PAGE, finds) +
+          '</div>', word('ask'))),
       quarantine: WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
         WebKit.note(word('quarantineNote')) +
         (agent.lifecycle === 'quarantined'
-          ? form(id, 'releaseQuarantine', reason, word('release'))
-          : form(id, 'quarantine', reason, word('quarantine'), true))),
+          ? form(id, 'releaseQuarantine', reason('releaseQuarantine'),
+                 word('release'))
+          : form(id, 'quarantine', reason('quarantine'),
+                 word('quarantine'), true))),
       review: WebKit.frame('<h3>' + word('review') + '</h3>' +
         WebKit.note(word('reviewNote')) + form(id, 'review', answers +
           '<div class="formrow"><label for="agents-gov-answer">' +
@@ -268,7 +292,8 @@ class AgentGovernancePage {
       word('signed')];
     return WebKit.note(word('recordLead')) + WebKit.frame(
       '<p>' + (record ? (record.valid ? word('signedBy', {
-        by: String(record.signer || ''), at: String(record.signedAt || '')
+        by: String(record.signer || ''),
+        at: WebKit.instantText(record.signedAt)
       }) : word('unverifiable')) : word('unsigned')) + '</p><p>' + (check
         ? word('checked', { value: String(check.state || '') })
         : '<a href="' + RECORD + '?check=true">' + word('check') + '</a>') +

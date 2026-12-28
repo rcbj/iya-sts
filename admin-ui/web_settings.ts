@@ -51,6 +51,8 @@
 import kit = require('./web_kit');
 import CertSignInEditors = require('./web_cert_sign_in');
 import SettingEntries = require('./web_setting_entries');
+import AgentPeople = require('./web_agent_people');
+import XacmlFields = require('./web_xacml_fields');
 
 /**
  * Draws the Settings block a console page carries, from the `settings`
@@ -490,6 +492,11 @@ class SettingsForms {
       ? SettingEntries.pairsControl(setting, id, t)
       : SettingEntries.isBoxes(setting)
       ? SettingEntries.boxesControl(setting, id, t)
+      // ONE THAT NAMES A GROUP, A ROLE OR A POLICY is searched for (#3028).
+      : setting.editable && XacmlFields.ofSetting(String(setting.key))
+      ? AgentPeople.live(t, XacmlFields.ofSetting(String(setting.key)),
+                         kit.esc(setting.key), setting.text, '/admin/config',
+                         { id: id, attrs: hint, bare: true })
       : setting.type === 'enum'
       ? '<select name="' + kit.esc(setting.key) + '" id="' + kit.esc(id) +
         '"' + hint +

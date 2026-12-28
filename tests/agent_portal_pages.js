@@ -231,6 +231,16 @@ function call(op, bag, caller, input) {
   return bag.body;
 }
 
+// The same of the approvals, which may ask the other cells first.
+async function listed(op, bag, caller, input) {
+  log.debug('Entering listed().');
+  bag.body = null;
+  await op.handler({ query: input.query, body: input.body },
+    { set: function () {} }, caller, input);
+  log.debug('Leaving listed().');
+  return bag.body;
+}
+
 function adminCaller() {
   log.debug('Entering adminCaller().');
   const caller = {
@@ -265,8 +275,11 @@ function freshStore() {
 }
 
 // One transaction as `waitingFor()` answers it. The payee is hostile text.
+// One request, asked a second after the one numbered before it: the page is
+// oldest first.
 function waiting(id) {
   log.debug('Entering waiting().');
+  const second = String(Number(id.split('-')[1]) || 0).padStart(2, '0');
   log.debug('Leaving waiting().');
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
@@ -278,7 +291,7 @@ function waiting(id) {
     details: [{ name: 'note', value: '<i>' + id + '</i>' }],
     payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
     scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
-    answeredBy: '', at: '2026-12-23T10:00:00Z',
+    answeredBy: '', at: '2026-12-23T10:00:' + second + 'Z',
     expiresAt: '2026-12-23T11:00:00Z' };
 }
 
@@ -326,7 +339,7 @@ function whoAsks(t, paging) {
   log.debug('Leaving whoAsks().');
 }
 
-function lists(t) {
+async function lists(t) {
   log.debug('Entering lists().');
   const held = { ['alice-' + STAMP]: [],
     ['bob-' + STAMP]: [waiting('task-bob')] };
@@ -356,7 +369,7 @@ function lists(t) {
     tasks.operationId === 'getAgentApprovalTasks',
     '1a. the tasks are an account operation of their own',
     JSON.stringify(tasks && tasks.path));
-  const page1 = call(tasks, opened.bag, person('alice'),
+  const page1 = await listed(tasks, opened.bag, person('alice'),
     { query: { page: '1' }, body: {} });
   const html1 = draw('/portal/agent-approvals', page1, { page: '1' });
   t.check(page1 && page1.rows.length === 20 &&
@@ -411,7 +424,7 @@ function lists(t) {
   t.check(draw('/portal/agent-approvals', { kind: 'tasks', rows: [] }, {})
     .indexOf('portalAgents.approvals.empty') >= 0,
   '1b. a list that was read and is empty says so');
-  const page2 = call(tasks, opened.bag, person('alice'),
+  const page2 = await listed(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });
   t.check(page2 && page2.rows.length === 5 &&
@@ -436,9 +449,9 @@ function lists(t) {
     notesHtml.indexOf('<b>') < 0,
     '1d. notifications are drawn as their own list, and escaped',
     notesHtml);
-  const bob = call(tasks, opened.bag, person('bob'),
+  const bob = await listed(tasks, opened.bag, person('bob'),
     { query: {}, body: {} });
-  const nobody = call(tasks, opened.bag, person(''),
+  const nobody = await listed(tasks, opened.bag, person(''),
     { query: {}, body: {} });
   t.check(bob && bob.paging.total === 1 && bob.rows.length === 1 &&
     bob.rows[0].id === 'task-bob' &&
@@ -588,7 +601,7 @@ function rules(t) {
   t.check(opened.bag.status === HttpStatus.OK && ownView &&
     ownView.role === 'owner' &&
     ownHtml.indexOf('name="operators"') >= 0 &&
-    ownHtml.indexOf('name="owners"') >= 0 &&
+    ownHtml.indexOf('name="owners"') < 0 &&
     ownHtml.indexOf('name="addOwner"') >= 0 &&
     ownHtml.indexOf('name="enabled"') < 0 &&
     ownHtml.indexOf('name="standing"') < 0 &&
@@ -599,13 +612,14 @@ function rules(t) {
     '3e. an owner page edits operators and owners, not policy, ' +
     'and the last owner has no Remove',
     ownHtml);
-  const easy = ownHtml.slice(0, ownHtml.indexOf('<details'));
+  const easy = ownHtml;
   t.check(easy.indexOf('<textarea') < 0 &&
+    easy.indexOf('<details') < 0 && easy.indexOf('name="roles"') < 0 &&
     easy.split('data-people>').length - 1 === 2 &&
     easy.replace(/<[^>]*>/g, ' ').indexOf('uid=') < 0 &&
     easy.indexOf('class="operator-remove"') >= 0,
-    '3e. people are found and removed by name, and the lists as they are ' +
-    'stored are folded', easy);
+    '3e. people are found and removed by name, and nothing is a list to ' +
+    'type', easy);
   const kept = (/name="operators" value="([^"]*)"><div data-people>/
     .exec(easy) || [])[1];
   t.equal(kept, OP, '3e. adding an operator keeps the ones there are');
@@ -716,11 +730,11 @@ function rules(t) {
   log.debug('Leaving rules().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   people(t);
   t.log.info('=== 1. two lists, twenty a page ===');
-  lists(t);
+  await lists(t);
   t.log.info('=== 2. hosts, twenty a page ===');
   hostList(t);
   t.log.info('=== 3. owners, operators, and what the portal does not do ===');

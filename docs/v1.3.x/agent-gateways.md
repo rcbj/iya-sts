@@ -20,9 +20,20 @@ identifies the agent, issues the token for each tool, and decides each call.
 **It never forwards the person's token.** A tool that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is an application in the realm, and it is also an
-[agent host](agents.md#agent-hosts). An agent whose host is not known gets no
-token.
+The gateway is an application in the realm. It is also an
+[agent](agents.md), because a client id is never an actor: the delegation
+chain names the gateway's agent, and the token exchanged onward can name
+that agent in `act`. The same application is the client of an
+[agent host](agents.md#agent-hosts), which is where that exchange runs.
+An agent whose host is not known gets no token.
+
+The gateway speaks the
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25)
+as JSON-RPC 2.0. A tool is not a URL path and a verb. The methods that
+matter here are `tools/list` and `tools/call`. `tools/list` returns each
+tool's name and the JSON Schema of its arguments. `tools/call` sends
+that name and those arguments. The tool server publishes the schema.
+This service does not.
 
 ## A worked example
 
@@ -79,6 +90,13 @@ gateway would have to put the transaction in its token exchange and make the
 call again once it is approved, and none does. A call that needs an approval is
 refused, and nobody is asked. An operation that needs an
 [approval](agent-approvals.md) needs a gateway that does both.
+
+**A gateway that asks by [external
+authorization](external-authorization.md) instead can.** Iya-STS then asks the
+person itself, and the agent sends
+[the same call again](external-authorization.md#a-call-that-waits). That was
+tested with agentgateway and Envoy, with an agent that speaks MCP 2026-07-28
+and holds its own token for the tool server.
 
 Three of them also stand in front of other agents, and all four in front of a
 model provider. What each does there, as tested:
@@ -142,7 +160,8 @@ HTTP service. A listing is permitted or refused as a whole, so it can show a
 tool that the agent may not call.
 
 External authorization is only the question. The agent either holds a token
-for each tool server itself, and then a call can wait for a person's approval,
+for each tool server itself, and then a call can
+[wait for a person's approval](external-authorization.md#a-call-that-waits),
 or the gateway also
 [exchanges the token](external-authorization.md#with-token-exchange), as
 agentgateway can.
@@ -175,8 +194,10 @@ An outside agent [redeems an assertion](agent-tokens.md#a-person-from-an-outside
 a token of the realm's, bound to a key the agent holds. It needs a gateway that
 takes a token of the realm's, so agentgateway or ContextForge.
 
-**Neither of the two checks the key.** A token bound to a key is let in without
-a proof of that key, so there a copied token works for whoever has it until it
+**Have the key checked.** agentgateway checks no key itself. With the
+[set-up below](#agentgateway), Iya-STS checks it for agentgateway: a token bound
+to a key is refused without a fresh proof of that key. ContextForge lets such a
+token in without one, so there a copied token works for whoever has it until it
 expires or the realm refuses it. Keep the lifetime of these tokens short.
 
 ### What every gateway needs in the realm
@@ -202,32 +223,73 @@ exchanged for, and refuses to exchange it for another. A gateway that opens
 several tool servers for one inbound token gets a token for the first, and is
 refused for the rest.
 
+### Why the applications stay separate
+
+The assistant in the worked example uses two applications.
+
+The application the person signs in to has the authorization-code grant
+and a redirect URI. It holds that person's session. The agent's client
+has the token-exchange grant. It is the credential recorded on the agent,
+and it is who asks for the next token. They stay two. One client would
+let the browser client exchange tokens for tools, and would record the
+sign-in client as the agent's credential.
+
+A gateway adds three records, for three roles. This service asks for the
+split. The tested gateways use the same three. They do not add another.
+
+| Record | What it is |
+|---|---|
+| The gateway's audience | The application the inbound token is addressed to |
+| The gateway's client | The gateway agent's credential, and the client id of its agent host. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
+| The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
+
+The tool server is a further application, with its own audience. A
+payroll demonstration therefore shows the person's sign-in application,
+the agent's client, the three gateway records, and the payroll
+application.
+
+A grouping on the console would only be a view of those records.
+Collapsing them into one application would mix who a token is for, who
+asks for the next token, and who may ask for a decision.
+
 ### agentgateway
 
-It does the whole flow itself. It can ask for the decision in two ways: by
-AuthZEN, as here, which also shortens the list of tools, or by
-[Envoy external authorization](external-authorization.md#with-token-exchange),
-which it has built in and which needs no conditions or rules in the gateway.
-In its `mcp` configuration:
+It does the whole flow itself. In its `mcp` configuration:
 
 - `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
-  and the realm's `jwks_uri`;
-- `extAuthz` with a condition for `tools/list`, which asks
-  `/access/v1/evaluations` about every tool at once, and one for `tools/call`,
-  which asks `/access/v1/evaluation`. `backendTLS` carries the client
-  certificate the realm knows the gateway by;
-- `mcpAuthorization` rules that let through what those answers permit. A tool
-  with no rule is refused;
+  and the realm's `jwks_uri`, and with `preserveToken: true`. agentgateway
+  otherwise takes the token off the request before it asks for the decision,
+  and the realm would not know who is calling. An agent whose token is bound
+  to a key sends it as `Authorization: DPoP`, and agentgateway looks for
+  `Bearer` alone. Name both in `location`:
+  `expression: request.headers["authorization"].regexReplace("(?i)^(bearer|dpop) +", "")`;
+- `extAuthz` with the realm's address, `protocol: grpc` and
+  `failureMode: deny`, which is
+  [Envoy external authorization](external-authorization.md#agentgateway).
+  `backendTLS` carries the client certificate the realm knows the gateway by.
+  The rules that say which tool is which operation are on the gateway's API in
+  the realm, and there is nothing about them in the gateway;
 - `backendAuth.oauthTokenExchange` for each tool server, with that server's
   audience and scope, and `cache.maxEntries: 0`, so that no exchanged token
-  outlives its call;
+  outlives its call. External authorization answers yes or no and exchanges
+  nothing, so
+  [the exchange works beside it](external-authorization.md#with-token-exchange);
 - `failureMode: failClosed`;
 - an entry of `endpoints` for each tool server, so that each has a path of its
   own and an agent uses the token it holds for that one.
 
+**When an agent must not see the tools it may not call**, add one
+[AuthZEN](authzen.md) question for the list. External authorization permits a
+list or refuses it, and does not shorten it. Then `extAuthz` has two entries
+under `conditional`: one with the condition `mcp.methodName == "tools/list"`,
+which asks `/access/v1/evaluations` about every tool at once, and after it the
+entry above, with no condition, for everything else. `mcpAuthorization` rules
+show each tool that the answer permits. The gateway then has the names of the
+tools in its own configuration, and a new tool stays hidden until it is there.
+
 It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set
-[`keys.signingAlgorithms`](configuration.md) to `RS256,ES256`.
+[`keys.signingAlgorithms`](configuration.md) to `RS256,ES384`.
 
 ### ContextForge
 

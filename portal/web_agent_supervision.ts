@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import ReasonField = require('../common/web_reason_field');
 import AgentDelegationPages = require('./web_agent_delegations');
 import PeopleField = require('./web_people_field');
 
@@ -72,8 +73,8 @@ class AgentSupervisionPages {
         return '<input type="hidden" name="' + name + '" value="' +
           kit.esc(hidden[name]) + '">';
       }).join('') + (extra || '') +
-      '<p><label>' + word(t, 'reason') + ' <input type="text" ' +
-      'name="reason" size="40" maxlength="1024" autocomplete="off">' +
+      '<p><label>' + word(t, 'reason') + ' ' + ReasonField.control(
+        hidden.act, t, { max: 1024 }) +
       '</label> <button type="submit"' + (danger ? ' class="danger"' : '') +
       '>' + word(t, 'act', { value: hidden.act }) + '</button></p></form>';
   }
@@ -88,7 +89,8 @@ class AgentSupervisionPages {
   static cells(row: Json, t: Json): string[] {
     return [kit.esc(String(row.by || '')) ||
       AgentSupervisionPages.word(t, 'service'),
-    kit.esc(String(row.at || '')), kit.esc(String(row.reason || ''))];
+    row.at ? kit.esc(t.date(row.at)) : '',
+    kit.esc(ReasonField.said(row.reason, t))];
   }
 
   /**
@@ -97,16 +99,21 @@ class AgentSupervisionPages {
    * @param heads - the headings, already HTML
    * @param rows - the cells, already HTML
    * @param t - the translator
+   * @param acts - the form of each row, already HTML: it has a line of its
+   *   own under the row, because a list of reasons is wider than a column
    * @returns the HTML
    */
-  static table(heads: string[], rows: string[][], t: Json): string {
-    return rows.length ? '<table><tr>' + heads.map(function (one): string {
-      return '<th>' + one + '</th>';
-    }).join('') + '</tr>' + rows.map(function (cells): string {
+  static table(heads: string[], rows: string[][], t: Json,
+               acts?: string[]): string {
+    return rows.length ? '<div class="scrollx"><table><tr>' +
+      heads.map(function (one): string {
+        return '<th>' + one + '</th>';
+      }).join('') + '</tr>' + rows.map(function (cells, at): string {
       return '<tr class="agent-row">' + cells.map(function (one): string {
         return '<td>' + one + '</td>';
-      }).join('') + '</tr>';
-    }).join('') + '</table>' : '<p class="sub">' +
+      }).join('') + '</tr>' + (acts ? '<tr class="agent-act"><td colspan="' +
+        heads.length + '">' + acts[at] + '</td></tr>' : '');
+    }).join('') + '</table></div>' : '<p class="sub">' +
       AgentSupervisionPages.word(t, 'empty') + '</p>';
   }
 
@@ -195,14 +202,15 @@ class AgentSupervisionPages {
     const said = [word('by'), word('since'), word('reason')];
     const held = view.show === 'held';
     const body = held ? AgentSupervisionPages.table(
-      [word('person'), word('host')].concat(said, ['']),
+      [word('person'), word('host')].concat(said),
       rows.map(function (row): string[] {
         return [kit.esc(row.name), kit.esc(row.hostName || row.host)]
-          .concat(AgentSupervisionPages.cells(row, t), [row.mayRestore
-            ? AgentSupervisionPages.act(t,
-              { on: 'hold', act: 'restore', id: row.id }, false)
-            : word('notYours')]);
-      }), t) : AgentSupervisionPages.table(
+          .concat(AgentSupervisionPages.cells(row, t));
+      }), t, rows.map(function (row): string {
+        return row.mayRestore ? AgentSupervisionPages.act(t,
+          { on: 'hold', act: 'restore', id: row.id }, false)
+          : word('notYours');
+      })) : AgentSupervisionPages.table(
       [t.html('portalAgents.delegation.agent'),
         t.html('portalAgents.delegation.status')].concat(said,
         [word('owner'), word('reviewDue')]),

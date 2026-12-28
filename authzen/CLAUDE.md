@@ -910,6 +910,17 @@ header argues each. What a maintainer needs quickly:
   forge those facts. The Rust edge PDP does not reserve it (nor
   `supported_obligations`, a drift predating this); its catalogue arrives
   through this `parse()`, so no such row can reach it either.
+* **WHOSE REQUEST IT IS GOES BY THE ENTRY (2026-12-24).** The row records the
+  entry of the subject and of the requester where each is a person of the realm
+  (`subjectEntry`, `requesterEntry`), and `sameNames()` puts the recorded name
+  among the approver's exactly when the approver is that entry; an approver
+  whose entry cannot be read is taken for that person. A request
+  recorded without an entry is compared by name. A directory that cannot be
+  read makes no request: 503, `STS-AUTHZEN-0200`.
+  The person's list and ticket (`isSubject()`) and the status and cancellation
+  (`isRequester()`) ask the same entry, the subject index notes a task under
+  it as well as under the id, and somebody whose entry cannot be read has no
+  request.
 * **Who may decide is the access-control policy's**: resource
   `authzen-access-request`, action `approve-access-request`, the facts in
   `access_gate.ts`'s `accessRequestObject`. The built-in document's FOURTH
@@ -1500,6 +1511,20 @@ user's page.
   `appAuthzenApplication` is, and audited as `application.update`.
   `add-mcp-gateway-rules` writes the eight of an MCP server, and
   `xacml_templates.ts`'s `mcp-server` is the policy for them.
+* **A CALL CAN WAIT FOR A PERSON (#3328, `authzen.extAuthzHoldCalls`, off).**
+  The policy's obligation decides that it needs one, never this door. `wait()`
+  hands the call to `common/agent_held_calls.ts`, which finds or makes the one
+  request for it, and the answer is a `denied_response` of status 200 whose
+  body is MCP 2026-07-28's `InputRequiredResult` with `requestState` alone.
+  The gateway passes it on and holds nothing. When the call comes again and
+  was approved, the approval is spent on it and the policies are asked ONCE
+  MORE with that transaction, so nothing the first question missed is skipped.
+  - **Only to a client that names the version in its header and its body**
+    (`canWait()`): an older one would take a 200 for the tool's result.
+  - **Only for a token that names no transaction**, of an agent with a
+    delegation and a session. One that names one has asked by itself.
+  - **The state is compared and never trusted**: the request is found by a
+    digest of the call. `common/CLAUDE.md` argues the rest.
 * **THE TOKEN IS VERIFIED HERE, AS A RESOURCE SERVER WOULD**, addressed to the
   application and asked for its standing. `context.sts_agent` is filled from
   the verified claims only.
