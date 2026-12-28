@@ -179,7 +179,8 @@ function childMain() {
       const acting = function (iss, tenant) {
         const parties = Agents.partiesOf({ iss: w.ISSUER,
           act: { iss: iss, sub: SUB } });
-        return w.agents.actorIsAgent({ name: 'agk', parties: tenant
+        return w.agents.actorIsAgent({ name: 'agk',
+          realm: w.load('common/realms').currentId(), parties: tenant
           ? [Object.assign({ tenant: tenant }, parties[0])] : parties });
       };
       note(acting(shared.issuer, 'north') === true,

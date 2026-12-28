@@ -519,7 +519,8 @@ class CellApprovals {
   }
 
   // Who asks, as this cell's own policy is told: the login name is the one
-  // their UUID has, and never the one that was sent.
+  // their UUID has, and never the one that was sent. The realm is this
+  // cell's, because a caller with none is nobody here (#539).
   private callerOf(subject: string, body: Json): Json {
     log.debug("Entering CellApprovals.callerOf().");
     const found = this.deps.person(subject);
@@ -527,7 +528,8 @@ class CellApprovals {
       ? String(found.username || '') : '';
     log.debug("Leaving CellApprovals.callerOf(). " + !!name);
     return { username: name, who: this.deps.describe({ name: name,
-      kind: 'person', sub: subject, clientId: String(body.clientId || ''),
+      kind: 'person', sub: subject, realm: this.deps.currentRealm(),
+      clientId: String(body.clientId || ''),
       parties: Array.isArray(body.parties) ? body.parties : [],
       delegated: body.delegated === true, standing: ['person'],
       door: 'portal' }) };

@@ -54,8 +54,10 @@ const STANDING_SHOWN = 50;
 const OVER = ['STS-AGENT-0206', 'STS-AGENT-0494', 'STS-AGENT-0499',
               'STS-AGENT-0500'];
 
-// The refusals where nothing was recorded because a store could not be asked.
-const UNSAVED = ['STS-AGENT-0501', 'STS-AGENT-0213', 'STS-AGENT-0746'];
+// The refusals where nothing was recorded because a store could not be
+// asked, or the register could not say who was asking (#539).
+const UNSAVED = ['STS-AGENT-0501', 'STS-AGENT-0213', 'STS-AGENT-0519',
+                 'STS-AGENT-0746'];
 
 interface ApprovalDeps {
   log: { debug(message: string): void };
@@ -391,7 +393,7 @@ class PortalAgentApprovals {
   // A refusal as an outcome: its own code, read off it. The policy's is
   // forbidden, except where the request is over or not there for this person.
   // A directory that could not be read is unavailable (#3404), as is a store
-  // that could not be asked.
+  // that could not be asked, or a register that could not say who asks (#539).
   private refusalOf(refusal: Json, byPolicy: boolean, extra?: Json): Json {
     const { log, errorCodes } = this.deps;
     log.debug("Entering PortalAgentApprovals.refusalOf().");

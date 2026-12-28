@@ -63,6 +63,7 @@ import config = require('./config');
 import CommonProperties = require('./properties');
 import AgentStore = require('./agent_store');
 import AgentApprovers = require('./agent_approvers');
+import CallerIdentity = require('./caller_identity');
 import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
 
@@ -1687,7 +1688,8 @@ class AgentApprovals {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.refusalOf(). " + act);
     const row = this.rowOf(id);
-    const known = row ? this.relationsNow(row, caller.name) : [];
+    const username = CallerIdentity.nameHere(caller);
+    const known = row ? this.relationsNow(row, username) : [];
     const relations = known || [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
@@ -1695,7 +1697,7 @@ class AgentApprovals {
     const over = !known
       ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED)
       : !relations.length ? null
-      : (this.answerable(id, caller.name).refused ||
+      : (this.answerable(id, username).refused ||
          (act === 'approve' && !needed
            ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED) : null));
     const out = over || this.deps.administration().decide({

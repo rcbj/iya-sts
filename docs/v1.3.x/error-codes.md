@@ -303,6 +303,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0188` | A cloud provider SDK (AWS, Google or Azure) was not allowed to open a connection under the outbound policy: its host is neither one of that provider's own service domains nor in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The SDK call fails, and its caller reports it. Recorded once per provider and host per process. | none — the SDK call fails |
 | `STS-CORE-0189` | The ECS task metadata endpoint was not read because ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way it may: plain http to an IP address that is not link-local or a cloud metadata address other than the agent's own 169.254.170.2 (#2481). The reader behaves as if the endpoint did not answer. | none — handled as an endpoint that did not answer |
 | `STS-CORE-0190` | An XML surface's <surface>.signatureAlgorithm names a composite (ML-DSA-65-ES384 or ML-DSA-87-ES384) and it could not sign with it: the surface's xmlComposites does not list it, the realm's XML signing key cannot be read to derive the composite from (a key in an HSM), or its certificate is still being made. The surface signs with saml.signatureAlgorithm instead; logged once per realm, surface and reason (#2696). | none — the document is signed with the realm-wide algorithm |
+| `STS-CORE-0195` | What is about a management API caller's own entry was not done, because the realm that issued their token is not known here: it was deleted while the request ran (common/caller_identity.ts, #539). | HTTP 403, error forbidden |
 
 ## STS-WORKER
 
@@ -5669,7 +5670,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
 | `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
-| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
+| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory, or the register of agents, could not say who was asking. Nothing was changed, and the request can be sent again (#3028, #539). | HTTP 503 (500 over SCIM) |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
 | `STS-AGENT-0521` | An agent, or a token issued to somebody acting for another person, asked to administer a delegation, a host, a session, a workload-evidence link or a standing approval (#3028). | HTTP 403 |
 | `STS-AGENT-0522` | Whether a person is held on an agent host could not be said, because the directory names nobody by what was given or could not be read, so the agent was refused (#3028). | — |
@@ -5847,6 +5848,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold, and, in a service of several cells, whose home cell does not know either. Nothing was stored (#3028). | — |
 | `STS-AGENT-0873` | A backchannel authentication request named an agent_transaction and cannot be a request for an approval: the client is no agent's own, or the detail did not come alone or is malformed. Nobody was asked (#3322). | RFC 9396 invalid_authorization_details |
 | `STS-AGENT-0874` | A person who owns no agent host and is no Agent Supervisor asked the portal's agent pages to find people (#3322). | HTTP 403 |
+| `STS-AGENT-0875` | An act on an AI agent, or on what belongs to one, was refused because who was asking cannot be established in this realm: the realm that issued their token is not known here, the directory has no entry for them where the act needs one, or the register does not say which agent they are (#539). | HTTP 403 |
 | `STS-AGENT-0880` | An Agent Supervisor was refused an act that lifts a restriction, or a review, on an agent, a delegation or a hold that is their own: they own, operate, sponsor, delegated or are held by it (#3271). | HTTP 403 |
 | `STS-AGENT-0881` | The Agent Supervisors of a realm could not be read, so its administrators were told about an agent instead (#3271). | — |
 | `STS-AGENT-0882` | An Agent Supervisor acted on an agent, a delegation or a hold that somebody else had changed since the page was drawn. Nothing was done, and the answer says who changed it (#3271). | HTTP 409 |
@@ -6824,6 +6826,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0197` | A gateway's external authorization check could not be answered: a fault, or the record of the approved calls that were made could not be read. | the gateway answers its client 503 |
 | `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
 | `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
+| `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
 
 ## STS-FGA
 

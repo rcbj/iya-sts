@@ -1539,6 +1539,12 @@ const CODES = [
       'signs with saml.signatureAlgorithm instead; logged once per realm, ' +
       'surface and reason (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-CORE-0195',
+    summary: 'What is about a management API caller\'s own entry was not ' +
+      'done, because the realm that issued their token is not known here: ' +
+      'it was deleted while the request ran ' +
+      '(common/caller_identity.ts, #539).',
+    spec: 'HTTP 403, error forbidden' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -27190,8 +27196,10 @@ const CODES = [
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0519',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
-      'because the directory could not say who was asking (#3028).',
-    spec: 'HTTP 403' },
+      'because the directory, or the register of agents, could not say who ' +
+      'was asking. Nothing was changed, and the request can be sent again ' +
+      '(#3028, #539).',
+    spec: 'HTTP 503 (500 over SCIM)' },
   { code: 'STS-AGENT-0520',
     summary: 'A person asked the user portal to create, delete, rename or ' +
       'bind an agent host, which an administrator does (#3028).',
@@ -28044,6 +28052,13 @@ const CODES = [
   { code: 'STS-AGENT-0874',
     summary: 'A person who owns no agent host and is no Agent Supervisor ' +
       'asked the portal\'s agent pages to find people (#3322).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0875',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because who was asking cannot be established in this realm: the ' +
+      'realm that issued their token is not known here, the directory has ' +
+      'no entry for them where the act needs one, or the register does ' +
+      'not say which agent they are (#539).',
     spec: 'HTTP 403' },
   // Agent Supervisors (#3271): 0880 to 0889.
   { code: 'STS-AGENT-0880',
@@ -32819,6 +32834,13 @@ const CODES = [
       'another one for the same application. Nothing was added, and it can ' +
       'be sent again.',
     spec: 'HTTP 400 at the door' },
+  { code: 'STS-AUTHZEN-0200',
+    summary: 'An access request was not made, because the directory could ' +
+      'not be read and so the entries it is about are not known (#539). ' +
+      'Nothing was recorded; the same request can be sent again.',
+    spec: 'HTTP 503, application/problem+json; the hosted form\'s ' +
+      'answer in the portal' },
+
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
