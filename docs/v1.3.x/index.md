@@ -243,7 +243,8 @@ agent, and how a person passes it a limited authority.
 [Agent approvals](agent-approvals.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
 [Agent gateways](agent-gateways.md) ·
-[Governance of agents](agent-governance.md).
+[Governance of agents](agent-governance.md) ·
+[Video: agentgateway, end to end](agentgateway-tutorial-video.md).
 
 **Configuration recipes** — what to register, which settings to change and
 what the client sends, each given as admin console steps and as Management

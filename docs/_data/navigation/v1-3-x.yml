@@ -248,6 +248,7 @@
     - { title: "Agent hosts", url: "/agents.html#agent-hosts" }
     - { title: "Restriction holds", url: "/agents.html#restriction-holds" }
     - { title: Agent gateways, url: /agent-gateways.html }
+    - { title: "Video: agentgateway, end to end", url: /agentgateway-tutorial-video.html }
 
 - section: Shared Signals
   items:

@@ -395,3 +395,24 @@ Made by the recording script, off camera:
 * **the client secret** generated on camera, which the script read off the page into a file for the field it is pasted into, so it is shown blurred.
 
 The five scripts are one generator with a part per protocol, so the five videos share their shots wherever the protocols do.
+
+### Iya-STS and agentgateway, in two videos {#agentgateway-tutorial-video}
+
+[Iya-STS and agentgateway: a person's delegation to an AI agent, in two videos](agentgateway-tutorial-video.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | Iya-STS 1.3.0, in development, in a Docker container in development mode, with a PostgreSQL 18 store reached over TLS |
+| Gateway recorded | agentgateway 1.8.1, its published container image, configured on camera on its own web page and not changed |
+| Clients recorded | The payroll assistant and the payroll service, small demonstration programs of the development companion, in a Docker container of their own; a script stands in for the language model, so the assistant does the same thing every time |
+| Mailbox | Mailpit, a mail catcher with a web page, as Alice's mailbox; Iya-STS sends to it over STARTTLS |
+| Browser control and screen capture | Google Chrome, headless, one for each window (the administrator, Alice, Dana and agentgateway's page), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Behind the scenes | The blue-band pages are drawn in a further Chrome from the run's own messages: a small module loaded into the service writes down each external authorization and AuthZEN message as it arrives and as it leaves, and changes or delays nothing. The map and the sequence diagrams are SVG drawn by Python scripts, rendered by headless Chrome |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts, at 1280×1080 |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| The short version | Cut from the full video with FFmpeg, at the boundaries of whole shots, so no sentence is cut. It has a new title card and closing card, voiced in the same voice, and two shots have new words in that voice, where a scene they referred to was left out. One shot starts after its first sentence, at the pause. On the audit log, one frame is held for the length of the shot |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording, rendering and cutting scripts |
+
+The realm, the people and every secret were made by the recording script off camera, including the gateway's client secret, which is set outside the picture.
