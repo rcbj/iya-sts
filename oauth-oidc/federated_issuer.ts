@@ -254,6 +254,8 @@ class FederatedIssuer {
     }
     const answer: Json = await require('../federation/federation_http')
       .fetchPublished(String(at), { method: 'POST',
+        // A question, asked while the token request is open (#1590).
+        exchange: 'a trust mark\'s status, asked of its issuer',
         accept: 'application/' + Statement.TYP.TRUST_MARK_STATUS,
         contentType: 'application/x-www-form-urlencoded',
         body: 'trust_mark=' + encodeURIComponent(mark),

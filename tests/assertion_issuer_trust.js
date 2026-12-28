@@ -96,6 +96,11 @@ function childMain() {
             type: 'application/dns-message', headers: row.headers });
       }
       asked.push(url);
+      // As the real one does while a token request is open (#1590).
+      if ((options || {}).method && !options.exchange) {
+        return { ok: false, status: 0, why: 'inside a unit', kind: 'in-unit',
+          body: Buffer.alloc(0), contentType: '', headers: {} };
+      }
       if (url === LIST) {
         return answer({ body: PSL, type: 'text/plain' });
       }
@@ -510,7 +515,11 @@ function childMain() {
 
     // A federation, whose chain is resolved.
     let chain = null;
+    let marker = null;
     oidfed.resolve = async function (_req, sub, anchors) {
+      if (marker && sub === marker.sub) {
+        return marker.answer;
+      }
       return chain && sub === chain.sub && anchors[0] === FED.trust_anchors[0]
         ? chain.answer : { ok: false };
     };
@@ -568,6 +577,40 @@ function childMain() {
     member(listed, null, [mark(M, { exp: undefined })]);
     await bad('a mark with no end, whose issuer cannot be asked',
       'STS-AGENT-0992', jag(listed));
+    // OpenID Federation 1.1 section 8.4: its issuer says whether it stands.
+    const Statement = w.load('oidfed/entity_statement');
+    const pair = require('crypto').generateKeyPairSync('ec',
+      { namedCurve: 'P-256' });
+    const STATUS = M + '/status';
+    const says = function (status, about) {
+      member(listed, null, [mark(M, { exp: undefined })]);
+      const held = chain.answer.marks[0].trust_mark;
+      web[STATUS] = function (options) {
+        note(options.method === 'POST' && options.body === 'trust_mark=' +
+          encodeURIComponent(held), '6. the issuer is asked about the mark');
+        return { type: 'application/' + Statement.TYP.TRUST_MARK_STATUS,
+          body: Statement.sign({ iss: M, iat: Math.floor(Date.now() / 1000),
+            trust_mark: about || held, status: status },
+          Statement.TYP.TRUST_MARK_STATUS, { key: pair.privateKey.export(
+            { type: 'pkcs8', format: 'pem' }), alg: 'ES256', kid: 'm' }) };
+      };
+    };
+    marker = { sub: M, answer: { ok: true, resolved: {
+      metadata: { federation_entity: {
+        federation_trust_mark_status_endpoint: STATUS } },
+      chain: [{ iss: M, sub: M }, { iss: FED.trust_anchors[0], sub: M,
+        jwks: { keys: [Object.assign(pair.publicKey.export(
+          { format: 'jwk' }), { kid: 'm', alg: 'ES256', use: 'sig' })] } }]
+    } } };
+    says('active');
+    await good('a mark its issuer says is active', jag(listed));
+    says('revoked');
+    await bad('a mark its issuer revoked', 'STS-AGENT-0991', jag(listed));
+    says('active', 'another');
+    await bad('an answer about another mark', 'STS-AGENT-0992', jag(listed));
+    delete web[STATUS];
+    await bad('no answer about the mark', 'STS-AGENT-0992', jag(listed));
+    marker = null;
 
     // An issuer nobody listed.
     store({ methods: [FED, DAI], unlisted: { federation: fedId,
