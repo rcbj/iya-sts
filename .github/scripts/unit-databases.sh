@@ -122,6 +122,13 @@ runFiles()
   # mounts them. NODE_EXTRA_CA_CERTS is the bundle of both, for a file that
   # hands a URL with sslmode=verify-full straight to the driver; the _CA
   # variables are for the files that read a CA themselves.
+  #
+  # NODE_PATH: the service declares mysql2 an OPTIONAL PEER and does not
+  # install it (tests/package.json says why), so Knex, at the package root,
+  # cannot find it, and every MariaDB section threw STS-STORE-0028 on the
+  # first run. The service image is given it on NODE_PATH from
+  # STS_CLOUD_SDKS; the tests image has it in tests/node_modules, which is
+  # put on NODE_PATH the same way.
   docker run --rm --shm-size=2g \
     --network "${PROJECT}_default" \
     -v "${PROJECT}_sts-db-ca:/run/secrets/database-ca:ro" \
@@ -137,6 +144,7 @@ runFiles()
     "${IMAGE_REGISTRY}/iya-sts-tests:${IMAGE_TAG}" \
     sh -c 'cat /run/secrets/database-ca/postgres.crt \
              /run/secrets/mariadb-ca/server.crt > /tmp/database-cas.pem &&
+           export NODE_PATH="/usr/src/sts/tests/node_modules${NODE_PATH:+:${NODE_PATH}}" &&
            exec node tests/tools/run-report.js --no-protocol \
              --unit-concurrency=4 --timeout=1200000 \
              --only="$0" --report-dir=tests/report/unit-databases' \
