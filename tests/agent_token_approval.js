@@ -24,6 +24,7 @@ delete process.env.CONFIG_FILE;
 // The operations the agents here run with nobody asked (`agent_class_rule.ts`).
 process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
+const crypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 const errorCodes = require('../common/error_codes');
 
@@ -192,7 +193,7 @@ async function standIn(t, k) {
       subject: { sub: w.owner.name, username: w.owner.name,
         client_id: w.agent.client, relationshipId: w.relationship,
         sessionId: w.session, act: { sub: w.agent.urn }, aud: [gw],
-        jti: 'gw-' + Math.random().toString(36).slice(2) } });
+        jti: 'gw-' + crypto.randomBytes(8).toString('hex') } });
   };
   says(t, await asGateway(), 'authorization_pending', 'STS-AGENT-0492',
     'F. a gateway standing in for the agent asks for the approval');
@@ -233,7 +234,7 @@ async function standInByClass(t, k) {
       subject: { sub: w.owner.name, username: w.owner.name,
         client_id: w.agent.client, relationshipId: w.relationship,
         sessionId: w.session, act: { sub: w.agent.urn }, aud: [gw],
-        jti: 'gw-' + Math.random().toString(36).slice(2) } }),
+        jti: 'gw-' + crypto.randomBytes(8).toString('hex') } }),
     'authorization_pending', 'STS-AGENT-0492',
     'F. and when a gateway standing in for it asks');
   } finally {
