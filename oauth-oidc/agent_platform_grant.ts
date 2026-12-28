@@ -1102,7 +1102,13 @@ class AgentPlatformGrant {
         } catch (e) {
           log.debug("Caught in AgentPlatformGrant.approved(): " +
             ((e && (e as Error).message) || e));
-          return { ok: false, errors: ['The token is refused.'] };
+          // The refusal keeps its own code and error, so the record names
+          // what refused the token rather than an unconfirmed approval.
+          const why = (e || {}) as Json;
+          const refusal = { ok: false, errors: ['The token is refused.'],
+            error: String(why.error || 'invalid_request') };
+          const code = String(errorCodes.codeOf(why) || why.code || '');
+          return code ? errorCodes.mark(refusal, code) : refusal;
         }
         return null;
       },
