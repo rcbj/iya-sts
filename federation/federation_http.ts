@@ -2272,7 +2272,9 @@ class FederationHttp {
    * with the connection pinned, body cap, timeout, no redirect. Never rejects.
    *
    * @param raw - the URL
-   * @param options - `accept`, `timeoutMs`, `maxBytes`, for a request with
+   * @param options - `accept`, `timeoutMs` (of inactivity), `deadlineMs` (the
+   *   whole call, `federation.outboundDeadlineMs` when not given, #3516),
+   *   `maxBytes`, for a request with
    *   a body `method`, `headers`, `body` and `contentType`, `exchange`
    *   (`writeInsideUnit()`), `publicOnly` (`vetHost()`, #3516), and for one
    *   of the three risk downloads only `ownDownload`, its URL setting
@@ -2281,6 +2283,7 @@ class FederationHttp {
    */
   fetchPublished(raw: string, options?: { accept?: string;
                                           timeoutMs?: number;
+                                          deadlineMs?: number;
                                           maxBytes?: number;
                                           method?: string;
                                           headers?: Record<string, string>;
@@ -2442,6 +2445,8 @@ class FederationHttp {
                  why: 'it did not answer within ' + timeoutMs + 'ms' });
         });
         OutboundLimits.guard(request, {
+          deadlineMs: Number(opts.deadlineMs) > 0 ? Number(opts.deadlineMs)
+                                                  : undefined,
           timeoutMs: timeoutMs, secure: secure, where: target.origin,
           onTimeout: function (why) {
             done({ ok: false, status: 0, kind: 'timeout', why: 'it ' + why });

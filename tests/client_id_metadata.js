@@ -102,7 +102,7 @@ function childMain() {
       write: function () { return true; },
       destroy: function () { return request; },
       end: function () {
-        if (page.slow) {
+        if (page.slow || page.drips) {
           return;
         }
         setTimeout(function () {
@@ -354,6 +354,14 @@ function childMain() {
                   doc('large', { pad: 'x'.repeat(6000) }), 'STS-OAUTH-1104');
     await refusal('a host too slow', at('slow'), { slow: true },
                   'STS-OAUTH-1102', true);
+    // Never silent long enough to be idle: only the whole call's deadline
+    // ends it.
+    const Bounds = require(ROOT + '/oauth-oidc/properties');
+    const whole = Bounds.CLIENT_DOCUMENT_FETCH_MS;
+    Bounds.CLIENT_DOCUMENT_FETCH_MS = 60;
+    await refusal('a host that never finishes', at('drips'),
+                  { drips: true }, 'STS-OAUTH-1102', true);
+    Bounds.CLIENT_DOCUMENT_FETCH_MS = whole;
     await refusal('a server error', at('down'), { status: 502, body: '' },
                   'STS-OAUTH-1102', true);
     await refusal('a host that does not resolve',

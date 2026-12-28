@@ -7256,3 +7256,46 @@ rows again.
   later.
 
 `tests/unread_revocation.js`, `tests/revocation_beyond_a_page.js`.
+
+## A CLIENT THAT DESCRIBES ITSELF AT ITS OWN client_id (#3516, 2026-12-28)
+
+draft-ietf-oauth-client-id-metadata-document-03, **with every optional part of
+it**. Off by default, per realm. Four files: `client_id_url.ts` (the URL's
+rules and the administrator's list), `client_id_document.ts` (the document's
+rules, pure), `client_id_metadata.ts` (the fetch, the row, what a change
+does), `client_id_service.ts` (documents this realm publishes for
+developers). Their headers argue each rule; what a reader elsewhere needs:
+
+* **A valid document becomes an ordinary application entry**
+  (`applications.register(…, { document: true })`), so consent, redirect
+  matching, key authentication, scope policy, the identity assertion grant and
+  an agent's credential are the ones every client has. Do not add a branch for
+  documents to any of them.
+* **It identifies a client and authorizes nothing.** An `agent_registration`
+  member is dropped. An administrator binds the client to an agent, or not.
+* **One gate, `admit()`, runs before every endpoint that reads a client.** A
+  new endpoint that reads a `client_id` goes behind it.
+* **What an administrator narrowed stays narrowed** when a changed document is
+  written (`clearForDocument()` in `common/applications.js`): the scopes, the
+  grant and response types and the authorization details types. The redirect
+  URIs, keys and name are the document's to say, and are replaced.
+* **Every key replaced is another client** (section 10.5): the access and
+  refresh tokens are revoked. One key kept is a rotation.
+* **An unreachable host is not a refused document** (section 6.1): the last
+  good one serves for a day, and a client that never had one is 503. An
+  invalid document is never kept.
+* **The fetch and the write are one act** under
+  `common/registration_lock.ts`'s cluster claim, outside the request's own
+  unit (`writeScope.independent()`), or the first request's own refusal would
+  take the client from everybody who waited.
+* **Consent is asked every time** (section 10.12), so `prompt=none` is
+  `consent_required`; `oauth2.consentRequired` off still turns it off.
+* **The JWT `typ` of an assertion is checked for these clients only** (section
+  5, `STS-OAUTH-1126`): another client that sends an odd one works today.
+* **They authenticate in development mode too.** The development rule that a
+  credential is observed is about clients somebody registered here.
+* **A redirect URI, and every error, of a refused document stays here.** The
+  browser is never sent to an address that was not accepted.
+
+Tests: `tests/client_id_metadata.js` in process, and
+`tests/protocol/sts_client_id_metadata.js` for the flow.

@@ -3852,7 +3852,8 @@ function clientDisplayOf(clientId) {
  * for one client display (#1329): the untagged logo and every language-
  * tagged logo. The document is not reloaded when the page's language
  * changes, so every origin is named when the shell is drawn. This service
- * never fetches a logo. The walk is anonymous: a named inner function
+ * fetches no logo of these; the copied logo of a client's own metadata
+ * document (#3516) is served from here and is not among them. The walk is anonymous: a named inner function
  * would need its own entry and exit on a path that runs once per shell.
  *
  * @param display - `clientDisplayOf()`'s object, or null

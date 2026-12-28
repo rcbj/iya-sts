@@ -588,6 +588,7 @@ class ClientIdMetadata {
       accept: 'application/json',
       maxBytes: Number(config.value('oauth2.clientIdMetadataMaxBytes')),
       timeoutMs: OauthOidcProperties.CLIENT_DOCUMENT_FETCH_MS,
+      deadlineMs: OauthOidcProperties.CLIENT_DOCUMENT_FETCH_MS,
       publicOnly: this.publicOnly() });
     if (got.ok && got.status === HttpStatus.OK) {
       log.debug("Leaving ClientIdMetadata.fetchDocument(). Fetched.");
@@ -847,6 +848,7 @@ class ClientIdMetadata {
       accept: 'image/png, image/jpeg, image/webp',
       maxBytes: OauthOidcProperties.CLIENT_LOGO_BYTES,
       timeoutMs: OauthOidcProperties.CLIENT_DOCUMENT_FETCH_MS,
+      deadlineMs: OauthOidcProperties.CLIENT_DOCUMENT_FETCH_MS,
       publicOnly: this.publicOnly() });
     if (!got.ok || got.status !== HttpStatus.OK) {
       log.warn('oauth2: the logo ' + uri + ' was not copied: ' +
