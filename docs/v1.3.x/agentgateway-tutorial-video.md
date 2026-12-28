@@ -11,7 +11,7 @@ Two narrated videos of one run. Alice works in payroll, and her payroll assistan
 
 ## Try It Yourself
 
-One command sets up the same run on your own machine, and [Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) takes you through it step by step, with the video's timestamps beside each step. The command itself is in [Run the example yourself](agent-gateways.md#run-the-example-yourself).
+One command starts a live environment on your own machine, set up as the video is, for you to use yourself. [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) takes you through it step by step, with the video's timestamps beside each step. The command itself is in [Run the example yourself](agent-gateways.md#run-the-example-yourself).
 
 ## The Videos
 
@@ -61,7 +61,7 @@ The tools, and how the recording, the narration and the captions were put togeth
 
 ## Related
 
-* [Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md): the same run, step by step, on your own machine
+* [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md): a live environment on your own machine, step by step
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
 * [Agent gateways](agent-gateways.md): what a gateway asks, and how it is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)

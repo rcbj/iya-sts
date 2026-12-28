@@ -57,7 +57,8 @@ session, the approval and the payment.
 
 ### Run the example yourself
 
-The agentgateway tutorial can be played by hand on your own machine. You need
+The agentgateway tutorial can be tried by hand, in a live environment on your
+own machine. You need
 a checkout of the repository and Docker. From the top of the checkout:
 
 ```bash
@@ -80,8 +81,9 @@ the administrator does in the video and prints what to do next:
   "Summarize this week's payroll exceptions." or "Pay Acme for invoice 1042.";
 - Mailpit's page, where the hold notice and the approval request arrive.
 
-[Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md)
-takes you through it step by step. From there you play the video: the assistant reads through agentgateway,
+Nothing more runs by itself: from there you do each step in your browser, and
+[Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md)
+takes you through them. The video's story is: the assistant reads through agentgateway,
 paying is refused, Alice suspends and resumes, Dana holds the agent and
 restores it, Alice revokes, and a payment she delegated waits until she
 approves it.

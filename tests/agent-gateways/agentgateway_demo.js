@@ -279,7 +279,7 @@ function instructions(w, set) {
                          ['payroll.read', 'pay']);
   const env = process.env;
   const text = [
-    'THE AGENTGATEWAY TUTORIAL, READY TO PLAY BY HAND',
+    'THE AGENTGATEWAY TUTORIAL, RUNNING AND READY FOR YOU TO TRY',
     '',
     'Iya-STS runs in development mode: no password is checked and nobody',
     'needs a second factor (no TOTP, no passkey). Its certificate is its own,',

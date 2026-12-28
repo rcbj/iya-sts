@@ -1,10 +1,12 @@
 ---
-title: "Play the agentgateway tutorial yourself, step by step"
+title: "Try the agentgateway tutorial yourself, step by step"
 ---
 
-# Play the agentgateway Tutorial Yourself, Step by Step
+# Try the agentgateway Tutorial Yourself, Step by Step
 
-[The agentgateway tutorial videos](agentgateway-tutorial-video.md) show one run: Alice delegates to her payroll assistant, an AI agent, and [agentgateway](agent-gateways.md) asks Iya-STS before every call the assistant makes. This page is the same run on your own machine. One command sets up everything the administrator does in the video, and you play Alice, Dana and the administrator in your browser, with the video's timestamps beside each step.
+[The agentgateway tutorial videos](agentgateway-tutorial-video.md) show one run: Alice delegates to her payroll assistant, an AI agent, and [agentgateway](agent-gateways.md) asks Iya-STS before every call the assistant makes. This page takes you through the same story on your own machine.
+
+**It is a live environment, not a recording.** One command starts Iya-STS, agentgateway, the payroll service and the assistant's model, and does the administrator's setup from the video. Then it waits for you. Everything after that you do yourself, in your browser, as Alice, Dana and the administrator. Every call goes through agentgateway and is decided by Iya-STS as it happens, so other values on the forms give other outcomes, and you can try anything else the realm allows. The steps below follow the video, with its timestamps beside each step to compare against.
 
 * TOC
 {:toc}
