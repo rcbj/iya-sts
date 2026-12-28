@@ -79,6 +79,14 @@ process.env.LDAP_MAX_ENTRIES = process.env.LDAP_MAX_ENTRIES || '100000';
 // suite; env/local.js, the image default, does not.
 process.env.STS_REALMS_MAX_COUNT = process.env.STS_REALMS_MAX_COUNT ||
   '100000';
+// AN APPLICATION'S ISSUED ASSERTION KEY STAYS ON THE ENTRY (#3486).
+// Product no longer stores it. The files here issue a key and then read
+// it back, so the suite keeps the sealed copy. A test that deletes the
+// variable sees the default. A deployment leaves the setting off.
+// A child that builds its own env drops every STS_ name.
+// keepSuiteKeyWaivers() puts this one back unless that child named it.
+process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY =
+  process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY || 'true';
 // PRODUCT REQUIRES SENDER-CONSTRAINED TOKENS, A PUSHED AUTHORIZATION
 // REQUEST, authorization_details ONLY THROUGH THAT PUSH, AND PUBLIC-KEY
 // CLIENT AUTHENTICATION (#3477, ASVS 5.0.0 10.3.5, 10.4.13 to 10.4.16).
@@ -106,6 +114,35 @@ const harness = require('./harness');
 
 const log = bunyan.createLogger({ name: 'run',
                                   level: process.env.LOG_LEVEL || 'info' });
+
+// The waiver above. A fresh child env omits it, and an omitted bool is
+// the default, which is off: the child would then issue a key and find
+// the entry empty. An explicit false is kept. A child with no env object
+// inherits this process and is left alone.
+const SUITE_KEY_WAIVERS = [
+  'STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY'
+];
+
+function keepSuiteKeyWaivers(options) {
+  log.debug('Entering keepSuiteKeyWaivers().');
+  if (!options || !options.env) {
+    log.debug('Leaving keepSuiteKeyWaivers(). No env of its own.');
+    return;
+  }
+  // The debugger API child is an allow-list. A suite setting on it is
+  // the leak tests/debugger_api_process.js exists to catch.
+  if (options.env.DEBUGGER_LISTEN_SOCKET !== undefined) {
+    log.debug('Leaving keepSuiteKeyWaivers(). Debugger allow-list.');
+    return;
+  }
+  SUITE_KEY_WAIVERS.forEach(function (name) {
+    if (options.env[name] === undefined &&
+        process.env[name] !== undefined) {
+      options.env[name] = process.env[name];
+    }
+  });
+  log.debug('Leaving keepSuiteKeyWaivers().');
+}
 
 // The four waivers above. A fresh child env omits them, and an omitted
 // derived bool follows the mode: product then requires a pushed request
@@ -166,6 +203,7 @@ function patchChildProcess() {
     // already record the decision.
     const wrapped = function () {
       const args = Array.prototype.slice.call(arguments);
+      keepSuiteKeyWaivers(optionsOfChild(args));
       keepSuiteOauthWaivers(optionsOfChild(args));
       return original.apply(this, args);
     };

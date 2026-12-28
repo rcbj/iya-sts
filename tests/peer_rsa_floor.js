@@ -15,7 +15,9 @@
 //      upgraded store), and with `rfcRsaFloor` (this service's own key);
 //      3072 verifies; 1024 is refused even with `rfcRsaFloor`;
 //   C. a WebAuthn COSE RS256 and PS256 signature by a 2048-bit key (Windows
-//      Hello, a TPM) verifies in product; 1024 does not;
+//      Hello, a TPM) is refused in product while webauthn.acceptRsa2048 is
+//      off, and verifies when it is on or the mode is development; 1024
+//      does not, even with the flag;
 //   D. a certificate's key strength: a 2048-bit leaf fails in product and
 //      passes with `rfcRsaFloor` (the 'webauthn-attestation' purpose);
 //   E. a token this realm signed with a 2048-bit key verifies through
@@ -121,8 +123,9 @@ function libraryVerifies(pair, alg, settings, opts) {
   return out;
 }
 
-// Does a COSE signature (RS256 -257 or PS256 -37) verify in product?
-function coseVerifies(pair, coseAlg) {
+// Does a COSE signature (RS256 -257 or PS256 -37) verify? Product unless
+// `settings` names another mode. A later global.mode wins.
+function coseVerifies(pair, coseAlg, settings) {
   log.debug("Entering coseVerifies().");
   const data = Buffer.from('authenticatorData||clientDataHash');
   const signature = coseAlg === -37
@@ -130,7 +133,8 @@ function coseVerifies(pair, coseAlg) {
       key: pair.privateKey, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
       saltLength: 32 })
     : nodeCrypto.sign('sha256', data, pair.privateKey);
-  const ok = withSettings({ 'global.mode': 'product' }, function () {
+  const ok = withSettings(Object.assign({ 'global.mode': 'product' },
+                                        settings || {}), function () {
     return stsCrypto.verifyCoseSignature(coseAlg, pair.publicKey, data,
                                          signature);
   });
@@ -179,10 +183,11 @@ async function run(t) {
         return config.value('keys.peerRsaHonourGrandfathered');
       })
   };
-  t.check(honour.byDefault === true && honour.samlOff === false &&
+  t.check(honour.byDefault === false && honour.samlOff === false &&
           honour.ownOn === true,
-          'A2. keys.peerRsaHonourGrandfathered follows the SAML setting ' +
-          'until it is set itself', JSON.stringify(honour));
+          'A2. keys.peerRsaHonourGrandfathered is off by default and ' +
+          'follows the SAML setting until it is set itself',
+          JSON.stringify(honour));
 
   t.log.info('=== B. a compact JWS ===');
   const k1024 = rsaPair(1024);
@@ -204,11 +209,18 @@ async function run(t) {
           'B6. a 1024-bit key is refused even with rfcRsaFloor');
 
   t.log.info('=== C. WebAuthn COSE ===');
-  t.check(coseVerifies(k2048, -257) && coseVerifies(k2048, -37),
-          'C1. a 2048-bit RS256 and PS256 passkey verifies in product ' +
-          '(RFC 8230, WebAuthn Level 3)');
-  t.check(!coseVerifies(k1024, -257),
-          'C2. a 1024-bit RS256 passkey is refused in product');
+  t.check(!coseVerifies(k2048, -257) && !coseVerifies(k2048, -37),
+          'C1. a 2048-bit RS256 and PS256 passkey is refused in product ' +
+          'while webauthn.acceptRsa2048 is off');
+  t.check(coseVerifies(k2048, -257, { 'webauthn.acceptRsa2048': true }) &&
+          coseVerifies(k2048, -37, { 'webauthn.acceptRsa2048': true }),
+          'C1b. with webauthn.acceptRsa2048 on, both verify (RFC 8230)');
+  t.check(coseVerifies(k2048, -257, { 'global.mode': 'development' }) &&
+          coseVerifies(k2048, -37, { 'global.mode': 'development' }),
+          'C1c. in development both verify');
+  t.check(!coseVerifies(k1024, -257, { 'webauthn.acceptRsa2048': true }),
+          'C2. a 1024-bit RS256 passkey is refused in product even with ' +
+          'webauthn.acceptRsa2048 on');
 
   t.log.info('=== D. a certificate\'s key strength ===');
   const cert = kit.keyFor(['peer-floor-2048', RSA_SHA256, 'rsa',
@@ -217,8 +229,31 @@ async function run(t) {
   const withFlag = keyStrength(cert, { rfcRsaFloor: true });
   t.check(without !== '', 'D1. a 2048-bit leaf fails key strength in ' +
           'product', without);
-  t.check(withFlag === '', 'D2. with rfcRsaFloor (the webauthn-attestation ' +
-          'purpose, a held key) it passes', withFlag);
+  t.check(withFlag === '', 'D2. with rfcRsaFloor (a held key) it passes',
+          withFlag);
+  const CertificateTrust = require('../common/certificate_trust');
+  // The packaged appconfig forces pki.paranoid off, so this door does
+  // not run until the case turns it on. The setting under test is
+  // webauthn.acceptRsa2048.
+  const purposeOff = withSettings({ 'global.mode': 'product',
+                                    'pki.paranoid': 'on' }, function () {
+    return CertificateTrust.fields('webauthn-attestation', cert.pem,
+      { only: ['key-strength'] });
+  });
+  const purposeOn = withSettings({ 'global.mode': 'product',
+                                   'pki.paranoid': 'on',
+                                   'webauthn.acceptRsa2048': true },
+    function () {
+      return CertificateTrust.fields('webauthn-attestation', cert.pem,
+        { only: ['key-strength'] });
+    });
+  t.check(purposeOff.ok === false,
+          'D3. the webauthn-attestation purpose refuses a 2048-bit leaf ' +
+          'in product while webauthn.acceptRsa2048 is off',
+          JSON.stringify(purposeOff));
+  t.check(purposeOn.ok === true,
+          'D4. and passes when webauthn.acceptRsa2048 is on',
+          JSON.stringify(purposeOn));
 
   t.log.info('=== E. this realm\'s own 2048-bit key ===');
   const helpers = require('../common/helpers');
@@ -275,8 +310,11 @@ async function run(t) {
     return thumbprint === k2048Print;
   });
   try {
-    t.check(libraryVerifies(k2048, 'RS256', prod).ok,
-            'F7. a grandfathered 2048-bit key verifies in product');
+    t.check(libraryVerifies(k2048, 'RS256', {
+      'global.mode': 'product',
+      'keys.peerRsaHonourGrandfathered': true }).ok,
+            'F7. a grandfathered 2048-bit key verifies in product when ' +
+            'keys.peerRsaHonourGrandfathered is on');
     const off = libraryVerifies(k2048, 'RS256', {
       'global.mode': 'product', 'keys.peerRsaHonourGrandfathered': false });
     t.check(!off.ok && off.code === 'STS-KEYS-0274',
@@ -292,7 +330,8 @@ async function run(t) {
 module.exports = {
   name: 'peer_rsa_floor',
   describe: 'keys.peerRsaMinBits (3072 in product, 2048 in development) ' +
-            'holds a peer RSA key; WebAuthn keys and this service\'s own ' +
-            'keys are held to 2048 (#2479)',
+            'holds a peer RSA key; a WebAuthn key follows ' +
+            'webauthn.acceptRsa2048, and this service\'s own keys stay at ' +
+            '2048 (#2479, #3486)',
   run: run
 };

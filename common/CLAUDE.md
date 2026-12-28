@@ -586,8 +586,8 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    hands `crypto.js` the question through `setXmlRsaGrandfathered()`
    (this file is a leaf). `xmlRsaFloorVerdict()`
    accepts a recorded key while `saml.xmlSignatureRsaHonourGrandfathered`
-   is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
-   off. A registration under the floor is refused at its door
+   is on, logging `STS-SAML-0122` once per key per process. It is off by
+   default since 1.3.0. A registration under the floor is refused at its door
    (`STS-KEYS-0256`), and the exempt list's entries are held to 64 hex
    characters (`STS-KEYS-0257`, also said at a start for a value from the
    file or the environment). The review of #2408 settled six things:

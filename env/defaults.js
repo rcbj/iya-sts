@@ -668,6 +668,7 @@ var config = {
     offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
     postQuantumSigning: true,                  // Post-quantum signing
     storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
+    retainApplicationAssertionPrivateKey: false, // Keep an application assertion private key
     eddsaSigning: false,                       // EdDSA signing
     signingAlgorithms: "",                     // Signing algorithms this realm uses
     pqcOnly: false,                            // Sign post-quantum only
@@ -743,7 +744,7 @@ var config = {
     canonicalizationAlgorithm: "exclusive",            // XML canonicalization
     allowSha1Signatures: false,                        // Accept SHA-1 XML signatures
     xmlSignatureRsaExemptKeys: "",                     // RSA keys accepted under the XML signature floor
-    xmlSignatureRsaHonourGrandfathered: true,          // Keep accepting RSA keys registered before the floor
+    xmlSignatureRsaHonourGrandfathered: false,         // Keep accepting RSA keys registered before the floor
     organizationName: "sts",                           // Metadata OrganizationName
     organizationDisplayName: "Security token service", // Metadata OrganizationDisplayName
     organizationUrl: ""                                // Metadata OrganizationURL
@@ -1267,7 +1268,7 @@ var config = {
     signInTtlS: 300,                                        // Wallet sign-in lifetime (s)
     signInPollS: 3,                                         // Wallet sign-in page refresh (s)
     signInCrossDevice: false,                               // Wallet sign-in QR code (cross-device, relayable)
-    signInFormats: "dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc", // Wallet sign-in credential formats
+    signInFormats: "dc+sd-jwt,jwt_vc_json,mso_mdoc", // Wallet sign-in credential formats
     signInDcApiResponseMode: "dc_api.jwt",                  // Digital Credentials API response mode
     responseEncryptionKeyAlgs: "HPKE-10-KE,ECDH-ES",        // Encrypted response: key algorithms offered
     statusListMaxCacheS: 3600,                              // Longest a fetched status list is kept (s)
@@ -1615,7 +1616,6 @@ var config = {
     breachCacheSize: 5000,                                 // Range answers each process keeps
     breachTimeoutMs: 3000,                                 // Wait for the range API (milliseconds)
     mdsTrustAnchors: "",                                   // FIDO metadata trust anchors (PEM)
-    mdsAcceptRsa2048: true,                                // Accept FIDO metadata signed with RSA-2048
     mdsUrl: "",                                            // FIDO metadata BLOB address
     mdsRefreshS: 86400,                                    // Download the FIDO metadata every (seconds)
     mdsMaxBytes: 33554432,                                 // Largest FIDO metadata BLOB (bytes)

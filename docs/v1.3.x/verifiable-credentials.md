@@ -1012,7 +1012,7 @@ runs, per realm, except the two marked *restart*.
 |---|---|---|---|
 | `oid4vp.signIn` | `OID4VP_SIGN_IN` | `true` | Offer **Sign in with a wallet** |
 | `oid4vp.signInSelfIssued` | `OID4VP_SIGN_IN_SELF_ISSUED` | `false` | Offer **Sign in with a self-issued ID** and the portal enrolment |
-| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | Formats a sign-in asks for |
+| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,mso_mdoc` | Formats a sign-in asks for. Name `ldp_vc` to ask for bbs-2023 as well. |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | How a sign-in's request names the Verifier |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | Encrypted answer, or `direct_post` |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | Encrypted Digital Credentials API answer, or `dc_api` |

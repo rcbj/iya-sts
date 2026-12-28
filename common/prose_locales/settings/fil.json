@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (pansamantala) · hybrid na post-quantum: ML-DSA-44 at Ed25519, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Gumamit ng mga hindi ligtas na algorithm (development lang)"
@@ -2100,7 +2108,7 @@
     "text": "Pinakamaliit na RSA key na maaaring taglayin ng bagong key ng kapareha (bits)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "Ang pinakamaliit na RSA key na tinatanggap ng realm na ito mula sa iba: isang JWS (isang client assertion, isang DPoP proof, isang request object, ang ID Token ng isang kapareha), isang HTTP message signature, isang certificate na inaasahan nito (isang TLS o PKINIT client certificate, isang smart card, isang truststore anchor), at ang pinakamaliit na RFC 3526 Diffie-Hellman group na iniaalok ng PKINIT. Ang key na nakarehistro na noong unang tumakbo ang 1.2.0 ay pinananatili sa 2048 habang naka-on ang keys.peerRsaHonourGrandfathered. Ang default sa product ay 3072 (NIST SP 800-57: mga 128 bits ng seguridad), sa development ay 2048, ang sahig ng RFC 7518 at RFC 8230; walang tinatanggap na mas mababa sa 2048 sa product. Ang installation na in-upgrade mula 1.1.x ay nananatili sa 2048 (iniimbak ito ng upgrade script) hanggang itaas ito ng isang operator. Hindi saklaw ang mga WebAuthn passkey (COSE): pinananatili sila ng RFC 8230 sa 2048, at RSA-2048 ang mga attestation key ng Windows Hello at TPM. May sariling sahig ang mga XML signature, saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "Kung ang pag-iimbak ng panlabas na certificate sa isang tao o application (add-certificate, sa console o sa /admin-api) ay tumatanggi sa isang certificate na ang RSA key ay mas mababa sa keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, ang mga floor na kinakaharap nito sa pag-sign in gamit ang certificate at sa isang naka-sign na WS-Trust request. Naka-on bilang default, kaya hindi iniimbak ang certificate na tatanggihan sa bawat paggamit. Kapag naka-off, iniimbak ito gaya ng dati, at tinatanggihan pa rin ito sa bawat paggamit. Hindi na muling sinusuri ang certificate na nakaimbak na."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -5315,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "Gaano katagal puwedeng maghintay ang EAB key na iniisyu sa console, sa pamamagitan ng /admin-api o sa user portal bago ito mag-bind ng account. Isang account lang ang bina-bind ng bawat isa at wala nang iba."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "Patakbuhin ang EST server"
@@ -6536,7 +6560,7 @@
     "text": "Patuloy na tanggapin ang mga RSA key na nairehistro bago ang minimum"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "Kung patuloy na nagbe-verify ng mga XML signature ang RSA key ng isang partner na mas mababa sa saml.xmlSignatureMinRsaBits na nakarehistro na noong unang tumakbo ang 1.2.0 sa realm na ito (grandfathered, STS-SAML-0122). Tinatanggihan ang key na nairehistro pagkatapos, anuman ang sabihin nito. Naka-on bilang default sa buong 1.2.x; ino-off ito ng 1.3.0, kaya idagdag ang digest ng bawat grandfathered na key sa saml.xmlSignatureRsaExemptKeys para mapanatili ito."
   },
   "saml.organizationName|label": {
@@ -8500,7 +8524,7 @@
     "text": "Mga credential format ng wallet sign-in"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "Ang mga credential format na hinihingi ng wallet sign-in, ayon sa pagkakasunod ng kagustuhan: isang DCQL credential query bawat isa, at isang credential set na nagsasabing puwede ang alinman. Ang bawat isa ay nagsa-sign in lang kapag may sariwang holder proof — isang Key Binding JWT, VP JWT, Data Integrity proof, o mdoc device signature — para sa request na ito. Hindi pinapansin ang mga hindi kilalang pangalan; kung wala talaga, lahat ng apat. Ang wallet na sumasagot lang sa unang query na nababasa nito ay sasagot sa unang format dito. Nagsa-sign in lang ang mso_mdoc kapag in-issue ito ng realm na ito."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -11016,7 +11040,7 @@
     "text": "Tanggapin ang FIDO metadata na pinirmahan gamit ang RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "Sinusukat ang pirma ng FIDO MDS3 BLOB, at ang key ng sertipiko nitong pampirma, sa 2048-bit na RSA na pinakamababang laki ng RFC 7518 sa halip na sa `keys.peerRsaMinBits` (#3005). Pinipirmahan ng FIDO ang BLOB gamit ang RSA-2048 na key, at walang deployment na pumipili ng laking iyon; kaya kapag naka-on — ang default — naglo-load ang totoong BLOB sa product mode, na ang pinakamababang laki para sa key ng kapartner ay 3072. Kapag naka-off, `keys.peerRsaMinBits` ang ginagamit, at tatanggihan ang kasalukuyang BLOB ng FIDO. Ang key na mas maliit sa 2048 bit ay tinatanggihan sa alinmang kaso, at ang iba pang pagsusuri sa chain ay ginagawa gaya ng dati."
   },
   "risk.mdsUrl|label": {

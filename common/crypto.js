@@ -1094,8 +1094,9 @@ const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
 // records, once per realm, the digests of the RSA keys under 2048 bits that
 // were registered when 1.2.0 first ran, and then the keys under 3072 bits
 // (including a stored JWKS) that were registered when that floor first ran.
-// They keep verifying through the 1.2.x line while
-// `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
+// They keep verifying while `saml.xmlSignatureRsaHonourGrandfathered` is
+// on. That setting is off by default since 1.3.0 (it was on through
+// 1.2.x). That record is a
 // per-realm store this LEAF may not require (rule 3r), so the module hands
 // in how a digest is asked: `(thumbprint, partner) => boolean`, in the
 // ambient realm, `partner` naming the one entry a REGISTRATION is for (a
@@ -1194,8 +1195,9 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
              bits + '-bit RSA key, under the ' + floor + ' bits ' +
              'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
              'key was already registered when that floor was first recorded ' +
-             '(grandfathered). This stops in 1.3.0: add ' + thumbprint +
-             ' to saml.xmlSignatureRsaExemptKeys to keep it. Logged once ' +
+             '(grandfathered). The default is off since 1.3.0: add ' +
+             thumbprint + ' to saml.xmlSignatureRsaExemptKeys to keep it. ' +
+             'Logged once ' +
              'per key.');
   }
   log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
@@ -5401,12 +5403,16 @@ function peerRsaFloorBits() {
 //     1.1.x holds 2048-bit keys it made then. Refusing them is this service
 //     refusing its own tokens; replacing them is a key rotation, which is
 //     `signing_rotation.ts`'s, not a verifier's.
-//   * A WEBAUTHN KEY — `verifyCoseSignature()` passes the RFC floor itself,
-//     and the 'webauthn-attestation' purpose of `certificate_trust.ts` sets
-//     it for the attestation chain.
+//   * A WEBAUTHN KEY — `verifyCoseSignature()` and the
+//     'webauthn-attestation' purpose hold the key to 2048 while
+//     `webauthn.acceptRsa2048` is on (development's default) and to
+//     keys.peerRsaMinBits while it is off (product's default since 1.3.0).
+//     The `rfcRsaFloor` option itself is unchanged: a caller that passes
+//     it still means 2048.
 //   * FIDO'S MDS3 BLOB SIGNER (#3005) — `pki.verifyFidoMdsBlob()`, while
-//     `risk.mdsAcceptRsa2048` is on (the default): FIDO signs with RSA-2048
-//     for everybody, and no deployment can ask for more.
+//     `risk.mdsAcceptRsa2048` is on (development's default; off in product
+//     since 1.3.0): FIDO signs with RSA-2048, and an operator who needs the
+//     real BLOB turns the setting on.
 //
 // The option is never read from a request, and under 2048 is still refused
 // (RFC 7518 section 3.3, RFC 8230 section 5). PR #2465 carried the same
@@ -5443,7 +5449,7 @@ function peerRsaGrandfathered(publicKey) {
 
 // rsaKeyProblem() is a hot path: every RSA verification; no Entering/Leaving
 // pair.
-function rsaKeyProblem(publicKey, minimumBits) {
+function rsaKeyProblem(publicKey, minimumBits, floorName) {
   if (!publicKey || (publicKey.asymmetricKeyType !== 'rsa' &&
                      publicKey.asymmetricKeyType !== 'rsa-pss')) {
     return '';
@@ -5472,8 +5478,13 @@ function rsaKeyProblem(publicKey, minimumBits) {
       return '';
     }
     if (minimumBits > PEER_RSA_RFC_BITS && bits >= PEER_RSA_RFC_BITS) {
+      // An empty name is the peer floor's sentence, unchanged. A caller
+      // that names its own floor (an ACME account key) says that name.
+      const named = floorName
+        ? floorName + ' holds this key to'
+        : 'keys.peerRsaMinBits holds a new peer key to';
       return 'a ' + bits + '-bit RSA key, under the ' + minimumBits +
-        '-bit floor keys.peerRsaMinBits holds a new peer key to (NIST SP ' +
+        '-bit floor ' + named + ' (NIST SP ' +
         '800-57 puts about 128 bits of security at RSA-3072; RSA-2048 is ' +
         'about 112 bits)';
     }
@@ -5723,7 +5734,14 @@ function prepareVerification(token, key, options) {
     // An RSA key held to 2048 rather than keys.peerRsaMinBits (#2479): set
     // only by a caller verifying with this service's own key. See
     // the block by `peerRsaFloorBits()`.
-    rfcRsaFloor: options.rfcRsaFloor === true
+    rfcRsaFloor: options.rfcRsaFloor === true,
+    // A caller that names its own RSA floor (an ACME account key,
+    // acme.minAccountRsaBits) is held to that number rather than to
+    // keys.peerRsaMinBits. It does not change what rfcRsaFloor means.
+    rsaFloorBits: options.rsaFloorBits > 0
+      ? Math.floor(Number(options.rsaFloorBits)) : 0,
+    rsaFloorName: typeof options.rsaFloorName === 'string'
+      ? options.rsaFloorName : ''
   };
   if (spec.family === 'pq') {
     // `key` is the AKP `pub` value — bytes, or the base64url of them off a
@@ -6179,9 +6197,13 @@ function verifyBytes(prepared, key) {
     throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
       wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
   }
+  const rsaBits = prepared.rfcRsaFloor === true ? PEER_RSA_RFC_BITS
+    : (prepared.rsaFloorBits > 0 ? prepared.rsaFloorBits
+                                 : peerRsaFloorBits());
+  const rsaName = prepared.rfcRsaFloor === true ? ''
+    : (prepared.rsaFloorBits > 0 ? prepared.rsaFloorName : '');
   const weakRsa = spec.family === 'rsa'
-    ? rsaKeyProblem(publicKey, prepared.rfcRsaFloor === true
-      ? PEER_RSA_RFC_BITS : peerRsaFloorBits()) : '';
+    ? rsaKeyProblem(publicKey, rsaBits, rsaName) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
     throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
@@ -15647,16 +15669,14 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       return false;
     }
     const type = String(publicKey.asymmetricKeyType || '');
-    // RFC 8230 section 5: 2048 bits or more, in product, and never an
-    // exponent or a modulus that makes a forgery (#202, see
-    // rsaKeyProblem()). NOT keys.peerRsaMinBits (#2479): #2461's ticket
-    // covered JOSE, certificates, PKINIT and XML, and its 3072 floor
-    // reached this door by sharing `peerRsaFloorBits()`. A passkey is not a
-    // key a partner chooses: Windows Hello's RS256 credentials and every
-    // TPM attestation key are RSA-2048, an authenticator cannot be asked
-    // for another size, and an existing person's passkey stopped signing in
-    // in product. WebAuthn Level 3 and RFC 8230 set the floor this keeps.
-    const weak = rsaKeyProblem(publicKey, PEER_RSA_RFC_BITS);
+    // webauthn.acceptRsa2048 (#3486): on keeps RFC 8230's 2048, which is
+    // what Windows Hello and a TPM attestation key are, and is the
+    // development default. Off, the product default, holds the key to
+    // keys.peerRsaMinBits. Under 2048 is refused either way. An exponent
+    // or a modulus that makes a forgery is still refused (#202).
+    const coseFloor = config.value('webauthn.acceptRsa2048') === false
+      ? peerRsaFloorBits() : PEER_RSA_RFC_BITS;
+    const weak = rsaKeyProblem(publicKey, coseFloor);
     if (weak) {
       log.debug("Leaving verifyCoseSignature(). " + weak);
       return false;

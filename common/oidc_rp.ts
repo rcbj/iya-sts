@@ -2308,8 +2308,12 @@ class OidcRelyingParty {
                 ((e && e.message) || e));
       issued = { ok: false, errors: [String((e && e.message) || e)] };
     }
+    // This service is the holder of the console, portal and debugger
+    // private_key_jwt key, so the sealed copy is stored even while
+    // keys.retainApplicationAssertionPrivateKey is off (#3486).
     const stored = issued && issued.ok
-      ? applications.storeIssuedJwtKeyPair(surface.clientId, issued.issued)
+      ? applications.storeIssuedJwtKeyPair(surface.clientId, issued.issued,
+                                           { retainPrivateKey: true })
       : null;
     if (!stored || !stored.ok) {
       const why = issued && issued.ok

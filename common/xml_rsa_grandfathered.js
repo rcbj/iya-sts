@@ -81,10 +81,11 @@
 // what it found is kept and the next run carries on from the cursor, and
 // the mark is written only when the scan is done.
 //
-// **HOW IT ENDS.** `saml.xmlSignatureRsaHonourGrandfathered` (on, per realm)
-// is what `crypto.js` reads beside the record; 1.3.0 turns its default off,
-// and the release note says to add each key's digest to the exempt list
-// before then. The console names every partner and the exact value to
+// **HOW IT ENDS.** `saml.xmlSignatureRsaHonourGrandfathered` is off by
+// default since 1.3.0 (it was on through 1.2.x). `crypto.js` reads it
+// beside the record. Turn it on, or add each key's digest to the exempt
+// list, to keep those keys verifying. The console names every partner and
+// the exact value to
 // paste (`/admin/saml2`, `/admin/federation`; the mode page names the
 // applications, relationships and anchors and only counts people).
 // ===========================================================================
