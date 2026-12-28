@@ -10,7 +10,11 @@ authorization server configured as a Resource Authorization Server, and it
 is the recommended place to redeem one. It has its own policy. The identity
 provider's decision to issue the assertion is not the decision to allow the
 API. It issues one from an ID Token or a refresh token it issued to the
-authenticated client. An access token is not that subject. The answer has
+authenticated client. An access token is not that subject, and nor is an identity assertion, a
+Logout Token or a signed UserInfo response. An ID Token that is expired,
+revoked, bound to a key without a proof from it, or from an ended sign-on
+session is refused, and a refresh token is held to the refresh grant's own
+checks. The answer has
 `token_type` `N_A` and does not include a refresh token. Scopes in the
 assertion are inputs: the Resource Authorization Server may narrow them
 or refuse with `access_denied`.

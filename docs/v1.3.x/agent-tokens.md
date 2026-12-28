@@ -70,6 +70,13 @@ delegation is used for the other's token.
 An agent needs its delegation whether or not it sends an `actor_token`. An
 `actor_token` that names anybody else is refused.
 
+**A client that is not an agent cannot exchange a token whose `act` names an
+agent.** The chain is a record and grants nothing, so presenting it is
+refused as if it were the grant (`STS-AGENT-0110`), and nothing is issued. A
+gateway that exchanges an agent's token has to be an agent itself, with a
+delegation made under the caller's (see
+[Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
+
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
 
@@ -221,7 +228,27 @@ assertion. A named Resource Authorization Server redeems one. The subject
 of that request is an ID Token or a refresh token this server issued to the
 authenticated client. An access token is not an identity assertion. A
 refresh token lets the client ask again without another sign-in. The answer
-has `token_type` `N_A` and no refresh token. That issuance is not the
+has `token_type` `N_A` and no refresh token. An assertion lives for at most
+five minutes, and no longer than the token it was made from.
+
+An ID Token used this way has to be an ID Token: an identity assertion, a
+Logout Token or a signed UserInfo response is refused. It needs an `exp`,
+is refused once revoked, needs a DPoP proof from its key when it is bound
+to one, and is refused once the sign-on session it names has ended. A
+refresh token is held to what the refresh grant would check: its client,
+revocation, its DPoP key, its sign-on session, Grant Management, a
+withdrawn consent, and an attested-instance or client certificate
+binding. Each of those refusals is the one the refresh grant gives. A
+person homed in another cell is confirmed there first, as the refresh
+grant confirms them. The request is a token exchange with
+`requested_token_type=urn:ietf:params:oauth:token-type:id-jag`, the
+subject token, and one `audience`: the Resource Authorization Server's
+issuer. A client that does not authenticate is refused with
+`invalid_client` (`STS-AGENT-0900`). An `audience` that is not exactly one
+server is `invalid_target` (`STS-AGENT-0901`), and a subject token that is
+not an ID Token or refresh token this server issued to that client is
+`invalid_request` (`STS-AGENT-0902`). A named Resource Authorization
+Server does not issue one (`STS-AGENT-0603`). That issuance is not the
 decision to allow the API. The assertion is redeemed at a **Resource
 Authorization Server**, a
 named authorization server
@@ -236,7 +263,12 @@ Configure it on **Protocols → OAuth2 / OIDC → Authorization servers** with
 the member `resource_authorization`: the identity-provider issuers it
 trusts, the federation relationship that resolves each issuer's subject,
 and the policy that narrows scopes or resources or refuses with
-`access_denied`. That configuration is not published in the discovery
+`access_denied` (`STS-AGENT-0904`). An assertion from an issuer the server
+does not trust is `invalid_grant` (`STS-AGENT-0903`), and one whose
+resources map to another authorization server is `invalid_target`
+(`STS-AGENT-0905`) and is not spent; see
+[Resource Authorization Server](applications.md#resource-authorization-server).
+That configuration is not published in the discovery
 document. The Resource Authorization Server advertises the ID-JAG grant
 profile and the JWT bearer grant. The identity provider advertises issuance
 and does not advertise redemption unless that same server is also a

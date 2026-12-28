@@ -278,4 +278,7 @@ reads the delegation again.
 
 When no party is an agent, nothing on this page applies. The rules for
 applications and people are in
-[Delegation and impersonation](delegation.md).
+[Delegation and impersonation](delegation.md). A token whose `act` names an
+agent is not one of these, even when the client that presents it is no
+agent: such a client cannot exchange it (`STS-AGENT-0110`), and a gateway
+that exchanges it has to be an agent with a delegation of its own.
