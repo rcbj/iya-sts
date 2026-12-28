@@ -336,6 +336,10 @@ struct ProxyWaiting {
     unreported: u64,
     /// When the last line about them was written.
     last_line: Option<std::time::Instant>,
+    /// Lines this Sync has written about them, for its own tests: the
+    /// process-wide test log is shared by tests running in parallel.
+    #[cfg(test)]
+    lines: usize,
 }
 
 /// How often, at most, the proxy says it is still waiting for its first
@@ -2292,12 +2296,13 @@ impl Sync {
         (state.proxy.pulled.clone(), state.proxy.loaded)
     }
 
-    /// Whether this Sync has written its first waiting announcement.
-    /// Kept on the harness's own state so parallel tests need not count
-    /// matching entries in the process-wide test log.
+    /// How many waiting lines THIS Sync has written. Kept on its own
+    /// state so parallel tests need not count matching entries in the
+    /// process-wide test log, and still a count, so a line per request
+    /// (nine for nine) is caught and not read as one.
     #[cfg(test)]
-    pub fn waiting_announced(&self) -> bool {
-        self.lock().proxy_waiting.last_line.is_some()
+    pub fn waiting_lines(&self) -> usize {
+        self.lock().proxy_waiting.lines
     }
 
     /// One request refused (403) before the first configuration. Logged
@@ -2344,6 +2349,10 @@ impl Sync {
         };
         w.unreported = 0;
         w.last_line = Some(now);
+        #[cfg(test)]
+        {
+            w.lines += 1;
+        }
         tracing::warn!("{}", line);
         #[cfg(test)]
         crate::proxy::logged::note(&line);
