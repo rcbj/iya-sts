@@ -674,6 +674,14 @@ async function signInToTheConsole(base, user, log2, options) {
       const known = table.pageFor(path);
       let operation = known ? known.operation : "";
       let q = known ? table.operationQuery(path, asked) : asked;
+      // `?format=json` is the page's file, which is the whole answer
+      // (`ConsoleRuntime.documentOf()`): what the page asks so as to be sent
+      // less is not asked for it (#3398).
+      if (query && query.format === "json") {
+        Object.keys((known && known.fixed) || {}).forEach(function (name) {
+          delete q[name];
+        });
+      }
       if (!operation) {
         const rows = (await operations()).filter(function (row) {
           return row.method === "GET" &&
