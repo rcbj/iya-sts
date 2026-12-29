@@ -7,11 +7,14 @@
 //! run time by `persistence.mode`, so the trait is object-safe: each
 //! method answers a boxed future.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 
 use serde_json::{Map, Value as Json};
+
+use sts_core::errors::codes;
+use sts_core::log::tag;
 
 use crate::batch::{FlushAnswer, FlushBatch};
 use crate::model::{DirectoryChange, StoredEntry};
@@ -112,6 +115,42 @@ pub trait ChangeLog: Send + Sync {
         realm: &'a str,
         key: &'a str,
     ) -> StoreFuture<'a, Option<StoredEntry>>;
+    /// The entries at some `(realm, key)` as the store holds them now, in
+    /// one question where the store has one: each that is there, or why it
+    /// could not be read. One that is not named is gone.
+    fn read_entries(
+        &self,
+        refs: Vec<(String, String)>,
+    ) -> StoreFuture<'_, EntriesRead> {
+        Box::pin(async move {
+            let mut found = EntriesRead::new();
+            for at in refs {
+                match self.read_entry(&at.0, &at.1).await {
+                    Ok(None) => {}
+                    Ok(Some(entry)) => {
+                        found.insert(at, Ok(entry));
+                    }
+                    Err(e) => {
+                        found.insert(at, Err(e));
+                    }
+                }
+            }
+            Ok(found)
+        })
+    }
+}
+
+/// What [`ChangeLog::read_entries`] found, by `(realm, key)`.
+pub type EntriesRead = HashMap<(String, String), StoreResult<StoredEntry>>;
+
+/// An entry this process cannot open.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn unopened(key: &str) -> StoreError {
+    StoreError::new(format!(
+        "{}the directory entry {} is sealed and does not open in this process",
+        tag(codes::STS_STORE_0072),
+        key
+    ))
 }
 
 /// A minted row's change-log key (`mintedChangeRow()`): the handle and the

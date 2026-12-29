@@ -512,6 +512,9 @@ async fn a_refused_update_is_not_written_back() {
 struct Nobody;
 
 impl Applier for Nobody {
+    fn run_of(&self, _kind: &str) -> Option<&'static str> {
+        None
+    }
     fn apply<'a>(&'a self, _row: &'a ChangeRow) -> StoreFuture<'a, ()> {
         Box::pin(async { Ok(()) })
     }

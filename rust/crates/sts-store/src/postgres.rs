@@ -3355,14 +3355,42 @@ impl ChangeLog for PostgresDriver {
                 .map_err(err)?;
             match row {
                 None => Ok(None),
-                Some(r) => PostgresDriver::entry_of(&self.codec()?, &r).map(Some).ok_or_else(|| {
-                    StoreError::new(format!(
-                        "{}the directory entry {} is sealed and does not open in this process",
-                        tag(codes::STS_STORE_0072),
-                        key
-                    ))
-                }),
+                Some(r) => PostgresDriver::entry_of(&self.codec()?, &r)
+                    .map(Some)
+                    .ok_or_else(|| crate::driver::unopened(key)),
             }
+        })
+    }
+
+    fn read_entries(
+        &self,
+        refs: Vec<(String, String)>,
+    ) -> StoreFuture<'_, crate::driver::EntriesRead> {
+        Box::pin(async move {
+            let realms: Vec<&str> = refs.iter().map(|r| r.0.as_str()).collect();
+            let keys: Vec<&str> = refs.iter().map(|r| r.1.as_str()).collect();
+            let rows = self
+                .client()
+                .await?
+                .query(
+                    &format!(
+                        "SELECT {} FROM sts_ldap_entries WHERE (realm, dn_key) IN (SELECT r, k FROM \
+                         unnest($1::text[], $2::text[]) AS u(r, k))",
+                        ENTRY_COLUMNS
+                    ),
+                    &[&realms, &keys],
+                )
+                .await
+                .map_err(err)?;
+            let codec = self.codec()?;
+            let read = |row: &tokio_postgres::Row| {
+                let at: (String, String) =
+                    (row.get("realm"), row.get("dn_key"));
+                let entry = PostgresDriver::entry_of(&codec, row)
+                    .ok_or_else(|| crate::driver::unopened(&at.1));
+                (at, entry)
+            };
+            Ok(rows.iter().map(read).collect())
         })
     }
 }
