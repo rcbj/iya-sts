@@ -117,7 +117,7 @@ once.
 
 ## Tested gateways
 
-Two gateways are run in front of tools, unmodified, with a realm of this
+Three gateways are run in front of tools, unmodified, with a realm of this
 service issuing every token and making every decision. These are the versions
 that are tested:
 
@@ -125,14 +125,15 @@ that are tested:
 |---|---|---|---|---|
 | [agentgateway](https://agentgateway.dev) | 1.8.1 | a token of the realm, addressed to the gateway | token exchange, for each call | the gateway |
 | [ContextForge](https://ibm.github.io/mcp-context-forge/) | 1.1.3 | a token of the realm, addressed to the gateway | token exchange, kept until the token expires | the tool |
+| [ToolHive](https://github.com/stacklok/toolhive) Virtual MCP Server | 0.82.0 | a token of the realm, addressed to the gateway | token exchange, for each call | the tool |
 
-With both:
+With each of them:
 
 - a tool is listed, and called, only when the realm says so, and those are two
   questions;
 - the tool receives a token with itself as the only audience, never the
   person's token, the gateway's, or a key;
-- a hold on the gateway's host, or a revoked delegation, stops the next call;
+- a hold on the agent's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
 **A person's approval belongs to the agent's delegation, not to the
@@ -141,7 +142,7 @@ the one transaction, and calls through the gateway with that token once the
 person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
-the Resource Authorization Server. Neither asks for an approval
+the Resource Authorization Server. No gateway here asks for an approval
 itself, with the transaction in its own token exchange. That way is not
 available yet.
 
@@ -152,7 +153,7 @@ person itself, and the agent sends
 tested with agentgateway and Envoy, with an agent that speaks MCP 2026-07-28
 and holds its own token for the tool server.
 
-Both also stand in front of other agents, and in front of a model provider.
+agentgateway and ContextForge also stand in front of other agents, and in front of a model provider.
 What each does there, as tested:
 
 | Gateway | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
@@ -174,8 +175,26 @@ tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
 **After a stop, the agent works again by itself.** When the delegation is
-resumed or the hold lifted, an agent that calls through either gateway needs no
+resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
 new sign-in of the person's.
+
+### A gateway registered as an agent
+
+**Register a gateway as an application.** It is the simpler set-up, and the one
+this page describes. The tests also run each gateway the other way: registered as an
+[agent](agents.md), with a [host](agents.md#agent-hosts) of its own and a delegation
+passed on from the calling agent's. That works with all three, and differs in
+this:
+
+| | As an application | As an agent |
+|---|---|---|
+| What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
+| Whose session and host a tool's token is of | the agent's | the gateway's |
+| The depth the person's delegation needs | 1 | 2 |
+| A hold on the agent's host | stops the next call | stops the next exchange. A token the gateway has kept still works until it expires, unless the gateway's host is held too |
+
+The last row is what ContextForge showed, because it keeps a token.
+Revoking the person's delegation stops the next call either way.
 
 ### A back end that takes no token
 
@@ -339,6 +358,29 @@ tools in its own configuration, and a new tool stays hidden until it is there.
 It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set
 [`keys.signingAlgorithms`](configuration.md) to `RS256,ES384`.
+
+### ToolHive
+
+Its Virtual MCP Server is one program and one configuration file.
+[`tests/agent-gateways/toolhive.yaml`](https://github.com/rcbj/iya-sts/blob/develop/tests/agent-gateways/toolhive.yaml)
+is the file the tests fill in.
+
+- In `incomingAuth`, set `type: oidc` with the realm's issuer and the
+  gateway's audience.
+- In `outgoingAuth`, give each tool server `type: token_exchange` with the
+  realm's token endpoint, the server's audience and
+  `subjectTokenType: access_token`. It authenticates with
+  `client_secret_basic`, so set that on the gateway's client.
+- Run one for each tool server. The realm holds an agent's token to the first
+  audience it is exchanged for, and one virtual server over two tool servers
+  would exchange one token for both.
+- Its image has no shell, and it reads its file only when it starts.
+- Give the realm
+  [`keys.signingAlgorithms`](configuration.md) of `RS256,ES256`, as tested.
+
+It asks no AuthZEN decision point, so the tool has to. It takes a token as
+`Authorization: Bearer` and checks no proof of a key. It was not tested in
+front of a model provider or of another agent.
 
 ### ContextForge
 

@@ -2578,7 +2578,7 @@ on.**
 | `tests/protocol/sts_saml_artifacts.js` **(ours)** | **WHO MAY RESOLVE AN ARTIFACT, THE STORES' BOUNDS, AND HTTP-POST-SimpleSign, OVER THE WIRE** (D12, #444; #37, #160, #189, #614): artifacts the service minted for a signed-in browser on HTTP-Artifact (SAML 2.0) and Browser/Artifact (SAML 1.1), resolved over SOAP signed by the job's keys or with the provider's certificate as the TLS client certificate — unsigned where required (STS-SAML-0077), another key (0061), SHA-1 (0073) and with `saml.allowSha1Signatures`, another provider or no Issuer (0078), none spending it, one-shot (0018, 0037), one answer for every refusal, expired metadata (0074), product's default; another realm's SourceID (0098) not spent; SimpleSign AuthnRequest, LogoutRequest and LogoutResponse verified and refused (0061, the base64 octets of #189), the Response sent on it verified with the realm's metadata certificate; `saml2.maxArtifacts` / `saml11.maxArtifacts` (0110), `artifactTtlS` 0 at the read, an AssertionIDReference past NotOnOrAfter (0038, a one-minute wait). |
 | `tests/protocol/sts_saml2_bearer_items.js` **(ours)** | **RFC 7522 SECTION 3, ITEM BY ITEM, OVER THE WIRE** (D12, #444): eighteen assertions signed by `saml_xmldsig.js`, each breaking one rule, refused `invalid_grant` with the rule's phrase in error_description (items 1, 2, 3, 4, 5, 6, 9, 11, Version, ID); item 4's expiry on either element alone and item 6's expired confirmation discarded beside a live one, both granted; a registered (not issued) certificate and its replay; a person's realm-issued certificate registered by value on an application, revoked through `pki/revoke`, refused STS-PKI-0129. |
 | `tests/protocol/sts_saml_family_rules.js` **(ours)** | **THE SAML FAMILY'S HARD-CODED-VALUES SWEEP, OVER THE WIRE** (D12, #444): a development and a product realm — an unregistered AssertionConsumerServiceURL taken in development and refused in product naming the attribute and the sent address but never the registered ones (#1331), exact comparison, the registered default, nothing registered; `wreply` and `wsfedReplyUrl`; the entityID the realm's issuer (#523); `saml.signatureAlgorithm` rsa-sha384 in both SAML versions, `saml.organizationName`; WS-Trust with no credential (`unspecified`), the STS's own assertion as the credential (PreviousSession), the anonymous OnBehalfOf, the lifetime cap, `wstrust.jwtAlgorithm` ES256 with kid and jti; the SAML 1.1 responder's AttributeQuery and AuthenticationQuery, product refusing the anonymous query; the WS-Federation claim descriptions per mode. |
-| `tests/protocol/sts_agent_gateway_{agentgateway,contextforge}.js` **(ours)** | **TWO MCP GATEWAYS NOBODY HERE WROTE, IN FRONT OF TOOLS** (#3028 section 19; *THE MCP GATEWAYS* below): who gets in; seeing a tool and calling it are two answers of the realm's; the tool gets a token for itself alone, with the person, the agents, the delegation and the session in it; a denied tool does not run; a hold and a revocation stop the next call; nothing runs where the realm cannot be reached; no other token, key or secret reaches a tool. Run only in the modes `STS_TEST_AGENT_GATEWAYS_MODES` names |
+| `tests/protocol/sts_agent_gateway_{agentgateway,contextforge,toolhive}.js` **(ours)** | **THREE MCP GATEWAYS NOBODY HERE WROTE, IN FRONT OF TOOLS** (#3028 section 19; *THE MCP GATEWAYS* below): who gets in; seeing a tool and calling it are two answers of the realm's; the tool gets a token for itself alone, with the person, the agents, the delegation and the session in it; a denied tool does not run; a hold and a revocation stop the next call; nothing runs where the realm cannot be reached; no other token, key or secret reaches a tool. Run only in the modes `STS_TEST_AGENT_GATEWAYS_MODES` names |
 | `tests/protocol/sts_authzen_ext_authz.js` **(ours)** | **EXTERNAL AUTHORIZATION AS A GATEWAY ASKS IT** (#3257), over gRPC on the service's own port: the ready rules and policy of an MCP server, each refusal, a call approved in the portal and good once, a revocation, two hundred checks at once, and off. |
 | `tests/protocol/sts_ext_authz_{envoy,agentgateway}.js` **(ours)** | **THE SAME WITH THE TWO REAL GATEWAYS** (#3257; *THE MCP GATEWAYS* below): what is refused never reaches the MCP server, and nothing does with the feature off or the service gone. Skipped where the gateways are not up. |
 | `tests/protocol/sts_agent_e2e_read_only.js` **(ours)** | **USE CASE 14.1 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below): an administrator registers an agent and a person delegates to it on the pages; it reads through an MCP gateway and asks a model through an AI gateway; then a tool, a scope and an audience outside the grant, a service and a realm that cannot be reached, a suspended grant, and one revoked while the agent works. Over the companion's gateway, and the four products where the run has them |
@@ -4197,7 +4197,7 @@ Central anything; the retries above are the in-line fallback's.
 
 ## THE MCP GATEWAYS (#3028 section 19, 2026-12-23)
 
-Two gateways this project did not write, each its own project's image by
+Three gateways this project did not write, each its own project's image by
 digest, in front of tool servers, with a throwaway realm of this service
 issuing every token and making every decision. `docker-compose-agent-gateways.yml`
 holds them; each is driven by one `local: true` job,
@@ -4211,13 +4211,16 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   Elsewhere each job is SKIPPED with the reason (`agentGateway` in
   MANIFEST.js). Brought up and not answering, a gateway FAILS its job.
   `docker compose` reads the file in only then, so the shipped
-  `docker-compose.yml` knows nothing of it. Addresses `.60`–`.62`.
+  `docker-compose.yml` knows nothing of it. Addresses `.60`–`.64`.
 * **THE JOB WRITES THE CONFIGURATION, NOT THE LAUNCHER.** A gateway's
   configuration names a realm, a client and secrets that do not exist until
   the job makes them. So each gateway has one volume, which it mounts read
   only at `/gateway` and the runner writes. agentgateway has no shell and
   watches its file, so it starts on `{}`; ContextForge waits in `wait.sh`
-  for a file named `ready`. No secret is on the host or in a file here, and
+  for a file named `ready`. ToolHive has no shell and reads its file once, so
+  `toolhive-shell`, a one-shot busybox (`shell.sh`), puts a static shell in
+  its volume for `wait.sh`: the runner ends the stack when a container stops,
+  so it cannot be restarted until its file is there. No secret is on the host or in a file here, and
   the volumes go with the stack. `agent-gateways-prepare` makes each
   directory the gateway's own user's to read.
 * **THE FOUR TOOLS ARE FOUR ANSWERS**: `search` and `book` may be seen and
@@ -4231,11 +4234,20 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   has no client for one, so the tool server asks (`asks: true`), with the
   same enforcement point's certificate. Do not make that job assert more by
   configuring less.
+* **EACH JOB RUNS TWICE** (rcbj, 2026-12-29): the gateway as an APPLICATION
+  that stands in for the worker (`oauthAgentGateway`), which is the default
+  and what the documentation sets up, then as a registered AGENT below the
+  worker's delegation. `play()` does it and sets `w.form`; `realm.acting` is
+  whose delegation, host and session the tool's token is of, `realm.named`
+  how it names the gateway, and `realm.disown()` takes back what lets it act.
+  Where the forms differ the job asserts the difference: a hold on the
+  worker's host does not reach a token ContextForge kept as an agent.
 * **ONE INBOUND TOKEN, ONE TOOL SERVER.** The realm holds a subject token to
   the first audience it was exchanged for (STS-AGENT-0109). So the worker has
   a token for each tool server, agentgateway a path for each
   (`mcp.endpoints`; one path over both fails at `initialize`), and the
   agentgateway job holds that a token used up at one is refused at the other.
+  ToolHive runs once for each server (`toolhive.sh`), for the same reason.
 * **SETTINGS OF THE REALM THE PRODUCTS NEED.** agentgateway drops a JWK Set
   for one key it does not know (secp256k1), so that realm lists its signing
   algorithms. ContextForge knows a person by an address and an agent's token

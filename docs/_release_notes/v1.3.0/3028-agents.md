@@ -298,8 +298,9 @@ history can be exported as a signed chain, which is off unless it is switched
 on. [Governance of agents](agent-governance.md) says which of these follow a
 published source.
 
-**Two MCP gateways are tested in front of tools with a realm of this service
-behind them**: agentgateway and ContextForge, each as its project ships it.
+**Three MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge and ToolHive, each as its project
+ships it.
 [Agent gateways](agent-gateways.md#tested-gateways) has the configuration of
 each and what each one cannot do.
 

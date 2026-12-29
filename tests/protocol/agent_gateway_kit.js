@@ -8,18 +8,19 @@
 // ---------------------------------------------------------------------------
 // ONE REALM SET UP FOR ONE REAL MCP GATEWAY (#3028, section 19).
 //
-// Four gateways nobody here wrote run beside the test stack
+// The gateways nobody here wrote run beside the test stack
 // (docker-compose-agent-gateways.yml), each driven by a job of its own. This
-// is what the four share. `realm()` makes a throwaway realm through
+// is what those jobs share. `realm()` makes a throwaway realm through
 // /admin-api:
 //
 //   a person       signs in to a web application for a token addressed to
 //                  the gateway;
 //   the worker     an agent. It exchanges that token (RFC 8693) for one that
 //                  names it, and calls the gateway with it;
-//   the gateway    an agent too, with a client of its own, below the
-//                  worker's delegation. It exchanges again for one tool
-//                  server at a time;
+//   the gateway    an OAuth client of its own, which exchanges again for one
+//                  tool server at a time. It is an application that stands in
+//                  for the worker or, the second time the job runs, an agent
+//                  below the worker's delegation (`play()`);
 //   two servers    of tools, each with an audience of its own;
 //   an enforcement
 //   point          a client certificate that may ask AuthZEN about this one
@@ -313,8 +314,9 @@ function resourceOf(server, tool) {
  *   `workerFields`, the same for the worker's; `byAddress`, a tool server's
  *   audience is its address, for a gateway that names it by that; `asks`,
  *   the tool servers ask the realm about each tool themselves, for a gateway
- *   that cannot; `overrides`, settings of the realm the gateway needs; `addressed`, the person's name
- *   is an address, for a gateway that knows people by one
+ *   that cannot; `overrides`, settings of the realm the gateway needs;
+ *   `addressed`, the person's name is an address, for a gateway that knows
+ *   people by one
  * @returns {Promise<object>} the realm and the ways to use it
  */
 async function realm(root, w, options) {
@@ -597,7 +599,8 @@ async function realm(root, w, options) {
     redirect: redirect,
     signIn: signIn, workerToken: workerToken, token: token,
     introspect: introspect, permits: permits, delegate: delegate,
-    // Who the tool's token is issued to act by, and how it names the gateway.
+    // Whose delegation, host and session the tool's token is of, and how
+    // the token names the gateway.
     acting: asAgent ? agents.gateway : agents.worker,
     named: asAgent ? agents.gateway.urn : gateway,
     disown: disown,

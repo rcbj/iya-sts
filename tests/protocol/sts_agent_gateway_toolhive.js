@@ -227,6 +227,7 @@ async function unnamed() {
 }
 
 gateways.play(NAME, log, w, async function () {
+  job.checks = 0;
   await setUp();
   await doors();
   await seeing();
