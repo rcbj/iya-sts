@@ -49,7 +49,6 @@ function child() {
                                 JSON.stringify(findings));
     process.exit(0);
   };
-  const UUID = '5f0c0f3e-2f0a-4c7e-9d53-0a4f3f1f7a02';
   const SESSIONS = 'authn.sessions';
   const PERSONS = 'cells.projections';
   (async function () {
@@ -73,6 +72,11 @@ function child() {
     await keystore.start();
     // A real session, whose record is what home would send.
     ldap.createUser('crs-person', { invent: false });
+    // As home sends them: the one identifier, in the projection, in its
+    // attributes and in the session.
+    const entry = ldap.existingUserEntry('crs-person');
+    const DN = entry.dn;
+    const UUID = String(entry.attributes.entryuuid[0]).toLowerCase();
     const headers = {};
     const made = authn.startSession({
       getHeader: function (name) {
@@ -168,14 +172,14 @@ function child() {
     };
     let sent = 0;
     const adopt = function (id) {
-      const entry = ldap.existingUserEntry('crs-person') || {};
       sent += 1;
       return ask('adopt-session', { realm: '',
         session: Object.assign(JSON.parse(record), { id: id }),
         projection: { uuid: UUID,
-          dn: entry.dn || 'uid=crs-person,ou=users,dc=example,dc=com',
+          dn: DN,
           name: 'crs-person', home: 'b', expiresAt: Date.now() + sent * 60000,
-          attributes: { uid: ['crs-person'], cn: ['crs-person'] } } });
+          attributes: { uid: ['crs-person'], cn: ['crs-person'],
+                        entryuuid: [UUID] } } });
     };
     const revoke = function () {
       return ask('revoke-subject', { realm: '', uuid: UUID,
@@ -189,7 +193,8 @@ function child() {
     authn.sessions.delete(made.id);
     await adopt('crs-one');
     await minted.flush();
-    note(!!made.id && live(SESSIONS) === 1 && live(PERSONS) === 1 && known(),
+    note(!!made.id && made.user.sub === 'urn:uuid:' + UUID &&
+         live(SESSIONS) === 1 && live(PERSONS) === 1 && known(),
          '1. the session and the person are stored', state(null));
     store.fail = function () {
       return true;
