@@ -5875,7 +5875,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0883` | A request on the supervision page named an act that a supervisor does not have on that kind of object (#3271). | HTTP 400 |
 | `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
 | `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
-| `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
+| `STS-AGENT-0886` | A person who is no Agent Supervisor, of the realm or of a host, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
 | `STS-AGENT-0890` | The access-control policy does not let whoever sent a client registration register the agent it describes: by default only an agent described in a trusted software statement registers itself (#3309). | HTTP 403, access_denied |
 | `STS-AGENT-0891` | The agent_registration member of a client registration is not what version 1 of the extension defines. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
 | `STS-AGENT-0892` | A client registration named an owner or a sponsor for its agent outside a trusted software statement. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |

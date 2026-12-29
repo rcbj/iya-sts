@@ -11504,8 +11504,8 @@
     "text": "Grupo de supervisores de agentes"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "El grupo del directorio cuyos miembros son los supervisores de agentes de este realm (#3271), por ejemplo agent-supervisors. En el portal de usuario ponen y levantan retenciones, suspenden y reanudan un agente o una delegación, ponen un agente en cuarentena y lo liberan, y hacen la revisión periódica, según permita la política de control de acceso. No tienen acceso a la consola de administración. Se les avisa de las retenciones, de la cuarentena y de las revisiones pendientes en lugar de a los administradores. Vacío, el valor predeterminado, es nadie: los administradores hacen esto y reciben los avisos."
+    "en": "48da4d3149903f34",
+    "text": "El grupo del directorio cuyos miembros son los supervisores de agentes de este realm (#3271), por ejemplo agent-supervisors. Supervisan los agentes de cada host que no indica supervisores propios, y los agentes que no están en ningún host. Un host que indica sus propios supervisores (Supervisors en la página del host, o supervisors en /admin-api/agent-hosts) los tiene en lugar de los del realm para sus agentes (#3523). En el portal de usuario ponen y levantan retenciones, suspenden y reanudan un agente o una delegación, ponen un agente en cuarentena y lo liberan, y hacen la revisión periódica, según permita la política de control de acceso. No tienen acceso a la consola de administración. Los avisos de las retenciones, de la cuarentena y de las revisiones pendientes van a los supervisores del host, si no a los del realm, y si no a los administradores. Vacío, el valor predeterminado, es nadie: donde un host tampoco indica ninguno, los administradores hacen esto y reciben los avisos."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

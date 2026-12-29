@@ -103,6 +103,14 @@
     "en": "45abfea4c617fd17",
     "text": "Un Policy Enforcement Point de AuthZEN: quien sea miembro del grupo nombrado por `roles.authzenPepGroup` (de forma predeterminada \"authzen-peps\") — una persona, una cuenta de servicio o una aplicación que llama con su propio token de acceso. Es lo que exige la AuthZEN Authorization API bajo `/access/v1`, y nada más: no lee ninguna política ni los atributos de ninguna persona, por eso no es ni XACML_USER ni REMOTE_PEPS."
   },
+  "roles.builtIn.PIV_KEY_RECOVERY.what": {
+    "en": "f2c6cc9cd65c5fc0",
+    "text": "Quien recupera claves PIV de gestión de claves en custodia: cualquiera que sea miembro del grupo indicado por `roles.pivKeyRecoveryGroup` (predeterminado \"piv-key-recovery\"). Es lo que exige, junto con Admin Write, recuperar la clave piv-key-management en custodia de otra persona mediante /admin-api/hardware-tokens/recover-key o la consola, y nada más: esa clave descifra el correo del titular. El titular recupera la suya en el portal sin él."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "e676bfe56a0e3adf",
+    "text": "Un supervisor de agentes: una persona del grupo indicado por `roles.agentSupervisorGroup`, que está vacío hasta que un administrador indica uno. Un host de agentes puede indicar supervisores propios, que ocupan el lugar de los del realm para los agentes que tiene. En el portal de usuario pone y levanta retenciones, suspende y reanuda un agente o una delegación, pone un agente en cuarentena y lo libera, y hace la revisión periódica, según permita la política de control de acceso. No da acceso a la consola de administración ni autoriza ningún permiso."
+  },
   "roles.builtIn.OWNER_READ.what": {
     "en": "ff8296bdbd88d5ad",
     "text": "Un PROPIETARIO (#607): quien un rol, un grupo, una cuenta de servicio o una aplicación de este dominio nombra como propietario, directamente o a través de un grupo del que es miembro. Autoriza el permiso owner:read: leer, a través de /admin-api, los objetos que posee y nada más. Se calcula cuando se toma una decisión."
@@ -194,13 +202,5 @@
   "roles.console.security.what": {
     "en": "238007ebd246b860",
     "text": "Cambiar la seguridad: guardar o restablecer una política en Directorio → Políticas, asignar una política a una aplicación, un grupo o una persona, conceder o retirar este rol y actuar sobre la cuenta de una persona que lo tiene. Admin Write no puede hacer nada de esto. INCLUYE LECTURA Y NO ESCRITURA, de modo que puede tenerlo alguien que no sea administrador por lo demás."
-  },
-  "roles.builtIn.PIV_KEY_RECOVERY.what": {
-    "en": "f2c6cc9cd65c5fc0",
-    "text": "Quien recupera claves PIV de gestión de claves en custodia: cualquiera que sea miembro del grupo indicado por `roles.pivKeyRecoveryGroup` (predeterminado \"piv-key-recovery\"). Es lo que exige, junto con Admin Write, recuperar la clave piv-key-management en custodia de otra persona mediante /admin-api/hardware-tokens/recover-key o la consola, y nada más: esa clave descifra el correo del titular. El titular recupera la suya en el portal sin él."
-  },
-  "roles.builtIn.AGENT_SUPERVISOR.what": {
-    "en": "37018cc9b9a31e56",
-    "text": "Un supervisor de agentes: una persona del grupo indicado por `roles.agentSupervisorGroup`, que está vacío hasta que un administrador indica uno. En el portal de usuario pone y levanta retenciones, suspende y reanuda un agente o una delegación, pone un agente en cuarentena y lo libera, y hace la revisión periódica, según permita la política de control de acceso. No da acceso a la consola de administración ni autoriza ningún permiso."
   }
 }

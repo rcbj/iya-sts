@@ -22244,14 +22244,20 @@ const SETTINGS = [
     env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
     dflt: '', runtime: true,
     description: 'The directory group whose members are this realm\'s Agent ' +
-                 'Supervisors (#3271), for example agent-supervisors. In ' +
-                 'the user portal they place and lift holds, suspend and ' +
-                 'resume an agent or a delegation, quarantine and release ' +
-                 'an agent, and do the periodic review, as the ' +
-                 'access-control policy allows. They have no access to the ' +
-                 'admin console. They are told of holds, of quarantine and ' +
-                 'of reviews that are due, in place of the administrators. ' +
-                 'Empty, the default, is nobody: the administrators do ' +
+                 'Supervisors (#3271), for example agent-supervisors. They ' +
+                 'supervise the agents on every host that names none of its ' +
+                 'own, and the agents on no host. A host that names its own ' +
+                 'supervisors (Supervisors on the host\'s page, or ' +
+                 'supervisors in /admin-api/agent-hosts) has them in place ' +
+                 'of the realm\'s for its agents (#3523). In the user ' +
+                 'portal they place and lift holds, suspend and resume an ' +
+                 'agent or a delegation, quarantine and release an agent, ' +
+                 'and do the periodic review, as the access-control policy ' +
+                 'allows. They have no access to the admin console. ' +
+                 'Notices of holds, of quarantine and of reviews that are ' +
+                 'due go to the host\'s supervisors, else the realm\'s, ' +
+                 'else the administrators. Empty, the default, is nobody: ' +
+                 'where a host names none either, the administrators do ' +
                  'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
