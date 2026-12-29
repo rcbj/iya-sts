@@ -42,6 +42,9 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OpenID Connect Discovery 1.0 section 3" })
   acr_values_supported?: string[];
 
+  @member(#{ cite: "draft-ietf-oauth-actor-profile-00" })
+  actor_profile_token_exchange?: unknown;
+
   @member(#{ cite: "this service's own (agent registration, #3309)", own: true })
   agent_registration_versions_supported?: string[];
 
@@ -100,6 +103,12 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "RFC 9449 section 5.1" })
   dpop_signing_alg_values_supported?: string[];
 
+  @member(#{ cite: "draft-mora-oauth-entity-profiles-02" })
+  entity_profiles_supported?: string[];
+
+  @member(#{ cite: "draft-mcguinness-oauth-id-assertion-framework-01 section 4.1" })
+  grant_issuer_trust_policy_uri?: string;
+
   @member(#{ cite: "Grant Management for OAuth 2.0 section 7" })
   grant_management_actions_supported?: string[];
 
@@ -109,12 +118,18 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "RFC 8414 section 2" })
   grant_types_supported?: string[];
 
+  @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06 section 7.1" })
+  id_jag_signing_alg_values_supported?: string[];
+
   /** Which identity-assertion token types this authorization server
    * issues (draft section 7.1). Redemption is
    * `authorization_grant_profiles_supported`, not this member.
    */
   @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06 section 7.1" })
   identity_chaining_requested_token_types_supported?: string[];
+
+  @member(#{ cite: "draft-mcguinness-oauth-id-continuation-assertion-02" })
+  identity_continuation_supported?: boolean;
 
   @member(#{ cite: "RFC 9701 section 7" })
   introspection_encryption_alg_values_supported?: string[];
@@ -672,6 +687,9 @@ model RegistrationRequest {
   @member(#{ cite: "RFC 8705 section 2.1.2" })
   tls_client_auth_san_email?: string;
 
+  @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06 section 8" })
+  authorization_grant_profiles_supported?: string[];
+
   @member(#{ cite: "OpenID Connect CIBA Core 1.0 section 4" })
   backchannel_token_delivery_mode?: string;
 
@@ -938,6 +956,8 @@ model ErrorCodes {
   @errorCode(#{ cite: "RFC 9449 section 12.2" }) invalid_dpop_proof: string;
   @errorCode(#{ cite: "RFC 9449 section 8" }) use_dpop_nonce: string;
   @errorCode(#{ cite: "RFC 9470 section 3" }) insufficient_user_authentication: string;
+  @errorCode(#{ cite: "draft-ietf-oauth-actor-profile-00" }) actor_unauthorized: string;
+  @errorCode(#{ cite: "draft-mcguinness-oauth-id-continuation-assertion-02" }) invalid_continuation: string;
   @errorCode(#{ cite: "OpenID Connect CIBA Core 1.0 section 13" }) expired_login_hint_token: string;
   @errorCode(#{ cite: "OpenID Connect CIBA Core 1.0 section 13" }) unknown_user_id: string;
   @errorCode(#{ cite: "OpenID Connect CIBA Core 1.0 section 13" }) missing_user_code: string;

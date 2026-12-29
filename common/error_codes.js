@@ -28418,6 +28418,166 @@ const CODES = [
       'access-control policy shows them and an administrator changes ' +
       'them (#3523).',
     spec: 'HTTP 403 on /account-api/agent-hosts' },
+  { code: 'STS-AGENT-0940',
+    summary: 'No identity assertion was issued: the request proved no ' +
+      'key, with a DPoP proof or a client certificate, and ' +
+      'oauth2.identityAssertionBinding requires one. Nothing was ' +
+      'signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0941',
+    summary: 'No identity assertion was issued: the client is an ' +
+      'agent\'s own and the person has no live delegation to that ' +
+      'agent, or the agent register could not be asked. Nothing ' +
+      'was signed.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0942',
+    summary: 'No identity assertion was issued: the person\'s delegation ' +
+      'to the agent, or the agent policies, leave nothing of what ' +
+      'was asked for. Nothing was signed.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0943',
+    summary: 'No identity assertion was issued: this service has no ' +
+      'identifier of the person that it may tell that ' +
+      'authorization server. The client is pairwise or ephemeral ' +
+      'and identity_assertion_targets names no relyingParty for ' +
+      'the server, or the SAML name is transient. Nothing was ' +
+      'signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0944',
+    summary: 'No identity assertion was issued: the SAML 2.0 assertion ' +
+      'presented is not one this realm issued to the application ' +
+      'of the client that asks, is outside its validity, or its ' +
+      'sign-on session has ended. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0945',
+    summary: 'A JWT DPoP grant was refused: the request carries no DPoP ' +
+      'proof. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0946',
+    summary: 'A JWT DPoP grant was refused: the assertion names no key, ' +
+      'or another key than the DPoP proof\'s. The assertion was ' +
+      'not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0947',
+    summary: 'A JWT bearer grant was refused: the assertion is bound to ' +
+      'a DPoP key, so it has to be presented with the JWT DPoP ' +
+      'grant type. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0948',
+    summary: 'An identity assertion was not redeemed: it is bound to no ' +
+      'key, and oauth2.identityAssertionBinding requires one that ' +
+      'is. The assertion was not spent.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0949',
+    summary: 'No identity assertion was issued: the request names no ' +
+      'resource and identity_assertion_targets requires one for ' +
+      'that server. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0950',
+    summary: 'No identity assertion was issued: the actor_token is not a ' +
+      'credential that names the calling client\'s own agent, did ' +
+      'not verify, or is a delegated token. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0951',
+    summary: 'A chain of actors was refused: an actor lacks iss or sub, a ' +
+      'member is not one the actor profile allows, or the chain is ' +
+      'longer than oauth2.actorChainDepth. No token was issued.',
+    spec: 'HTTP 400 invalid_request | invalid_grant' },
+  { code: 'STS-AGENT-0952',
+    summary: 'No identity assertion was issued: the actor_token verified, ' +
+      'and its client is no agent\'s, so nobody delegated to it. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 actor_unauthorized' },
+  { code: 'STS-AGENT-0953',
+    summary: 'An identity assertion was not redeemed for a client that is ' +
+      'no agent\'s: the assertion or the registration of its ' +
+      'issuer allows none of the scopes, or not the resource, that ' +
+      'was asked for. No token was issued.',
+    spec: 'HTTP 400 invalid_scope | invalid_target' },
+  { code: 'STS-AGENT-0954',
+    summary: 'A request to continue work was refused because the chain it ' +
+      'names has ended or expired, or one of its steps was revoked. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_continuation' },
+  { code: 'STS-AGENT-0955',
+    summary: 'An Identity Continuation Assertion was not accepted: it is ' +
+      'malformed, not signed by an issuer this realm lets attest ' +
+      'for that authorization server, about another client, ' +
+      'expired, or already used, or the request it came in is not ' +
+      'one it may come in. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0956',
+    summary: 'A request to continue work carried no DPoP proof from the ' +
+      'key its Identity Continuation Assertion is bound to. Nothing ' +
+      'was signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0957',
+    summary: 'A client asked to continue work that the record of the ' +
+      'authorization server, or the chain as it was begun, does not ' +
+      'let it continue. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0958',
+    summary: 'Continuing work would have passed a limit: the actors in a ' +
+      'chain, its steps, the branches from one step, or the ' +
+      'requests in a minute. Nothing was signed.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0959',
+    summary: 'A client asked to continue work to an authorization server ' +
+      'or a resource that the record, or the chain as it was begun, ' +
+      'does not allow. Nothing was signed.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0960',
+    summary: 'A client asked to continue work with a scope that the ' +
+      'record, or the chain as it was begun, does not allow, or ' +
+      'with none where none is recorded. Nothing was signed.',
+    spec: 'HTTP 400 invalid_scope' },
+  { code: 'STS-AGENT-0961',
+    summary: 'Work was not continued because the cell the person is homed ' +
+      'in refused it. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0962',
+    summary: 'A request about continued work could not be judged, because ' +
+      'a register or the store shared by the processes could not be ' +
+      'asked. Nothing was signed.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0963',
+    summary: 'The keys of an Identity Continuation Assertion\'s issuer ' +
+      'could not be fetched from the jwksUri recorded for it. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0964',
+    summary: 'A client asked for an Identity Continuation Assertion with a ' +
+      'token that is not one it can continue from: not an access ' +
+      'token or Transaction Token of this server\'s for an API that ' +
+      'client operates, no longer standing, or not issued for an ' +
+      'identity assertion this server lets work go on from; or the ' +
+      'request held a parameter it may not. Nothing was signed.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0965',
+    summary: 'A client asked for an Identity Continuation Assertion at an ' +
+      'authorization server that is not configured to accept ' +
+      'identity assertions. Nothing was signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0966',
+    summary: 'A client asked for an Identity Continuation Assertion with ' +
+      'no DPoP proof. Nothing was signed.',
+    spec: 'HTTP 400 invalid_dpop_proof' },
+  { code: 'STS-AGENT-0967',
+    summary: 'An identity assertion was refused because the authorization ' +
+      'server it was presented to has a trust policy, and trust ' +
+      'policies are turned off.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0968',
+    summary: 'An identity assertion did not meet a trust policy: it ' +
+      'carries an identifier in a format the policy does not ' +
+      'accept, or no email address that is verified and in a ' +
+      'registered domain where the policy needs one.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0969',
+    summary: 'An identity assertion was refused because the owner of its ' +
+      'email address\'s domain does not let that issuer speak for ' +
+      'its people, or publishes no policy.',
+    spec: 'HTTP 400 invalid_grant' },
   { code: 'STS-AGENT-0982',
     summary: 'A token exchange presented an agent\'s token issued for ' +
       'one approved transaction, and a token for that transaction was ' +
@@ -28450,6 +28610,86 @@ const CODES = [
       'only for the one audience asked for, where that is the address ' +
       'of one application whose gateway rules name it for the operation.',
     spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
+  { code: 'STS-AGENT-0990',
+    summary: 'An identity assertion was refused because nobody could say ' +
+      'whether the owner of its email address\'s domain lets that ' +
+      'issuer speak for its people: the resolver, the policy\'s ' +
+      'host or the public suffix list could not be read, a policy ' +
+      'was malformed, or a limit on lookups was reached.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0991',
+    summary: 'An identity assertion was refused because its issuer has no ' +
+      'role in the federation the trust policy lists, lacks a Trust ' +
+      'Mark the policy requires, or did not sign it with a key its ' +
+      'federation vouches for.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0992',
+    summary: 'An identity assertion was refused because its issuer\'s ' +
+      'place in a federation the trust policy lists could not be ' +
+      'established: no Trust Chain was resolved, a key set or a ' +
+      'status could not be read, or a limit on lookups was reached.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0993',
+    summary: 'An identity assertion was refused because it names a tenant, ' +
+      'and its issuer is one nobody listed.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-0994',
+    summary: 'An identity assertion was not redeemed because the account ' +
+      'of the person it names is disabled, or its identity provider ' +
+      'had signalled that the person may no longer sign in through ' +
+      'it.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0995',
+    summary: 'An identity assertion was not issued because the account of ' +
+      'the person it would name is disabled. Nothing was signed.',
+    spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0996',
+    summary: 'A client asked whether an identity assertion of some issuer ' +
+      'would be accepted from it, and did not authenticate.',
+    spec: 'HTTP 401 invalid_client' },
+  { code: 'STS-AGENT-0997',
+    summary: 'A client asked whether an identity assertion would be ' +
+      'accepted from it, and named no issuer or more than one.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-0998',
+    summary: 'A client exchanged a SAML assertion for a refresh token, and ' +
+      'is one that is given none.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-0999',
+    summary: 'An administrator ended or revoked a step of work that agents ' +
+      'carry on, and there is none by that id that is still open.',
+    spec: 'HTTP 404' },
+  { code: 'STS-AGENT-1000',
+    summary: 'An identity assertion that names no resource was presented ' +
+      'to an authorization server whose resource_authorization ' +
+      'requires one that does.',
+    spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-1001',
+    summary: 'A delegated access token was asked for, for a resource whose ' +
+      'metadata requires the OAuth Actor Profile, and the chain of ' +
+      'actors it would carry does not conform.',
+    spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-1002',
+    summary: 'A JWT authorization grant for another trust domain (RFC ' +
+      '10092) was asked for with an access token that is not a person\'s, ' +
+      'not this server\'s, not issued to or for the client, not proved, ' +
+      'revoked, or of a session or delegation that has ended.',
+    spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-1003',
+    summary: 'A JWT authorization grant for another trust domain was asked ' +
+      'for with a scope that the access token presented does not have.',
+    spec: 'HTTP 400 invalid_scope' },
+  { code: 'STS-AGENT-1004',
+    summary: 'A client asked to continue work that an agent began, for ' +
+      'something the person\'s delegation to that agent, or the agent ' +
+      'policies, do not allow, or the delegation has ended. Nothing was ' +
+      'signed.',
+    spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-1005',
+    summary: 'A JWT authorization grant for another trust domain (RFC ' +
+      '10092) was asked for with an access token issued for one ' +
+      'transaction, which is for that operation at its own service alone.',
+    spec: 'HTTP 400 invalid_request' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -35412,6 +35652,13 @@ const CODES = [
       'override, removal or reset. The list is published only from a ' +
       'Resource Authorization Server\'s protectedResources ' +
       'configuration. Nothing was changed (#3028).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1160',
+    summary: 'What an authorization server records about the servers it ' +
+      'issues identity assertions for ' +
+      '(identity_assertion_targets) was not stored: the value is ' +
+      'not a list of entries that each name one issuer. Nothing ' +
+      'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

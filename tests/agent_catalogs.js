@@ -373,6 +373,17 @@ const VIEWS = {
       return Object.assign({}, STANDING, { state: state });
     }), paging: PAGING },
     { standing: [] }],
+  '/admin/agent-continuations': [
+    { continuations: ['live', 'ended', 'expired'].map(function (state) {
+      return { id: '1', state: state, username: '2', client: '3',
+        audience: '4', startedBy: { iss: '5', sub: '6' }, createdAt: '7',
+        expiresAt: '8', steps: [false, true].map(function (revoked) {
+          return { id: '9', after: '', client: '3', audience: '4',
+            actor: { iss: '5', sub: '6' }, createdAt: '7',
+            revoked: revoked };
+        }) };
+    }), next: '10' },
+    { continuations: [], next: '' }],
   '/admin/agent-risk': [
     { risk: RISK },
     { risk: Object.assign({}, RISK, { compromised: false, unassessed: true,

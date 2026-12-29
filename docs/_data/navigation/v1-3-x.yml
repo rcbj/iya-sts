@@ -245,6 +245,7 @@
     - { title: Agent delegation, url: /agent-delegation.html }
     - { title: Agent sessions and tokens, url: /agent-tokens.html }
     - { title: Agent approvals, url: /agent-approvals.html }
+    - { title: Cross-domain agent delegation, url: /cross-domain-agents.html }
     - { title: "Agent authorization, risk and signals", url: /agent-authorization.html }
     - { title: "Agent hosts", url: "/agents.html#agent-hosts" }
     - { title: "Restriction holds", url: "/agents.html#restriction-holds" }

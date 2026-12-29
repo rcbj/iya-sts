@@ -1830,6 +1830,8 @@ const FLOW_GRANT_TYPES = ['authorization_code', 'implicit', 'refresh_token',
   'urn:ietf:params:oauth:grant-type:token-exchange',
   'urn:ietf:params:oauth:grant-type:pre-authorized_code',
   'urn:ietf:params:oauth:grant-type:jwt-bearer',
+  // RFC 7523's grant with an assertion bound to a DPoP key (#3513).
+  'urn:ietf:params:oauth:grant-type:jwt-dpop',
   'urn:ietf:params:oauth:grant-type:saml2-bearer',
   'urn:openid:params:grant-type:ciba',
   'urn:ietf:params:oauth:grant-type:device_code',

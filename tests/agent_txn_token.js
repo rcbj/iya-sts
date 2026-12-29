@@ -24,11 +24,15 @@
 //      the next replacement
 //   E  the token is in no audit row and no log line
 //   F  the verifier tells the two kinds of token apart, both ways
+//   G  with oauth2.actorProfile on, the chain a subject token names is
+//      carried with the requester outermost; nobody is named where it names
+//      nobody, and a chain that is not one is refused (#3513)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const claims = require('../cluster/cluster_claims');
+const config = require('../common/config');
 const credentials = require('../common/credentials');
 const helpers = require('../common/helpers');
 const TransactionToken = require('../oauth-oidc/transaction_token');
@@ -692,6 +696,38 @@ async function kinds(t, k) {
   log.debug('Leaving kinds().');
 }
 
+async function actors(t, k) {
+  log.debug('Entering actors().');
+  const w = setting(k);
+  const before = { iss: 'https://other.example', sub: 'assistant' };
+  const mine = { iss: ISSUER, sub: w.agent.client, sub_profile: 'ai_agent' };
+  const plain = await access(w);
+  const chained = await access(w, { jti: 'jti-acted', act: before });
+  t.equal(read(await issue(w, chained)).act, undefined,
+          'G. with the profile off, a Transaction Token has no act');
+  config.setOverride('oauth2.actorProfile', '00');
+  try {
+    const made = await issue(w, chained);
+    t.equal(JSON.stringify(read(made).act),
+            JSON.stringify(Object.assign({}, mine, { act: before })),
+            'G. with it on, the requester is outside the chain it was given');
+    t.equal(JSON.stringify(read(await replace(w,
+      made.response.access_token)).act),
+    JSON.stringify(Object.assign({}, mine, { act: before })),
+    'G. and a replacement by the same workload adds nobody');
+    t.equal(read(await issue(w, plain)).act, undefined,
+            'G. a token that names no actor is not made a delegation');
+    const odd = await issue(w, await access(w, { jti: 'jti-odd',
+      act: { iss: 'https://other.example' } }));
+    t.equal(said(odd) + ' ' + odd.refused.error,
+            'STS-AGENT-0951 invalid_request',
+            'G. an actor with no sub is refused, not dropped');
+  } finally {
+    config.clearOverride('oauth2.actorProfile');
+  }
+  log.debug('Leaving actors().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -708,6 +744,7 @@ async function run(t) {
     await lowered(t, k);
     await written(t, k);
     await kinds(t, k);
+    await actors(t, k);
   });
   log.debug('Leaving run().');
 }

@@ -207,6 +207,9 @@ const MEMBERS = [
     what: 'JWS algorithms the resource accepts DPoP proofs signed with.' },
   { name: 'dpop_bound_access_tokens_required', type: 'bool',
     what: 'Whether the resource always requires DPoP-bound access tokens.' },
+  { name: 'actor_profile_required', type: 'bool',
+    what: 'Whether a delegated token for the resource must name its actors ' +
+          'as the OAuth Actor Profile does (its section 10.2).' },
   { name: 'signed_metadata', type: 'jwt',
     what: 'A JWT carrying metadata values as claims (section 2.2). It is ' +
           'DECODED AND SHOWN, NOT VERIFIED AND NOT APPLIED: this service ' +
