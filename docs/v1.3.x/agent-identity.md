@@ -165,7 +165,9 @@ Any one of these stops the next token, whatever the others say:
 * the delegation is suspended, revoked, expired or not yet started;
 * the delegator no longer holds what they passed on;
 * the credential the agent used is not active;
-* the agent's host is not known, or a hold covers this person's agents there;
+* the agent's host is not known, or a hold covers this person's agents there
+  or at the host of an agent above it;
+* an agent above it is marked as compromised;
 * the delegation asks for an approval and there is none;
 * a record needed for the decision cannot be read.
 

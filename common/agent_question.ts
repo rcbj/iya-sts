@@ -15,6 +15,18 @@
 // are from and what the first of them holds, the holds at the agent's hosts,
 // its workload evidence, its risk and the execution session.
 //
+// A HOLD AND A COMPROMISE REACH DOWN THE CHAIN (rcbj, 2026-12-29). The holds
+// at the hosts of every agent above this one, for the person the chain
+// begins with, are counted as `holdsAbove`, and whether any of them is marked
+// as compromised as `compromisedAbove`. A gateway that is an agent, below the
+// calling agent's delegation, is stopped by a hold on the calling agent's
+// host as the calling agent is, whatever token it already holds. The agents
+// above are the parties of the chain this realm stored, read from the
+// delegation the token was issued on, and never a chain a request presents.
+// Each costs several indexed reads (its entry, the hosts of each of its
+// credentials, a hold check per host and its compromise mark), so the cost
+// is linear in the depth of the chain, which DEPTH_MAX (64) bounds.
+//
 // FACTS, AND NO DECISION. A link is passed on with its status and its dates
 // and is never called live, and a value is never called covered: the policy
 // says both. What the request itself says is not a fact. A door passes the
@@ -112,6 +124,9 @@ interface AgentFacts {
   hostIds: string[];
   hostCount: number;
   holds: number;
+  // The holds in force for this person at the hosts of every agent ABOVE
+  // this one on its chain, as the realm recorded the chain.
+  holdsAbove: number;
   attestation: string;
   attestationRequired: boolean;
   risk: string;
@@ -123,6 +138,8 @@ interface AgentFacts {
   // where the shared records have no mark.
   notedCompromised: boolean;
   compromised: boolean;
+  // Whether an agent above this one on its chain is marked as compromised.
+  compromisedAbove: boolean;
   clientAgents: string[];
   sessionId: string;
   session: Json;
@@ -581,32 +598,147 @@ class AgentQuestion {
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
-    facts.holds = 0;
-    for (const id of facts.hostIds) {
+    facts.holds = this.heldAt(String(facts.agentId || ''), facts.hostIds,
+                              String(facts.principal || ''));
+    log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+  }
+
+  /**
+   * The holds at the hosts of every agent above this one on its chain, and
+   * whether any of them is marked as compromised. The agents are the parties
+   * of the stored chain (`chain()`); the hosts of each are those of every
+   * OAuth client and outside platform it has a credential of, whatever the
+   * credential's status. A hold is the person's the chain begins with. What
+   * cannot be read refuses.
+   *
+   * @param facts - `actor`, `parties` and `principal` are read;
+   *   `holdsAbove` and `compromisedAbove` filled in
+   */
+  private above(facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.above().");
+    facts.holdsAbove = 0;
+    facts.compromisedAbove = false;
+    const upper = (facts.parties || []).filter((one, i, all) =>
+      one !== facts.actor && one.indexOf('agent:') === 0 &&
+      all.indexOf(one) === i);
+    for (const party of upper) {
+      const urn = 'urn:uuid:' + party.slice('agent:'.length);
+      const credentials = this.credentialsOf(party);
+      facts.holdsAbove += this.heldAt(urn, AgentQuestion.unique(
+        this.clientHosts(credentials)), String(facts.principal || ''));
+      facts.compromisedAbove = facts.compromisedAbove ||
+        this.markedAbove(urn);
+    }
+    log.debug("Leaving AgentQuestion.above(). " + facts.holdsAbove + " " +
+      facts.compromisedAbove);
+  }
+
+  // The credentials of an agent above the one that asks. One that is not in
+  // the register has none, and its lifecycle (`missing`) refuses it.
+  private credentialsOf(party: string): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.credentialsOf().");
+    const agents = this.deps.agents();
+    const held = agents.one(party.slice('agent:'.length));
+    if (!held) {
+      log.debug("Leaving AgentQuestion.credentialsOf(). None.");
+      return [];
+    }
+    const evidence = agents.evidenceOf(held);
+    if (!evidence) {
+      throw new Unanswered('unreadable', 'the credentials of an agent above ' +
+        'it could not be read');
+    }
+    log.debug("Leaving AgentQuestion.credentialsOf().");
+    return evidence.credentials;
+  }
+
+  // Every host an agent above has run on: those of each OAuth client and
+  // platform it has a credential of, whatever that credential's status. The
+  // token below it rests on the agent's authority, not on its credential,
+  // so a credential revoked after a hold does not take the host out of it.
+  // An agent keeps at most AGENT_CREDENTIAL_MAX credentials.
+  private clientHosts(credentials: Json[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.clientHosts().");
+    const hosts = this.deps.hosts();
+    const refs = AgentQuestion.clientsIn(credentials, null);
+    const out = refs.map((one) => String(hosts.hostForClient(one) || ''))
+      .concat(this.platformHosts(credentials, null), ...refs.map(
+        (one): string[] => hosts.hostsOfClient(one)));
+    log.debug("Leaving AgentQuestion.clientHosts(). " + out.length);
+    return out;
+  }
+
+  // Each name once, and no empty one.
+  private static unique(names: unknown[]): string[] {
+    helpers.log.debug("Entering AgentQuestion.unique().");
+    const out = names.map((one) => String(one || '').trim()).filter(
+      (one, i, all) => !!one && all.indexOf(one) === i);
+    helpers.log.debug("Leaving AgentQuestion.unique(). " + out.length);
+    return out;
+  }
+
+  /**
+   * How many of these hosts hold this person's agents.
+   *
+   * @param agentId - the agent asked about, by its urn
+   * @param ids - the hosts
+   * @param principal - the person
+   * @returns the number of hosts with a hold in force
+   */
+  private heldAt(agentId: string, ids: string[], principal: string): number {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.heldAt(). " + ids.length);
+    const hosts = this.deps.hosts();
+    let count = 0;
+    for (const id of ids) {
       // Without its counters, which are read from every session it has.
       const got = hosts.get(id, false);
       if (!got || got.ok !== true) {
         throw this.refusedBy(got, 'unreadable');
       }
       const known = String(got.host.id);
-      const answer = this.deps.holds().check({ agentId: facts.agentId,
-        userId: facts.principal, hostId: known, hosts: [{ id: known }] });
+      const answer = this.deps.holds().check({ agentId: agentId,
+        userId: principal, hostId: known, hosts: [{ id: known }] });
       if (!answer || answer.ok !== true) {
         if (this.deps.errorCodes.codeOf(answer) !== HELD_CODE) {
           throw this.refusedBy(answer, 'unreadable');
         }
-        facts.holds += 1;
+        count += 1;
       }
     }
-    log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+    log.debug("Leaving AgentQuestion.heldAt(). " + count);
+    return count;
+  }
+
+  // Whether an agent above the one that asks is marked as compromised. A
+  // mark that cannot be read is not a "no".
+  private markedAbove(urn: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.markedAbove().");
+    let marked: boolean;
+    try {
+      marked = this.deps.risk().compromised(urn) === true;
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.markedAbove(): " +
+        ((e && (e as Error).message) || e));
+      throw new Unanswered('risk-unknown', 'whether an agent above it is ' +
+        'compromised could not be read');
+    }
+    log.debug("Leaving AgentQuestion.markedAbove(). " + marked);
+    return marked;
   }
 
   // The OAuth clients an agent authenticates as now, or would again.
+  // `null` is every status, a revoked one included.
   private static clientsIn(credentials: Json[],
-      states: string[] = ['active']): string[] {
+      states: string[] | null = ['active']): string[] {
     helpers.log.debug("Entering AgentQuestion.clientsIn().");
     const out = credentials.filter((one) => one.kind === 'oauth-client' &&
-      states.indexOf(one.status) >= 0).map((one) => String(one.ref));
+      (!states || states.indexOf(one.status) >= 0))
+      .map((one) => String(one.ref));
     helpers.log.debug("Leaving AgentQuestion.clientsIn(). " + out.length);
     return out;
   }
@@ -684,12 +816,13 @@ class AgentQuestion {
   }
 
   // Where an outside platform runs the agent: the host its registration names.
+  // `null` is every status, a revoked one included.
   private platformHosts(credentials: Json[],
-      states: string[] = ['active']): string[] {
+      states: string[] | null = ['active']): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.platformHosts().");
     const known = credentials.filter((one) =>
-      one.kind === 'workload' && states.indexOf(one.status) >= 0);
+      one.kind === 'workload' && (!states || states.indexOf(one.status) >= 0));
     const out = known.length ? known.map((one) => String(
       require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
     log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
@@ -830,6 +963,7 @@ class AgentQuestion {
     }
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
+    this.above(facts);
     this.riskOf(facts);
     facts.approvedFor = asking.approval || null;
     facts.approval = facts.approvalKind === 'none' ? 'not-required'
