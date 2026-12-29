@@ -1889,7 +1889,8 @@ class AdminActions {
       let count = 0;
       try {
         count = stats.revokeWhere(function (record) {
-          return record.sub === subject || record.username === subject;
+          return record.sub === subject || record.username === subject ||
+          (!!record.person && record.person === subject);
         }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
         // Exactly where those are filed (#820 part 3).
         ['s:' + subject, 'u:' + subject]);
@@ -1927,7 +1928,7 @@ class AdminActions {
             'user, as the users page names them.'] });
       }
       const byUser = function (record) {
-        return stats.holderKeyOf(record.username, record.sub) === key;
+        return stats.holderOfRecord(record) === key;
       };
       const userAnswer = function (count: number) {
         return { ok: true, revoked: count, user: key,

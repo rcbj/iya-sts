@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5880** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5882** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 767
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
@@ -2599,6 +2599,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
 | `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
+| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 
 ## STS-SAML
 
