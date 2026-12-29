@@ -80,6 +80,9 @@ function bridging(kind, more) {
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'].concat(each('bridge')),
+  // `refusals()` takes a token of the realm's as a client that is no party
+  // to the scenario: the gateway's second application.
+  gatewayApi: true,
   classes: ['work.read=read', 'pay=reversible'],
   backends: ALL.map(function (kind) {
     return { name: kind.backend, kind: kind.kind, over: kind.over,

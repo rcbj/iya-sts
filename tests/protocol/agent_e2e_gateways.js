@@ -477,7 +477,9 @@ async function hearsNothing(s) {
   assert.ok(Array.isArray(r.json.streams), r.text.slice(0, 300));
   const host = new URL(gateways.gatewayUrl(s.gateway.name)).host;
   const text = JSON.stringify(r.json.streams);
-  [s.gatewayClient, s.gatewayApi, host].forEach(function (one) {
+  // The gateway's second application only where the scenario has one.
+  const named = [s.gatewayClient, s.gatewayApi, host].filter(Boolean);
+  named.forEach(function (one) {
     assert.strictEqual(text.indexOf(one), -1, one + ' has a stream: ' +
                        text.slice(0, 600));
   });
