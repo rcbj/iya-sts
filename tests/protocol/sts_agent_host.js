@@ -82,6 +82,8 @@ const LOGIN = 'agth-login-' + STAMP;
 const OWNERS = 'agth-owners-' + STAMP;
 const SECRET = crypto.randomBytes(24).toString('hex');
 const PAYROLL = 'agth-payroll-' + STAMP;
+// The application Eve's host runs (#3521).
+const ELSEWHERE = 'agth-elsewhere-' + STAMP;
 const AUDIENCE = 'https://payroll-' + STAMP + '.example.net/';
 // A permission of the payroll's API, as a request and a delegation name it.
 const SCOPE_NAME = 'payroll.read';
@@ -550,7 +552,8 @@ async function toldOf(holdId, hostId) {
 async function operatorRules(cast, id) {
   log.debug('Entering operatorRules().');
   await done(HOSTS + '/create', { displayName: 'Elsewhere',
-    owners: [EVE] });
+    owners: [EVE],
+    application: await agentKit.hostApplication(site(), ELSEWHERE) });
   const owner = 'openid owner:read owner:write';
   const bob = await personToken(BOB, '/admin-api', owner);
   const eve = await personToken(EVE, '/admin-api', owner);

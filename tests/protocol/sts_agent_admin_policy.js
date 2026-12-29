@@ -190,9 +190,11 @@ async function setUp() {
     operators: [world.oper.name], purpose: 'policy ' + STAMP });
   world.agent = made.agent.id;
   await kit.admin(BASE, '/agents/activate', { id: world.agent });
+  // The host runs an application of its own (#3521).
   const host = await kit.admin(BASE, '/agent-hosts/create', {
     displayName: 'policy ' + STAMP, owners: [world.owner.dn],
-    operators: [world.oper.dn] });
+    operators: [world.oper.dn],
+    application: await kit.hostApplication(BASE, CLIENT + '-host') });
   world.host = host.host.id;
   for (const name of ['owner', 'oper', 'nell']) {
     world.tokens[name] = await tokenOf(name, 'openid owner:read owner:write',
@@ -257,9 +259,12 @@ async function none() {
   await refusesAs(NO_POLICY, function () {
     return purpose('ada', 'seven');
   }, '3. with no policy, an administrator does not change an agent');
+  // A host that names an application of its own (#3521), so that what
+  // refuses it is the policy.
+  const another = await kit.hostApplication(BASE, CLIENT + '-another');
   await refusesAs(NO_POLICY, function () {
     return api('/agent-hosts/create', { displayName: 'x',
-      owners: [world.owner.dn] }, 'ada');
+      owners: [world.owner.dn], application: another }, 'ada');
   }, '3. nor create a host');
   await refusesAs(NO_POLICY, function () {
     return api('/agent-evidence/offer', { agentId: world.agent,
