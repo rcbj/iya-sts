@@ -178,10 +178,13 @@ class AgentGateway {
     }
     // A token this gateway was issued standing in for the agent has the
     // gateway on top of its chain: the agent is the first that is not this
-    // gateway, in either of its subject forms.
+    // gateway, in either of its subject forms, or by its agent's name where
+    // it is registered as one.
     const self = String(this.lab.config.gateway.client || "");
+    const urn = String(this.lab.config.gateway.urn || "");
     const agent = (caller.chain || []).filter(function (one) {
-      return one !== self && one !== "urn:sts:client:" + self;
+      return one !== self && one !== "urn:sts:client:" + self &&
+        (!urn || one !== urn);
     })[0] || caller.agent;
     const got = await this.lab.service.evaluate({
       subject: { type: "agent", id: agent },

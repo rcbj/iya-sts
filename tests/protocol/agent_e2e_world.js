@@ -398,12 +398,22 @@ async function make(root, spec, gateway, state) {
            ' keys took ' + (Date.now() - asked) + ' ms');
   w.setup = async function (changed) {
     log.debug('Entering setup().');
+    // What `changed.gateway` says is added to the gateway's own, so a
+    // scenario can turn one option of it on (`approvals`).
+    const more = Object.assign({}, changed || {});
+    const gatewayMore = more.gateway || {};
+    delete more.gateway;
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
       Object.assign({ lab: id, base: base, caPem: anchors(),
         discovery: SEEING,
-        gateway: { audience: w.audience, client: own, pep: pep,
-                   api: { client: w.gatewayApi,
-                          secret: secrets[w.gatewayApi] } },
+        // `urn`: the gateway's own name in a token's chain where it is an
+        // agent (the agent form), so it asks about the agent behind it.
+        gateway: Object.assign({ audience: w.audience, client: own,
+          pep: pep,
+          urn: w.agents.gateway && w.agents.gateway.id &&
+            !w.agents.gateway.standsIn ? w.agents.gateway.urn : '',
+          api: { client: w.gatewayApi, secret: secrets[w.gatewayApi] } },
+        gatewayMore),
         agents: (spec.agents || []).map(function (name) {
           return { name: name, client: clientOf(name) };
         }), tools: [],
@@ -438,7 +448,7 @@ async function make(root, spec, gateway, state) {
         backends: (spec.backends || []).map(function (one) {
           return Object.assign({ records: one.records, over: one.over },
                                w.backends[one.name]);
-        }) }, changed || {}));
+        }) }, more));
     assert.strictEqual(r.status, HttpStatus.OK, 'the companion: ' +
       r.text.slice(0, 400));
     log.debug('Leaving setup().');
@@ -772,6 +782,8 @@ async function make(root, spec, gateway, state) {
       own, 'A gateway in front of agents.', called),
     { displayName: called, standsIn: false });
     await w.hosted('gateway');
+    // The lab's gateway is told its agent's name.
+    await w.setup();
   } else {
     // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
     // no delegation of its own. Each agent's application names it in
