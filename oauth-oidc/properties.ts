@@ -187,5 +187,8 @@ class OauthOidcProperties {
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
   static readonly PLATFORM_LABEL_MAX = 128;
   static readonly DAY_MS = 24 * 60 * 60 * 1000;
+  // oauth-oidc/oauth2.ts: the characters of an approved transaction's token
+  // `jti` taken from its binding digest, as many as a random one has.
+  static readonly APPROVED_JTI_LENGTH = 22;
 }
 export = OauthOidcProperties;

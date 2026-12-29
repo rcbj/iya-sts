@@ -595,6 +595,13 @@ function flush() {
 // is kept by any status under it. Without a request — a caller verifying an
 // assertion outside a request, which is what the in-process tests do — the
 // claim is spent at once, which is what every caller did before this file.
+//
+// `keyedBy`, where there is one, is what the key is computed from in place of
+// `identifier`, which is then only what the row records. A row for an
+// approved transaction's exchange (`oauth2.ts`'s `carriedApproval()`) is keyed
+// by the transaction alone, so there is one row for it, and records beside the
+// transaction what that one exchange was for and when its token was issued, so
+// a repeat of it can be told from any other exchange for the transaction.
 // ---------------------------------------------------------------------------
 /**
  * Records that a document has been accepted, unless it already was.
@@ -604,8 +611,8 @@ function flush() {
  * Without one it is spent at once. A store that cannot be asked fails
  * closed.
  * @param opts - `format`, `use`, `issuer`, `identifier` (all required),
- *   and optionally `expiresAt`, `clientId`, `subject`, `request` and
- *   `keepBelow`
+ *   and optionally `keyedBy`, `expiresAt`, `clientId`, `subject`, `request`
+ *   and `keepBelow`
  * @returns a promise of `{ ok: true, claim }`, or `{ ok: false, reason }`
  *   where reason is `replay` (with `existing`), `full` or `store`
  */
@@ -627,7 +634,7 @@ function claim(opts) {
   const expiresAt = Math.max(now, Number(o.expiresAt) || now);
   const row = {
     realm: realmId,
-    key: keyOf(format, o.issuer, o.identifier),
+    key: keyOf(format, o.issuer, o.keyedBy || o.identifier),
     format: format,
     use: use,
     issuer: clip(o.issuer),
@@ -773,6 +780,9 @@ function claimInMemory(row, cap, now) {
 // ---------------------------------------------------------------------------
 const SEALED_FIELDS = ['issuer', 'identifier', 'clientId', 'subject'];
 const SEALED_LABEL = 'used-assertion';
+// What a sealed column that could not be opened reads as, so a caller that
+// decides on a row's text can tell it from text that does not match.
+const UNREADABLE = '(unreadable)';
 // How many of the newest rows a text search reads and opens.
 const SEARCH_WINDOW = CommonProperties.SEARCH_WINDOW;
 
@@ -856,7 +866,7 @@ function openedRowOf(row) {
     if (typeof value === 'string' && crypto.isEncryptedWithKek(value)) {
       const opened = keystore.open(value, SEALED_LABEL);
       out[field] = opened === null || opened === undefined
-        ? '(unreadable)' : opened;
+        ? UNREADABLE : opened;
     }
   });
   log.debug("Leaving openedRowOf().");
@@ -1264,6 +1274,7 @@ module.exports = {
   FORMATS: FORMATS,
   USES: USES,
   STATES: STATES,
+  UNREADABLE: UNREADABLE,
   DATABASE_GROUP: DATABASE_GROUP,
   SNAPSHOT_GROUP: SNAPSHOT_GROUP,
   keyOf: keyOf,

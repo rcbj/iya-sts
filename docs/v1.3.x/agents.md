@@ -821,8 +821,8 @@ and, in `correlation`, everything recorded about the run it belongs to. The
 id is the token's `sessionId`, the audit log's `detail.sessionId` and the
 session in an AuthZEN answer.
 
-An agent that hands its token to another agent, a tool gateway for one, goes
-on in a session of that agent's. `correlation.trail` lists every session of
+An agent that hands its token to another agent goes on in a session of that
+agent's. `correlation.trail` lists every session of
 the run, the first one first, whichever of them was asked for, up to 50.
 Each has:
 

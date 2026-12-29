@@ -239,6 +239,7 @@
 - section: Agent identity
   items:
     - { title: Agent identity overview, url: /agent-identity.html }
+    - { title: Agent use cases, url: /agent-use-cases.html }
     - { title: "Registering an agent and its lifecycle", url: "/agents.html#lifecycle" }
     - { title: "Agent credentials", url: "/agents.html#credentials-and-workload-bindings" }
     - { title: Agent delegation, url: /agent-delegation.html }
