@@ -126,32 +126,51 @@ function childMain() {
 
       // A scope that names an operation a person has to approve is carried
       // with the transaction to be approved, where the delegation itself asks
-      // for no approval, and is left out without one.
+      // for no approval, and is left out without one. Another operation that
+      // needs an approval is never carried with it.
       const config = w.load('common/config');
       const teller = w.agent('teller');
+      const PURGE = 'records.purge';
+      // An address no application here has, so it maps to no server.
+      const FILES = 'https://files.agk.test/' + w.stamp;
       w.delegate(w.alice, teller, { approval: 'none',
-        operations: ['read', 'pay', w.WRITE], scopes: [w.READ, w.WRITE] });
-      config.setOverride('agents.operationClasses',
-        ['read=read', 'pay=consequential', w.WRITE + '=consequential']);
-      const pair = { scope: w.READ + ' ' + w.WRITE };
-      const alone = claimsOf(issue(teller.client, null, pair));
+        operations: [w.READ, w.WRITE, PURGE],
+        scopes: [w.READ, w.WRITE, PURGE],
+        heldScopes: [w.READ, w.WRITE, PURGE],
+        audiences: [w.AUDIENCE, FILES], resources: [w.AUDIENCE, FILES] });
+      config.setOverride('agents.operationClasses', [w.READ + '=read',
+        w.WRITE + '=consequential', PURGE + '=consequential']);
+      const every = { scope: [w.READ, w.WRITE, PURGE].join(' ') };
+      const writes = tx({ actions: [w.WRITE] });
+      const alone = claimsOf(issue(teller.client, null, every));
       note(alone.scope === w.READ, '1. with no transaction, the scope of an ' +
         'operation that needs an approval is left out',
       JSON.stringify(alone.scope));
-      const approvable = claimsOf(issue(teller.client, [tx()], pair));
-      note(approvable.scope === pair.scope &&
+      const approvable = claimsOf(issue(teller.client, [writes], every));
+      note(approvable.scope === w.READ + ' ' + w.WRITE &&
         approvable.authorization_details.length === 1,
-      '1. and with one to be approved it is carried',
-      JSON.stringify(approvable));
-      const free = claimsOf(issue(teller.client, [tx({ actions: ['read'] })],
-                                  pair));
+      '1. with one to be approved, its scope is carried, and that of ' +
+        'another operation is not', JSON.stringify(approvable));
+      const addressed = claimsOf(issue(teller.client,
+        [tx({ actions: [w.WRITE], identifier: FILES })],
+        Object.assign({ resources: [FILES] }, every)));
+      note(addressed.scope === w.READ + ' ' + w.WRITE,
+        '1. and so it is where the request names the resource',
+      JSON.stringify(addressed));
+      const free = claimsOf(issue(teller.client, [tx({ actions: [w.READ] })],
+                                  every));
       note(free.scope === w.READ, '1. but not with one that needs no ' +
         'approval', JSON.stringify(free.scope));
-      config.setOverride('agents.neverOperations', ['pay']);
-      const never = issue(teller.client, [tx()], pair);
+      const purging = issue(teller.client, [writes], { scope: PURGE });
+      note(purging.ok === false && purging.code === 'STS-AGENT-0942' &&
+        !purging.response, '1. a request for another operation\'s scope ' +
+        'alone is refused, not issued with no scope',
+      JSON.stringify(purging).slice(0, 300));
+      config.setOverride('agents.neverOperations', [w.WRITE]);
+      const never = issue(teller.client, [writes], every);
       note(never.ok === false && never.code === 'STS-AGENT-0942' &&
         !never.response,
-        '1. and one nobody may approve is refused',
+      '1. and one nobody may approve is refused',
       JSON.stringify(never).slice(0, 300));
       config.clearOverride('agents.neverOperations');
       config.clearOverride('agents.operationClasses');
@@ -228,6 +247,40 @@ function childMain() {
         got.asks === undefined && got.lifetimeCapS >= 1,
       '2. for that operation alone, carrying the transaction, with no ' +
         'refresh token, on the delegation', JSON.stringify(got));
+      // Where the operation's class asks, and not the delegation: the token
+      // has the approved operation's scope. Another operation's, which the
+      // registration does not allow here, is not on it.
+      config.setOverride('agents.operationClasses', [w.READ + '=read',
+        w.WRITE + '=consequential', PURGE + '=consequential']);
+      const classed = async function (id, scopes) {
+        const assertion = function () {
+          return jag({ client_id: teller.client, scope: scopes.join(' '),
+            authorization_details: [tx({ transaction_id: id + w.stamp,
+              actions: [w.WRITE] })] });
+        };
+        const who = { clientId: teller.client, clientAuthenticated: true,
+                      scope: '' };
+        const before = await w.ask(assertion(), who);
+        const open = approvals.waitingFor(alice);
+        if (open.length) {
+          await approvals.answer(open[0].id, alice, true, {});
+        }
+        return { before: before, after: await w.ask(assertion(), who) };
+      };
+      const narrow = await classed('class-1-', [w.READ, w.WRITE]);
+      note(narrow.before.error === 'authorization_pending' &&
+        narrow.after.ok === true &&
+        narrow.after.grant.scope === w.READ + ' ' + w.WRITE &&
+        JSON.stringify(narrow.after.grant.operations) ===
+          JSON.stringify([w.WRITE]),
+      '2. a transaction its class asks about is approved, and the token has ' +
+        'its scope', JSON.stringify(narrow).slice(0, 900));
+      const wide = await classed('class-2-', [w.READ, w.WRITE, PURGE]);
+      note(wide.after.ok === true &&
+        wide.after.grant.scope === w.READ + ' ' + w.WRITE,
+      '2. and not the scope of another operation the assertion names',
+      JSON.stringify(wide).slice(0, 900));
+      config.clearOverride('agents.operationClasses');
       const spent = await w.ask(jag(), mine);
       note(spent.ok === false && spent.code === 'STS-AGENT-0495',
         '2. the approval is spent once', JSON.stringify(spent));

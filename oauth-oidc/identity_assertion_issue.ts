@@ -728,8 +728,38 @@ class IdentityAssertionIssue {
         'The person\'s delegation to this agent, or this service\'s ' +
         'policy, does not allow what was asked for.');
     }
+    const kept = transaction ? IdentityAssertionIssue.forTransaction(
+      left.scopes, left.targets, transaction, agent) : left.scopes;
+    if (left.scopes.length && !kept.length) {
+      // An assertion that names no scope limits none where it is redeemed.
+      log.debug("Leaving IdentityAssertionIssue.allowed(). No scope left.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0942',
+        'access_denied',
+        'None of the scopes asked for is one that transaction needs.');
+    }
     log.debug("Leaving IdentityAssertionIssue.allowed(). An agent.");
-    return { ok: true, scopes: left.scopes, resources: left.targets };
+    return { ok: true, scopes: kept, resources: left.targets };
+  }
+
+  // The scopes an assertion for one transaction carries, which are those the
+  // token of an approved one has (`OAuth2Server.transactionScopes()`): of the
+  // scopes that name an operation, the transaction's own at its service, and
+  // those the realm classes only `read`. The server that redeems it may not
+  // narrow it, so no other operation is put in front of it.
+  private static forTransaction(scopes: string[], targets: string[],
+      transaction: Json, agent: Json): string[] {
+    log.debug("Entering IdentityAssertionIssue.forTransaction().");
+    const { OAuth2Server } = require('./oauth2');
+    const held = require('../common/agent_delegations').liveById(
+      agent.relationshipId);
+    const { operation, resource } = transaction;
+    const out: string[] = String(OAuth2Server.transactionScopes(scopes,
+      operation, resource, held.ok === true ? held.relationship : null,
+      OAuth2Server.transactionAudiences(targets, resource, operation)))
+      .split(' ').filter(Boolean);
+    log.debug("Leaving IdentityAssertionIssue.forTransaction(). " +
+              out.length + " of " + scopes.length);
+    return out;
   }
 
   // The one transaction the assertion carries, or null where the request
