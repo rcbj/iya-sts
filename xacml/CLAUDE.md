@@ -4680,9 +4680,18 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   `access-control`** (`agent_admin_rules.ts`). A deputy counts as the owner
   only where the state says the owner cannot act: the code gathers both and
   the policy joins them.
-* **The Agent Supervisor is a standing** (`supervisor`, #3271), sent only for a
-  person at the portal who is in the group `roles.agentSupervisorGroup` names
-  (`common/agent_supervisors.ts`). `SUPERVISED` caps what its three parameters
+* **The Agent Supervisor is a RELATION, not a standing** (`supervisor`,
+  #3271; a relation since #3523, 2026-12-28). It is sent only for a person
+  at the portal, per target: `AgentAdministration.supervision()` gives it
+  where they supervise one of the agent's hosts, the hold's host, or (no
+  target) any host, and `common/agent_supervisors.ts` says who that is — a
+  host's own supervisors where it names any, else the realm's group
+  `roles.agentSupervisorGroup` names. It is gathered in `objectFacts()`, so
+  every door that builds relations asks it. **A standing `supervisor` sent by
+  a caller gives nothing**, which `agent_admin_policy.js` holds
+  (`STANDING_ONLY`). `portal-supervisors` refuses the portal writing a host's
+  `supervisors`, and `own-host-supervisor` the state `supervises-own-host`
+  that `common/agent_hosts.ts` computes. `SUPERVISED` caps what its three parameters
   can give, so no answer to the template makes it an administrator, and
   `LIFTS` are the acts refused on what is their own (`own-supervision`).
 

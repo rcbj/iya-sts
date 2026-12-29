@@ -20897,6 +20897,8 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "createAgentHost",
+        "updateAgentHost",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -21166,6 +21168,8 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "createAgentHost",
+        "updateAgentHost",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -56018,6 +56022,8 @@ op `checkAgentHold`(
   `owners`: string[];
   `operators`: string[];
   `roles`: string[];
+  @js(#{`description`:"The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's."})
+  `supervisors`: string[];
   @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one."})
   `application`: string;
   `clientId`: string;
@@ -56111,6 +56117,8 @@ op `checkAgentHold`(
   `owners`?: StringOrString;
   @js(#{`description`:"The operators: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is none."})
   `operators`?: StringOrString;
+  @js(#{`description`:"The host's own Agent Supervisors (#3523): usernames, group names or distinguished names in this realm's directory, at most 64. A string is one name. Omitted is none, and the realm's supervise its agents. Where it names any they do so in place of the realm's. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a host created with any is held."})
+  `supervisors`?: StringOrString;
   @js(#{`description`:"Role names. A list. Omitted is none."})
   `roles`?: string[];
   @js(#{`description`:"SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent."})
@@ -56132,6 +56140,8 @@ op `checkAgentHold`(
   `owners`?: StringOrString;
   @js(#{`description`:"Replacement operators: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored operators."})
   `operators`?: StringOrString;
+  @js(#{`description`:"Replacement Agent Supervisors of the host (#3523): usernames, group names or distinguished names, at most 64. A string is one name. Omitted keeps the stored ones; empty gives the host back to the realm's supervisors. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a change to them is held."})
+  `supervisors`?: StringOrString;
   @js(#{`description`:"Replacement role names. A list. Omitted keeps the stored list. Empty clears it."})
   `roles`?: string[];
   @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
@@ -56231,6 +56241,10 @@ op `getNewAgentHostForm`(`responses/200/content/application~1json/schema`: `NewA
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was created. No session was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing was created.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
@@ -56242,6 +56256,7 @@ op `getNewAgentHostForm`(`responses/200/content/application~1json/schema`: `NewA
 op `createAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostCreateBody,
   `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -56255,6 +56270,10 @@ op `createAgentHost`(
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -56267,6 +56286,7 @@ op `createAgentHost`(
 op `updateAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostUpdateBody,
   `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,

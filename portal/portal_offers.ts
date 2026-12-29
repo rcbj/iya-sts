@@ -301,8 +301,11 @@ class PortalOffers {
     };
     try {
       const rules = require('../common/agent_administration');
+      const caller = rules.fromPortal({ username: name });
+      // Whether they supervise anything: the realm's agents, or a host's
+      // (#3523).
       held.supervisor = !rules.decide({ kind: 'agent', id: '', act: 'read',
-        caller: rules.fromPortal({ username: name }), relations: [],
+        caller: caller, relations: rules.supervision(caller, 'agent', ''),
         state: [], preview: true });
     } catch (e) {
       note('supervision', e);
@@ -420,8 +423,10 @@ class PortalOffers {
       read('agentSupervision', function (): void {
         const tab = require('./web_agent_tabs').TABS.find(
           (one: Json): boolean => one.key === 'agentSupervision');
+        const person = require('../common/agent_administration')
+          .fromPortal({ username: name });
         out.waiting.agentSupervision = tab.waiting({
-          waiting: require('./portal_agent_supervision').waiting() });
+          waiting: require('./portal_agent_supervision').waiting(person) });
       });
     }
     log.debug("Leaving PortalOffers.agentsOf().");

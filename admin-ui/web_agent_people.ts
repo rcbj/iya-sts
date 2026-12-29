@@ -67,6 +67,11 @@ const FIELDS: Record<string, Field> = {
   operators: { name: 'operators', kinds: ['people', 'groups'], many: true },
   // An agent host's, which has several.
   owners: { name: 'owners', kinds: ['people', 'groups'], many: true },
+  // An agent host's own Agent Supervisors (#3523), in a form of their own:
+  // under two-person approval a change to them is held, and a change to the
+  // owners is not.
+  supervisors: { name: 'supervisors', kinds: ['people', 'groups'],
+                 many: true, form: 'supervisors' },
   offer: { name: 'sponsor', kinds: ['people'] },
   // The person a hold is placed on, and the one the holds are listed for.
   userId: { name: 'userId', kinds: ['people'] },

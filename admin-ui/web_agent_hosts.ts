@@ -188,8 +188,8 @@ class AgentHostsPage {
     const label = (name: string): string => AgentHostsPage.field(t, name);
     const words: Json = { displayName: { label: label('displayName'),
       attrs: { maxlength: 256, 'data-existing': 'hosts' } } };
-    ['application', 'owners', 'operators', 'spiffeIds', 'roles'].forEach(
-      (name) => {
+    ['application', 'owners', 'operators', 'supervisors', 'spiffeIds',
+      'roles'].forEach((name) => {
         words[name] = AgentPeople.words(t, name, label(name), NEW,
           v.state.finds, word(t, 'gone'));
       });
@@ -244,6 +244,29 @@ class AgentHostsPage {
           AgentHostsPage.field(t, name), draft ? AgentPeople.held(draft, name)
             : host[name], PAGE, s.finds, AgentHostsPage.word(t, 'gone')))
           .join('') + '</div>', button));
+  }
+
+  /**
+   * The form of the host's own Agent Supervisors (#3523), people and groups
+   * searched for. Where it names any they supervise its agents in place of
+   * the realm's.
+   *
+   * @param t - the translator
+   * @param host - the host
+   * @param state - the page's state after a search
+   * @returns the HTML
+   */
+  static supervisorsForm(t: Json, host: Json, state: Json): string {
+    const s = state || {};
+    const draft = AgentPeople.draftOf(s, 'update', 'supervisors');
+    const button = AgentHostsPage.word(t, 'saveSupervisors');
+    return WebKit.frame(WebKit.note(AgentHostsPage.word(t,
+      'supervisorsNote')) + AgentHostsPage.form(host.id, 'update',
+      AgentPeople.defaultButton(button) + '<div class="fg">' +
+      AgentPeople.cell(t, 'supervisors', AgentHostsPage.field(t,
+        'supervisors'), draft ? AgentPeople.held(draft, 'supervisors')
+        : host.supervisors, PAGE, s.finds, AgentHostsPage.word(t, 'gone')) +
+      '</div>', button));
   }
 
   /**
@@ -358,6 +381,9 @@ class AgentHostsPage {
       row('application', AgentHostsPage.applicationOf(host)) +
       row('owners', listed(host.owners)) +
       row('operators', listed(host.operators)) +
+      row('supervisors', listed(host.supervisors) === '—'
+        ? AgentHostsPage.word(t, 'realmSupervisors')
+        : listed(host.supervisors)) +
       row('spiffeIds', listed(host.spiffeIds)) +
       row('roles', listed(host.roles)) +
       row('reports', AgentHostsPage.reports(t, host)) +
@@ -372,7 +398,8 @@ class AgentHostsPage {
         (c.write ? AgentHostsPage.settingsForm(t, host, v.state) : '')],
       ['agents', AgentHostsPage.agents(t, v, params)],
       ['sessions', AgentHostsPage.sessions(t, v, params, c)],
-      ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) : ''],
+      ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) +
+        AgentHostsPage.supervisorsForm(t, host, v.state) : ''],
       ['delete', c.write ? AgentHostsPage.deleteForm(t, host) : '']];
     return '<p><a href="' + PAGE + '">' + AgentHostsPage.word(t, 'back') +
       '</a></p>' + WebKit.subTabbedPanels(String(host.displayName),
