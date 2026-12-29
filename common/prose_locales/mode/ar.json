@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "مفعّل (pki.paranoid=auto): يُخضع common/certificate_trust.ts كل شهادة — عند مصافحة TLS في أي من الاتجاهين، وتحت توقيع، وكمتلقٍ للتشفير، وفي إثبات — لمسار يصل إلى مرساة أُبلغت بها هذه الخدمة (مخزن ثقة العميل أو الموقّع، أو CA النطاق، أو إعداد العائلة الخاص)، وللصلاحية في الوقت الحالي، وللإبطال، ولـ basicConstraints وkeyUsage وextendedKeyUsage التي تطلبها حالة الاستخدام؛ والفحص الذي لم تُجرِه حالة الاستخدام قط رفض. ويعيد صف واحد من pki.paranoid<UseCase> لكل حالة استخدام سلوكها السابق عند off، ويُرسم بالأحمر في /admin/pki/trust (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "يُصدر تأكيد الهوية (ID-JAG) لعميل يثبت امتلاك مفتاح، ويستبدله هذا العميل، ويُربط به"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "متوقف (oauth2.identityAssertionBinding=auto): يُصدر ويُستبدل بلا مفتاح. والعميل الذي يثبت امتلاك مفتاح يحصل عليه مربوطًا به. اضبطه على required لتجربة القاعدة هنا."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "مفعّل (oauth2.identityAssertionBinding=auto): يُرفض الطلب الذي لا يحمل إثبات DPoP ولا شهادة عميل (STS-AGENT-0940)، وكذلك التأكيد الذي لا يسمّي أي مفتاح (STS-AGENT-0948). اضبطه على optional لقبول كليهما."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "يحتاج اعتماد الشخص لواجهة الإدارة (وحدة التحكم، نطاق admin:*) إلى جهاز مسجّل ومتوافق"

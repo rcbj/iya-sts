@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "जब तक क्षेत्र के ou=applications के अंतर्गत कुछ न बदले; अगला पठन तब इसे फिर बनाता है।"
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "डोमेन की जारीकर्ता प्राधिकरण नीतियाँ"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "ईमेल डोमेन के स्वामी ने यह क्या प्रकाशित किया कि कौन-से पहचान प्रदाता उसके लोगों की ओर से बोल सकते हैं, और यह कि किसी डोमेन ने कुछ भी प्रकाशित नहीं किया।"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "प्रवर्तित: प्रति क्षेत्र 1000 डोमेन; सबसे पुराना हटा दिया जाता है और अगली आवश्यकता पर फिर खोजा जाता है।"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "जितना DNS और नीति का होस्ट अनुमति दें, अधिकतम एक दिन; जब दोनों में से किसी से पूछा न जा सके तो एक घंटा अधिक।"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "अपारदर्शी एक्सेस टोकन"

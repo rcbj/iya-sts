@@ -527,6 +527,14 @@
     "en": "46dabea2677465d2",
     "text": "Quita cada concesión OAuth cuyo último token haya caducado, y el registro de cada token acuñado bajo una concesión una vez que caduca (#142)."
   },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Continuación de identidad: cadenas caducadas"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Elimina cada cadena de trabajo continuado una vez caducada, con sus pasos y recuentos, y cada respuesta guardada para un reintento (#3513)."
+  },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
     "text": "Barrido de aserciones usadas caducadas"

@@ -109,12 +109,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -829,12 +831,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -1569,12 +1573,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -2020,12 +2026,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -4979,7 +4987,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','password','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','password','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -8304,12 +8312,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -9018,12 +9028,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -9752,12 +9764,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -10197,12 +10211,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -13119,7 +13135,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -13421,7 +13437,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
@@ -14986,12 +15002,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -15699,12 +15717,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -16432,12 +16452,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -16876,12 +16898,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -19797,7 +19821,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -20073,7 +20097,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
@@ -21611,12 +21635,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -22089,12 +22115,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -22587,12 +22615,14 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -22864,12 +22894,14 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -25551,7 +25583,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -25771,7 +25803,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
