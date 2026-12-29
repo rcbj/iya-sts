@@ -908,8 +908,13 @@ leads to [the page that registers one](#registering-a-host--adminagent-hostsnew)
 an identifier, an instance identifier or a client id that another
 application in the realm already goes by, as any of the three, is refused
 (`STS-AGENT-1030`), at every door: the console, `/admin-api`, an LDIF
-import, and an LDAP add, modify or rename (`constraintViolation`). An
-application's client id may be its own identifier. A name two applications
+import, an LDAP add, modify or rename (`constraintViolation`), and an OpenID
+Federation registration. An application's client id may be its own
+identifier. **Two applications can rarely share one OAuth client id now**:
+the first application to hold a client id is usually named by it (a
+registration, or a create from the console), so a second application that
+lists it is refused as naming the first one's identifier. Give each
+application a client id of its own. A name two applications
 shared before this rule is not taken from either, and does not stop their
 other changes. Where whether another application goes by the name cannot be
 read, the write is refused too (`STS-AGENT-1031`). Two writes that give one
@@ -921,8 +926,23 @@ identifier or a client id, or renaming the identifier, moves agents onto or
 off that host, so on an application such a host names it is a Security
 Administrator's act, and under
 [two-person approval](admin-console.md#two-person-approval) it is held for a second
-administrator. Over LDAP, where nobody can be told it waits, it is refused
-while two-person approval is on (`STS-AGENT-1032`); make it on the console.
+administrator. A host keeps naming an application after it is deleted, so
+deleting an application such a host names, and creating or importing an
+application with an identifier or client id such a host names, are treated
+the same way. Over LDAP, where nobody can be told it waits, such a change, an
+add or a delete is refused while two-person approval is on
+(`STS-AGENT-1032`); make it on the console.
+
+**Restoring or moving a realm whose applications share names.** A realm
+written before this rule may hold two applications that answer to one name.
+Both keep working where they are. But importing both into a fresh realm,
+from their LDIF exports or over LDAP, is refused at the second one
+(`STS-AGENT-1030`). Before you export, find the pairs. The service's log records
+a client id that two applications register (`STS-REG-0026`), and the second
+import's refusal names the application that already holds the name. For
+each pair, take the name off the application that should not answer to it,
+or give one application a name of its own, then import again. An agent
+whose credential names the old name must then be given the new one.
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,

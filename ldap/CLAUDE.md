@@ -3434,19 +3434,34 @@ listing (`everyForName()`, `everyForClientId()`), never a walk. An
 application's client id may be its own identifier.
 
 **Two OAuth client ids of two applications are not compared** here. That is
-STS-REG-0026's warning, as it was. **A seed is not checked**: it runs while
+STS-REG-0026's warning, as it was. **In practice a shared client id is
+usually refused anyway**: the first application to hold one is usually named
+by it (an RFC 7591 or OpenID Federation registration, or a create from the
+console), so the second application meets that application's identifier. **A seed is not checked**: it runs while
 this module loads, before the register can answer (`byService`,
 `!moduleLoaded`). **Where several processes write one store, each door
 claims the names first** (`directory_create_claims.ts`'s scope
 `directory.application-name`, which `/admin-api/applications` takes too) and
 runs the write again inside the claim, the same way the roster's claim does.
+An OpenID Federation registration takes the same claim on its client_id
+(`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
+client_id is the remote Entity Identifier, a name another writer could be
+giving another application at the same moment. `writeApplication()` itself is
+synchronous and cannot wait for a claim, so its async callers take it.
 
 **On an application that a host with Agent Supervisors of its own names, a
 change of those names is a Security Administrator's** (`ownRuleHostsOf()`). The
 console holds it for two-person approval, in `admin-core/dual_control.ts`'s
 four `repointRow`s. This socket cannot hold anything, so it refuses the change
 while `admin.dualControl` is on (`repointLdapRefusal()`, STS-AGENT-1032), and
-`securityNeedOf()` asks for the role where writes are authorized. Both checks
+`securityNeedOf()` asks for the role where writes are authorized. **An add of
+an application that such a host already names, and a delete of one it names,
+are treated the same way**, as are the console's create, import and forget
+(`arrivalRow()`). A host keeps naming an application after the application is
+forgotten, so without this a forget followed by a create of the same
+identifier would be a re-point that no Security Administrator approved. The
+forget is held rather than refused, because an administrator still has to be
+able to remove an application. Both checks
 run after the role-holder refusal, whose text says where the change is made.
 `tests/agent_application_names.js` holds every door.
 

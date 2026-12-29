@@ -19,7 +19,17 @@ on both hosts, as a client id two applications register does. On an
 application whose host names Agent Supervisors of its own, adding or
 removing an instance identifier or a client id, or renaming the identifier,
 is a Security Administrator's act, held under two-person approval and
-refused over LDAP while it is on (`STS-AGENT-1032`). Before an application's
+refused over LDAP while it is on (`STS-AGENT-1032`). So are deleting such an
+application, and creating or importing one the host names. An OpenID
+Federation registration claims its client_id the same way
+(`STS-AGENT-1033`). Two applications now rarely share an OAuth client id,
+because the first is usually named by it.
+
+**Upgrading:** a realm that already holds two applications answering to one
+name keeps working. Restoring it into a fresh realm, or moving it, refuses
+the second import (`STS-AGENT-1030`). Before exporting, take the shared name
+off one application of each pair, or give it a name of its own, then give
+any agent whose credential used the old name the new one. Before an application's
 identifier or instance identifier leaves it, and before the application is
 deleted, the hosts those names were on are kept, so a hold there still
 stops the agent afterwards; where that cannot be recorded, the change is

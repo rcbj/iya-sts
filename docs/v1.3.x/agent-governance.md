@@ -111,7 +111,9 @@ A host that names none keeps the realm's.
   so a change of the application's names (adding or removing a GNAP
   instance identifier or an OAuth client id, or renaming its identifier) is
   a Security Administrator's act too, held the same way, and refused over
-  LDAP while two-person approval is on (`STS-AGENT-1032`).
+  LDAP while two-person approval is on (`STS-AGENT-1032`). So are deleting
+  the application, and creating or importing one the host names, since a
+  host keeps naming an application after it is deleted.
 - Each name has to be a person or a group in the realm's directory. A host
   names at most 64.
 
