@@ -239,7 +239,9 @@ class AgentAssistant {
    *
    * @param {object} run - the run
    * @param {string} place - what the token is for, for the record
-   * @param {object} access - `{ headers }` or `{ audience, scope, details }`.
+   * @param {object} access - `{ headers }` or `{ audience, scope, details }`,
+   *   or `{ unaddressed: true, scope, details }` for a token that names no
+   *   audience.
    *   `header`, one or a list, is where the token goes when not only in
    *   `Authorization`, and
    *   `gate` another access, for a gateway that has to be let in at too.
@@ -253,7 +255,9 @@ class AgentAssistant {
     const given = access || {};
     const gate = given.gate ? await this.enter(run, "gate " + place, given.gate)
       : { headers: {} };
-    if (gate.error || !given.audience) {
+    // `unaddressed` asks for a token that names no audience at all, which
+    // the realm decides from the scope alone.
+    if (gate.error || (!given.audience && given.unaddressed !== true)) {
       log.debug("Leaving AgentAssistant.enter(). " + (gate.error ||
                 "The gateway's own."));
       return gate.error ? gate
@@ -347,7 +351,10 @@ class AgentAssistant {
     log.debug("Entering AgentAssistant.token().");
     const client = run.agent.client;
     const subject = access.subjectToken || run.asked.subjectToken;
-    const form = { resource: access.audience, scope: access.scope || "" };
+    const form = { scope: access.scope || "" };
+    if (access.audience) {
+      form.resource = access.audience;
+    }
     if (access.details) {
       form.authorization_details = JSON.stringify(access.details);
     }

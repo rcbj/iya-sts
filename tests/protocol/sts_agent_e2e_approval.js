@@ -67,7 +67,12 @@ const WORLD = {
     { name: 'payroll-erase', description: 'Erases a payment.',
       scope: 'payroll.erase', operation: 'payroll.erase', effect: 'append',
       collection: 'erased' }],
-  records: { exceptions: [], payments: [], erased: [] } }],
+  records: { exceptions: [], payments: [], erased: [] } },
+  // Another application's API, which Alice let the assistant do nothing at.
+  { name: 'ledger', tools: [
+    { name: 'ledger-read', description: 'Reads the ledger.',
+      scope: 'ledger.read', operation: 'ledger.read', collection: 'items' }],
+  records: { items: [] } }],
   rules: [{ when: PAY, calls: [{ tool: TOOL,
     arguments: CORRECTION }], say: '{results}' },
   { when: MORE, calls: [{ tool: TOOL, arguments: LARGER }],
@@ -298,6 +303,8 @@ async function notApproved(s, grant) {
   await s.nothingWaits('alice', 'an expired request cannot be answered');
   await unpaid(s, await s.goOn('assistant', late), 'and is not paid');
 
+  await unaddressed(s);
+
   const last = await pay(s, 'correction-6');
   s.waits(last, 'fixture: a sixth one waits');
   const page = await s.people.alice.delegation(grant.id, 'revoke');
@@ -313,6 +320,54 @@ async function notApproved(s, grant) {
   received: { at: 'service:payroll' },
   audit: { action: 'delegation.revoke', q: grant.id, outcome: 'success' } });
   log.debug('Leaving notApproved().');
+}
+
+// A token for an approved payment that names no audience, and asks beside
+// the payment for another application's permission. Whatever the scope
+// names, the token is for the payroll service alone, or it is refused.
+async function unaddressed(s) {
+  log.debug('Entering unaddressed().');
+  const id = 'correction-7';
+  const payroll = s.services.payroll.audience;
+  const other = s.permissions(s.services.ledger.audience, ['ledger.read'])[0];
+  const access = { unaddressed: true,
+    scope: other + ' ' + s.permissions(payroll, ['payroll.pay'])[0],
+    details: s.transaction(TOOL, id, CORRECTION)[TOOL].authorization_details };
+  const subjectToken = await s.signIn('alice');
+  const ask = function () {
+    log.debug('Entering ask().');
+    log.debug('Leaving ask().');
+    return s.at('/agents/assistant/call', { url: s.lab + '/_nothing',
+      method: 'GET', subjectToken: subjectToken, access: access });
+  };
+  // Refused at once, or put to Alice and then answered.
+  const before = await kit.coded(s.base, 'STS-AGENT-0985');
+  let got = await ask();
+  if (got.json.error === 'authorization_pending') {
+    await s.people.alice.answer('', 'approve');
+    got = await ask();
+  }
+  const refused = got.json.ok === false;
+  const after = refused ? await kit.coded(s.base, 'STS-AGENT-0985') : before;
+  s.check('the token for the payment is for the payroll service alone',
+    function () {
+      const claims = got.json.claims || {};
+      if (refused) {
+        assert.strictEqual(got.json.claims, null, got.text.slice(0, 500));
+        assert.ok(after > before, 'no audit row carries STS-AGENT-0985: ' +
+                  got.text.slice(0, 500));
+      } else {
+        assert.deepStrictEqual([].concat(claims.aud), [payroll],
+                               JSON.stringify(claims));
+        assert.ok(String(claims.scope || '').split(' ').every(
+          function (one) {
+            return one.indexOf(s.services.ledger.audience) !== 0 &&
+              one !== 'ledger.read';
+          }), JSON.stringify(claims));
+      }
+      assert.ok(got.text.indexOf('STS-') < 0, 'a code was sent');
+    });
+  log.debug('Leaving unaddressed().');
 }
 
 e2e.play({ name: 'approval', paper: '14.2',
