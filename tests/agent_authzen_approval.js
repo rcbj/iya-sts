@@ -24,6 +24,7 @@
 //      still spend it once
 //   7. a permission approved by its identifier is the same one by the bare
 //      name a token has, at its own API and at no other
+// `agent_exchanged_approval.js` holds the token a gateway exchanged.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -72,6 +73,9 @@ function standIn(k, state) {
         throw new Error('the store is down');
       }
       return query.transactionHash === state.approved;
+    },
+    evidence: function () {
+      return null;
     },
     settle: spend, answer: spend, redeem: spend
   };
@@ -124,6 +128,9 @@ async function realApprovals(t, k) {
   says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, {
     transaction: OTHER }) }),
   'STS-AGENT-0443', '6. one that says something else is not approved');
+  says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, {
+    audiences: ['https://payroll-behind.example/'] }) }),
+  'STS-AGENT-0443', '6. approved and not spent, no token was exchanged');
   const spent = await settle();
   t.check(spent && spent.ok !== false, '6. and the exchange can spend it',
     JSON.stringify(spent));

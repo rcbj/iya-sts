@@ -919,6 +919,18 @@
     "en": "08114e2bd9df4bfc",
     "text": "kung ano ang pinahihintulutan ng DNS at ng host ng policy, isang araw lang ang pinakamatagal; mas mahaba nang isang oras kapag wala sa dalawa ang mapagtanungan."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Mga kinuhang metadata ng issuer"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Ang metadata document na inilalathala ng isang rehistradong agent platform sa issuer nito (RFC 8414 o OpenID Connect Discovery), para mahanap ang mga susi nito nang walang pagkuha sa bawat assertion (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Ipinapatupad: 128 dokumento bawat realm; tinatanggal ang pinakaluma at kinukuha muli kapag kailangan na ulit."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Mga opaque na access token"

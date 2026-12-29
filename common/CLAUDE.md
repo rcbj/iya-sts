@@ -95,7 +95,7 @@ more than one family needs it, not because it felt general.
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. **ONE REFERENCE NAMES ONE AGENT ON EVERY NODE**: where processes share a store, `bindAlone()` claims the reference, hears the others' writes and judges the whole act again, so `issue()` and `rotate()` answer a promise there; `STS-AGENT-0850` and `0851` are its 503s. `tests/agent_register_races.js`. |
 | `agent_registration.ts` | **AN AGENT THAT REGISTERS ITSELF (#3309)**: RFC 7591 and one extension member, whose specification is `docs/v1.3.x/agent-registration.md` — a change to what is read here is a change to that page. It makes a client and a PENDING agent, or neither, under one claim per realm. The agent's owner and sponsor are the person `agents.registrationSponsor` names, never the ones the request names; an empty setting is the extension off. Whose agents may is the policy's act `register`. `tests/agent_registration.js`. |
-| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. Its `rules` (#3517) only take scopes away, and one that cannot be read makes the registration match nothing. `tests/agent_platforms.js`. |
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
@@ -5666,7 +5666,14 @@ with `Cannot find module` naming a file the operator never mentioned.
    `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
    recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
    a token exchange's and Native SSO's subject and actor (an ID Token by its
-   `azp`, else by every `aud`, any one ended ending it), introspection, and
+   `azp`, else by every `aud`, any one ended ending it; a SAML 2.0 or 1.1
+   assertion this realm issued, by the application its audience names, else
+   the presenting client, and by the audience name itself, whose end is a
+   row of its own keyspace, `aud:<name>` for the entry's entityID, AppliesTo
+   values and WS-Federation realms, asked by nothing else and walked by
+   nothing (`audienceTokensEnded()`), at its IssueInstant, and refused where
+   that cannot be read: `OAuth2Server.ownAssertionEndedCode()`),
+   introspection, and
    every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
    (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
    `common/protocol_stack.ts`; unfilled, product refuses every token under
@@ -5722,9 +5729,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
    and the reader, so the form a signed token carries the list in is
    decided there. A token issued from A's before the upgrade that brought
-   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
-   asks nothing about clients after it is signed, and a WS-Trust token, are
-   not covered.
+   this carries no list and runs until it expires. A Transaction Token
+   carries the list of the access token it was made from, for whoever issues
+   from it, and asks nothing about clients itself after it is signed; a
+   WS-Trust token is not covered. The agent paths are in
+   `oauth-oidc/CLAUDE.md` (*A client's end*).
 
    **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
    `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,

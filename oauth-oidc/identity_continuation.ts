@@ -51,6 +51,7 @@ import IdentityAssertionIssue = require('./identity_assertion_issue');
 import Targets = require('./identity_assertion_targets');
 import ContinuationPolicy = require('./continuation_policy');
 import Register = require('./continuation_register');
+import TokenOrigins = require('./token_origins');
 
 type Json = any;
 
@@ -82,7 +83,8 @@ const ACTOR_FORBIDDEN = ['exp', 'nbf', 'aud', 'scope', 'cnf', 'act'];
 
 // What a refresh token's grant is asked by later. No token is kept.
 const GRANT_CLAIMS = ['client_id', 'username', 'scope', 'grant_id',
-  'grant_gen', 'grant_at', 'grant_type', 'refresh_family', 'jti'];
+  'grant_gen', 'grant_at', 'grant_type', 'refresh_family', 'jti',
+  'origin_at', 'iat'];
 
 // The refusals of `prepare()` in the words section 5.5.6 has for them.
 const SAID: Record<string, string> = {
@@ -234,6 +236,13 @@ class IdentityContinuation {
     } else if (said.sid) {
       out = { kind: 'session', sid: String(said.sid) };
     }
+    // The clients the subject_token descends from (#3426): `holds()` asks
+    // about them at every step, and every assertion of the chain lists them.
+    const origins = out ? TokenOrigins.plain(TokenOrigins.of(ready.payload))
+      : undefined;
+    if (origins) {
+      out.origins = origins;
+    }
     log.debug("Leaving IdentityContinuation.anchorOf(). " +
               (out ? out.kind : 'None.'));
     return out;
@@ -243,7 +252,11 @@ class IdentityContinuation {
   // cannot say.
   private static async holds(anchor: Json, input: Json): Promise<boolean> {
     log.debug("Entering IdentityContinuation.holds(). " + anchor.kind);
-    let live = !anchor.sid || input.sessionLive(anchor.sid) === true;
+    // A grant ends with its own client's tokens, and a chain of either kind
+    // with those of every client it descends from (#3426).
+    let live = (!anchor.sid || input.sessionLive(anchor.sid) === true) &&
+      !require('./dpop').endedTokenCode(Object.assign({}, anchor.claims,
+        { sts_origin_clients: anchor.origins }), 'refresh_token');
     if (live && anchor.kind === 'grant') {
       const said = anchor.claims;
       const bcp = require('./oauth2_bcp');
@@ -724,13 +737,25 @@ class IdentityContinuation {
       return IdentityContinuation.refusal('STS-AGENT-0959', 'invalid_target',
         'That work may not be continued to that authorization server.');
     }
+    // It ends with whatever the chain descends from, and with the client of
+    // every step above it, as `unusable()` judges the step itself.
+    const origins = TokenOrigins.from([{ origins: chain.anchor.origins || [] },
+      { origins: seen.found.path.map((hop) => ({ client_id: hop.client,
+                                                 at: hop.createdAt })) }],
+    null);
+    if (!origins) {
+      log.debug("Leaving IdentityContinuation.permitted(). Descent.");
+      return IdentityContinuation.refusal('STS-OAUTH-1063',
+        'invalid_continuation', 'That work descends from more clients than ' +
+        'an identity assertion may.');
+    }
     // The key is the one proved, whatever the record prefers: the assertion
     // is bound to it. No actor is read but the one above.
     const asked = Object.assign({}, input, { x5t: '', actor: null,
       opened: { claims: Object.assign({ exp: Math.floor(
-        chain.expiresAt / 1000), sub: chain.sub, username: username },
-      chain.signIn), person: { username: username,
-                               localSub: chain.sub } } });
+        chain.expiresAt / 1000), sub: chain.sub, username: username,
+        sts_origin_clients: origins }, chain.signIn),
+      person: { username: username, localSub: chain.sub } } });
     const ready = IdentityAssertionIssue.prepare(asked);
     if (ready.ok === false) {
       log.debug("Leaving IdentityContinuation.permitted(). " + ready.code);

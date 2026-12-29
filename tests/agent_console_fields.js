@@ -77,6 +77,7 @@ const FREE = {
     name: NEW_NAME, issuer: OUTSIDE, tenantClaim: OUTSIDE,
     tenantValue: OUTSIDE, jwks: OUTSIDE, jwksUri: OUTSIDE,
     scopes: 'the words of a scope, which no register lists',
+    rules: 'JSON, about claims the issuer states',
     agentLimit: 'a number', delegationDays: 'a number' },
   '/admin/agent-risk': { reason: WORDS }
 };

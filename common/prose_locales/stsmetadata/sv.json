@@ -456,8 +456,8 @@
     "text": "full: en klient byter en åtkomsttoken, en ID Token eller en uppdateringstoken mot ett JWT-auktoriseringsbeviljande som auktoriseringsservern i en enda annan domän löser in enligt RFC 7523. Endast för de servrar dess applikation listar, och aldrig för ett scope som åtkomsttoken saknar."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: en registrerad agentplattforms beviljande (typ oauth-wag+jwt) som visas upp som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, bundet till en DPoP- eller certifikatnyckel, för en resurs. Ingen uppdateringstoken, och token lever inte längre än beviljandet. Ingen plattform registrerad, inget beviljande accepteras."
+    "en": "6a82b3beead92603",
+    "text": "partial: utfärdas för en agent om den själv, genom tokenutbyte med requested_token_type wag, för en auktoriseringsserver som klientens applikation anger och för högst fem minuter. En registrerad agentplattforms beviljande (typ oauth-wag+jwt) löses in som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, för en resurs, och bundet till en DPoP- eller certifikatnyckel om registreringen inte klarar sig utan. Ingen uppdateringstoken, och token lever inte längre än beviljandet. aud_tenant och tokenslutpunkten som aud stöds inte. Ingen plattform registrerad, inget beviljande accepteras."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
