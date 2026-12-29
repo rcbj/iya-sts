@@ -2,6 +2,7 @@
 title: "An ID Token is signed ES384 by default, and a setting puts RS256 back"
 kind: changed
 issue: 3598
+pr: 3599
 ---
 An ID Token whose client registered no `id_token_signed_response_alg` is
 signed with ES384, where it was RS256. The new setting
