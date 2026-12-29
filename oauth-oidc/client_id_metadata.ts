@@ -702,7 +702,7 @@ class ClientIdMetadata {
   }
 
   private publicOnly(): boolean {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering ClientIdMetadata.publicOnly().");
     log.debug("Leaving ClientIdMetadata.publicOnly().");
     return ClientIdUrl.publicOnly();
