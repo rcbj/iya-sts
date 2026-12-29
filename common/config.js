@@ -7396,6 +7396,38 @@ const SETTINGS = [
                  'that verifies them; with it off the realm\'s default ' +
                  'algorithm signs instead.' },
 
+  // THE ID TOKEN'S DEFAULT SIGNING ALGORITHM (#3598, rcbj's decision). What
+  // a client that registered no `id_token_signed_response_alg` is signed
+  // with. OpenID Connect Dynamic Client Registration 1.0 section 2 says that
+  // is RS256, and rcbj chose ES384 knowing it departs from that, with RS256
+  // a setting away. The Logout Token and the Command Token follow it, being
+  // signed as the client's ID Token is. A client that registered an
+  // algorithm keeps it, and RS256 stays in
+  // `id_token_signing_alg_values_supported` (Discovery 1.0 requires it).
+  // FAPI 1.0 Advanced and 2.0 still sign PS256 by default. A value the realm
+  // may not sign with (a list without it, keys.pqcOnly, a switch off) is
+  // RS256 instead, said once (STS-KEYS-0302) — `helpers.idTokenDefaultAlg()`.
+  // Asymmetric only: a default keyed by a client secret would have nothing
+  // to sign with for a public client.
+  { key: 'oauth2.idTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Default ID Token signing algorithm',
+    env: 'STS_OAUTH2_ID_TOKEN_SIGNING_ALG', type: 'enum',
+    enumValues: algorithmRegistry.asymmetricJoseNames(),
+    dflt: 'ES384', runtime: true,
+    description: 'The JWS algorithm an ID Token is signed with when its ' +
+                 'client registered no id_token_signed_response_alg. ES384 ' +
+                 'by default. OpenID Connect\'s own default is RS256 ' +
+                 '(Dynamic Client Registration 1.0 section 2), and setting ' +
+                 'this to RS256 restores it. A client that registered an ' +
+                 'algorithm keeps it, and RS256 stays listed in ' +
+                 'id_token_signing_alg_values_supported. Back-Channel ' +
+                 'Logout Tokens, Command Tokens and the groups endpoint\'s ' +
+                 'answer follow the same default. FAPI 1.0 Advanced and ' +
+                 'FAPI 2.0 sign PS256 by default whatever this says. An ' +
+                 'algorithm the realm may not sign with (keys.' +
+                 'signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, ' +
+                 'keys.eddsaSigning) signs RS256 instead.' },
+
   // OPAQUE ACCESS TOKENS (#501). The default stays an RFC 9068 JWT. `opaque`
   // makes a NEW access token a 256-bit handle: the claims stay here, the
   // client carries only the handle, and a resource server resolves it by
@@ -8913,8 +8945,9 @@ const SETTINGS = [
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ID_TOKEN_CERTIFICATE_HEADER',
     'ID Token certificate header',
     'Whether an ID TOKEN names the certificate chain of the key that signed ' +
-    'it, in RS256 and in whatever id_token_signed_response_alg a client ' +
-    'registered — the post-quantum keys included, once certified.'),
+    'it, in the default algorithm (oauth2.idTokenSigningAlg) and in ' +
+    'whatever id_token_signed_response_alg a client registered — the ' +
+    'post-quantum keys included, once certified.'),
 
   certificateHeaderSetting('oauth2.refreshTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_REFRESH_TOKEN_CERTIFICATE_HEADER',
