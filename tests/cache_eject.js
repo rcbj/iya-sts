@@ -107,6 +107,9 @@ function childMain() {
       'federation.release-index', 'gnap.signatures',
       'krb5.authenticator-replay', 'oauth2.redeemed-codes',
       'oauth2.client-jwks', 'oauth2.request-uri', 'oauth2.signed-metadata',
+      // What an assertion issuer's domain says it may assert (#3513), each
+      // for as long as its answer may be used.
+      'oauth2.issuer-authorization-policies',
       // The challenges a client attestation's PoP carries (#229).
       'oauth2.attestation-challenges',
       'oauth2.used-assertions', 'oid4vci.nonces', 'oid4vci.status-entries',

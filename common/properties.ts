@@ -995,5 +995,12 @@ class CommonProperties {
   static readonly NEWEST_CAP = 1000;
   // common/yubiotp_store.ts
   static readonly NONCE_CAP = 10000;
+  // common/dns_over_https.ts: the longest DNS message there is
+  static readonly DNS_MESSAGE_MAX = 65535;
+  // common/public_suffix.ts: fetched again after a day, unusable after 30
+  static readonly PUBLIC_SUFFIX_FRESH_MS = 24 * 60 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_OLDEST_MS = 30 * 24 * 60 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_RETRY_MS = 5 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_BYTES = 4 * 1024 * 1024;
 }
 export = CommonProperties;

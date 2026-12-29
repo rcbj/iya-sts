@@ -1351,6 +1351,14 @@
     "en": "d1bcd292d2ea795f",
     "text": "Eine Ausführungssitzung eines Agenten wurde beendet"
   },
+  "audit.actions.agent.continuation.ended.label": {
+    "en": "1ae7b3b0c8422353",
+    "text": "Arbeit, die Agenten fortführen, wurde beendet"
+  },
+  "audit.actions.agent.continuation.revoked.label": {
+    "en": "d1f41bfa376d7b97",
+    "text": "Ein Schritt von Arbeit, die Agenten fortführen, wurde widerrufen"
+  },
   "audit.actions.agent.host.created.label": {
     "en": "f41aff036c69eca8",
     "text": "Ein Agentenhost wurde erstellt"
@@ -1450,6 +1458,14 @@
   "audit.actions.agent.transaction-token.replaced.label": {
     "en": "41e7c047c19584b6",
     "text": "Ein Transaction Token wurde ersetzt"
+  },
+  "audit.actions.agent.identity-assertion.issued.label": {
+    "en": "dbeb5c373e92ebb8",
+    "text": "Eine Identitäts-Assertion wurde ausgestellt"
+  },
+  "audit.actions.agent.identity-assertion.accepted.label": {
+    "en": "e3dc513c4a03b2b3",
+    "text": "Eine Identitäts-Assertion wurde angenommen"
   },
   "audit.actions.agent.session.administration.refused.label": {
     "en": "232084621657ff2b",

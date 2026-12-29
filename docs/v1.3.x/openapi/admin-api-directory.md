@@ -3037,6 +3037,160 @@ Scope: `admin:read`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agent-sessions/continuations
+
+`getAgentContinuations`
+
+**Work that agents carry on from one another (#3513)**
+
+Work that one application's agent began for a person and other agents continue, with each identity assertion issued in it, a page at a time. It is this realm's own as an identity provider: what another authorization server issued for an assertion is not here.
+
+**Mirrors** `GET /admin/agent-continuations` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `after` | query | string |  | Where the page before said the next one starts. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of the list.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `continuations` | list | yes |  |
+| `continuations[].audience` | string | yes | The authorization server the first identity assertion was for. |
+| `continuations[].client` | string | yes | The client whose request began it. |
+| `continuations[].createdAt` | string | yes |  |
+| `continuations[].expiresAt` | string | yes |  |
+| `continuations[].id` | string | yes |  |
+| `continuations[].startedBy` | object | yes |  |
+| `continuations[].startedBy.iss` | string | yes |  |
+| `continuations[].startedBy.sub` | string | yes |  |
+| `continuations[].state` | one of `live`, `ended`, `expired` | yes | Whether the work may still be carried on. |
+| `continuations[].steps` | list | yes |  |
+| `continuations[].steps[].actor` | object | yes |  |
+| `continuations[].steps[].actor.iss` | string | yes |  |
+| `continuations[].steps[].actor.sub` | string | yes |  |
+| `continuations[].steps[].after` | string | yes | The step this one was continued from, or empty for the first. |
+| `continuations[].steps[].audience` | string | yes | The authorization server the identity assertion was for. |
+| `continuations[].steps[].client` | string | yes | The client that asked for the identity assertion. |
+| `continuations[].steps[].createdAt` | string | yes |  |
+| `continuations[].steps[].id` | string | yes | The step's id. It is no handle, and continues nothing. |
+| `continuations[].steps[].revoked` | boolean | yes | Whether nothing more is issued from this step or any after it. |
+| `continuations[].username` | string | yes | The person the work is done for. |
+| `next` | string | yes | What `after` is for the next page. Empty on the last. |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/end
+
+`endAgentContinuation`
+
+**End work that agents carry on (#3513)**
+
+Issues no further identity assertion in it. Tokens another authorization server issued already stay good until they expire or that server ends them.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such work, or it ended already.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/revoke
+
+`revokeAgentContinuationStep`
+
+**Revoke one step of continued work (#3513)**
+
+Issues no further identity assertion from this step or any after it. The other steps go on.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such step, or it was revoked already.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## POST /admin-api/agent-sessions/open
 
 `openAgentSession`

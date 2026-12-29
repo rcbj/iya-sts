@@ -26,8 +26,8 @@ type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const NOT_THEIRS = 'This is for the owners of an agent host and for the ' +
-  'Agent Supervisors of the realm.';
+const NOT_THEIRS = 'This is for the owners of an agent host and for ' +
+  'Agent Supervisors.';
 
 interface PeopleDeps {
   log: typeof helpers.log;

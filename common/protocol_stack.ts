@@ -1551,6 +1551,8 @@ class ProtocolStack {
     // And the expired-row purge (#333), for the same reason.
     require('../persistence/persistence_minted')
       .ensureExpiryPurgeJob(jobScheduler);
+    // AND THE EXPIRED CONTINUATION CHAINS (#3513), for the same reason.
+    require('../oauth-oidc/identity_continuation').scheduleJobs();
     // AND THE MEMORY REPORT (#341): `process.memory-report`, a per-process
     // job every process registers here for the same reason, whose owner is
     // a leaf `server.js` loads before the stack.
@@ -2000,6 +2002,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');
+    this.build('mgmt-api/agent_continuations_api',
+               require('../mgmt-api/agent_continuations_api'),
+               'AgentContinuationsApi');
     this.build('mgmt-api/admin_api', require('../mgmt-api/admin_api'),
                'AdminApi');
     this.register(app, require('../mgmt-api/admin_api'), 'mgmt-api/admin_api');

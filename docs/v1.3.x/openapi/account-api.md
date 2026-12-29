@@ -3484,7 +3484,7 @@ Scope: `account:manage`.
 
 **Finds people for a form about agents, by part of their username**
 
-The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor of the realm. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.
+The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor, of the realm or of a host. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.
 
 Scope: `account:manage`.
 

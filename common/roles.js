@@ -449,7 +449,9 @@ const BUILT_IN = [
     groupSetting: 'roles.agentSupervisorGroup',
     what: 'An Agent Supervisor: a person in the group named by ' +
           '`roles.agentSupervisorGroup`, which is empty until an ' +
-          'administrator names one. In the user portal they place and ' +
+          'administrator names one. An agent host may name supervisors ' +
+          'of its own, who take the place of the realm\'s for the agents ' +
+          'on it. In the user portal they place and ' +
           'lift holds, suspend and resume an agent or a delegation, ' +
           'quarantine and release an agent, and do the periodic review, ' +
           'as the access-control policy allows. It gives no access to the ' +
