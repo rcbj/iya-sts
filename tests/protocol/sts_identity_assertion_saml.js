@@ -162,18 +162,14 @@ async function deletion() {
   await K.ok(K.rb(D) + '/admin-api/applications/forget',
              { application: MINE }, 'deleted ' + MINE);
   await application(MINE);
-  // Past the second the application was made again in: a SAML assertion says
-  // when it was issued, and is read to the second.
-  await new Promise(function (resolve) {
-    setTimeout(resolve, 2100);
-  });
   const after = await refresh(MINE, old);
   const again = await refresh(MINE, await signIn(K.browser(), MINE));
   K.check('5. an assertion issued before its application was deleted is ' +
     'worth nothing, and a new sign-in\'s is taken', function () {
     assert.strictEqual(before.status, HttpStatus.OK, K.shown(before));
     assert.ok(after.status === HttpStatus.BAD_REQUEST &&
-      after.json.error === 'invalid_request' && !after.json.access_token,
+      after.json.error === 'invalid_request' && !after.json.access_token &&
+      /its entry deleted/.test(after.json.error_description),
     K.shown(after));
     assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
   });

@@ -108,6 +108,9 @@ interface Refused {
   error: string;
   sentence: string;
   status: number;
+  // The subject's client's tokens ended (#3426): the answer at every
+  // exchange, so no other reading of the same subject is tried.
+  ended?: boolean;
   // RFC 9470's parameters, beside `insufficient_user_authentication`.
   extra?: Json;
 }
@@ -902,10 +905,10 @@ class IdentityAssertionIssue {
       ? dpop.endedTokenCode(opened.claims, kind) : '';
     log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
     // error-code: none — the ended-client slot's own code, carried
-    return code ? IdentityAssertionIssue.refusal(code, 'invalid_request',
-      'The subject_token was issued before the registration of its ' +
-      'client was withdrawn or its entry deleted, and that ended it.')
-      : null;
+    return code ? Object.assign(IdentityAssertionIssue.refusal(code,
+      'invalid_request', 'The subject_token was issued before the ' +
+      'registration of its client was withdrawn or its entry deleted, and ' +
+      'that ended it.'), { ended: true }) : null;
   }
 
   /**

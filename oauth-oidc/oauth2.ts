@@ -23479,6 +23479,16 @@ class OAuth2Server {
           sessionOf: self.samlSession.bind(self),
           samlIssuer: require('../saml/saml2_sso').idpEntityId() },
         String(client.client_id || '')) : null;
+      // One that ended with its application (#3426) is refused here: read
+      // below, as any issuer's assertion is, it would not be asked that.
+      if (fromSaml && fromSaml.ok === false && fromSaml.ended) {
+        errorCodes.mark(res, fromSaml.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The SAML assertion's " +
+                  "application's tokens ended.");
+        // error-code: none — marked above, the ended-client slot's own code
+        return self.oauthError(res, fromSaml.status, fromSaml.error,
+                               fromSaml.sentence);
+      }
       if (fromSaml && fromSaml.ok === true) {
         const signedIn = fromSaml.claims;
         const held = self.samlSession(String(signedIn.sid || '')) || {};

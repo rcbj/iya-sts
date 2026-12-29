@@ -7200,8 +7200,9 @@ steps to policy, and the first ID-JAG's scope limits none of them.
 `dpop.endedTokenCode()`: of every subject (`ended()` in
 `identity_assertion_issue.ts`), an actor's access token, and every step of a
 chain, by the client it was issued to and when (`unusable()`). A SAML
-assertion names no client, so `own_saml_subject.ts` answers `azp` and `iat`
-for it; a Transaction Token's standing carries `origin_at`, when the access
+assertion names no client, so `own_saml_subject.ts` answers `azp` and
+`origin_at` (its `IssueInstant`, in milliseconds) for it, and one that ended
+is refused at the token endpoint and not read as another issuer's; a Transaction Token's standing carries `origin_at`, when the access
 token it was made from was issued. The attester asks through
 `token_standing.ts`.
 
