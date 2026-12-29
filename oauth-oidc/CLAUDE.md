@@ -4969,7 +4969,12 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   Token, a UserInfo response, a client assertion for a partner are messages
   to their reader. An ID Token is known by `azp` in `aud`, `jti` and `exp`,
   which `idToken()` always writes; a new plain-header JWT owes a header
-  `typ` of its own. WS-Trust asks the same through `isOwnToken()`. A foreign
+  `typ` of its own. WS-Trust asks the same through `isOwnToken()`. **An
+  exchanged token names a person only where the subject_token does**
+  (`exchangedUser()`): one about a client has no `username`, its issuance is
+  decided for that application (`issuanceSubjectOf()`), and its renewal and
+  UserInfo say the same. A reader of a presented token calls
+  `userFor()` only with a name the token gives. A foreign
   token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.

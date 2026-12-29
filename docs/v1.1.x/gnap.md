@@ -430,6 +430,11 @@ impersonated. A web application that signed a person in with OpenID Connect
 presents its own ID Token; it cannot hand that token to a back-end service
 to present in its place.
 
+**An ID Token bound to a key** (`cnf.jwk`, OpenID Connect Key Binding) is
+taken only from the client instance whose key it is: that key has to sign the
+grant request. It is not taken from any other request, and a request with
+no other assertion is refused `unknown_user` (`STS-GNAP-0074`).
+
 A client that skips interaction **without** a user assertion acts for nobody:
 nothing is asked, and no subject information is released.
 
