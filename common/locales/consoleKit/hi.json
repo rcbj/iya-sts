@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693): एक टोकन दूसरे के बदले, प्रतिनिधिमंडल या प्रतिरूपण के लिए।",
   "grant.preAuthorizedCode": "OpenID4VCI का पूर्व-प्राधिकृत कोड अनुदान: वॉलेट उस कोड को भुनाता है जो Credential Offer में आया था।",
   "grant.jwtBearer": "प्राधिकरण अनुदान के रूप में एक JWT (RFC 7523 अनुभाग 2.1)। जहाँ oauth2.jwtBearerGrant बंद है वहाँ बंद।",
+  "grant.jwtDpop": "वही अभिकथन, उस कुंजी के DPoP प्रमाण के साथ प्रस्तुत जिससे वह बंधा है (draft-parecki-oauth-jwt-dpop-grant)। जहाँ oauth2.jwtBearerGrant बंद है वहाँ बंद।",
   "grant.saml2Bearer": "प्राधिकरण अनुदान के रूप में एक SAML 2.0 अभिकथन (RFC 7522 अनुभाग 2.1)। जहाँ oauth2.saml2BearerGrant बंद है वहाँ बंद।",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA): व्यक्ति किसी अन्य डिवाइस पर अनुमोदन करता है। oauth2.ciba चालू न हो तो बंद।",
   "grant.deviceCode": "डिवाइस प्राधिकरण अनुदान (RFC 8628): बिना ब्राउज़र वाला डिवाइस एक कोड दिखाता है जिसे व्यक्ति कहीं और दर्ज करता है। oauth2.deviceAuthorization चालू न हो तो बंद।",

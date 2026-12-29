@@ -428,8 +428,32 @@
     "text": "partial : émis et remplacés au point de terminaison de jeton pour un client authentifié que la politique du domaine autorise, à partir d’un jeton d’accès de ce domaine ou d’un Transaction Token. Un jeton de rafraîchissement, un ID Token, une assertion SAML et unsigned_json sont refusés comme sujet. Le domaine de confiance est l’émetteur du domaine."
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial : le fournisseur d’identité émet une assertion d’identité (typ oauth-id-jag+jwt) par échange de jetons avec requested_token_type id-jag, à partir d’un ID Token ou d’un jeton d’actualisation qu’il a émis au client authentifié, pour un serveur d’autorisation de ressources, pour cinq minutes au plus. Un serveur d’autorisation de ressources nommé en échange une comme octroi jwt-bearer pour le client d’un agent, et n’émet aucun jeton d’actualisation."
+    "en": "8db5476dcc2c7841",
+    "text": "partial : le fournisseur d’identité émet une assertion d’identité (typ oauth-id-jag+jwt) par échange de jetons, à partir d’un ID Token, d’un jeton d’actualisation ou d’une assertion SAML 2.0 du client authentifié, pour un seul serveur d’autorisation, pour cinq minutes au plus, liée à la clé du client. Un Resource Authorization Server nommé en utilise une pour le client d’un agent ou un client ordinaire, et n’émet aucun jeton d’actualisation."
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full : un grant d’autorisation JWT qui nomme une clé DPoP dans cnf.jkt est utilisé sous le grant jwt-dpop avec une preuve de cette clé, et est refusé sous jwt-bearer."
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial : désactivé par défaut (oauth2.actorProfile). Un actor_token nomme qui agit dans une assertion d’identité, et la chaîne est conservée entière dans le jeton d’accès, dans l’introspection et dans un Transaction Token. Aucun acteur n’est jamais omis d’une chaîne, car aucun accord de confiance ici ne le permet."
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial : avec l’Actor Profile activé, sub_profile et client_profile disent ce que sont un sujet, un acteur et un client, et les métadonnées énumèrent les valeurs. Une valeur que ce service ne connaît pas est conservée."
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial : désactivé par défaut (oauth2.identityContinuation). Les deux extrémités : un Resource Authorization Server atteste qu’il a accepté une assertion d’identité, et le fournisseur d’identité émet la suivante sous la première autorisation. Un administrateur énumère, arrête et révoque les étapes."
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial : désactivé par défaut (oauth2.identityAssertionTrustPolicy). Un Resource Authorization Server croit les émetteurs qu’il énumère, ou ceux dont se porte garant le domaine d’une adresse, ou OpenID Federation. Une politique qui ne peut pas être lue refuse."
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full : un client échange un jeton d’accès, un ID Token ou un jeton d’actualisation contre un grant d’autorisation JWT que le serveur d’autorisation d’un seul autre domaine utilise selon RFC 7523. Seulement pour les serveurs que son application énumère, et jamais pour un scope que le jeton d’accès n’a pas."
   },
   "stsmetadata.specs.wag.coverage": {
     "en": "9589b5387bcfaa57",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "met fin à une session d’exécution"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC (#3513). Le travail qu’un agent a commencé pour une personne et que d’autres poursuivent, chacun avec ses étapes, une page à la fois. Aucun handle n’est renvoyé. Reflète GET /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "lit le travail que des agents poursuivent les uns des autres"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC (#3513). Les jetons qu’un autre serveur d’autorisation a déjà émis ne sont pas repris. Reflète POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "arrête toute nouvelle assertion d’identité d’un même travail"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC (#3513). Les autres étapes du travail continuent. Reflète POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "arrête une étape, et toutes les étapes qui la suivent"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028). Une décision d’après son identifiant, ou les plus récentes d’un agent, d’une session ou du domaine : la question, la délégation, la session, les faits, la politique avec sa révision et son condensé, et le motif. Chacune est conservée pendant agents.decisionRetentionDays jours, 30 sauf réglage contraire. Reflète GET /admin/agent-decisions."
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "La clé de signature sous forme d’une unique JWK RS256 avec son x5c. Régénérée à chaque démarrage, elle est donc servie en no-store."
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Indique à un client qui s’authentifie si ce serveur d’autorisation accepterait de lui une assertion d’identité d’un émetteur donné. Il n’est présent que là où le serveur les accepte."
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "Ce qu’un fournisseur d’identité doit satisfaire avant que ce serveur d’autorisation n’accepte ses assertions d’identité. Il n’est présent que là où le serveur a une politique de confiance, et les émetteurs qu’il énumère n’y figurent pas."
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET, ou POST avec la requête sérialisée en formulaire (OIDC Core section 3.1.2.1, depuis #118). Redirige vers le service d’authentification en l’absence de session — ou, depuis la RFC 9470, lorsque la session ne satisfait pas les acr_values ou le max_age de la requête, en refusant par unmet_authentication_requirements si la connexion ne les a pas satisfaits non plus — et y revient une seconde fois lorsque la personne revient connectée — la même requête à nouveau, c’est pourquoi ce point de terminaison ne conserve aucun état entre les deux. Émet ensuite un code, un jeton et/ou un id_token selon response_type. Prend en charge PKCE, nonce, authorization_details et l’issuer_state d’OID4VCI, response_mode (query, fragment et form_post — ce dernier répond par un formulaire qui se soumet tout seul, si bien que la réponse ne figure dans aucune URL, aucune entrée d’historique et aucun Referer, erreurs comprises ; un mode que ce serveur d’autorisation n’annonce pas est REFUSÉ plutôt que traité par une redirection, car un `web_message` traité silencieusement par une 302 laisse un client attendre un postMessage qui ne vient jamais), et le `resource` de la RFC 8707 — qui devient l’audience du jeton d’accès, peut être répété pour un petit ensemble de serveurs de ressources, et doit être une URI absolue sans fragment. DEPUIS LE 2026-08-26, il lit aussi le paramètre `claims` de la section 5.5 d’OIDC Core — ses membres userinfo et id_token, avec essential/value/values transmis —, en refuse un mal formé ICI par invalid_request (le dernier moment où l’on s’adresse encore au client), le transmet sur le code d’autorisation et DANS le jeton d’accès, et y répond à partir de l’entrée de la personne sous ou=users. DEPUIS LE 2026-09-13, il accepte les objets de requête de la RFC 9101 — `request` par valeur, `request_uri` récupéré uniquement depuis une adresse que le client a enregistrée, signés et éventuellement chiffrés — et en vérifie un AVANT tout autre contrôle, si bien que chaque contrôle ci-dessous porte sur les paramètres signés plutôt que sur ceux de la chaîne de requête. En mode RFC 9700 (oauth2.rfc9700, désactivé par défaut), il refuse aussi ce que ce BCP dit de refuser : un redirect_uri non enregistré — traité ICI par une 400 plutôt que par une redirection, car rediriger une erreur vers une URI non validée est le redirecteur ouvert qu’interdit la section 2.1 —, une URI de redirection http hors boucle locale, un client public sans PKCE, code_challenge_method=plain, un id_token sans nonce, et tout type de réponse qui émettrait un jeton d’accès depuis ce point. La section 4.11.2 règle le reste de la question du redirecteur ouvert : une requête ne nommant AUCUN client_id reçoit une réponse ici plutôt qu’une redirection (RFC 6749 section 4.1.2.1), et une erreur n’est redirigée AUTOMATIQUEMENT que lorsque quelqu’un est connecté — sinon, on montre à la personne le client, la destination et l’erreur, et elle suit un lien si elle le souhaite, car un serveur d’autorisation qui renvoie un navigateur non authentifié vers l’URI enregistrée d’un client légitime est un relais par lequel un attaquant peut faire passer une victime sans interaction. prompt=none et un refus revenant de l’écran de connexion sont les deux exceptions, toutes deux issues de la spécification."
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "La session est UNE SEULE session pour tous les serveurs d’autorisation de ce processus, car il s’agit d’un seul navigateur et d’un seul cookie."
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Indique à un client qui s’authentifie si ce serveur d’autorisation accepterait de lui une assertion d’identité d’un émetteur donné. Il n’est présent que là où le serveur les accepte."
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "La politique de confiance de ce serveur d’autorisation, là où il en a une."
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

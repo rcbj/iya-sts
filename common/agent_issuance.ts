@@ -363,6 +363,36 @@ class AgentIssuance {
   }
 
   /**
+   * What an agent may ask ANOTHER authorization server for on somebody's
+   * behalf (#3513): the scopes and addresses its delegation and the policies
+   * leave of a request. The assertion that carries them is redeemed there,
+   * where an approval is settled, so none is asked for here, no operation is
+   * decided and no session is opened.
+   *
+   * @param wanted - as `issue()`'s
+   * @returns `{ ok: true, scopes, targets }`, or a refusal marked with its
+   *   code
+   */
+  mayCarry(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.mayCarry(). " + wanted.door);
+    if (!wanted.relationshipId) {
+      log.debug("Leaving AgentIssuance.mayCarry(). No relationship.");
+      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
+    }
+    const { about, verdict, action } = this.decided(Object.assign({}, wanted,
+      { settles: true, operations: [] }));
+    if (!verdict.ok) {
+      log.debug("Leaving AgentIssuance.mayCarry(). Refused.");
+      return this.deps.verdicts.refusal(verdict);
+    }
+    this.record(about, verdict, action, '');
+    log.debug("Leaving AgentIssuance.mayCarry(). Allowed.");
+    return { ok: true, scopes: AgentIssuance.values(verdict.kept, 'scope'),
+             targets: AgentIssuance.values(verdict.kept, 'target') };
+  }
+
+  /**
    * Decides one issuance, and opens its session.
    *
    * @param wanted - the agent, the delegation and what is asked for
@@ -620,6 +650,7 @@ export = {
   issueAlone: (wanted: Wanted): Json => shared.issueAlone(wanted),
   mayIssue: (wanted: Wanted): Json => shared.mayIssue(wanted),
   mayAsk: (wanted: Wanted): Json => shared.mayAsk(wanted),
+  mayCarry: (wanted: Wanted): Json => shared.mayCarry(wanted),
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>
     shared.mayRenew(wanted, questions),
   mayUse: (token: Asking, questions: Question[]): Verdict =>

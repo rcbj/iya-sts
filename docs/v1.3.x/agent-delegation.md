@@ -11,6 +11,11 @@ agent, until a stated time. It is an entry in the realm's directory, under
 `ou=delegations`. No token about an agent is issued without a live one, and a
 live one does not by itself issue a token.
 
+A delegation is person-to-agent, sponsor-to-agent or agent-to-agent.
+[The kinds of agent delegation](agent-identity.md#the-kinds-of-agent-delegation)
+defines them. For work that goes on to another authorization server, see
+[Cross-domain agent delegation](cross-domain-agents.md).
+
 ## Making a delegation
 
 `POST /admin-api/agent-delegations/grant` records one. It needs
@@ -196,7 +201,7 @@ are allowed near it.
 
 ## One agent delegating to another
 
-An agent can pass on what it was given when its own delegation has a `depth`
+This is agent-to-agent delegation. An agent can pass on what it was given when its own delegation has a `depth`
 above 1 and names the next agent in `delegates`. The new delegation names its
 `parent`.
 
@@ -215,7 +220,8 @@ against the parent as it is then. A chain is at most 64 delegations long.
 
 ## An agent that runs with nobody present
 
-An agent that works on a schedule has no person's token to exchange. Its
+This is sponsor-to-agent delegation that is `unattended`. An
+agent that works on a schedule has no person's token to exchange. Its
 sponsor makes it a delegation with `unattended` set to `true`, or ticks **May
 run with nobody present** in the portal. The agent then asks for a token with
 its own credential alone:

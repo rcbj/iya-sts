@@ -635,6 +635,24 @@ class AgentApprovals {
                         currency: d.currency } : {}) };
   }
 
+  /**
+   * Whether a token's details name a transaction: the token was issued for
+   * that one operation, at that one service, and is for nothing else.
+   *
+   * @param details - the token's `authorization_details`
+   * @returns true when one entry is an `agent_transaction`
+   */
+  carriesTransaction(details: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.carriesTransaction().");
+    const out = [].concat((details || []) as any).some(function (one: Json):
+        boolean {
+      return !!one && one.type === TYPE;
+    });
+    log.debug("Leaving AgentApprovals.carriesTransaction(). " + out);
+    return out;
+  }
+
   // Whether these are details a person can be shown. A name that reads like
   // a member of a payment would show a payment that is none.
   private readDetails(details: Json,

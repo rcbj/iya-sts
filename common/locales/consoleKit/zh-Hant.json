@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 權杖交換（RFC 8693）：用一個權杖換取另一個，用於委派或模擬。",
   "grant.preAuthorizedCode": "OpenID4VCI 的預先授權碼授權：錢包兌換憑證要約中攜帶的授權碼。",
   "grant.jwtBearer": "將 JWT 用作授權許可（RFC 7523 第 2.1 節）。在 oauth2.jwtBearerGrant 關閉的地方不可用。",
+  "grant.jwtDpop": "同一判斷提示，附帶其所繫結金鑰的 DPoP 證明一併出示（draft-parecki-oauth-jwt-dpop-grant）。在 oauth2.jwtBearerGrant 關閉的地方不可用。",
   "grant.saml2Bearer": "將 SAML 2.0 斷言用作授權許可（RFC 7522 第 2.1 節）。在 oauth2.saml2BearerGrant 關閉的地方不可用。",
   "grant.ciba": "OpenID Connect 用戶端發起的反向通道驗證（CIBA）：由人員在另一台裝置上核准。除非開啟 oauth2.ciba，否則不可用。",
   "grant.deviceCode": "裝置授權許可（RFC 8628）：沒有瀏覽器的裝置顯示一組代碼，由人員在別處輸入。除非開啟 oauth2.deviceAuthorization，否則不可用。",

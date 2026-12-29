@@ -7882,6 +7882,126 @@ const SETTINGS = [
                  'affect RFC 7523 section 2.2 — client authentication by ' +
                  'assertion — which is a different feature sharing a ' +
                  'document format.' },
+  { key: 'oauth2.identityAssertionBinding', group: 'OAuth 2.0 / OIDC',
+    label: 'Bind identity assertions (ID-JAG) to a key',
+    env: 'STS_OAUTH2_IDENTITY_ASSERTION_BINDING', type: 'enum',
+    dflt: 'auto', runtime: true,
+    enumValues: ['auto', 'required', 'optional'],
+    description: 'Whether an identity assertion (ID-JAG) has to be bound to ' +
+                 'a key the client proves, with a DPoP proof or a client ' +
+                 'certificate. `required` refuses to issue one without a key ' +
+                 'and to redeem one that names none. `optional` accepts ' +
+                 'both, and still binds one whenever the client proves a ' +
+                 'key. `auto` is required in product mode and optional in ' +
+                 'development.' },
+  { key: 'oauth2.actorProfile', group: 'OAuth 2.0 / OIDC',
+    label: 'Actors in identity assertions',
+    env: 'STS_OAUTH2_ACTOR_PROFILE', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '00'],
+    description: 'Whether an identity assertion (ID-JAG) says which agent ' +
+                 'acts for the person, by the OAuth Actor Profile for ' +
+                 'Delegation. `00` is that draft\'s revision, and every ' +
+                 'authorization server that exchanges assertions with this ' +
+                 'one has to follow the same one. With it on, an agent names ' +
+                 'itself with an actor_token when it asks for the assertion, ' +
+                 'and the token issued for the assertion carries the same ' +
+                 'actors. A Transaction Token made from such a token names ' +
+                 'them too, with the client that asked for it outermost. ' +
+                 'With it off, an actor_token sent for an identity ' +
+                 'assertion is not read.' },
+  { key: 'oauth2.actorChainDepth', group: 'OAuth 2.0 / OIDC',
+    label: 'Most actors in one chain',
+    env: 'STS_OAUTH2_ACTOR_CHAIN_DEPTH', type: 'int',
+    dflt: 4, min: 1, max: 16, runtime: true,
+    description: 'How many actors, one acting for the next, an identity ' +
+                 'assertion may name while oauth2.actorProfile is on. A ' +
+                 'request that would add one more is refused, and so is an ' +
+                 'assertion that arrives with more. A chain is never ' +
+                 'shortened.' },
+  { key: 'oauth2.identityContinuation', group: 'OAuth 2.0 / OIDC',
+    label: 'Continue work at a further authorization server',
+    env: 'STS_OAUTH2_IDENTITY_CONTINUATION', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '02'],
+    description: 'Whether a service that was called with a person\'s ' +
+                 'access token may carry that work on at an authorization ' +
+                 'server further on, by the Identity Continuation ' +
+                 'Assertion for ID-JAG. `02` is that draft\'s revision, ' +
+                 'and every server in the chain has to follow the same ' +
+                 'one. It is on for both sides: this service begins and ' +
+                 'continues chains as the identity provider, and attests ' +
+                 'what it accepted as the authorization server of an API. ' +
+                 'Turning it on allows nothing until the record of an ' +
+                 'authorization server says who may continue and to where.' },
+  { key: 'oauth2.continuationHops', group: 'OAuth 2.0 / OIDC',
+    label: 'Most steps in a chain of continued work',
+    env: 'STS_OAUTH2_CONTINUATION_HOPS', type: 'int',
+    dflt: 16, runtime: true, min: 1, max: 1000,
+    description: 'How many identity assertions (ID-JAGs) may be issued in ' +
+                 'one chain, on all its branches together and the first ' +
+                 'one included. A chain begun again from the same sign-in ' +
+                 'or refresh token, by the same client for the same ' +
+                 'server, is counted with it.' },
+  { key: 'oauth2.continuationFanOut', group: 'OAuth 2.0 / OIDC',
+    label: 'Most branches from one step of continued work',
+    env: 'STS_OAUTH2_CONTINUATION_FAN_OUT', type: 'int',
+    dflt: 0, runtime: true, min: 0, max: 1000,
+    description: 'How many times work may be continued from one step of a ' +
+                 'chain. 0 sets no limit of its own, and the limit on the ' +
+                 'steps of a chain still applies.' },
+  { key: 'oauth2.continuationRate', group: 'OAuth 2.0 / OIDC',
+    label: 'Most continuations a minute',
+    env: 'STS_OAUTH2_CONTINUATION_RATE', type: 'int',
+    dflt: 0, runtime: true, min: 0, max: 100000,
+    description: 'How many identity assertions may be issued in one chain ' +
+                 'in one minute. 0 sets no limit. Requests that were ' +
+                 'refused are not counted.' },
+  { key: 'oauth2.continuationLifetimeS', group: 'OAuth 2.0 / OIDC',
+    label: 'Longest life of a chain of continued work (seconds)',
+    env: 'STS_OAUTH2_CONTINUATION_LIFETIME_S', type: 'int',
+    dflt: 28800, runtime: true, min: 60, max: 31536000,
+    description: 'How long after its first identity assertion work may ' +
+                 'still be continued. A chain ends sooner when the sign-in ' +
+                 'or the grant it was begun from does.' },
+  { key: 'oauth2.continuationRetryS', group: 'OAuth 2.0 / OIDC',
+    label: 'Repeat a lost continuation answer for (seconds)',
+    env: 'STS_OAUTH2_CONTINUATION_RETRY_S', type: 'int',
+    dflt: 60, runtime: true, min: 0, max: 300,
+    description: 'How long the same request, sent again with the same ' +
+                 'Identity Continuation Assertion, is given the same ' +
+                 'identity assertion, for a client that lost the first ' +
+                 'answer. 0 refuses every second use. The answer is kept ' +
+                 'encrypted, and only that assertion decrypts it.' },
+  { key: 'oauth2.identityAssertionTrustPolicy', group: 'OAuth 2.0 / OIDC',
+    label: 'Judge the issuers of identity assertions by a policy',
+    env: 'STS_OAUTH2_IDENTITY_ASSERTION_TRUST_POLICY', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '01'],
+    description: 'Whether an authorization server that accepts identity ' +
+                 'assertions (ID-JAGs) from other identity providers may ' +
+                 'have a trust policy, by the OAuth Trust Framework for ' +
+                 'JWT Authorization Grants. `01` is that draft\'s ' +
+                 'revision. A server with no policy accepts the issuers it ' +
+                 'lists, as before. One with a policy accepts only what ' +
+                 'satisfies it, and accepts nothing while this is off.' },
+  { key: 'oauth2.trustPolicyResolver', group: 'OAuth 2.0 / OIDC',
+    label: 'DNS resolver for domain policies',
+    env: 'STS_OAUTH2_TRUST_POLICY_RESOLVER', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The https address of a DNS over HTTPS resolver (RFC ' +
+                 '8484), asked whether the owner of an email domain lets ' +
+                 'an identity provider speak for its people. It has to ' +
+                 'validate every answer with DNSSEC: an answer it does not ' +
+                 'mark as validated is taken to be from a domain that is ' +
+                 'not signed. With none, no domain\'s policy can be read, ' +
+                 'and a trust policy that needs one accepts nothing.' },
+  { key: 'oauth2.publicSuffixListUrl', group: 'OAuth 2.0 / OIDC',
+    label: 'Public suffix list address',
+    env: 'STS_OAUTH2_PUBLIC_SUFFIX_LIST_URL', type: 'string',
+    dflt: 'https://publicsuffix.org/list/public_suffix_list.dat', runtime: true,
+    description: 'Where the public suffix list is fetched from, which says ' +
+                 'whose domain an email address is in. It is fetched only ' +
+                 'when a trust policy asks about a domain, at most once a ' +
+                 'day in each process, and is not used once it is 30 days ' +
+                 'old.' },
   { key: 'oauth2.jwtBearerRequireRegisteredIssuer', group: 'OAuth 2.0 / OIDC',
     label: 'Require a registered assertion issuer',
     env: 'STS_OAUTH2_JWT_BEARER_REQUIRE_REGISTERED_ISSUER', type: 'bool',
