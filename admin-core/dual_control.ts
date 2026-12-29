@@ -540,12 +540,16 @@ function arrivalRow(operationId: string, action: string): HeldRow {
       return arrivalHostsNow(action, body).length > 0;
     },
     basis: function (body: Json): string {
+      const names = action === 'forget' ? applicationNamesNow(body) : null;
+      const current = function (attribute: string): string[] {
+        return names ? names.current(attribute).slice(0).sort() : [];
+      };
+      // A forget's basis is every name the application answers to now, so
+      // an approval given before one is added does not cover the removal
+      // of an application holding it.
       return JSON.stringify([SecurityOperations.applicationArrivals(action,
-        body || {}, function (attribute: string): string[] {
-          const names = action === 'forget' ? applicationNamesNow(body)
-            : null;
-          return names ? names.current(attribute).slice(0).sort() : [];
-        }), arrivalHostsNow(action, body)]);
+        body || {}, current), names ? ['appidentifier', 'gnapinstanceid',
+        'oauthclientid'].map(current) : [], arrivalHostsNow(action, body)]);
     } };
 }
 

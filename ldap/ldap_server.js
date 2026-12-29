@@ -14084,8 +14084,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 // `changedValues` is the add's or modify's attribute values by lower-cased
 // type, and a rename's new cn; a delete has none. Only the cn is read.
 // ---------------------------------------------------------------------------
+// `movedFrom` is a rename's old DN, when `dn` is where it moves to: what the
+// entry will hold there is asked as an add's would be.
 function securityNeedOf(operation, dn, changedTypes, changedValues,
-                        boundDn) {
+                        boundDn, movedFrom) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
   const rdns = target.split(',');
@@ -14149,8 +14151,12 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   // An add of one such a host already names, and a delete of one, move its
   // agents the same way: a delete and an add would otherwise be a re-point
   // that needed no Security Administrator.
+  const movedEntry = operation === 'add' && movedFrom
+    ? getEntry(movedFrom) : null;
   const entryNow = held || (operation === 'add'
-    ? { attributes: changedValues || {} } : null);
+    ? { dn: dn, attributes: Object.assign({},
+      movedEntry ? attributeSnapshot(movedEntry) : {}, changedValues || {}) }
+    : null);
   if (entryNow && isUnder(dn, applicationsDn()) &&
       target !== normalizeDn(applicationsDn()) &&
       (operation === 'rename' || operation === 'add' ||
@@ -14340,7 +14346,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
   const securityNeed = standingNeed ||
     securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) ||
-    (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
+    (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn,
+                              dn)
              : '');
   if (securityNeed) {
     if (boundDnHoldsRole(boundDn, 'security') ||
@@ -25520,6 +25527,35 @@ function withApplicationNamesClaimed(req, res, next, operation, dn, brought,
 // onto or off them, which is a Security Administrator's act
 // (securityNeedOf()) and, under two-person approval, one this socket refuses
 // (repointLdapRefusal()). Hosts that cannot be read count as bound.
+// THE IDENTIFIER AN APPLICATION ENTRY IS FOUND BY, as the registry finds it:
+// its appIdentifier, else the cn of its RDN, since `applicationDn()` files an
+// application as cn=<identifier> and `applicationEntry()` finds it there
+// first. An entry added or moved in without an appIdentifier is still the
+// application of that name to anything that asks the registry for it, so a
+// host that names that application has to be found by it too. '' for an
+// entry that is not directly under ou=applications.
+function entryApplicationIdentifier(dn, attributes) {
+  log.debug('Entering entryApplicationIdentifier().');
+  const lowered = {};
+  Object.keys(attributes || {}).forEach(function (name) {
+    lowered[name.toLowerCase()] = attributes[name];
+  });
+  const own = String(valuesOf(lowered.appidentifier)[0] || '').trim();
+  if (own) {
+    log.debug('Leaving entryApplicationIdentifier(). Its appIdentifier.');
+    return own;
+  }
+  if (!dn || normalizeDn(parentDn(dn)) !== normalizeDn(applicationsDn())) {
+    log.debug('Leaving entryApplicationIdentifier(). Not an application.');
+    return '';
+  }
+  const cn = rdnPairs(splitRdns(dn)[0] || '').filter(function (pair) {
+    return String(pair.attribute).toLowerCase() === 'cn';
+  })[0];
+  log.debug('Leaving entryApplicationIdentifier(). Its RDN.');
+  return cn ? String(unescapeDnValue(cn.value)).trim() : '';
+}
+
 function ownRuleHostsOfEntry(stored) {
   log.debug('Entering ownRuleHostsOfEntry().');
   let out = [];
@@ -25531,7 +25567,7 @@ function ownRuleHostsOfEntry(stored) {
       attributes[name.toLowerCase()] = stored.attributes[name];
     });
     out = require('../common/agent_hosts').ownRuleHostsOf(
-      String(valuesOf(attributes.appidentifier)[0] || ''),
+      entryApplicationIdentifier(stored && stored.dn, attributes),
       valuesOf(attributes.oauthclientid));
   } catch (e) {
     log.debug('Caught in ownRuleHostsOfEntry(): ' + ((e && e.message) || e));
@@ -25546,15 +25582,30 @@ function ownRuleHostsOfEntry(stored) {
 // this socket has nobody to answer "it waits" to, so it refuses it, as
 // roleHolderLdapRefusal() does. `before` and `after` are the entry's
 // attributes, `after` {} for an entry leaving ou=applications.
-function repointLdapRefusal(req, operation, stored, before, after) {
+// `afterDn` is where the entry will be (a rename's target), and the hosts
+// asked are those of the entry as it is AND as it will be: a move into
+// ou=applications, or a new RDN, can make it the application a host names.
+function repointLdapRefusal(req, operation, stored, before, after, afterDn) {
   log.debug('Entering repointLdapRefusal(). ' + operation);
   if (config.value(TWO_PERSON_SETTING) !== true) {
     log.debug('Leaving repointLdapRefusal(). Two-person approval is off.');
     return null;
   }
+  const whereAfter = afterDn || stored.dn;
   const moved = applicationNamesBrought(before, after)
     .concat(applicationNamesBrought(after, before));
-  if (!moved.length || !ownRuleHostsOfEntry(stored).length) {
+  // An add or a delete brings or takes the whole application, whatever
+  // names it carries.
+  if (operation === 'add' || operation === 'delete') {
+    moved.push({ attribute: 'entry', name: stored.dn });
+  } else if (entryApplicationIdentifier(stored.dn, before) !==
+      entryApplicationIdentifier(whereAfter, after)) {
+    moved.push({ attribute: 'identifier',
+                 name: entryApplicationIdentifier(whereAfter, after) });
+  }
+  const hosts = ownRuleHostsOfEntry({ dn: stored.dn, attributes: before })
+    .concat(ownRuleHostsOfEntry({ dn: whereAfter, attributes: after }));
+  if (!moved.length || !hosts.length) {
     log.debug('Leaving repointLdapRefusal(). Not one.');
     return null;
   }
@@ -27219,10 +27270,15 @@ function ldapModifyDnNow(req, res, next) {
     }
   }
   // A rename that changes the names of an application on a host with rules
-  // of its own, or takes it out of ou=applications (#3586).
-  if (normalizeDn(parentDn(dn)) === normalizeDn(applicationsDn())) {
+  // of its own, takes it out of ou=applications, or moves an entry in that
+  // becomes the application such a host names (#3586).
+  const renameWasIn = normalizeDn(parentDn(dn)) ===
+    normalizeDn(applicationsDn());
+  const renameGoesIn = normalizeDn(parentDn(target)) ===
+    normalizeDn(applicationsDn());
+  if (renameWasIn || renameGoesIn) {
     const renameAfter = {};
-    if (normalizeDn(parentDn(target)) === normalizeDn(applicationsDn())) {
+    if (renameGoesIn) {
       Object.assign(renameAfter, attributeSnapshot(stored));
       if (req.deleteOldRdn) {
         rdnPairs(splitRdns(dn)[0] || '').forEach(function (pair) {
@@ -27239,7 +27295,7 @@ function ldapModifyDnNow(req, res, next) {
       });
     }
     const renameRepoint = repointLdapRefusal(req, 'rename', stored,
-                                             stored.attributes, renameAfter);
+      renameWasIn ? stored.attributes : {}, renameAfter, target);
     if (renameRepoint) {
       log.debug('Leaving the LDAP modifyDN handler. Held on the console.');
       return next(renameRepoint);

@@ -48,6 +48,12 @@
 // 14. An OpenID Federation registration claims its client_id first: a
 //    writer holding the name makes it wait, and once that writer has
 //    written it the registration is refused, never both.
+// 15. The other ways onto such a host over the socket: an entry moved INTO
+//    ou=applications as the forgotten application, and an add of one with
+//    no appIdentifier, filed under its cn as the registry files it, are
+//    refused under two-person approval (53) and need the role where writes
+//    are authorized (50); and a held delete's basis names its GNAP instance
+//    identifiers, so an approval does not outlive a change of them.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -909,6 +915,87 @@ async function federated(t, k) {
   }
 }
 
+// --- the other ways onto such a host --------------------------------------
+async function movedIn(t, k, s, operator) {
+  log.debug('Entering movedIn().');
+  const realms = require('../common/realms');
+  const mode = require('../common/mode');
+  const here = realms.currentId();
+  // H1: an entry outside, named as the forgotten application, moved in.
+  const a = bound(k, true);
+  kit.must(k.applications.deleteApplication(a.gnap, { actor: 'the-admin' }),
+    'the first application forgotten');
+  const outside = 'cn=' + a.gnap + ',' + k.ldap.groupsDn();
+  kit.must({ ok: (await s.add(operator, outside, { objectclass: ['top',
+    'applicationProcess'], cn: [a.gnap], appIdentifier: [a.gnap],
+  gnapInstanceId: ['aan-in-' + hex()] })).code === LDAP_SUCCESS },
+  'an entry outside ou=applications');
+  // H2: an add with no appIdentifier, which the registry files by its cn.
+  const b = bound(k, true);
+  kit.must(k.applications.deleteApplication(b.gnap, { actor: 'the-admin' }),
+    'the second application forgotten');
+  const bare = 'cn=' + b.gnap + ',' + k.ldap.applicationsDn();
+  const bareEntry = { objectclass: ['top', 'applicationProcess'],
+                      cn: [b.gnap], gnapInstanceId: ['aan-bare-' + hex()] };
+  realms.setOverride(here, 'admin.dualControl', true);
+  let moved = null;
+  let added = null;
+  try {
+    moved = await s.rename(operator, outside, 'cn=' + a.gnap + ',' +
+      k.ldap.applicationsDn());
+    added = await s.add(operator, bare, bareEntry);
+  } finally {
+    realms.setOverride(here, 'admin.dualControl', false);
+  }
+  t.check(moved.code === LDAP_UNWILLING && !k.applications.get(a.gnap),
+    '15. under two-person approval a rename moving an entry into ' +
+    'ou=applications as an application such a host names is ' +
+    'unwillingToPerform (53), and it stays where it was',
+  JSON.stringify(moved));
+  t.check(added.code === LDAP_UNWILLING && !k.applications.get(b.gnap),
+    '15. and so is an add of one with no appIdentifier, filed under its cn',
+    JSON.stringify(added));
+  const real = mode.authorizesDirectoryWrites;
+  mode.authorizesDirectoryWrites = function () {
+    return true;
+  };
+  let writerMove = null;
+  let writerAdd = null;
+  try {
+    writerMove = await s.rename(operator, outside, 'cn=' + a.gnap + ',' +
+      k.ldap.applicationsDn());
+    writerAdd = await s.add(operator, bare, bareEntry);
+  } finally {
+    mode.authorizesDirectoryWrites = real;
+  }
+  t.check(writerMove.code === LDAP_INSUFFICIENT_ACCESS &&
+    !k.applications.get(a.gnap), '15. where writes are authorized, an Admin ' +
+    'Write bind is refused the move (50)', JSON.stringify(writerMove));
+  t.check(writerAdd.code === LDAP_INSUFFICIENT_ACCESS &&
+    !k.applications.get(b.gnap), '15. and the add with no appIdentifier (50)',
+  JSON.stringify(writerAdd));
+  // H3: a held delete's basis.
+  const dualControl = require('../admin-core/dual_control');
+  const on = new dualControl.DualControl(
+    dualControl.DualControl.defaultDeps());
+  on.on = function () {
+    return true;
+  };
+  const c = bound(k, true);
+  const ask = { operationId: 'deleteApplication',
+                body: { application: c.gnap } };
+  const row = on.heldRowFor(ask);
+  const first = row ? row.basis(ask.body) : '';
+  kit.must(k.applications.updateApplication(c.gnap, { attribute:
+    'gnapInstanceId', mode: 'set', value: 'aan-basis-' + hex() }),
+  'a new instance identifier');
+  const second = row ? row.basis(ask.body) : '';
+  t.check(!!row && first !== second && first.indexOf(c.instance) >= 0,
+    '15. a held delete\'s basis names the GNAP instance identifiers, so it ' +
+    'changes with them', JSON.stringify([first, second]));
+  log.debug('Leaving movedIn().');
+}
+
 async function inside(t) {
   log.debug('Entering inside().');
   require('../common/protocol_stack');
@@ -958,6 +1045,9 @@ async function inside(t) {
       },
       function federation() {
         return federated(t, k);
+      },
+      function intoTheContainer() {
+        return movedIn(t, k, s, operator.dn);
       }
     ];
     try {
@@ -978,7 +1068,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 58);
+  ownProcess(t, __filename, 63);
   log.debug('Leaving run().');
 }
 
