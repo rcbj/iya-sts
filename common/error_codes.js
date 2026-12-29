@@ -28367,7 +28367,10 @@ const CODES = [
       'alone, and none of the audiences it was for is the service the ' +
       'transaction\'s resource is, or is under, so none was issued ' +
       '(#3028). A token issued on an approval is for that service alone, ' +
-      'and one that asked for no audience is issued for it.',
+      'and one that asked for no audience is issued for it. A resource ' +
+      'that is a name, not an http or https address (a tool), is issued ' +
+      'only for the one audience asked for, where that is the address ' +
+      'of one application whose gateway rules name it for the operation.',
     spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
