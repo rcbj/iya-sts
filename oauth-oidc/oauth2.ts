@@ -18828,6 +18828,22 @@ class OAuth2Server {
           'withdrawn or whose entry was deleted since, or that is not ' +
           'registered.');
       }
+      // AN ASSERTION THIS REALM ISSUED (#3426) ends with the application it
+      // was issued for: see ownAssertionEndedCode().
+      const subjectAssertionEnded = subjectAssertion
+        ? self.ownAssertionEndedCode(subjectAssertion,
+                                     String(client.client_id || ''), base)
+        : '';
+      if (subjectAssertionEnded) {
+        errorCodes.mark(res, subjectAssertionEnded);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The subject_token's " +
+                  "application's tokens ended.");
+        // error-code: none — marked above: 1060.
+        return self.oauthError(res, 400, 'invalid_request',
+          'The subject_token was issued for an application whose ' +
+          'registration was withdrawn or whose entry was deleted since, or ' +
+          'that is not registered.');
+      }
       // What is minted from a subject the exchanging client holds itself
       // descends from the subject's grant, and ends when its client's
       // tokens do (`origin_at`). Another client's exchange is a grant of
@@ -18906,6 +18922,20 @@ class OAuth2Server {
                 : checkedActor.description);
           }
         }
+      }
+      // An actor's assertion this realm issued ends the same way (#3426).
+      const actorAssertionEnded = actorAssertion
+        ? self.ownAssertionEndedCode(actorAssertion,
+                                     String(client.client_id || ''), base)
+        : '';
+      if (actorAssertionEnded) {
+        errorCodes.mark(res, actorAssertionEnded);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The actor_token's " +
+                  "application's tokens ended.");
+        // error-code: none — marked above: 1060.
+        return self.oauthError(res, 400, 'invalid_request',
+          'The actor_token was issued for an application whose ' +
+          'registration was withdrawn or whose entry was deleted since.');
       }
       if (body.actor_token && !actorAssertion && !actorKerberos) {
         // THE ACTOR IS VERIFIED BY THE SAME RULE, for the same reason: `act`
@@ -21004,6 +21034,97 @@ class OAuth2Server {
     const iat = Number(c.iat) > 0 ? Number(c.iat) * 1000 + 999 : 0;
     helpers.log.debug("Leaving OAuth2Server.endedInstantOf().");
     return Number(c.origin_at) || Number(c.grant_at) || iat;
+  }
+
+  // AN ASSERTION THIS REALM ISSUED ITSELF, PRESENTED AT THE EXCHANGE
+  // (#3426). A SAML 2.0 or SAML 1.1 subject_token or actor_token is read
+  // through the declared issuers' door (`exchange_assertions.ts`), and an
+  // administrator may declare this realm's own name there with its own
+  // signing certificate. What this realm issued, it issued for an
+  // application, so it ends with that application's tokens as an ID Token
+  // does: the application its audience named (the relying party it was
+  // addressed to), else the client presenting it, and the audience name
+  // itself, which an end is recorded under too in a keyspace of its own
+  // (`applications.audienceTokensEnded()`), so an entry made since under the
+  // same entityID does not bring it back; judged
+  // by its IssueInstant to the millisecond (an instant stated in seconds is
+  // the start of its second). It is this realm's when its <Issuer> is the
+  // realm's one name at this base or at the request's (#523), or when the
+  // key that verified it is one of this realm's own XML signing keys, by its
+  // certificate or by the key's SubjectPublicKeyInfo, whatever name it
+  // carries: a base that is not pinned names the realm by the host a client
+  // used. Another issuer's is not asked. One of this realm's whose issuer or
+  // instant cannot be read is refused, because what cannot be placed counts
+  // as issued before the end. The question is `endedTokenCode()`'s, the
+  // store row every other ended check reads, asked after the verify's await.
+  private ownAssertionEndedCode(checked: Json, clientId: string,
+                                base: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.ownAssertionEndedCode().");
+    const format = String((checked && checked.format) || '');
+    if (format !== 'saml' && format !== 'saml11') {
+      log.debug("Leaving OAuth2Server.ownAssertionEndedCode(). Not SAML.");
+      return '';
+    }
+    const issuer = String(checked.issuer || '');
+    const names = [this.issuerOf(base), IssuerNames.issuer(base),
+                   IssuerNames.issuer()].map(String).filter(Boolean);
+    const own = !issuer || names.indexOf(issuer) >= 0 ||
+      this.ownXmlCertificate(String(checked.certificateThumbprint || ''),
+                             String(checked.certificateKeyThumbprint || ''));
+    if (!own) {
+      log.debug("Leaving OAuth2Server.ownAssertionEndedCode(). Another " +
+                "issuer's.");
+      return '';
+    }
+    const issued = Date.parse(String(checked.issueInstant || ''));
+    if (!issuer || isNaN(issued)) {
+      log.debug("Leaving OAuth2Server.ownAssertionEndedCode(). Its issuer " +
+                "or its instant cannot be read.");
+      return 'STS-OAUTH-1060';
+    }
+    const azp = String(checked.relyingParty || '') || String(clientId || '');
+    const audience = String(checked.audience || '');
+    const code = this.endedTokenCode({ azp: azp, origin_at: issued },
+                                     'id_token') ||
+      (audience &&
+       this.deps.applications.audienceTokensEnded(audience, issued)
+        ? 'STS-OAUTH-1060' : '');
+    log.debug("Leaving OAuth2Server.ownAssertionEndedCode(). " +
+              (code || 'Stands.'));
+    return code;
+  }
+
+  // Whether a certificate (its base64url SHA-256 thumbprint, as the SAML
+  // verifier reports it) or its key (the base64url SHA-256 of its
+  // SubjectPublicKeyInfo, which an older certificate of the same key
+  // shares) is one of this realm's own XML signing certificates' or keys',
+  // for ownAssertionEndedCode().
+  private ownXmlCertificate(thumbprint: string,
+                            keyThumbprint: string): boolean {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering OAuth2Server.ownXmlCertificate().");
+    if (!thumbprint && !keyThumbprint) {
+      log.debug("Leaving OAuth2Server.ownXmlCertificate(). None.");
+      return false;
+    }
+    const own = helpers.ownXmlSigningCertificates().some(
+      function (one: Json): boolean {
+        try {
+          const pem = String(one.certPem || '');
+          return (!!thumbprint && stsCrypto.certificateThumbprint(pem,
+            { format: 'base64url' }) === thumbprint) ||
+            (!!keyThumbprint &&
+             stsCrypto.certificateSpkiThumbprint(pem) === keyThumbprint);
+        } catch (e) {
+          // A certificate that cannot be read is not the one that verified.
+          log.debug("Caught in OAuth2Server.ownXmlCertificate(): " +
+                    ((e && e.message) || e));
+          return false;
+        }
+      });
+    log.debug("Leaving OAuth2Server.ownXmlCertificate(). " + own);
+    return own;
   }
 
   // The slot `dpop.presentedAccessToken()` asks (#3426): the code a
