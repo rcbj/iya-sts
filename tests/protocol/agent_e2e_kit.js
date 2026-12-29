@@ -778,21 +778,25 @@ function stage(scenario, w, report, uncovered) {
   return s;
 }
 
-// One scenario over one gateway. Answers how many checks passed.
-async function once(scenario, gateway, uncovered) {
-  log.debug('Entering once(). ' + gateway.name);
+// One scenario over one gateway, in one of its forms (`worlds.GATEWAY_FORMS`).
+// Answers how many checks passed.
+async function once(scenario, gateway, uncovered, form) {
+  log.debug('Entering once(). ' + gateway.name + ' ' + form);
   const root = chain.serviceBase();
   const secrets = {};
+  // The application form's report keeps its place, which the films read.
   const report = reports.open({ scenario: scenario.name,
-    paper: scenario.paper, title: scenario.title, gateway: gateway.name,
-    gatewayTitle: gateway.title, version: await gateway.version(),
+    paper: scenario.paper, title: scenario.title, gateway: gateway.name +
+      (form === 'agent' ? '-as-agent' : ''),
+    gatewayTitle: gateway.title + (form === 'agent' ? ' (as an agent)' : ''),
+    version: await gateway.version(),
     limits: gateway.limits }, function () {
     return secrets;
   });
   // A world that is not the same behind every gateway is a function of it.
   const spec = Object.assign({ title: scenario.title },
     typeof scenario.world === 'function' ? scenario.world(gateway)
-      : scenario.world);
+      : scenario.world, { gatewayForm: form });
   const state = {};
   let failed = null;
   let s = null;
@@ -849,7 +853,8 @@ async function once(scenario, gateway, uncovered) {
     log.debug('Leaving once(). Failed.');
     throw failed;
   }
-  log.info('[' + gateway.name + '] ' + s.checks + ' checks passed; ' +
+  log.info('[' + gateway.name + ' as ' + form + '] ' + s.checks +
+           ' checks passed; ' +
            report.directory + '/index.html');
   log.debug('Leaving once().');
   return s.checks;
@@ -886,21 +891,34 @@ async function play(scenario) {
     let checks = 0;
     const failures = [];
     const uncovered = [];
-    for (const gateway of here) {
-      try {
-        checks += await once(scenario, gateway, uncovered);
-      } catch (e) {
-        log.error('[' + gateway.name + '] ' + ((e && e.stack) || e));
-        failures.push(gateway.name + ': ' + String((e && e.message) || e)
-          .slice(0, 400));
+    // EVERY SCENARIO RUNS IN BOTH FORMS OF THE GATEWAY (rcbj, 2026-12-29:
+    // "let's do every use case both ways"): as an application, the default
+    // and the documents' form, and as an agent below the caller's
+    // delegation. `GW_FORM=application` or `GW_FORM=agent` runs one.
+    const forms = worlds.GATEWAY_FORMS.filter(function (one) {
+      return !process.env.GW_FORM || process.env.GW_FORM === one;
+    });
+    assert.ok(forms.length, 'GW_FORM is one of ' +
+      worlds.GATEWAY_FORMS.join(', '));
+    for (const form of forms) {
+      for (const gateway of here) {
+        const named = gateway.name + ' as ' + form;
+        try {
+          checks += await once(scenario, gateway, uncovered, form);
+        } catch (e) {
+          log.error('[' + named + '] ' + ((e && e.stack) || e));
+          failures.push(named + ': ' + String((e && e.message) || e)
+            .slice(0, 400));
+        }
       }
     }
     assert.strictEqual(failures.length, 0, 'failed over ' +
       failures.join('\n'));
     log.info(checks + ' checks passed over ' + here.map(function (one) {
       return one.name;
-    }).join(', ') + (uncovered.length ? '; NOT COVERED: ' +
-      uncovered.join('; ') : '') + '. Test completed successfully.');
+    }).join(', ') + ', the gateway as ' + forms.join(' and as ') +
+      (uncovered.length ? '; NOT COVERED: ' + uncovered.join('; ') : '') +
+      '. Test completed successfully.');
   } catch (e) {
     log.error((e && e.stack) || String(e));
     process.exitCode = 1;

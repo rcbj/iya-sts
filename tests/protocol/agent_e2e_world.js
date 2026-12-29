@@ -16,11 +16,22 @@
 // person or an administrator does on a page (`agent_e2e_people.js`) through
 // the acts it answers: `register()`, `grant()`, `ask()`.
 //
-// TWO SHAPES OF GATEWAY. One that EXCHANGES is an agent below the caller's
-// delegation, and the chain in a tool's token names both. One that does not
-// is what the person delegates to and signs in for, and the realm never sees
-// the agent behind it. `acting()` answers the agents a tool's token must
-// name, so a scenario states its facts once.
+// TWO SHAPES OF GATEWAY. One that EXCHANGES stands in front of the agent,
+// and the chain in a tool's token names both. One that does not carries the
+// agent's traffic, and the agent calls the services itself. `acting()`
+// answers the agents a tool's token must name, so a scenario states its
+// facts once.
+//
+// TWO FORMS OF AN EXCHANGING GATEWAY (rcbj, 2026-12-29: "let's do every use
+// case both ways"), chosen by `GW_FORM`. `application`, the default and the
+// form the documents and films show, is an application each agent's own
+// application names in `oauthAgentGateway`: no agent, no host and no
+// delegation of its own, its exchange decided on the agent's delegation.
+// `agent` is the older form the service still supports: the gateway is
+// registered as an agent, with a host, and each agent hands it a delegation
+// below its own, which its exchange is decided on (`onward`), and a bridge
+// hangs below the gateway's. A step states what its form expects through
+// `acting()`, `onward` and the gateway's `standsIn`.
 //
 // THE REALM IS IN THE SERVICE'S OWN MODE, and one setup serves both. What
 // product mode asks for is set for every world as an administrator would set
@@ -87,6 +98,8 @@ const AS_SHIPPED = { 'global.mode': 'product',
 // How many agents in a row a person can grant on the portal, unless the
 // scenario's `overrides` say otherwise.
 const PORTAL_HOPS = 2;
+// The forms of an exchanging gateway (above), the default first.
+const GATEWAY_FORMS = ['application', 'agent'];
 const HOPS = 'agents.personDelegationDepth';
 // What a person's token from another organization's issuer is called.
 const IDENTITY = 'identity token';
@@ -747,22 +760,39 @@ async function make(root, spec, gateway, state) {
   };
 
   const called = gateway.title + ' ' + stamp;
-  // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
-  // no delegation of its own. Each agent's application names it in
-  // `oauthAgentGateway`, and its exchange is decided on the agent's
-  // delegation. Its exchange is an ordinary one, so a token's `act` names it
-  // by its client id: `urn:sts:client:<id>` where the realm writes a
-  // client's subject that way (RFC 9700 mode), which the kit reads as the
-  // same name.
-  Object.assign(w.agents.gateway, { id: '', displayName: called,
-    urn: own, standsIn: true });
-  for (const name of Object.keys(w.agents).filter(function (one) {
-    return one !== 'gateway';
-  })) {
-    await kit.admin(base, '/applications/add', {
-      application: w.agents[name].client,
-      attribute: 'oauthAgentGateway', value: own });
+  // `spec.gatewayForm` is the kit's, one of GATEWAY_FORMS.
+  w.gatewayForm = spec.gatewayForm === 'agent' ? 'agent' : 'application';
+  if (w.gatewayForm === 'agent') {
+    // THE GATEWAY AS AN AGENT, the older form: registered and active, its
+    // client its credential, on a host of its own. Each agent hands it a
+    // delegation below its own (`grant()`), and a token's `act` names it by
+    // its agent's urn.
+    const holder = w.people[(spec.people || [])[0]] || w.people.admin;
+    Object.assign(w.agents.gateway, await kit.agent(base, holder.username,
+      own, 'A gateway in front of agents.', called),
+    { displayName: called, standsIn: false });
+    await w.hosted('gateway');
+  } else {
+    // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
+    // no delegation of its own. Each agent's application names it in
+    // `oauthAgentGateway`, and its exchange is decided on the agent's
+    // delegation. Its exchange is an ordinary one, so a token's `act` names
+    // it by its client id: `urn:sts:client:<id>` where the realm writes a
+    // client's subject that way (RFC 9700 mode), which the kit reads as the
+    // same name.
+    Object.assign(w.agents.gateway, { id: '', displayName: called,
+      urn: own, standsIn: true });
+    for (const name of Object.keys(w.agents).filter(function (one) {
+      return one !== 'gateway';
+    })) {
+      await kit.admin(base, '/applications/add', {
+        application: w.agents[name].client,
+        attribute: 'oauthAgentGateway', value: own });
+    }
   }
+  // A gateway registered as an agent is handed a delegation below each
+  // agent's, where it exchanges.
+  const gatewayHop = can.exchanges && w.gatewayForm === 'agent';
 
   /**
    * The agents a tool's token names, the one that called the tool first.
@@ -832,10 +862,12 @@ async function make(root, spec, gateway, state) {
     const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
-    const delegates = bridges.concat(terms.delegates || []).map(
-      function (name) {
-        return w.agents[name].urn;
-      });
+    // In the agent form the gateway is one the agent may hand on to, and
+    // the bridges hang below the gateway's delegation instead.
+    const delegates = (gatewayHop ? ['gateway'] : bridges).concat(
+      terms.delegates || []).map(function (name) {
+      return w.agents[name].urn;
+    });
     const approval = terms.approval || 'none';
     const asked = Object.assign({
       scopes: w.permissions(audiences, terms.scopes),
@@ -857,11 +889,22 @@ async function make(root, spec, gateway, state) {
     const made = { id: id, onward: id, person: who, agent: to,
       depth: terms.depth || PORTAL_HOPS, scopes: terms.scopes,
       operations: operations, approval: approval, audiences: audiences };
+    if (gatewayHop) {
+      // THE AGENT FORM: what the agent lets the gateway do for it, below
+      // what it was given. No person's act: an operator puts a gateway in
+      // front of an agent.
+      made.onward = await below(made, w.agents[agent].urn, 'gateway',
+        bridges.length ? { depth: 2, delegates: bridges.map(function (name) {
+          return w.agents[name].urn;
+        }) } : {});
+    }
     for (const name of bridges) {
       // A bridge reaches a back end for the agent, on a delegation below the
-      // agent's.
-      w.grants[name] = { id: await below(made, w.agents[agent].urn, name,
-                                         {}) };
+      // agent's, or, in the agent form, below the gateway's.
+      w.grants[name] = { id: gatewayHop
+        ? await below(Object.assign({}, made, { id: made.onward }),
+                      w.agents.gateway.urn, name, {})
+        : await below(made, w.agents[agent].urn, name, {}) };
     }
     w.grants[agent] = made;
     log.debug('Leaving grant(). ' + id);
@@ -880,6 +923,22 @@ async function make(root, spec, gateway, state) {
    *   the same as above when left out
    * @returns {Promise<object>} `{ id, onward }`, as `grant()` answers
    */
+  /**
+   * The delegation a gateway's exchange of an agent's token is decided on,
+   * for a delegation a scenario made itself: the agent's own, or, in the
+   * agent form, one the agent hands the gateway below it.
+   *
+   * @param {object} made - the agent's delegation, as `grant()` answers it
+   * @param {string} agent - the agent
+   * @returns {Promise<string>} the delegation's id
+   */
+  w.toGateway = async function (made, agent) {
+    log.debug('Entering toGateway(). ' + agent);
+    const id = gatewayHop ? await below(made, w.agents[agent].urn,
+                                        'gateway', {}) : made.id;
+    log.debug('Leaving toGateway(). ' + id);
+    return id;
+  };
   w.handOff = async function (from, to, terms) {
     log.debug('Entering handOff(). ' + from + ' ' + to);
     const parent = w.grants[from];
@@ -888,10 +947,14 @@ async function make(root, spec, gateway, state) {
       depth: parent.depth - 1, scopes: asked.scopes || parent.scopes,
       operations: asked.operations ? [SEEING].concat(asked.operations)
         : parent.operations });
-    made.id = await below(parent, w.agents[from].urn, to, {
+    made.id = await below(parent, w.agents[from].urn, to, Object.assign({
       scopes: made.scopes, operations: made.operations, depth: made.depth,
-      expiresAt: asked.expiresAt });
-    made.onward = made.id;
+      expiresAt: asked.expiresAt }, gatewayHop
+      ? { delegates: [w.agents.gateway.urn] } : {}));
+    // In the agent form the gateway's exchange is decided on a delegation
+    // the new agent hands it in turn.
+    made.onward = gatewayHop ? await below(made, w.agents[to].urn, 'gateway',
+                                           {}) : made.id;
     w.grants[to] = made;
     log.debug('Leaving handOff(). ' + made.id);
     return made;
@@ -1281,5 +1344,6 @@ async function make(root, spec, gateway, state) {
   return w;
 }
 
-module.exports = { make: make, trying: trying, COMPANION: COMPANION,
+module.exports = { make: make, trying: trying, GATEWAY_FORMS: GATEWAY_FORMS,
+  COMPANION: COMPANION,
   SEEING: SEEING, IDENTITY: IDENTITY };

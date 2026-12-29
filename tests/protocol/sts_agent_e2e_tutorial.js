@@ -176,9 +176,12 @@ function chainOf(claims) {
 function gatewayAs(s) {
   log.debug('Entering gatewayAs().');
   const own = s.world.gatewayClient;
+  // In the agent form (`GW_FORM`) a token names the gateway by its agent.
+  const agent = s.agents.gateway.standsIn ? '' : s.agents.gateway.urn;
   log.debug('Leaving gatewayAs().');
   return function (one) {
-    return one === own || one === 'urn:sts:client:' + own ? 'gateway' : one;
+    return one === own || one === 'urn:sts:client:' + own ||
+      (agent && one === agent) ? 'gateway' : one;
   };
 }
 
@@ -731,12 +734,18 @@ async function delegates(s, own, scopes, operations, approval) {
   const made = { person: 'alice', agent: 'assistant', depth: 2,
     scopes: scopes, operations: [worlds.SEEING].concat(operations),
     approval: approval || 'none', audiences: audiences };
-  made.id = await s.people.alice.grant({ agent: s.agents.assistant.urn,
+  // In the agent form of the gateway (`GW_FORM`) the assistant may hand it
+  // on to the gateway, which is not the video's.
+  const asAgent = w.gatewayForm === 'agent';
+  made.id = await s.people.alice.grant(Object.assign({
+    agent: s.agents.assistant.urn,
     scopes: permitted.concat('openid'), audiences: audiences.concat(own),
     resources: audiences.concat(own), operations: made.operations,
-    approval: made.approval, expiresInDays: 1 });
-  // The gateway stands in for the assistant: no delegation below hers.
-  made.onward = made.id;
+    approval: made.approval, expiresInDays: 1 }, asAgent
+    ? { delegates: [s.agents.gateway.urn] } : {}));
+  // The gateway stands in for the assistant: no delegation below hers. In
+  // the agent form it holds one below hers.
+  made.onward = await w.toGateway(made, 'assistant');
   w.grants.assistant = made;
   const listed = await admins(s, '/agent-delegations?relationship=' +
                               encodeURIComponent(made.id));
@@ -752,8 +761,14 @@ async function delegates(s, own, scopes, operations, approval) {
       assert.ok(held.indexOf(one) >= 0, one + ' in ' + held.join(' '));
     });
     assert.ok([].concat(above.audiences).indexOf(own) >= 0, 'own resource');
-    assert.ok(JSON.stringify(above).indexOf(w.gatewayClient) < 0,
-              'the delegation names the gateway');
+    if (asAgent) {
+      assert.ok(JSON.stringify(above).indexOf(s.agents.gateway.urn) >= 0,
+                'the delegation does not name the gateway');
+      assert.notStrictEqual(made.onward, made.id);
+    } else {
+      assert.ok(JSON.stringify(above).indexOf(w.gatewayClient) < 0,
+                'the delegation names the gateway');
+    }
   });
   log.debug('Leaving delegates(). ' + made.id);
   return made;
@@ -946,14 +961,16 @@ async function standsIn(s, grant, ras) {
         scope: scope.join(' ') }));
   };
   const got = await asGateway(gw, read);
-  s.check('5. the gateway, an application, exchanges the assistant\'s ' +
-    'token on Alice\'s delegation', function () {
+  s.check('5. the gateway, ' + (w.gatewayForm === 'agent'
+    ? 'an agent, exchanges the assistant\'s token on the delegation the ' +
+      'assistant handed it' : 'an application, exchanges the assistant\'s ' +
+      'token on Alice\'s delegation'), function () {
     assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 400));
     const c = decoded(got.json.access_token).claims;
     assert.strictEqual(c.sub, s.subject);
     assert.deepStrictEqual(chainOf(c).map(gatewayAs(s)),
                            ['gateway', s.agents.assistant.urn]);
-    assert.strictEqual(c.relationshipId, grant.id);
+    assert.strictEqual(c.relationshipId, grant.onward);
     assert.deepStrictEqual(audiencesOf(c), [svc.audience]);
     assert.deepStrictEqual(scopesOf(c), ['payroll.read']);
   });

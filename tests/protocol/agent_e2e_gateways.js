@@ -534,20 +534,47 @@ async function noOther(s) {
   log.debug('Entering noOther().');
   const r = await kit.call('GET', s.base + '/admin-api/agent-sessions');
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  const own = (r.json.sessions || []).filter(function (one) {
-    return s.agents.gateway.urn.indexOf(one.agentId.replace('urn:uuid:',
-                                                            '')) >= 0;
+  const sessions = r.json.sessions || [];
+  // The agent a session is of, by its name in the world.
+  const whose = function (one) {
+    const id = String(one.agentId || '').replace('urn:uuid:', '');
+    return Object.keys(s.agents).filter(function (name) {
+      return id && String(s.agents[name].urn || '').indexOf(id) >= 0;
+    })[0] || '';
+  };
+  const own = sessions.filter(function (one) {
+    return whose(one) === 'gateway';
   });
-  assert.ok(own.length, 'the gateway has no session: ' + r.text.slice(0, 300));
-  const text = JSON.stringify(own);
+  // A gateway that is an application (rcbj, 2026-12-28) is no agent and has
+  // no session at all; one registered as an agent (the agent form) has the
+  // sessions its exchanges opened.
+  if (s.agents.gateway.standsIn) {
+    assert.strictEqual(own.length, 0, 'an application has an agent ' +
+      'session: ' + JSON.stringify(own).slice(0, 300));
+  } else {
+    assert.ok(own.length, 'the gateway has no session: ' +
+      r.text.slice(0, 300));
+  }
+  // Whatever a back end takes was asked for by a bridge behind the gateway,
+  // never by the gateway itself.
   Object.keys(s.backends).forEach(function (name) {
-    assert.strictEqual(text.indexOf(s.backends[name].audience), -1,
-                       'the gateway has a session for ' + name + ': ' + text);
+    const held = sessions.filter(function (one) {
+      return JSON.stringify(one).indexOf(s.backends[name].audience) >= 0;
+    });
+    held.forEach(function (one) {
+      assert.ok(['', 'gateway'].indexOf(whose(one)) < 0,
+                'a session for ' + name + ' is not a bridge\'s: ' +
+                JSON.stringify(one).slice(0, 300));
+    });
   });
   log.debug('Leaving noOther().');
-  return 'The gateway asked the realm for nothing a back end takes: its ' +
-    'sessions are for the bridges behind it, each of which got a token of ' +
-    'the realm\'s and asked for the rest.';
+  return s.agents.gateway.standsIn
+    ? 'The gateway asked the realm for nothing a back end takes, and has ' +
+      'no session of its own: it is an application. The bridges behind it ' +
+      'each got a token of the realm\'s and asked for the rest.'
+    : 'The gateway asked the realm for nothing a back end takes: its ' +
+      'sessions are for the bridges behind it, each of which got a token ' +
+      'of the realm\'s and asked for the rest.';
 }
 
 async function modelGoesOn(s) {
