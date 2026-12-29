@@ -34108,15 +34108,32 @@ function noteSponsorGone(stored) {
 // when it answers false (`common/agent_bound_hosts.ts`). `after` is what the
 // entry becomes, or null where that is not known before the change is made
 // (a delete, a rename, a modify), which keeps every client id it has now.
+//
+// A CLIENT ID IS ONE OF THREE NAMES (#3586). An agent's credential may call
+// its application by an OAuth client id, by the application's identifier or
+// by a GNAP instance identifier, and its host is found through any of them
+// (`common/agent_hosts.ts`, `hostsOfClient()`), so each of the three is
+// kept the same way before it leaves the entry.
 // ---------------------------------------------------------------------------
+// A function rather than a constant beside it: a seed written while this
+// module loads asks it before a constant this far down would exist.
+function agentNameAttributes() {
+  log.debug('Entering agentNameAttributes().');
+  log.debug('Leaving agentNameAttributes().');
+  return ['oauthclientid', 'appidentifier', 'gnapinstanceid'];
+}
+
 function clientIdsIn(attributes) {
   log.debug('Entering clientIdsIn().');
+  const names = agentNameAttributes();
   const a = attributes || {};
   let out = [];
   Object.keys(a).forEach(function (name) {
-    if (String(name).toLowerCase() === 'oauthclientid') {
+    if (names.indexOf(String(name).toLowerCase()) >= 0) {
       out = out.concat((Array.isArray(a[name]) ? a[name] : [a[name]])
-        .map(String));
+        .filter(function (one) {
+          return one !== undefined && one !== null && one !== '';
+        }).map(String));
     }
   });
   log.debug('Leaving clientIdsIn(). ' + out.length);
@@ -34200,8 +34217,8 @@ function refuseNotKept(req, dn, stored, what) {
 // Whether a modify names an attribute that places an agent on a host.
 function movesAgentPlace(changes) {
   log.debug('Entering movesAgentPlace().');
-  const names = ['oauthclientid', 'appidentifier', 'stsagentplatformissuer',
-                 'stsagentplatformtenantvalue', 'stsagentplatformhost'];
+  const names = agentNameAttributes().concat(['stsagentplatformissuer',
+    'stsagentplatformtenantvalue', 'stsagentplatformhost']);
   const out = (changes || []).some(function (change) {
     const type = String(((change || {}).modification || {}).type || '')
       .toLowerCase().split(';')[0];

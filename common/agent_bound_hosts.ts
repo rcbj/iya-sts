@@ -23,6 +23,12 @@
 //     `ldap/ldap_server.js`), or a host names another application
 //     (`agent_hosts.ts`), each client id's hosts are kept under that
 //     client id (`keepClients()`, `keepClientHosts()`).
+//   * A CLIENT ID HERE IS ANY NAME A CREDENTIAL CALLS AN APPLICATION BY
+//     (#3586): an OAuth client id, the application's identifier, or a GNAP
+//     instance identifier (`gnapInstanceId`), which is how an agent that
+//     uses only GNAP is on its host. Each is kept under its own spelling
+//     when it leaves or changes, and the application's identifier and
+//     instance identifiers are kept when it is deleted, as a client id is.
 //   * Before a platform registration names another host, issuer or tenant,
 //     or is removed, its host is kept under that issuer and tenant
 //     (`keepPlatform()`).
@@ -108,7 +114,10 @@ interface BoundDeps {
   gone(hostId: string): boolean | null;
   /** Whether a hold is in force at a host. A throw keeps the host. */
   heldAt(hostId: string): boolean;
-  /** The hosts an application on a host registers this client id for. */
+  /**
+   * The hosts of the applications this name calls: a client id, an
+   * identifier or a GNAP instance identifier.
+   */
   hostsOfClient(clientId: string): string[];
   now(): number;
 }
@@ -210,10 +219,12 @@ class AgentBoundHosts {
 
   /**
    * Keeps the hosts each client id is on now, before it leaves its
-   * application. A throw is a register that could not be read or written,
-   * and the caller refuses the change.
+   * application. A client id is any name a credential calls the application
+   * by: an OAuth client id, its identifier or a GNAP instance identifier. A
+   * throw is a register that could not be read or written, and the caller
+   * refuses the change.
    *
-   * @param clientIds - the client ids
+   * @param clientIds - the names
    */
   keepClients(clientIds: string[]): void {
     const { log } = this.deps;

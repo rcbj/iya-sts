@@ -884,7 +884,21 @@ protocol uses, by its identifier. The host is found from that application:
 the OAuth client that asks for the token belongs to an application, and
 exactly one host in the realm has to name it. A client whose application is
 on no host, or a client id two applications register with a host each, is an
-agent with no host, and no token is issued about it. The same is asked of an
+agent with no host, and no token is issued about it.
+
+**An agent that uses only GNAP is found the same way, through its
+application's identifier.** A GNAP client is an application with an
+identifier and a GNAP instance identifier (`gnapInstanceId`), and it need
+register no OAuth client id. An agent's credential names it by the
+application's identifier (an `oauth-client` credential whose `ref` is the
+identifier), and the host that names that application is the agent's. A
+GNAP request is placed on the host by any name its client goes by: the
+application's identifier, its instance identifier, or a client id it
+registers. A name that two applications answer to, as an identifier, an
+instance identifier or a client id, puts the agent on both hosts, as a
+client id two applications register does: a hold at either stops it, and
+no token that needs its one host is issued. The same hosts decide who the
+host's own Agent Supervisors supervise. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
@@ -1078,7 +1092,8 @@ lifted, if it has not expired. A hold on any host of the agent stops it.
 **The hosts of an agent include every host it was issued a token on, and
 every host its client ids and platforms were on before they moved**, so a
 hold there still stops it after its application is deleted or renamed,
-after its client id is taken off the application, after its host names
+after its client id is taken off the application, after its GNAP instance
+identifier is removed or changed, after its host names
 another application, or after a platform names another host or is removed,
 whether the hold was placed before or after that change. Where that cannot
 be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at
