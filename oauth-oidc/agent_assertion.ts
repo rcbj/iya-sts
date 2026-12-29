@@ -138,10 +138,14 @@ class AgentAssertion {
   private static permitted(agentId: string, clientId: string): boolean {
     log.debug("Entering AgentAssertion.permitted().");
     const verdicts = require('../xacml/agent_verdicts');
-    const out = verdicts.ask({ action: verdicts.ACTION.ISSUE,
-      about: require('../common/agent_question').gather({ agentId: agentId,
-        clientIds: [clientId], door: 'oauth',
-        grant: 'urn:ietf:params:oauth:grant-type:jwt-bearer' }) });
+    const about = require('../common/agent_question').gather({
+      agentId: agentId, clientIds: [clientId], door: 'oauth',
+      grant: 'urn:ietf:params:oauth:grant-type:jwt-bearer' });
+    const out = verdicts.ask({ action: verdicts.ACTION.ISSUE, about: about });
+    // What it issues on is written down, as every issuance's is.
+    if (out.ok === true) {
+      require('../common/agent_issuance').recordIssued(about);
+    }
     log.debug("Leaving AgentAssertion.permitted(). " + out.ok);
     return out.ok === true;
   }

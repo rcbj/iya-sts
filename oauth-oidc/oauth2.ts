@@ -150,6 +150,7 @@ import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
 import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
+import TokenOrigins = require('./token_origins');
 import ActorProfile = require('./actor_profile');
 import AssertionIssuerTrust = require('./assertion_issuer_trust');
 import IdentityContinuation = require('./identity_continuation');
@@ -4923,6 +4924,9 @@ class OAuth2Server {
              grantId: String((opts && (opts.grant_id || opts.grant_family ||
                                        opts.set_id)) || ''),
              grantRefresh: !!(opts && opts.grant_family),
+             // Whom it is about, where the token names them by a client's
+             // own subject (`personBehind()`).
+             person: String((opts && opts.about_person) || ''),
              // WHERE A REFRESH CAME FROM (#1072): the grant its chain began
              // with (the refresh token's `grant_type`), so UserInfo holds a
              // refreshed device or CIBA token to its origin's rule.
@@ -5152,6 +5156,8 @@ class OAuth2Server {
     if (opts.origin) {
       payload.sts_origin = opts.origin;
     }
+    // The other clients it descends from (#3426, `originClientsOf()`).
+    TokenOrigins.stamp(payload, opts.origin_clients);
     // The projection's situation (#3028). Each claim is copied only
     // when the exchange supplied a non-empty string. A token no agent
     // was a party to, and a client-credentials token, do not gain
@@ -5379,6 +5385,9 @@ class OAuth2Server {
     if (payload.scope === undefined) {
       delete payloadWithCustom.scope;
     }
+    // The clients it descends from are what the protocol layer was stamped
+    // with, and nothing a layer beneath carried under either name (#3426).
+    TokenOrigins.keepStamped(payloadWithCustom, payload);
     // `oauth2.accessTokenCertificateHeader` decides the `x5c` / `x5u` — see
     // common/jose_certificate_header.js. The `typ` is RFC 9068 section 2.1's,
     // and it is passed as a header member rather than set by signJwt() because
@@ -5693,6 +5702,9 @@ class OAuth2Server {
       // every refresh; not `grant_at`, which consent is judged by.
       origin_at: Number(opts.origin_at) > 0 ? Number(opts.origin_at)
                                             : undefined,
+      // And the other clients it descends from (#3426,
+      // `originClientsOf()`), carried unchanged through every refresh.
+      sts_origin_clients: TokenOrigins.plain(opts.origin_clients),
       // GRANT MANAGEMENT (#142), inside the JWE: the grant this token was
       // issued under and its generation, which the refresh grant holds
       // against the register — a grant revoked, or merged or replaced since,
@@ -6121,8 +6133,9 @@ class OAuth2Server {
     // -----------------------------------------------------------------------
     const payload = self.definedOnly(Object.assign({
       iss: self.issuerOf(base),
-      sub: opts.sub || self.subjectFor(opts.client_id, user.sub,
-                                       opts.session_id),
+      // A subject some client is told already is stated as it is.
+      sub: opts.sub || (opts.about_person ? user.sub
+        : self.subjectFor(opts.client_id, user.sub, opts.session_id)),
       aud: opts.client_id,
       iat: iat, nbf: iat, exp: iat +
                                self.idTokenTtl(opts.client_id,
@@ -6243,6 +6256,9 @@ class OAuth2Server {
     if (audSub) {
       payload.aud_sub = audSub;
     }
+    // The other clients it descends from (#3426, `originClientsOf()`), so a
+    // further exchange of this ID Token, or a Native SSO, ends with them too.
+    TokenOrigins.stamp(payload, opts.origin_clients);
     // Native SSO section 3.4: `ds_hash`, hashed as at_hash is.
     if (opts.device_secret) {
       payload.ds_hash = self.halfHash(opts.device_secret, idAlg);
@@ -6367,6 +6383,13 @@ class OAuth2Server {
       locales: opts.claimsLocales || [],
       username: user.username
     });
+    // The clients it descends from are what the protocol layer was stamped
+    // with, whatever a claim set or a claims request carried (#3426).
+    TokenOrigins.keepStamped(payloadWithCustom, payload);
+    // Whom it is about, where the client is told a subject of its own
+    // (`personBehind()`).
+    const toldApart = !opts.about_person && user.sub &&
+      payload.sub !== user.sub ? { person: String(user.sub) } : {};
     // OIDC Core section 3.1.3.7: an ID Token is signed with the algorithm the
     // client REGISTERED as `id_token_signed_response_alg`, and with RS256 when
     // it registered none — which is what every client here does unless it says
@@ -6398,7 +6421,7 @@ class OAuth2Server {
       // On libuv's thread pool since #820: idToken() can wait.
       ? await self.deps.signJwtAsync(payloadWithCustom,
                 Object.assign({}, self.issuanceContext(opts),
-                              { kind: 'id_token' }),
+                              { kind: 'id_token' }, toldApart),
                 { certificateHeader: 'id-token', algorithm: idAlg,
                   header: boundTyp })
       : await signJwtAsAsync(payloadWithCustom, idAlg, registered.client_secret,
@@ -6415,6 +6438,18 @@ class OAuth2Server {
     // The console's count was recorded by `signJwt()` on the inner token,
     // which is the credential; the envelope is not a second one.
     const protectedToken = idTokenEncryption.protect(token, registered);
+    // The other algorithms sign without recording (`signJwtAsAsync()`), and
+    // the register is what says whom an ID Token is about.
+    if (!OWN_SYNC_SIGNING.test(idAlg)) {
+      try {
+        stats.recordJwt(payloadWithCustom, token, Object.assign({},
+          self.issuanceContext(opts), { kind: 'id_token' }, toldApart));
+      } catch (e: any) {
+        // The token is unaffected, as `helpers.signJwt()` has it.
+        log.error(errorCodes.tag('STS-CORE-0027') + 'idToken(): the token ' +
+                  'was not recorded: ' + ((e && e.message) || e));
+      }
+    }
     log.debug("Leaving OAuth2Server.idToken(). alg=" + idAlg +
               (protectedToken.encrypted
                 ? ', encrypted ' + protectedToken.alg + ' ' +
@@ -6484,7 +6519,7 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.issuanceSubjectOf(). grant=" +
               (opts.grant || '?'));
     const username = String((opts.user && opts.user.username) ||
-                            opts.username || '');
+                            opts.username || opts.about_username || '');
     if (opts.grant === 'client_credentials') {
       log.debug("Leaving OAuth2Server.issuanceSubjectOf(). The client IS " +
                 "the subject.");
@@ -6505,6 +6540,25 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.issuanceSubjectOf(). A person.");
     return { kind: 'user', name: username,
              authenticated: opts.sessionAuthenticated !== false };
+  }
+
+  // A refusal about a person this client knows only by a subject of its own
+  // names nobody: the reason, which does, is logged.
+  private unnamed(opts: Json, answer: Json, sentence?: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.unnamed().");
+    if (!opts.about_person) {
+      log.debug("Leaving OAuth2Server.unnamed(). As it is.");
+      return answer;
+    }
+    log.info('oauth2: "' + String(opts.client_id || '') + '" was refused a ' +
+             'token about a person it knows by a subject of its own: ' +
+             String(answer.why || ''));
+    log.debug("Leaving OAuth2Server.unnamed().");
+    return Object.assign({}, answer, { why: answer.disabled
+      ? 'The account this token is about is disabled.'
+      : sentence || 'The issuance policy does not allow this client a token ' +
+        'about this person.' });
   }
 
   private checkIssuance(opts: Json): Json {
@@ -6555,7 +6609,7 @@ class OAuth2Server {
       opts.registered_device ? { device: opts.registered_device } : {}));
       if (!answer.allowed) {
         log.debug("Leaving OAuth2Server.checkIssuance(). Refused: " + kinds[i]);
-        throw new IssuanceRefused(log, answer, kinds[i]);
+        throw new IssuanceRefused(log, self.unnamed(opts, answer), kinds[i]);
       }
       // CONDITIONAL ACCESS'S CAPS (#1396), the tighter of every answer's,
       // for the tokens this grant mints next: decided now, for this
@@ -6584,9 +6638,10 @@ class OAuth2Server {
       if (roleRefusal) {
         log.debug("Leaving OAuth2Server.checkIssuance(). A required " +
                   "dynamic role.");
-        throw new IssuanceRefused(log, { allowed: false,
-                                         why: roleRefusal.why,
-                                         roleSelection: true },
+        throw new IssuanceRefused(log,
+                                  self.unnamed(opts, { allowed: false,
+                                    why: roleRefusal.why,
+                                    roleSelection: true }),
                                   'role selection');
       }
     }
@@ -6723,6 +6778,25 @@ class OAuth2Server {
     // generations is `parent_refresh_jti`, which is a different relation and is
     // drawn as one at /admin/tokens/credential.
     opts = Object.assign({}, opts, { set_id: randomId(12) });
+    // WHAT A GRANT OUTSIDE THIS FILE ISSUES FROM (#3426): a verified token
+    // of this realm another client was issued — an UMA claim token, an
+    // identity assertion — handed in as `origin_sources`, so what is issued
+    // ends with that client (`originClientsOf()`).
+    if (Array.isArray(opts.origin_sources) && opts.origin_sources.length) {
+      const merged = OAuth2Server.originClientsFrom(
+        opts.origin_sources.concat([{ origins: opts.origin_clients || [] }]),
+        self.deps.stats);
+      if (!merged) {
+        log.debug("Leaving OAuth2Server.tokenSet(). It would descend from " +
+                  "too many clients.");
+        throw new AccessTokenRefused(log, errorCodes.mark({
+          error: 'invalid_grant',
+          description: 'What this grant is issued from descends from more ' +
+            'clients than a token issued from it may.' }, 'STS-OAUTH-1063'));
+      }
+      opts.origin_clients = merged;
+      delete opts.origin_sources;
+    }
     // THE REGISTERED DEVICE, AS A FACT ON THE ISSUANCE (#164 phase 2).
     // `issue()` at the token endpoint puts it on `opts.registered_device`
     // before `checkIssuance()`; a door that mints here without going through
@@ -6865,7 +6939,10 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.tokenSet(). Nothing but gated " +
                   "permissions the subject may not hold was asked for.");
         throw new AccessTokenRefused(log, errorCodes.mark(
-          { error: 'invalid_scope', description: narrowed.why },
+          { error: 'invalid_scope',
+            description: self.unnamed(opts, { why: narrowed.why },
+              'No permission asked for can be issued for the person this ' +
+              'token is about.').why },
           'STS-ADMIN-0822'));
       }
       opts.scope = narrowed.scope;
@@ -7732,7 +7809,8 @@ class OAuth2Server {
       try {
         const claims = helpers.verifyOwnJws(access ? String(token || '')
           : refreshTokenCrypto.open(String(token || '')));
-        out = String((claims && claims.username) || '');
+        out = String((claims && claims.username) ||
+                     (this.refreshedBehind(claims) || {}).username || '');
       } catch (e) {
         // Not a refresh token this server can open: the assertion's own
         // check refuses it, under its own code.
@@ -7832,8 +7910,14 @@ class OAuth2Server {
       return { code: grant.code, error: grant.error,
                description: grant.description };
     }
+    const behind = this.refreshedBehind(claims);
+    if (!behind) {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). Unread.");
+      return { code: 'STS-OAUTH-1034', error: 'temporarily_unavailable',
+               description: TOKEN_UNREAD };
+    }
     const withdrawn = consent.refreshRefusal({
-      username: String(claims.username || ''),
+      username: String(claims.username || behind.username || ''),
       clientId: String(claims.client_id || ''),
       scope: String(claims.scope || ''),
       grantAt: claims.grant_at,
@@ -8369,6 +8453,67 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.exchangedUser().");
     return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
+  }
+
+  // WHO A TOKEN IS ABOUT WHEN IT DOES NOT SAY SO. A client registered for
+  // pairwise or ephemeral subjects is told a `sub` of its own (OIDC Core
+  // section 8), so its ID Token, and what is exchanged from it, names nobody
+  // the directory knows. The account and its roles are still the person's, so
+  // what is issued from such a token is decided on them. The new token goes on
+  // naming the client's own subject: neither the username nor the public
+  // subject is put in it or in a refusal.
+  //
+  // The register says who, from the issuance. A pairwise `sub` is a one-way
+  // derivation and cannot be turned back. An ID Token issued before the
+  // register said so is answered by its ephemeral mapping, or by the sign-on
+  // session it came from while that lasts.
+  /**
+   * Tells which person a token of this realm that names none is about.
+   *
+   * @param claims - the token's claims, verified as this realm's own
+   * @param kind - the token's kind, as `ownTokenKind()` says it
+   * @param rests - what the register says of it (`restsOn()`), read
+   * @returns `person`, the public subject, and `username`, each '' where
+   *   nobody is found; `gone`, whether it is about a person the directory no
+   *   longer holds; and `personal`, whether it is about a person at all,
+   *   found or not
+   */
+  private personBehind(claims: Json, kind: string, rests: Json): Json {
+    const { log, authn, nameForSubject, pairwiseSubjects } = this.deps;
+    log.debug("Entering OAuth2Server.personBehind(). " + kind);
+    let person = String(rests.person ||
+                        pairwiseSubjects.localFor(claims.sub) || '');
+    if (!person && kind === 'id_token' && rests.sessionId) {
+      const held = authn.sessionById(rests.sessionId);
+      person = String((held && held.user && held.user.sub) || '');
+    }
+    const username = person ? String(nameForSubject(person) || '') : '';
+    // A token of a grant the register no longer holds may be one of these.
+    const exchanged = ['token exchange', 'refresh_token']
+      .indexOf(String(rests.grant)) >= 0 || (!rests.grant &&
+      (kind === 'access_token' || kind === 'refresh_token'));
+    log.debug("Leaving OAuth2Server.personBehind(). " + !!username);
+    return { person: username ? person : '', username: username,
+             gone: !!person && !username,
+             personal: !!person || kind === 'id_token' || exchanged };
+  }
+
+  // `personBehind()` for a refresh token, by the grant it says it began with;
+  // null where the register was not read. One that names somebody already
+  // answers nobody, and the register is not asked.
+  private refreshedBehind(claims: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.refreshedBehind().");
+    if (!claims || claims.username || this.clientNamedBy(claims.sub) ||
+        /^urn:uuid:/i.test(String(claims.sub || ''))) {
+      log.debug("Leaving OAuth2Server.refreshedBehind(). It says.");
+      return { person: '', username: '', gone: false, personal: false };
+    }
+    const recorded = this.restsOn(claims);
+    log.debug("Leaving OAuth2Server.refreshedBehind(). " + !!recorded);
+    return recorded ? this.personBehind(claims, 'refresh_token',
+      Object.assign({}, recorded, { grant: claims.grant_type ||
+                                           recorded.grant })) : null;
   }
 
   // The client of this realm a subject names: `urn:sts:client:<id>`, or a
@@ -11931,6 +12076,17 @@ class OAuth2Server {
                     'withdrawn or whose entry was deleted since, or that is ' +
                     'not registered.');
     }
+    // What is issued here descends from the ID Token's client, and from
+    // every client the ID Token descends from (#3426, `originClientsOf()`).
+    const ssoOrigins = OAuth2Server.originClientsFrom(
+      [{ claims: claims, kind: 'id_token' }], stats);
+    if (!ssoOrigins) {
+      log.debug("Leaving OAuth2Server.nativeSsoExchange(). Too many " +
+                "clients.");
+      return refuse('STS-OAUTH-1063', 'invalid_request', 'the subject_token ' +
+                    'descends from more clients than a token issued from it ' +
+                    'may.');
+    }
     const keyBound = self.boundIdTokenRefusal(claims, ctx.dpopJkt);
     if (keyBound) {
       log.debug("Leaving OAuth2Server.nativeSsoExchange(). Key Binding.");
@@ -11980,6 +12136,7 @@ class OAuth2Server {
       // The ID Token's grant, where it was this client's own (#3426).
       origin_at: firstClient === String(client.client_id || '')
         ? OAuth2Server.endedInstantOf(claims) : undefined,
+      origin_clients: ssoOrigins,
       native_sso_device_secret: secret
     });
     exchanged.issued_token_type =
@@ -21857,12 +22014,15 @@ class OAuth2Server {
       // A WITHDRAWN OR DELETED CLIENT'S GRANT HAS ENDED (#3426), in every
       // mode: judged by when the grant was made, which every refresh hands
       // on, so a child minted beside the end and a client registered again
-      // under the same client_id are refused alike. The token goes into the
-      // revocation set, and its family by id, RFC 7009 section 2.1's way.
+      // under the same client_id are refused alike. And so has a grant that
+      // descends from another client's token, when that client's ended
+      // (`originClientsOf()`). The token goes into the revocation set, and
+      // its family by id, RFC 7009 section 2.1's way.
       if (applications.tokensEnded(String(claims.client_id || ''),
                                    OAuth2Server.endedInstantOf(claims),
                                    OAuth2Server.endedPreciseOf(claims,
-                                                               stats))) {
+                                                               stats)) ||
+          OAuth2Server.originEnded(claims, applications)) {
         const endedVia = 'the registration of its client was withdrawn or ' +
           'its entry deleted';
         const endedFamily = bcp.familyOfRefresh(claims);
@@ -21877,8 +22037,9 @@ class OAuth2Server {
                   "ended.");
         return self.oauthError(res, 400, 'invalid_grant',
           'This refresh token was issued before the registration of its ' +
-          'client was withdrawn or its entry deleted, and that ended it. A ' +
-          'new authorization request starts a new grant.');
+          'client, or of a client it was issued from, was withdrawn or its ' +
+          'entry deleted, and that ended it. A new authorization request ' +
+          'starts a new grant.');
       }
       // GRANT MANAGEMENT (#142): a token issued under a grant is refused once
       // the grant is revoked, and once a merge or replace moved it to a new
@@ -21899,6 +22060,27 @@ class OAuth2Server {
         return self.oauthError(res, 400, grantProblem.error,
                                grantProblem.description);
       }
+      // A grant exchanged from a token only its client knew the person by
+      // (`personBehind()`), decided on that person again at every refresh.
+      const behind: Json = self.refreshedBehind(claims);
+      if (!behind) {
+        errorCodes.mark(res, 'STS-OAUTH-1034');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', TOKEN_UNREAD);
+      }
+      if (behind.username) {
+        const said = await cellSessions.confirmSubject(
+          realms.currentId(), behind.username, true);
+        if (!said.ok) {
+          errorCodes.mark(res, 'STS-CELL-0056');
+          log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+          return said.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', said.why)
+            : self.oauthError(res, 400, 'invalid_grant', said.why);
+        }
+      }
       // -------------------------------------------------------------------
       // THE CONSENT THIS GRANT STOOD ON, ASKED AGAIN (#172), in every mode.
       // RFC 6749 section 1.5: a refresh token represents the authorization
@@ -21911,7 +22093,7 @@ class OAuth2Server {
       // beside them, and the family by id for a member minted elsewhere.
       // -------------------------------------------------------------------
       const consentProblem = consent.refreshRefusal({
-        username: String(claims.username || ''),
+        username: String(claims.username || behind.username || ''),
         clientId: String(claims.client_id || ''),
         scope: String(claims.scope || ''),
         grantAt: claims.grant_at,
@@ -22162,7 +22344,9 @@ class OAuth2Server {
           'temporarily_unavailable', TOKEN_UNREAD);
       }
 
-      const refreshedUser = self.refreshedPerson(claims);
+      const refreshedUser = behind.gone || (behind.personal &&
+        !behind.username && !mode.exchangesUnverifiedTokens()) ? null
+        : self.refreshedPerson(claims);
       if (!refreshedUser) {
         log.info('oauth2: a refresh for "' + (claims.username || '') + '" ' +
                  'was refused: its subject names nobody in this directory ' +
@@ -22243,6 +22427,8 @@ class OAuth2Server {
         dpopJwk: dpopProof ? dpopProof.jwk : null,
         kb_jkt: claims.kb_jkt || undefined,
         user: refreshedUser, client_id: claims.client_id,
+        about_person: behind.person || undefined,
+        about_username: behind.username || undefined,
         scope: body.scope ? String(body.scope) : claims.scope,
         // What the PRESENTED refresh token carried, for the refresh token this
         // grant mints: the two values above narrow the access token only. See
@@ -22279,6 +22465,7 @@ class OAuth2Server {
         // And the grant an exchange, a device code or a CIBA request it
         // descends from, judged against its client's end (#3426).
         origin_at: claims.origin_at || undefined,
+        origin_clients: OAuth2Server.originClientsOf(claims),
         // Still under the same grant and generation (#142), which the check
         // above established is the grant's current one.
         grant_id: claims.grant_id || undefined,
@@ -23934,11 +24121,37 @@ class OAuth2Server {
                   "not its declared type.");
         return self.oauthError(res, 400, 'invalid_request', subjectMismatch);
       }
+      // A SUBJECT ONLY ITS CLIENT KNOWS THE PERSON BY (`personBehind()`):
+      // everything below that decides about the person asks about them.
+      let behind: Json = { person: '', username: '', gone: false,
+                           personal: false };
+      if (subjectKind && !subject.username &&
+          !self.clientNamedBy(subject.sub)) {
+        const recorded = self.restsOn(subject);
+        if (!recorded) {
+          errorCodes.mark(res, 'STS-OAUTH-1130');
+          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+          return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+            'temporarily_unavailable', 'Whom the subject_token is about ' +
+            'could not be read just now. The same request may be sent again.');
+        }
+        behind = self.personBehind(subject, subjectKind, recorded);
+        if (behind.gone || (strictExchange && behind.personal &&
+                            !behind.username)) {
+          errorCodes.mark(res, 'STS-OAUTH-1131');
+          log.debug("Leaving OAuth2Server.tokenGrant(). About nobody.");
+          return self.oauthError(res, 400, 'invalid_grant',
+            'The subject_token is about nobody this authorization server ' +
+            'holds now.');
+        }
+      }
       // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST (#98 D6),
       // for the refresh grant's reason.
-      if (subjectVerified && subject && subject.username) {
+      const subjectNamed = String((subject && subject.username) ||
+                                  behind.username || '');
+      if (subjectVerified && subjectNamed) {
         const homeSays = await cellSessions.confirmSubject(
-          realms.currentId(), String(subject.username), true);
+          realms.currentId(), subjectNamed, true);
         if (!homeSays.ok) {
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
           // No answer is not a refusal: the token is good for another try.
@@ -24016,6 +24229,9 @@ class OAuth2Server {
       // — kept whole rather than as `act.sub` alone, because `may_act` below
       // compares its `iss` as well (RFC 8693 section 4.4).
       let actorClaims: Json = null;
+      // The actor_token's claims where this realm verified it, for the
+      // clients what is issued descends from (#3426).
+      let actorOwnClaims: Json = null;
       // #114: an actor_token that is an assertion from a declared issuer is
       // verified as the subject_token's is, and the actor is the person it
       // names; `act.sub` is then taken from the verified assertion.
@@ -24165,6 +24381,7 @@ class OAuth2Server {
           }
           if (foundActor.kind === 'active') {
             actorClaims = foundActor.claims;
+            actorOwnClaims = actorClaims;
             actorFromOpaque = true;
           }
         }
@@ -24198,6 +24415,7 @@ class OAuth2Server {
         } else if (strictExchange) {
           try {
             actorClaims = helpers.verifyOwnJws(String(body.actor_token));
+            actorOwnClaims = actorClaims;
           } catch (e) {
             log.debug("Caught in tokenGrant(): " + ((e && e.message) || e));
             log.info('oauth2: product mode refused a token exchange by "' +
@@ -24246,6 +24464,7 @@ class OAuth2Server {
           let ownActor: Json = null;
           try {
             ownActor = helpers.verifyOwnJws(String(body.actor_token));
+            actorOwnClaims = ownActor;
           } catch (e) {
             log.debug("Caught in OAuth2Server.tokenGrant(): the actor_token is " +
                       "not this realm's own: " + ((e && e.message) || e));
@@ -24293,6 +24512,25 @@ class OAuth2Server {
           return self.oauthError(res, 400, 'invalid_request',
                                  actorProblem.description);
         }
+      }
+      // WHAT THE TOKEN ISSUED HERE DESCENDS FROM (#3426): the verified
+      // subject_token's clients and the actor_token's, and every client
+      // either descends from, so it ends with any of them
+      // (`originClientsOf()`).
+      const exchangeOrigins = OAuth2Server.originClientsFrom([
+        subjectVerified && !subjectAssertion && !subjectKerberos
+          ? { claims: subject, kind: subjectKind } : null,
+        actorOwnClaims ? { claims: actorOwnClaims,
+                           kind: self.ownTokenKind(String(body.actor_token),
+                                                   actorOwnClaims) } : null
+      ], stats);
+      if (!exchangeOrigins) {
+        errorCodes.mark(res, 'STS-OAUTH-1063');
+        log.debug("Leaving OAuth2Server.tokenGrant(). It would descend " +
+                  "from too many clients.");
+        return self.oauthError(res, 400, 'invalid_request',
+          'The subject_token and actor_token descend from more clients ' +
+          'than a token issued from them may.');
       }
       // -----------------------------------------------------------------------
       // `act` NESTS (RFC 8693 section 4.1, #108). "A chain of delegation can
@@ -24361,7 +24599,11 @@ class OAuth2Server {
       // not the subject's word.
       // -----------------------------------------------------------------------
       const mayAct = subjectVerified && subject.may_act &&
-        typeof subject.may_act === 'object' ? subject.may_act : null;
+        typeof subject.may_act === 'object' ? subject.may_act
+        // A token that names nobody carries no `may_act` either, which would
+        // say whom the person named: it is read off their entry instead.
+        : (behind.person && subjectKind === 'access_token'
+          ? delegationPolicy.mayActClaimFor(behind.person) : null);
       const mayActNamesActor = !!mayAct &&
         delegationPolicy.mayActNames(mayAct, actorIdentity);
       // An assertion's subject was recorded where it was verified (#114,
@@ -24557,7 +24799,7 @@ class OAuth2Server {
         protocol: 'OAuth 2.0', presentsClientId: true,
         requested: (askedSemantics[0] || '') as any,
         actor: actorName,
-        subject: subjectName,
+        subject: behind.username || subjectName,
         subjectClient: String(subject.client_id || subject.azp || ''),
         source: subjectAudiences.concat([String(subject.client_id || ''),
                                          String(subject.azp || '')]),
@@ -24661,8 +24903,11 @@ class OAuth2Server {
         errorCodes.mark(res, spoken[0]);
         log.debug("Leaving OAuth2Server.tokenGrant(). The issuance policy " +
                   "refused the exchange.");
+        // The sentence names the person, whom this client may not know.
         // error-code: none — spoken[0] was marked above
-        return self.oauthError(res, 400, spoken[1], decision.why);
+        return self.oauthError(res, 400, spoken[1], behind.username
+          ? 'The delegation policy does not allow this exchange.'
+          : decision.why);
       }
       // -----------------------------------------------------------------------
       // AN EXCHANGE MAY NOT WIDEN WHAT THE SUBJECT GRANTED (#108). The scope
@@ -25052,6 +25297,8 @@ class OAuth2Server {
             }
             mayMint({
               jkt: dpopJkt, sub: subject.sub || 'urn:sts:exchanged',
+              about_person: behind.person || undefined,
+              about_username: behind.username || undefined,
               user: self.exchangedUser(subject),
               client_id: client.client_id, scope: finished.scope,
               audience: self.audienceClaim(finished.audiences), act: act,
@@ -25156,6 +25403,8 @@ class OAuth2Server {
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
+          about_person: behind.person || undefined,
+          about_username: behind.username || undefined,
           user: self.exchangedUser(subject),
           client_id: client.client_id,
           // AN EXCHANGE THAT NAMES NO `scope` CARRIES THE SUBJECT'S FORWARD
@@ -25266,6 +25515,7 @@ class OAuth2Server {
             ? projected.statusRef : undefined,
           answered_again: projected.repeat === true || undefined,
           origin_at: subjectOriginAt || undefined,
+          origin_clients: exchangeOrigins,
           grant: 'token exchange'
         });
         // RFC 8693 section 2.2.1: `issued_token_type` describes THE TOKEN IN
@@ -26591,7 +26841,10 @@ class OAuth2Server {
     const { log, applications, stats } = this.deps;
     log.debug("Entering OAuth2Server.endedWithClient().");
     const clientIds = OAuth2Server.endedClientsOf(claims, kind);
-    if (!clientIds.length) {
+    // A sealed list (`sts_oc`) is asked even where it names nobody: one
+    // that does not open is read as ended (`token_origins.ts`).
+    if (!clientIds.length && !OAuth2Server.originClientsOf(claims).length &&
+        !(claims && claims.sts_oc !== undefined)) {
       log.debug("Leaving OAuth2Server.endedWithClient(). No client.");
       return false;
     }
@@ -26602,7 +26855,12 @@ class OAuth2Server {
       return applications.tokensEnded(clientId, instant, preciseOf) ||
         (!OAuth2Server.namesNoClient(clientId) &&
          !!self.unregisteredClientRefusal(clientId));
-    });
+    }) || OAuth2Server.originEnded(claims, applications) ||
+      OAuth2Server.originClientsOf(claims).some(function (
+          origin: Json): boolean {
+        return !OAuth2Server.namesNoClient(origin.client_id) &&
+          !!self.unregisteredClientRefusal(origin.client_id);
+      });
     log.debug("Leaving OAuth2Server.endedWithClient(). " + ended);
     return ended;
   }
@@ -26626,25 +26884,34 @@ class OAuth2Server {
     return none;
   }
 
-  // The clients a token of ours was issued to, for endedWithClient().
+  // THE OTHER CLIENTS A TOKEN DESCENDS FROM (#3426, rcbj's decision of
+  // 2026-12-28): what client B was issued from client A's token ends with
+  // A, as A's own tokens do. `token_origins.ts` argues it and holds the
+  // list (`sts_origin_clients`); these three are its names here.
+  static originClientsOf(claims: Json): Json[] {
+    helpers.log.debug("Entering OAuth2Server.originClientsOf().");
+    helpers.log.debug("Leaving OAuth2Server.originClientsOf().");
+    return TokenOrigins.of(claims);
+  }
+
+  static originEnded(claims: Json, applications: Json): boolean {
+    helpers.log.debug("Entering OAuth2Server.originEnded().");
+    helpers.log.debug("Leaving OAuth2Server.originEnded().");
+    return TokenOrigins.ended(claims, applications);
+  }
+
+  static originClientsFrom(sources: Json[], stats: Json): Json[] | null {
+    helpers.log.debug("Entering OAuth2Server.originClientsFrom().");
+    helpers.log.debug("Leaving OAuth2Server.originClientsFrom().");
+    return TokenOrigins.from(sources, stats);
+  }
+
+  // The clients a token of ours was issued to, for endedWithClient():
+  // `token_origins.ts`'s `clientsOf()`.
   private static endedClientsOf(claims: Json, kind?: string): string[] {
     helpers.log.debug("Entering OAuth2Server.endedClientsOf().");
-    const c = claims || {};
-    const own = String(c.client_id || '');
-    if (own || kind !== 'id_token') {
-      helpers.log.debug("Leaving OAuth2Server.endedClientsOf(). client_id.");
-      return own ? [own] : [];
-    }
-    if (c.azp) {
-      helpers.log.debug("Leaving OAuth2Server.endedClientsOf(). azp.");
-      return [String(c.azp)];
-    }
-    const out = [].concat(c.aud === undefined || c.aud === null ? []
-                                                                 : c.aud)
-      .map(String).filter(Boolean);
-    helpers.log.debug("Leaving OAuth2Server.endedClientsOf(). " +
-                      out.length + " aud.");
-    return out;
+    helpers.log.debug("Leaving OAuth2Server.endedClientsOf().");
+    return TokenOrigins.clientsOf(claims, kind);
   }
 
   // The one client a token of ours was issued to, where there is one: the
@@ -26666,16 +26933,8 @@ class OAuth2Server {
   static endedPreciseOf(claims: Json,
                         stats: Json): (() => number) | undefined {
     helpers.log.debug("Entering OAuth2Server.endedPreciseOf().");
-    const c = claims || {};
-    if (Number(c.origin_at) || Number(c.grant_at)) {
-      helpers.log.debug("Leaving OAuth2Server.endedPreciseOf(). Precise.");
-      return undefined;
-    }
-    helpers.log.debug("Leaving OAuth2Server.endedPreciseOf(). From iat.");
-    return function (): number {
-      const held = c.jti ? stats.tokenRecordOf(String(c.jti)) : null;
-      return Number(held && held.issuedAt) || 0;
-    };
+    helpers.log.debug("Leaving OAuth2Server.endedPreciseOf().");
+    return TokenOrigins.preciseOf(claims, stats);
   }
 
   // THE INSTANT A TOKEN IS JUDGED BY against its client's end (#3426), ms:
@@ -26686,10 +26945,8 @@ class OAuth2Server {
   // one's.
   static endedInstantOf(claims: Json): number {
     helpers.log.debug("Entering OAuth2Server.endedInstantOf().");
-    const c = claims || {};
-    const iat = Number(c.iat) > 0 ? Number(c.iat) * 1000 + 999 : 0;
     helpers.log.debug("Leaving OAuth2Server.endedInstantOf().");
-    return Number(c.origin_at) || Number(c.grant_at) || iat;
+    return TokenOrigins.instantOf(claims);
   }
 
   // AN ASSERTION THIS REALM ISSUED ITSELF, PRESENTED AT THE EXCHANGE

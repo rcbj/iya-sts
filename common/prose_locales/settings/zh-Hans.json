@@ -5715,6 +5715,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "刷新令牌的 JWE 内容加密算法。默认值 A256GCM 即 AES-256，为 CNSA 1.0 所要求；128 位和 192 位选项低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_enc）。与上面的 alg 一样，每次签发时读取，更改不会使任何已签发的令牌失效。"
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "封装令牌所源自的客户端"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "从另一个应用程序的令牌签发的访问令牌、ID 令牌或身份断言会列出其所源自的应用程序，因此当其中任何一个被撤回或删除时，它即告终止。关闭（默认）时，该列表是明文声明 sts_origin_clients，持有该令牌的资源服务器或依赖方可以读取。开启时，改为声明 sts_oc，即在信任域的刷新令牌加密密钥下加密为 JWE 的列表，只有本服务能够读取。无论此设置如何，两种形式都会被读取，因此更改它不会使任何已签发的令牌失效。"
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "刷新令牌加密：RSA 密钥长度（位）"

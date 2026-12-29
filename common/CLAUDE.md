@@ -20,6 +20,7 @@ more than one family needs it, not because it felt general.
 | `http_status.ts` | **`HttpStatus`, THE HTTP STATUS CODES BY THE NAMES RFC 9110 GIVES THEM.** One static field per code in section 15, plus 429 (RFC 6585), 507 (RFC 4918) and 508 (RFC 5842). Callers use the field: `res.status`, `writeHead`, `sendStatus`, `redirect`'s status argument, a comparison or assignment of `status` or `statusCode`, an object property of those names, an assertion of one, and the argument of a parameter named `status`. A range check that only asks whether a number is a three-digit status (`status < 100`, `status > 999`, `status <= 599`) stays numeric. A leaf with no require and no method, so a `web_*.ts` bundle may import it. `tests/http_status.js` fails when a number returns to one of those places. |
 | `response_handler.ts` | **`ResponseHandler`, THE DOOR EVERY RESPONSE LEAVES THROUGH.** `bind()` wraps `writeHead` from the first line of `enterRealm()` (nothing may sit above that middleware), from the debugger's first middleware, from the plain-HTTP revocation listener and from the inter-cell listener. The security-header flush calls `prepare()` before its own checks. `registerHeader(name, fn)` adds a header for a future feature through `set(name, value)`: a header the security doors own is ignored, a value that would split a line is stripped, and a header already set is left. With none registered the bytes are unchanged, including a parser refusal and a CONNECT. `offer(stage, err, req, res, builtin)` is what the body-parser error middleware (`parser`), `response_models.answerExceptions()` (`route`), the parser-refusal socket and the worker's directory refusal call. `registerErrorHandler(name, fn, { stage, place })` plugs a handler in `before` the built-in (the default) or `after` it. The built-in is the caller's own function, the same audit row and the same JSON shape and the same `next(err)`, and it runs whenever no plug-in returns true. A plug-in that throws is contained and the built-in still answers. `tests/response_handler.js`. |
 | `memory_protection.ts` | **KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30).** The flags `process_memory.ts`'s re-exec adds for OpenSSL's secure heap (`keys.secureHeapBytes`) and RLIMIT_CORE 0 (`/bin/sh -c 'ulimit -c 0 && exec …'`), the start's report of both, `status()` for `/admin-api/encryption`'s `memory`, and the per-process job `keys.memory-residency` (idle data keys dropped through `keystore.evictIdleDeks()`, the arena watched). A static utility class; `crypto` and `keystore` only lazily. See *THE KEYS IN MEMORY*. |
+| `background_compilers.js` | **A PROCESS THAT CALLS `process.exit()` EXITS (#3562, 2026-12-29).** `off()` turns off Maglev and concurrent Sparkplug, V8's two compilers that can wait on a worker thread for a collection the exiting main thread never runs. First thing after the re-exec in `server.js`, first thing in `tests/run.js`, and preloaded into every process the runners start (`tests/tools/exit-cleanly.js`). A leaf; the header has the stacks, the rate and why it is no command-line flag. Node 24.24.0 hangs the same way |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
@@ -2028,6 +2029,7 @@ request worker possible at all.
 | 0 | `common/compiled_tree` | Before everything (#50): refuses a tree whose TypeScript is not compiled, and requires nothing of this service. Called by `server.js` itself rather than listed in `protocol_stack.ts`. | `common/CLAUDE.md` |
 | 1 | `common/config_file` | First of all that configures anything; every reader of `CONFIG_FILE` is below it. | `common/CLAUDE.md` |
 | 1a | `common/process_memory` | Right after `config_file` (#341), called by `server.js` itself: it may re-execute the process with a heap limit before anything else is loaded. A leaf. | `common/CLAUDE.md` |
+| 1b | `common/background_compilers` | Right after 1a (#3562), called by `server.js` itself: a flag set before the re-exec would be lost with the process it replaces. A leaf. | `common/CLAUDE.md` |
 | 2 | `common/app` | Before every protocol module and every `register()` call: routes are registered against it, and middleware applies only to routes added after it. Also installs the JWT recorder (rule 3e). | `common/CLAUDE.md` |
 | 2a | `common/realms` | No line of its own (loaded by `app` and `helpers`), but above every setting read and every store: requiring it fills `config.js`'s realm slot (rule 3m). | `common/CLAUDE.md` |
 | 3–4 | `common/helpers`, `common/config` | `config.js` is below `helpers.js` and requires nothing here. | `common/CLAUDE.md` |
@@ -5706,6 +5708,58 @@ with `Cannot find module` naming a file the operator never mentioned.
    is issued is the new registration's. In product a token of a client that is
    not registered now is inactive too, which is how a client withdrawn before
    the store existed ends at first use.
+
+   **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
+   rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's
+   ID Token, A's ID Token as an UMA claim token or a GNAP user assertion, a
+   GNAP token derived from A's (RFC 9767, the derived grant listing the
+   original grant's client at the instant that grant was made), and an
+   identity assertion from a token that descends from A: what is issued
+   carries `sts_origin_clients`, `[{ client_id, at }]` (on the access token, an
+   ID Token and an identity assertion; inside the refresh token's JWE; on the
+   UMA PCT row and the GNAP grant), carried through every refresh and every
+   further issuance, so a chain A to B to C ends at A. `endedWithClient()`, the
+   refresh grant, the PCT and GNAP's `tokenProblem()` ask `tokensEnded()` of
+   each, one keyed read per client and no walk of B's tokens. The instant is
+   the source's own (`origin_at`, `grant_at`, the register's millisecond, else
+   the FIRST millisecond of its `iat` second); a client listed twice keeps the
+   earlier one, and a list past `ORIGIN_CLIENTS_MAX` (16) refuses the issuance
+   under `STS-OAUTH-1063` rather than drop a client. `oauth-oidc/token_origins.ts`
+   is the leaf that holds it, so UMA and GNAP ask it without requiring
+   `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
+   and the reader, so the form a signed token carries the list in is
+   decided there. A token issued from A's before the upgrade that brought
+   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
+   asks nothing about clients after it is signed, and a WS-Trust token, are
+   not covered.
+
+   **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
+   `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,
+   the access token, the ID Token and an identity assertion carry the plain
+   `sts_origin_clients`, which a resource server or relying party can read.
+   On, `stamp()` writes `sts_oc` instead: the list as a compact JWE under the
+   realm's refresh-token encryption keys and algorithms
+   (`refresh_token_crypto.ts`'s `sealValue()`, its own `cty` so a sealed list
+   and a refresh token never open as each other). `of()` reads either form
+   whatever the setting says, so switching it strands nothing; an `sts_oc`
+   that does not open fails CLOSED, read as ended at every door and issuing
+   nothing (`from()` answers null). The refresh token's JWE and the stored
+   rows keep the plain list (`plain()`), being handed to nobody.
+   `token_origins.ts` requires `refresh_token_crypto` lazily, at the seal and
+   the open, so it joins no require cycle.
+
+   **NOTHING BENEATH THE PROTOCOL LAYER NAMES THE LIST.** A merge keeps a
+   lower layer's member the protocol layer lacks, and `read()` prefers
+   `sts_oc`, so an `sts_oc` copied into a claim set, a resource server's
+   claims or an assertion would replace a stamped plain list. Both names are
+   refused by a JWT claim set, never carried from an RFC 7523 or RFC 7522
+   assertion (`extraClaimsFrom()`), and after the merge
+   `TokenOrigins.keepStamped()` leaves the access token and the ID Token
+   holding the protocol layer's form alone; a token that carries both forms,
+   or any `sts_oc` that does not open, is read as ended. A name a token
+   issued to no client carries (`namesNoClient()`) is refused as an
+   application's identifier and `oauthClientId` (`STS-REG-0387`) and filed
+   by no sighting.
 
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is

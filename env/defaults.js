@@ -274,6 +274,7 @@ var config = {
     refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
+    sealOriginClients: false,                      // Seal the clients a token was issued from
     refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
     refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)

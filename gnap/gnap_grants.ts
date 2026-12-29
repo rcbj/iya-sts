@@ -128,6 +128,7 @@ import keys = require('./gnap_keys');
 import proof = require('./gnap_proof');
 import request = require('./gnap_request');
 import tokens = require('./gnap_tokens');
+import TokenOrigins = require('../oauth-oidc/token_origins');
 import subject = require('./gnap_subject');
 import transport = require('./gnap_http');
 import monitor = require('./gnap_monitor');
@@ -2576,6 +2577,9 @@ class GnapGrants {
                  interact: asked.interact },
       userHint: resolved.username,
       userVerified: resolved.verified,
+      // The clients its user assertions descend from (#3426): every token
+      // of the grant ends with them (`gnap_revocation.ts`'s tokenProblem()).
+      sts_origin_clients: TokenOrigins.plain(resolved.originClients),
       ro: null,
       decision: null,
       delivered: false,
@@ -3545,6 +3549,26 @@ class GnapGrants {
       }
       grant.agentApproval = !!projected.approval;
     }
+    // WHAT THE DERIVED GRANT DESCENDS FROM (#3426): the original's client,
+    // at the instant the original grant was made, and every client the
+    // original descends from. A derivation is another client issued from
+    // the original client's token, so it ends with that client as an
+    // exchange does; without this the derived token would outlive it.
+    const derivedOrigins = TokenOrigins.from([
+      { origins: original ? original.sts_origin_clients : [] },
+      { origins: original && original.client && original.client.identifier
+          ? [{ client_id: String(original.client.identifier),
+               at: Number(original.createdAt) * 1000 || 0 }] : [] }],
+      stats);
+    if (!derivedOrigins) {
+      grant.state = STATE.FINALIZED;
+      store.saveGrant(grant, 'refused: descends from too many clients');
+      log.debug("Leaving GnapGrants.deriveToken(). Too many clients.");
+      return this.refusal('STS-OAUTH-1063', 'the existing access token ' +
+        'descends from more clients than a token derived from it may (RFC ' +
+        '9767 section 4).', 'invalid_request');
+    }
+    grant.sts_origin_clients = TokenOrigins.plain(derivedOrigins);
     // The original's acr carried over (#432 phase 6), so the issue stage
     // holds each right to the session the original was approved on.
     grant.ro = existing.username ? { username: existing.username, sessionId:

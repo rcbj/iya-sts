@@ -89,6 +89,7 @@ import OauthOidcProperties = require('./properties');
 import authorizationServers = require('./authorization_servers');
 import dpop = require('./dpop');
 import refreshTokenCrypto = require('./refresh_token_crypto');
+import TokenOrigins = require('./token_origins');
 import errorCodes = require('../common/error_codes');
 import config = require('../common/config');
 import mode = require('../common/mode');
@@ -481,6 +482,10 @@ class IdentityAssertionIssue {
     if (Array.isArray(claims.amr) && claims.amr.length) {
       payload.amr = claims.amr;
     }
+    // The other clients the subject_token descends from (#3426), so what is
+    // issued from this assertion ends with them too (`oauth2.ts`'s
+    // `originClientsOf()`). Its own client is this one.
+    TokenOrigins.stamp(payload, TokenOrigins.of(claims));
     // What was GRANTED, which may be less than was asked for (section
     // 4.3.3): the server that reads this has no other record of it.
     const scope = asked.scopes.join(' ');
@@ -1173,7 +1178,9 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Its grant.");
       return IdentityAssertionIssue.refusal(String(standing.code),
-        String(standing.error), String(standing.description));
+        String(standing.error), String(standing.description),
+        standing.error === 'temporarily_unavailable'
+          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST);
     }
     const limited = IdentityAssertionIssue.limited(claims, input, audience);
     if (limited) {
