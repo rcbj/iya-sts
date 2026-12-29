@@ -4,7 +4,7 @@ title: "Iya-STS and agentgateway: a person's delegation to an AI agent, in two v
 
 # Iya-STS and agentgateway: A Person's Delegation to an AI Agent
 
-Two narrated videos of one run. Alice works in payroll, and her payroll assistant is an AI agent that calls tools for her. [agentgateway](agent-gateways.md), configured and not changed, stands in front of every tool, asks Iya-STS before each call and exchanges the token on the way. Iya-STS knows who each party is, keeps Alice's delegation, decides, and keeps the record. The short video tells the story in nine and a half minutes; the full one also shows every step of the setup, on the admin console and on agentgateway's own page. [Agent identity](agent-identity.md) explains the model the videos follow.
+Two narrated videos of one run. Alice works in payroll, and her payroll assistant is an AI agent that calls tools for her. [agentgateway](agent-gateways.md), configured and not changed, stands in front of every tool and of the assistant's language model, asks Iya-STS before each tool call and exchanges the token on the way. The gateway is an application of the realm, not an agent: Alice delegates to the assistant alone. Iya-STS knows who each party is, keeps Alice's delegation, decides, and keeps the record. The short video tells the story in nine and a half minutes; the full one also shows every step of the setup, on the admin console and on agentgateway's own page. [Agent identity](agent-identity.md) explains the model the videos follow.
 
 * TOC
 {:toc}
@@ -31,7 +31,7 @@ The colored band at the top of the picture says whose window it is: red for the 
 
 | Starts at | Part | What it shows |
 |---|---|---|
-| 0:00 | The cast | Alice; the payroll assistant, an AI agent; agentgateway in front of every tool; the payroll service; and Iya-STS behind all of them. The gateway asks, Iya-STS decides |
+| 0:00 | The cast | Alice; the payroll assistant, an AI agent; agentgateway, an application in front of every tool and of the model; the payroll service; and Iya-STS. The gateway asks, Iya-STS decides |
 | 1:25 | The map, and who calls whom | The eight steps and the specification of each, then a sequence diagram of every call and the token that comes back |
 | 5:00 | Part 1: operation classes and three applications | Which operations read and which are consequential; the payroll service, its audience and permissions; the gateway, an application that exchanges tokens, may ask for decisions and proves who it is with a certificate |
 | 10:04 | Rules and the access policy | Which question a request is, the access policy written in ALFA, and the root policy that answers |
@@ -46,8 +46,8 @@ The colored band at the top of the picture says whose window it is: red for the 
 | 25:43 | The supervisor's hold | Dana finds the agent by its owner and places a hold with a reason; Alice gets an email; the assistant is refused while the hold stands; Dana lifts it |
 | 27:08 | Alice takes the delegation back | In the middle of the work: the next call is refused with a token that has not expired |
 | 27:57 | Part 5: hold, ask, approve, go on | The whole story on one picture, who keeps what, how long an approval waits, and a new delegation that lets the assistant pay, asked every time |
-| 29:59 | The payment waits | agentgateway asks, Iya-STS answers that an approval is needed, Alice is told in her portal and by email (OpenID CIBA, a third way, is explained and not used in this run), and the assistant tries again |
-| 33:02 | Alice approves, and the payment is made once | She sees what would be paid, to whom and who asks, confirms with a code, and the call that waited is the call that runs; the same bill again is denied, and what happens if something goes wrong while it waits |
+| 29:59 | The payment waits | agentgateway asks, and Iya-STS answers that an approval is needed. The approval belongs to Alice's delegation to the assistant, not to the gateway: the assistant asks the realm for an identity assertion (ID-JAG) that carries this one payment, and the payroll Resource Authorization Server answers `authorization_pending` while Alice has not answered, an Iya-STS extension. Alice is told in her portal and by email (OpenID CIBA, a third way, is explained and not used in this run), and the assistant tries again |
+| 33:02 | Alice approves, and the payment is made once | She signs in with her passkey, or another method the realm allows, and sees what would be paid, to whom and who asks. The assistant gets its token for that payment, and agentgateway makes its ordinary exchange. On the call the gateway passes the token and its DPoP proof to Iya-STS, which checks the proof, so a copy of the token gets nobody a tool. The call that waited runs once; the same bill again is denied, and what happens if something goes wrong while it waits |
 | 35:57 | Part 6: the record | The delegation map, the audit log of the task, and the JSON Schema Iya-STS keeps of each operation's requests, version by version |
 | 37:18 | What you just saw | The recap, and the closing card |
 
