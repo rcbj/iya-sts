@@ -2159,7 +2159,7 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
-  // THE MCP GATEWAYS (#3028, section 19): two gateways nobody here wrote,
+  // THE MCP GATEWAYS (#3028, section 19): three gateways nobody here wrote,
   // unmodified, in front of tools, with this service issuing every token and
   // making every decision. `agentGateway` is the exclusion `samlPeer` is,
   // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
@@ -2167,6 +2167,8 @@ const JOBS = [
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
     agentGateway: 'contextforge', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_toolhive.js', browser: false, local: true,
+    agentGateway: 'toolhive', timeoutMs: 600000 },
   // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured
   // as the documentation says, in front of one MCP server.
   { file: 'sts_ext_authz_envoy.js', browser: false, local: true,

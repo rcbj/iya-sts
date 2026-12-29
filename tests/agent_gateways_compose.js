@@ -9,8 +9,9 @@
 // THE MCP GATEWAYS ARE STARTED AS THEIR PROJECTS SHIP THEM (#3028, section
 // 19; #3257).
 //
-// docker-compose-agent-gateways.yml brings agentgateway and ContextForge up
-// beside the test stack, and tests/agent-gateways/ holds what configures them. Envoy and a second agentgateway, which ask by external
+// docker-compose-agent-gateways.yml brings agentgateway, ContextForge and
+// ToolHive up beside the test stack, and tests/agent-gateways/ holds what
+// configures them. Envoy and a second agentgateway, which ask by external
 // authorization (#3257), are there too. This holds those files to what the
 // jobs that drive the gateways cannot see from a passing run:
 //
@@ -40,10 +41,13 @@ const ROOT = path.join(__dirname, '..');
 const FILE = 'docker-compose-agent-gateways.yml';
 const PROFILE = 'agent-gateways';
 const PREPARE = 'agent-gateways-prepare';
+// Puts a shell in the directory of a gateway whose image has none.
+const SHELL = 'toolhive-shell';
 // The gateways, and the registry each project publishes to.
 const GATEWAYS = {
   agentgateway: 'cr.agentgateway.dev/agentgateway',
   contextforge: 'ghcr.io/ibm/mcp-context-forge',
+  toolhive: 'ghcr.io/stacklok/toolhive/vmcp',
   envoy: 'docker.io/envoyproxy/envoy',
   agentgatewaygrpc: 'cr.agentgateway.dev/agentgateway'
 };
@@ -51,6 +55,7 @@ const GATEWAYS = {
 const JOBS = {
   agentgateway: 'sts_agent_gateway_agentgateway.js',
   contextforge: 'sts_agent_gateway_contextforge.js',
+  toolhive: 'sts_agent_gateway_toolhive.js',
   envoy: 'sts_ext_authz_envoy.js',
   agentgatewaygrpc: 'sts_ext_authz_agentgateway.js'
 };
@@ -90,7 +95,7 @@ function checkTheFile(t) {
   log.debug('Entering checkTheFile().');
   const all = services(read(FILE));
   t.equal(Object.keys(all).sort().join(','), Object.keys(GATEWAYS)
-    .concat([PREPARE, 'companion', 'tests']).sort().join(','),
+    .concat([PREPARE, SHELL, 'companion', 'tests']).sort().join(','),
   'the file has the gateways, what prepares them, the runner, and ' +
     'the companion whose agents call them');
   Object.keys(all).forEach(function (name) {

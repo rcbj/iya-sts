@@ -22,8 +22,8 @@
 // 2. The catalog is filled through an exchange, never with a credential of
 //    the gateway's own, and lacks the tool nobody was given.
 // 3. The tool gets the exchanged token: the tool server is its audience, and
-//    the person, both agents, the delegation and the gateway's own
-//    execution session are in it.
+//    the person, the worker with the gateway that stood in for it, the
+//    worker's delegation and an execution session are in it.
 // 4. A tool the caller sees and may not call is not run.
 // 5. A hold stops the next call; so does a revoked delegation.
 // 6. Cut off from the realm, the gateway calls with the token it already
@@ -49,7 +49,7 @@ const NAME = 'contextforge';
 const ROOT = chain.serviceBase();
 const ADMIN = 'admin@example.com';
 const job = jobKit.counter(log);
-const w = { gateways: {} };
+const w = {};
 
 // Its password policy wants every class.
 function secret() {
@@ -117,6 +117,7 @@ function exchange(server, tokenUrl) {
 
 async function setUp() {
   log.debug('Entering setUp().');
+  w.gateways = {};
   await gateways.realm(ROOT, w, { tag: 'cf', asks: true,
     // It knows a person by an address, which it takes from `username`.
     addressed: true });
@@ -212,7 +213,8 @@ async function catalog() {
     assert.ok(w.tools.seen.length > 0);
     w.tools.seen.forEach(function (row) {
       assert.strictEqual(row.why, '', JSON.stringify(row));
-      assert.strictEqual(row.claims.act.sub, w.realm.agents.gateway.urn);
+      assert.strictEqual(gateways.actors(row.claims)[0],
+                         w.realm.named);
     });
   });
   log.debug('Leaving catalog().');
@@ -282,7 +284,7 @@ async function stopped() {
                 'docs-search');
   w.tools.unreachable(false);
   const hold = await jobKit.hold(w.realm.base, w.realm.dn,
-                                 w.realm.agents.gateway.host);
+                                 w.realm.agents.worker.host);
   await refused('5. a hold stops the next call', 'docs-search');
   await jobKit.admin(w.realm.base, '/agent-holds/restore',
                      { holdId: hold });

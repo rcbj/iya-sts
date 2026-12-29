@@ -439,7 +439,7 @@ STS_SAML_PEERS_TIMEOUT="${STS_SAML_PEERS_TIMEOUT:-900}"
 # ---------------------------------------------------------------------------
 # THE MCP GATEWAYS (#3028, section 19).
 #
-# agentgateway and ContextForge, each its project's own image by digest, in a
+# agentgateway, ContextForge and ToolHive, each its project's own image by digest, in a
 # compose file of their own that is layered on only here, each driven by a job
 # of its own (tests/protocol/sts_agent_gateway_*.js). Envoy and a second
 # agentgateway ask by external authorization (#3257,
@@ -1392,6 +1392,8 @@ COMPOSE_ENV=(
   "AGENT_GATEWAYS_PREPARE_ADDRESS=${STS_NETWORK_PREFIX}.60"
   "AGENTGATEWAY_ADDRESS=${STS_NETWORK_PREFIX}.61"
   "CONTEXTFORGE_ADDRESS=${STS_NETWORK_PREFIX}.62"
+  "TOOLHIVE_ADDRESS=${STS_NETWORK_PREFIX}.63"
+  "TOOLHIVE_SHELL_ADDRESS=${STS_NETWORK_PREFIX}.64"
   "ENVOY_ADDRESS=${STS_NETWORK_PREFIX}.65"
   "AGENTGATEWAYGRPC_ADDRESS=${STS_NETWORK_PREFIX}.66"
   "CONFIG_FILE=${CONFIG_FILE}"
@@ -1626,7 +1628,8 @@ captureContainerLogs()
   if printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${mode},";
   then
     local gateway
-    for gateway in agentgateway contextforge envoy agentgatewaygrpc;
+    for gateway in agentgateway contextforge toolhive envoy \
+                   agentgatewaygrpc;
     do
       captureOneContainerLog "${mode}" "${gateway}" "00-${gateway}.log" \
         "${gateway} log"
@@ -2931,6 +2934,7 @@ do
     MODE_PROFILES+=(agent-gateways)
     UP_NO_ATTACH+=(--no-attach agent-gateways-prepare
                    --no-attach agentgateway --no-attach contextforge
+                   --no-attach toolhive-shell --no-attach toolhive
                    --no-attach envoy --no-attach agentgatewaygrpc)
     STS_MODE_TIMEOUT=$(( STS_MODE_TIMEOUT + STS_AGENT_GATEWAYS_TIMEOUT ))
     echo " The MCP gateways run in this mode (#3028); its bound is" \

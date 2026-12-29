@@ -61,6 +61,8 @@ const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
 const TEMPLATES = path.join(__dirname, '..', 'agent-gateways');
 // What `tools/list` asks a tool's delegation for.
 const SEEING = 'list';
+// What the gateway is registered as: a job runs with each.
+const FORMS = { APPLICATION: 'application', AGENT: 'agent' };
 
 // The realm's own policy lets every AuthZEN question through, so what the
 // agents are refused is the agent policy's.
@@ -276,6 +278,24 @@ function mcp(url, headers) {
     } };
 }
 
+// Who a token says acts, the last to act first: an agent by its URN, and an
+// application by its client id, however the realm writes that.
+function actors(claims) {
+  log.debug('Entering actors().');
+  const found = [];
+  for (let act = claims.act; act; act = act.act) {
+    found.push(String(act.sub).replace(/^urn:sts:client:/, ''));
+  }
+  log.debug('Leaving actors(). ' + found.length);
+  return found;
+}
+
+function isAgent(name) {
+  log.debug('Entering isAgent().');
+  log.debug('Leaving isAgent().');
+  return name.indexOf('urn:uuid:') === 0;
+}
+
 function resourceOf(server, tool) {
   log.debug('Entering resourceOf().');
   log.debug('Leaving resourceOf().');
@@ -408,12 +428,20 @@ async function realm(root, w, options) {
   const dn = await kit.personDn(base, username);
   await application(web, { oauthRedirectUri: [redirect],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
-  const forGateway = 'agw-api-' + stamp;
-  await application(forGateway, { oauthAudience: [audience] });
   for (const one of servers) {
     await application(one.client, { oauthAudience: [one.audience] });
   }
-  const receivers = [forGateway].concat(servers.map(function (one) {
+  // BOTH FORMS (rcbj, 2026-12-29). As an APPLICATION, the default and what
+  // the documentation sets up, the worker's application names the gateway in
+  // `oauthAgentGateway`, and the gateway's exchange is decided on the
+  // worker's delegation and host. As an AGENT, it is registered, has a host,
+  // and acts on a delegation of its own below the worker's.
+  const asAgent = w.form === FORMS.AGENT;
+  const receiver = asAgent ? 'agw-api-' + stamp : gateway;
+  if (asAgent) {
+    await application(receiver, { oauthAudience: [audience] });
+  }
+  const receivers = [receiver].concat(servers.map(function (one) {
     return one.client;
   }));
 
@@ -441,16 +469,27 @@ async function realm(root, w, options) {
                                                 alfa: OPEN });
   await kit.admin(base, '/xacml/set-root', { name: 'agw-open' });
 
-  const agents = {};
-  for (const one of [['worker', worker, options.workerFields || {}],
-    ['gateway', gateway, options.gatewayFields || {}]]) {
-    await application(one[1], Object.assign({
-      oauthAudience: ['https://' + one[1] + '.example.com'],
+  for (const one of [
+    [gateway, asAgent ? 'https://' + gateway + '.example.com' : audience,
+     options.gatewayFields],
+    [worker, 'https://' + worker + '.example.com', options.workerFields]]) {
+    await application(one[0], Object.assign({ oauthAudience: [one[1]],
       oauthGrantType: [EXCHANGE], appDelegationSemantics: ['delegation'],
-      appAllowedToDelegateTo: receivers }, one[2]));
+      // The OTHER applications: none lists itself.
+      appAllowedToDelegateTo: receivers.filter(function (name) {
+        return name !== one[0];
+      }) }, one[2] || {}));
+  }
+  const agents = {};
+  for (const one of [['worker', worker]].concat(
+    asAgent ? [['gateway', gateway]] : [])) {
     agents[one[0]] = await kit.agent(base, username, one[1],
                                      one[0] + ' ' + stamp);
     agents[one[0]].host = (await kit.host(base, dn, one[1])).id;
+  }
+  if (!asAgent) {
+    await kit.admin(base, '/applications/add', { application: worker,
+      attribute: 'oauthAgentGateway', value: gateway });
   }
   const audiences = [audience].concat(servers.map(function (one) {
     return one.audience;
@@ -459,18 +498,31 @@ async function realm(root, w, options) {
     resources: audiences, operations: [SEEING, 'read', 'book'],
     approval: 'none' };
 
-  // The person's delegation to the worker, and the worker's to the gateway.
+  // The person's delegation to the worker, and, to a gateway that is an
+  // agent, the worker's below it. Nobody delegates to an application.
   async function delegate() {
     log.debug('Entering delegate().');
-    const top = await kit.delegate(base, dn, agents.worker.urn, dn,
-      Object.assign({}, terms, { depth: 2,
-        delegates: [agents.gateway.urn] }));
-    const child = await kit.delegate(base, agents.worker.urn,
-      agents.gateway.urn, dn, Object.assign({}, terms, { depth: 1,
-        parent: top.id }));
-    agents.worker.delegation = top.id;
-    agents.gateway.delegation = child.id;
+    agents.worker.delegation = (await kit.delegate(base, dn,
+      agents.worker.urn, dn, Object.assign({}, terms, asAgent
+        ? { depth: 2, delegates: [agents.gateway.urn] } : { depth: 1 }))).id;
+    if (asAgent) {
+      agents.gateway.delegation = (await kit.delegate(base,
+        agents.worker.urn, agents.gateway.urn, dn, Object.assign({}, terms,
+          { depth: 1, parent: agents.worker.delegation }))).id;
+    }
     log.debug('Leaving delegate().');
+  }
+  // Takes back what lets the gateway act for the worker, and nothing else.
+  async function disown() {
+    log.debug('Entering disown().');
+    if (asAgent) {
+      await kit.admin(base, '/agent-delegations/revoke',
+                      { id: agents.gateway.delegation });
+    } else {
+      await kit.admin(base, '/applications/remove', { application: worker,
+        attribute: 'oauthAgentGateway', value: gateway });
+    }
+    log.debug('Leaving disown().');
   }
   // `publish` and `purge` have a class too, so that what refuses them is the
   // delegation.
@@ -483,7 +535,7 @@ async function realm(root, w, options) {
     log.debug('Entering permits(). ' + kind + ' ' + tool.name);
     const target = new URL(base + '/access/v1/evaluation');
     const data = JSON.stringify({
-      subject: { type: 'agent', id: (claims.act || {}).sub },
+      subject: { type: 'agent', id: actors(claims).filter(isAgent)[0] },
       action: { name: kind === 'list' ? SEEING : tool.operation },
       resource: { type: 'tool', id: resourceOf(server, tool) },
       context: { application: gateway, sts_agent: {
@@ -541,10 +593,14 @@ async function realm(root, w, options) {
   w.realm = { id: id, base: base, root: root, dn: dn, username: username,
     password: password, metadata: metadata.json, audience: audience,
     servers: servers, agents: agents, secrets: secrets, scopes: scopes,
-    clients: { web: web, worker: worker, gateway: gateway,
-               receiver: forGateway }, pep: pep, redirect: redirect,
+    clients: { web: web, worker: worker, gateway: gateway }, pep: pep,
+    redirect: redirect,
     signIn: signIn, workerToken: workerToken, token: token,
     introspect: introspect, permits: permits, delegate: delegate,
+    // Who the tool's token is issued to act by, and how it names the gateway.
+    acting: asAgent ? agents.gateway : agents.worker,
+    named: asAgent ? agents.gateway.urn : gateway,
+    disown: disown,
     exchangeAsGateway: exchangeAsGateway,
     seeing: SEEING,
     server: function (name) {
@@ -590,8 +646,9 @@ async function unrenewable(world) {
 }
 
 /**
- * Runs a job: `steps` against `w`, and what is cleaned up whatever happens.
- * The realm goes when the job passed and stays when it did not; the tool
+ * Runs a job: `steps` against `w`, once for each form the gateway may be
+ * registered in (`w.form`), and what is cleaned up whatever happens. The
+ * realm goes when the job passed and stays when it did not; the tool
  * servers and the trust anchors go either way.
  *
  * @param {string} name - the gateway
@@ -601,9 +658,26 @@ async function unrenewable(world) {
  */
 async function play(name, jobLog, w, steps) {
   log.debug('Entering play(). ' + name);
+  for (const form of [FORMS.APPLICATION, FORMS.AGENT]) {
+    Object.keys(w).forEach(function (key) {
+      delete w[key];
+    });
+    w.form = form;
+    jobLog.info('=== ' + name + ', the gateway registered as an ' + form +
+      ' ===');
+    await playOnce(name, jobLog, w, steps);
+    if (process.exitCode || declines(name)) {
+      break;
+    }
+  }
+  log.debug('Leaving play().');
+}
+
+async function playOnce(name, jobLog, w, steps) {
+  log.debug('Entering playOnce(). ' + name);
   try {
     if (declines(name)) {
-      log.debug('Leaving play(). Skipped.');
+      log.debug('Leaving playOnce(). Skipped.');
       return;
     }
     let failed = null;
@@ -612,7 +686,7 @@ async function play(name, jobLog, w, steps) {
       checks = await steps();
       await unrenewable(w.realm);
     } catch (e) {
-      log.debug('Caught in play(): ' + ((e && e.message) || e));
+      log.debug('Caught in playOnce(): ' + ((e && e.message) || e));
       failed = e;
     }
     if (w.tools) {
@@ -628,7 +702,7 @@ async function play(name, jobLog, w, steps) {
     jobLog.error((e && e.stack) || String(e));
     process.exitCode = 1;
   }
-  log.debug('Leaving play().');
+  log.debug('Leaving playOnce().');
 }
 
 /**
@@ -647,14 +721,9 @@ function carries(world, call, inbound) {
   const text = JSON.stringify(claims);
   assert.deepStrictEqual([].concat(claims.aud),
                          [world.server(call.server).audience], text);
-  const actors = [];
-  for (let act = claims.act; act; act = act.act) {
-    actors.push(act.sub);
-  }
-  assert.deepStrictEqual(actors, [world.agents.gateway.urn].concat(inbound
-    ? [world.agents.worker.urn] : []), text);
-  assert.strictEqual(claims.relationshipId, world.agents.gateway.delegation,
-                     text);
+  assert.deepStrictEqual(actors(claims), [world.named,
+                                          world.agents.worker.urn], text);
+  assert.strictEqual(claims.relationshipId, world.acting.delegation, text);
   assert.ok(claims.sessionId, 'the tool\'s token names no session: ' + text);
   if (inbound) {
     assert.strictEqual(claims.sub, inbound.sub, text);
@@ -666,7 +735,8 @@ function carries(world, call, inbound) {
 
 /**
  * Holds that every call that ran did so in a live execution session of the
- * gateway's own, under the delegation it acts by and for that tool server,
+ * agent the exchange was decided for (the gateway where it is one, and
+ * otherwise the worker), under its delegation and for that tool server,
  * and that a second call to one server stayed in the first one's session.
  *
  * @param {object} world - the realm
@@ -690,8 +760,8 @@ async function sessions(world, ran) {
     })[0];
     assert.ok(row && row.live, 'no live session ' + held[server]);
     assert.strictEqual('urn:uuid:' + row.agentId.replace(/^urn:uuid:/, ''),
-                       world.agents.gateway.urn);
-    assert.strictEqual(row.delegationId, world.agents.gateway.delegation);
+                       world.acting.urn);
+    assert.strictEqual(row.delegationId, world.acting.delegation);
     assert.strictEqual(row.audience, world.server(server).audience);
   });
   log.debug('Leaving sessions().');
@@ -719,7 +789,8 @@ function kept(tools, secrets) {
 
 module.exports = { gatewayUrl: gatewayUrl, play: play, place: place,
   declines: declines,
-  start: start, version: version, directory: directory, template: template, until: until,
-  mcp: mcp, realm: realm, carries: carries, kept: kept,
+  start: start, version: version, directory: directory,
+  template: template, until: until, FORMS: FORMS,
+  mcp: mcp, realm: realm, carries: carries, actors: actors, kept: kept,
   sessions: sessions,
   here: toolServers.here };

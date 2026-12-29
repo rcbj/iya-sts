@@ -16,6 +16,7 @@ services:
     volumes:
       - sts-gateway-agentgateway:/gateways/agentgateway
       - sts-gateway-contextforge:/gateways/contextforge
+      - sts-gateway-toolhive:/gateways/toolhive
       - sts-gateway-envoy:/gateways/envoy
       - sts-gateway-agentgatewaygrpc:/gateways/agentgatewaygrpc
 
@@ -49,6 +50,39 @@ services:
         ipv4_address: ${CONTEXTFORGE_ADDRESS:-172.30.0.62}
     volumes:
       - sts-gateway-contextforge:/gateway:ro
+
+  toolhive-shell:
+    container_name: ${STS_TOOLHIVE_SHELL_CONTAINER_NAME:-sts-docker-tests-toolhive-shell}
+    image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+    profiles: ["agent-gateways"]
+    restart: "no"
+    user: "0"
+    command: ["sh", "/gateway/shell.sh"]
+    depends_on:
+      agent-gateways-prepare:
+        condition: service_completed_successfully
+    networks:
+      default:
+        ipv4_address: ${TOOLHIVE_SHELL_ADDRESS:-172.30.0.64}
+    volumes:
+      - sts-gateway-toolhive:/gateway
+
+  toolhive:
+    container_name: ${STS_TOOLHIVE_CONTAINER_NAME:-sts-docker-tests-toolhive}
+    image: ghcr.io/stacklok/toolhive/vmcp:v0.82.0@sha256:20e22df42dd744307dd1e0deef3aad0daff1c871635ff4defbcc38f0981d937d
+    profiles: ["agent-gateways"]
+    entrypoint: ["/gateway/bin/sh", "/gateway/wait.sh"]
+    command: ["sh", "/gateway/toolhive.sh"]
+    environment:
+      - PATH=/gateway/bin
+    depends_on:
+      toolhive-shell:
+        condition: service_completed_successfully
+    networks:
+      default:
+        ipv4_address: ${TOOLHIVE_ADDRESS:-172.30.0.63}
+    volumes:
+      - sts-gateway-toolhive:/gateway:ro
 
   envoy:
     container_name: ${STS_ENVOY_CONTAINER_NAME:-sts-docker-tests-envoy}
@@ -89,11 +123,13 @@ services:
       - AGENT_GATEWAY_CALLBACK_HOST=tests
       - AGENT_GATEWAY_AGENTGATEWAY_URL=http://agentgateway:3000
       - AGENT_GATEWAY_CONTEXTFORGE_URL=http://contextforge:4444
+      - AGENT_GATEWAY_TOOLHIVE_URL=http://toolhive:4483
       - AGENT_GATEWAY_ENVOY_URL=http://envoy:3000
       - AGENT_GATEWAY_AGENTGATEWAYGRPC_URL=http://agentgatewaygrpc:3000
     volumes:
       - sts-gateway-agentgateway:/run/agent-gateways/agentgateway
       - sts-gateway-contextforge:/run/agent-gateways/contextforge
+      - sts-gateway-toolhive:/run/agent-gateways/toolhive
       - sts-gateway-envoy:/run/agent-gateways/envoy
       - sts-gateway-agentgatewaygrpc:/run/agent-gateways/agentgatewaygrpc
     depends_on:
@@ -103,5 +139,6 @@ services:
 volumes:
   sts-gateway-agentgateway:
   sts-gateway-contextforge:
+  sts-gateway-toolhive:
   sts-gateway-envoy:
   sts-gateway-agentgatewaygrpc:

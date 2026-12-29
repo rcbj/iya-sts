@@ -64,7 +64,6 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const dns = require('dns');
-const http = require('http');
 const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
 const kit = require('./agent_job_kit.js');

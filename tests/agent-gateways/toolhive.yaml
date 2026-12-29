@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# ToolHive's Virtual MCP Server in front of one tool server. The realm issues
+# every token. tests/protocol/sts_agent_gateway_toolhive.js fills in each name
+# between at signs and writes the result, once for each tool server: the realm
+# holds a token to the first audience it was exchanged for, and one virtual
+# server over both would exchange one token for two.
+name: "@SERVER@"
+groupRef: "agents"
+backends:
+- name: "@SERVER@"
+  url: "@TOOLS_URL@"
+  transport: streamable-http
+incomingAuth:
+  type: oidc
+  # Only a token of this realm for this gateway.
+  oidc:
+    issuer: "@ISSUER@"
+    clientId: "@CLIENT@"
+    audience: "@GATEWAY_AUDIENCE@"
+    resource: "@GATEWAY_AUDIENCE@"
+    # The service is on the stack's own network.
+    jwksAllowPrivateIp: true
+    caBundlePath: /gateway/ca.pem
+outgoingAuth:
+  source: inline
+  backends:
+    "@SERVER@":
+      # RFC 8693, as the application the gateway is. The inbound token goes to
+      # the token endpoint and nowhere else.
+      type: token_exchange
+      tokenExchange:
+        tokenUrl: "@TOKEN_ENDPOINT@"
+        clientId: "@CLIENT@"
+        clientSecretEnv: TOOLHIVE_REALM_SECRET
+        audience: "@AUDIENCE@"
+        scopes: ["@SCOPE@"]
+        subjectTokenType: access_token
+aggregation:
+  conflictResolution: prefix
+  conflictResolutionConfig:
+    prefixFormat: "{workload}-"
+operational:
+  failureHandling:
+    # A check of a tool server's health would ask the realm for a token of the
+    # gateway's own. The gateway is not given that grant.
+    healthCheckInterval: 1h
+    unhealthyThreshold: 100
+    partialFailureMode: fail
