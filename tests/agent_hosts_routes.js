@@ -433,8 +433,9 @@ async function configuration(t, store, table, id) {
     body: { host: id, owners: [NOBODY] }
   });
   refused(t, unknown, HttpStatus.BAD_REQUEST, 'STS-AGENT-0313',
-    'An owner or an operator has to be a person or a group in this ' +
-    'directory.', '4c. an owner the directory does not hold is refused');
+    'An owner, an operator or a supervisor has to be a person or a group ' +
+    'in this directory.',
+    '4c. an owner the directory does not hold is refused');
   t.check(JSON.stringify(store.get(id).host) === before,
     '4d. none of them changed the host',
     JSON.stringify(store.get(id).host));

@@ -2943,6 +2943,19 @@ come from `AgentQuestion.hostsOf()`, which counts a suspended credential so a
 hold can be placed before it is activated; the decision (`hosts()` there)
 counts an active one only.
 
+**A host's own supervisors (#3523) scope every list, and each list stays
+bounded without a walk.** `scopeOf()` reads, from the hosts' indexes, the
+hosts the person supervises (at most `HOSTS_MAX`) and, for a realm
+supervisor, the hosts that name their own (which are excluded). A host-only
+supervisor's waiting list is `Agents.waitingOn()`, the exact
+`waiting-runs:<word, client or platform ref>` slot, one page per ref; a
+realm supervisor's is the realm index window as before, with each row of the
+window dropped where `supervises()` says no, so **a page may hold fewer rows
+than `per`, and the count is the index's total, an upper bound** (rcbj has
+not been asked whether that leaks how many other hosts' agents wait). Holds
+are `AgentHolds.list()` by host, with `exceptHosts`. The answer's `own`
+leaves `supervisor` out: supervising an agent is not owning it.
+
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
 **None of the three agent pages decides who may.** `portal_agent_door.ts`

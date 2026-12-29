@@ -3279,6 +3279,102 @@
     "en": "4ad57b3cfaf91b71",
     "text": "Indique si le point de terminaison de jeton exécute grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer — une partie de confiance signe une assertion nommant une personne, et ce serveur d’autorisation émet un jeton d’accès pour elle. Il est ACTIVÉ, et les métadonnées n’annoncent le grant que tant qu’il l’est : un membre grant_types_supported est une promesse. Le désactiver permet à l’auteur d’un client de tester ce que fait son code face à un serveur qui ne le propose pas. Il N’affecte PAS RFC 7523 section 2.2 — l’authentification client par assertion — qui est une fonctionnalité différente partageant un format de document."
   },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Lier les assertions d’identité (ID-JAG) à une clé"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Indique si une assertion d’identité (ID-JAG) doit être liée à une clé que le client prouve, avec une preuve DPoP ou un certificat client. `required` refuse d’en émettre une sans clé et d’en utiliser une qui n’en nomme aucune. `optional` accepte les deux, et en lie tout de même une chaque fois que le client prouve une clé. `auto` vaut required en mode produit et optional en développement."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Acteurs dans les assertions d’identité"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Indique si une assertion d’identité (ID-JAG) dit quel agent agit pour la personne, selon OAuth Actor Profile for Delegation. `00` est la révision de ce brouillon, et tout serveur d’autorisation qui échange des assertions avec celui-ci doit suivre la même. Quand c’est activé, un agent se nomme avec un actor_token lorsqu’il demande l’assertion, et le jeton émis pour l’assertion porte les mêmes acteurs. Un Transaction Token établi à partir d’un tel jeton les nomme aussi, le client qui l’a demandé étant le plus extérieur. Quand c’est désactivé, un actor_token envoyé pour une assertion d’identité n’est pas lu."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Nombre maximal d’acteurs dans une chaîne"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Nombre d’acteurs, chacun agissant pour le suivant, qu’une assertion d’identité peut nommer tant que oauth2.actorProfile est activé. Une requête qui en ajouterait un de plus est refusée, de même qu’une assertion qui arrive avec davantage. Une chaîne n’est jamais raccourcie."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Poursuivre le travail auprès d’un autre serveur d’autorisation"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Indique si un service appelé avec le jeton d’accès d’une personne peut poursuivre ce travail auprès d’un serveur d’autorisation situé plus loin, selon Identity Continuation Assertion for ID-JAG. `02` est la révision de ce brouillon, et tout serveur de la chaîne doit suivre la même. C’est activé pour les deux côtés : ce service commence et poursuit des chaînes en tant que fournisseur d’identité, et atteste ce qu’il a accepté en tant que serveur d’autorisation d’une API. L’activer ne permet rien tant que l’enregistrement d’un serveur d’autorisation ne dit pas qui peut poursuivre et vers où."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Nombre maximal d’étapes dans une chaîne de travail poursuivi"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Nombre d’assertions d’identité (ID-JAG) qui peuvent être émises dans une chaîne, sur toutes ses branches réunies et la première comprise. Une chaîne recommencée à partir de la même connexion ou du même jeton d’actualisation, par le même client pour le même serveur, est comptée avec elle."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Nombre maximal de branches à partir d’une étape d’un travail poursuivi"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Nombre de fois que le travail peut être poursuivi à partir d’une étape d’une chaîne. 0 ne fixe aucune limite propre, et la limite sur les étapes d’une chaîne s’applique toujours."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Nombre maximal de continuations par minute"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Nombre d’assertions d’identité qui peuvent être émises dans une chaîne en une minute. 0 ne fixe aucune limite. Les requêtes refusées ne sont pas comptées."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Durée de vie maximale d’une chaîne de travail poursuivi (secondes)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Combien de temps après sa première assertion d’identité le travail peut encore être poursuivi. Une chaîne se termine plus tôt lorsque la connexion ou le grant à partir duquel elle a été commencée se termine."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Répéter une réponse de continuation perdue pendant (secondes)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Combien de temps la même requête, envoyée de nouveau avec la même Identity Continuation Assertion, reçoit la même assertion d’identité, pour un client qui a perdu la première réponse. 0 refuse toute seconde utilisation. La réponse est conservée chiffrée, et seule cette assertion la déchiffre."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Juger les émetteurs d’assertions d’identité selon une politique"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Indique si un serveur d’autorisation qui accepte des assertions d’identité (ID-JAG) d’autres fournisseurs d’identité peut avoir une politique de confiance, selon OAuth Trust Framework for JWT Authorization Grants. `01` est la révision de ce brouillon. Un serveur sans politique accepte les émetteurs qu’il énumère, comme auparavant. Un serveur qui en a une n’accepte que ce qui la satisfait, et n’accepte rien tant que ceci est désactivé."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "Résolveur DNS pour les politiques de domaine"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "L’adresse https d’un résolveur DNS over HTTPS (RFC 8484), à qui l’on demande si le propriétaire d’un domaine de messagerie permet à un fournisseur d’identité de parler au nom de ses personnes. Il doit valider chaque réponse avec DNSSEC : une réponse qu’il ne marque pas comme validée est considérée comme venant d’un domaine non signé. Sans résolveur, aucune politique de domaine ne peut être lue, et une politique de confiance qui en a besoin n’accepte rien."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Adresse de la liste des suffixes publics"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "L’endroit d’où est récupérée la liste des suffixes publics, qui dit dans le domaine de qui se trouve une adresse e-mail. Elle n’est récupérée que lorsqu’une politique de confiance s’interroge sur un domaine, au plus une fois par jour dans chaque processus, et n’est plus utilisée une fois qu’elle a 30 jours."
+  },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
     "text": "Exiger un émetteur d’assertion enregistré"
@@ -6238,6 +6334,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "Nombre d’entrées pouvant exister sous ou=applications — un client_id OAuth, un wtrealm WS-Federation, un entityID SAML, un AppliesTo WS-Trust, un SPN Kerberos. Le registre EST ce conteneur : c’est donc une limite d’annuaire et elle se comporte comme telle : au-delà, une nouvelle application est REFUSÉE avec un avertissement plutôt qu’une ancienne évincée, car un annuaire qui supprimerait discrètement des entrées serait la pire source de vérité possible. Elle est distincte de ldap.maxEntries, qui plafonne l’arbre entier, afin qu’un générateur de client_id emballé ne puisse pas remplir l’annuaire et empêcher la création de personnes."
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Traces de jetons terminés conservées"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré ou que son entrée est supprimée, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11496,8 +11600,8 @@
     "text": "Groupe des superviseurs d’agents"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Ils sont avertis des blocages, de la quarantaine et des examens à faire à la place des administrateurs. Vide, la valeur par défaut, signifie personne : les administrateurs font cela et sont avertis."
+    "en": "48da4d3149903f34",
+    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Ils supervisent les agents de chaque hôte qui n’en nomme aucun en propre, et les agents qui ne sont sur aucun hôte. Un hôte qui nomme ses propres superviseurs (Supervisors sur la page de l’hôte, ou supervisors dans /admin-api/agent-hosts) les a à la place de ceux du realm pour ses agents (#3523). Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Les avis de blocage, de quarantaine et d’examens à faire vont aux superviseurs de l’hôte, sinon à ceux du realm, sinon aux administrateurs. Vide, la valeur par défaut, signifie personne : là où un hôte n’en nomme pas non plus, les administrateurs font cela et sont avertis."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

@@ -616,6 +616,17 @@ class AuthzenCaller {
       log.debug("Leaving AuthzenCaller.byToken(). Revoked.");
       return invalid('That access token has been revoked.');
     }
+    // A token whose client's tokens ended (#3426), the question every
+    // resource server asks (`dpop.endedTokenCode()`).
+    const endedCode = oauth.dpop.endedTokenCode(claims);
+    if (endedCode) {
+      log.debug("Leaving AuthzenCaller.byToken(). Its client's tokens ended.");
+      // error-code: none — unauthenticated() marks endedCode, the slot's code
+      return self.unauthenticated(req, res, endedCode, 'invalid_token',
+        'That access token was issued to a client whose registration was ' +
+        'withdrawn or whose entry was deleted since, or that is not ' +
+        'registered.');
+    }
     const problem = mtls.checkBinding(claims, req, true);
     if (problem) {
       log.debug("Leaving AuthzenCaller.byToken(). Certificate binding.");

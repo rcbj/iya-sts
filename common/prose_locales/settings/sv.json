@@ -3279,6 +3279,102 @@
     "en": "4ad57b3cfaf91b71",
     "text": "Om tokenslutpunkten utför grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer — en betrodd part signerar ett intyg som namnger en person, och den här auktoriseringsservern utfärdar en åtkomsttoken för hen. Det är PÅ, och metadata annonserar beviljandet bara medan det är det: en medlem i grant_types_supported är ett löfte. Att stänga av det är hur en klientförfattare testar vad deras kod gör mot en server som inte erbjuder det. Det påverkar INTE RFC 7523 avsnitt 2.2 — klientautentisering med intyg — som är en annan funktion som delar ett dokumentformat."
   },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Bind identitetsintyg (ID-JAG) till en nyckel"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Om ett identitetsintyg (ID-JAG) måste vara bundet till en nyckel som klienten bevisar, med ett DPoP-bevis eller ett klientcertifikat. `required` vägrar att utfärda ett utan nyckel och att lösa in ett som inte anger någon. `optional` godtar båda, och binder ändå ett närhelst klienten bevisar en nyckel. `auto` är required i produktläge och optional i utveckling."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Aktörer i identitetsintyg"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Om ett identitetsintyg (ID-JAG) anger vilken agent som handlar för personen, enligt OAuth Actor Profile for Delegation. `00` är det utkastets revision, och varje auktoriseringsserver som utbyter intyg med den här måste följa samma. När det är på namnger sig en agent med en actor_token när den begär intyget, och den token som utfärdas för intyget bär samma aktörer. En Transaction Token som görs från en sådan token namnger dem också, med klienten som begärde den ytterst. När det är av läses inte en actor_token som skickas för ett identitetsintyg."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Högsta antal aktörer i en kedja"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Hur många aktörer, där var och en handlar för nästa, som ett identitetsintyg får ange medan oauth2.actorProfile är på. En begäran som skulle lägga till en till avvisas, och det gör även ett intyg som kommer med fler. En kedja förkortas aldrig."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Fortsätt arbetet hos en ytterligare auktoriseringsserver"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Om en tjänst som anropades med en persons åtkomsttoken får föra det arbetet vidare hos en auktoriseringsserver längre bort, enligt Identity Continuation Assertion for ID-JAG. `02` är det utkastets revision, och varje server i kedjan måste följa samma. Det är på för båda sidor: den här tjänsten påbörjar och fortsätter kedjor som identitetsleverantör, och intygar vad den godtagit som auktoriseringsserver för ett API. Att slå på det tillåter ingenting förrän posten för en auktoriseringsserver anger vem som får fortsätta och vart."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Högsta antal steg i en kedja av fortsatt arbete"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Hur många identitetsintyg (ID-JAG) som får utfärdas i en kedja, på alla dess grenar tillsammans och det första inräknat. En kedja som påbörjas på nytt från samma inloggning eller uppdateringstoken, av samma klient för samma server, räknas ihop med den."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Högsta antal grenar från ett steg i fortsatt arbete"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Hur många gånger arbetet får fortsättas från ett steg i en kedja. 0 sätter ingen egen gräns, och gränsen för antalet steg i en kedja gäller fortfarande."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Högsta antal fortsättningar per minut"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Hur många identitetsintyg som får utfärdas i en kedja under en minut. 0 sätter ingen gräns. Avvisade begäranden räknas inte."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Längsta livslängd för en kedja av fortsatt arbete (sekunder)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Hur länge efter det första identitetsintyget arbetet fortfarande får fortsättas. En kedja slutar tidigare när den inloggning eller det beviljande den påbörjades från gör det."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Upprepa ett förlorat fortsättningssvar i (sekunder)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Hur länge samma begäran, skickad igen med samma Identity Continuation Assertion, får samma identitetsintyg, för en klient som förlorade det första svaret. 0 avvisar varje andra användning. Svaret sparas krypterat, och bara det intyget dekrypterar det."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Bedöm utfärdarna av identitetsintyg med en policy"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Om en auktoriseringsserver som godtar identitetsintyg (ID-JAG) från andra identitetsleverantörer får ha en förtroendepolicy, enligt OAuth Trust Framework for JWT Authorization Grants. `01` är det utkastets revision. En server utan policy godtar de utfärdare den listar, som förut. En med policy godtar bara det som uppfyller den, och godtar ingenting medan detta är av."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "DNS-resolver för domänpolicyer"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "https-adressen till en resolver för DNS over HTTPS (RFC 8484), som tillfrågas om ägaren till en e-postdomän låter en identitetsleverantör tala för dess personer. Den måste validera varje svar med DNSSEC: ett svar som den inte markerar som validerat anses komma från en domän som inte är signerad. Utan någon kan ingen domäns policy läsas, och en förtroendepolicy som behöver en godtar ingenting."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Adress till listan över publika suffix"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "Varifrån listan över publika suffix hämtas, som anger vems domän en e-postadress ligger i. Den hämtas bara när en förtroendepolicy frågar om en domän, högst en gång om dagen i varje process, och används inte när den är 30 dagar gammal."
+  },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
     "text": "Kräv en registrerad intygsutfärdare"
@@ -6238,6 +6334,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "Hur många poster som får finnas under ou=applications — ett OAuth client_id, en WS-Federation wtrealm, ett SAML entityID, en WS-Trust AppliesTo, ett Kerberos SPN. Registret ÄR den behållaren, så detta är en kataloggräns och beter sig som en: därutöver AVVISAS en ny applikation och en varning ges i stället för att en gammal trängs ut, eftersom en katalog som tyst släppte poster vore den sämsta tänkbara sanningskällan. Den är skild från ldap.maxEntries, som begränsar hela trädet, så att en skenande client_id-generator inte kan fylla katalogen och stoppa skapandet av personer."
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Uppgifter om avslutade token som hålls"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas eller dess post tas bort, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11496,8 +11600,8 @@
     "text": "Grupp för agenttillsyn"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. De meddelas om spärrar, karantän och granskningar som ska göras i administratörernas ställe. Tomt, standardvärdet, är ingen: administratörerna gör detta och meddelas."
+    "en": "48da4d3149903f34",
+    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. De har tillsyn över agenterna på varje värd som inte anger någon egen, och över agenter som inte finns på någon värd. En värd som anger egna tillsynspersoner (Supervisors på värdens sida, eller supervisors i /admin-api/agent-hosts) har dem i stället för realmens för sina agenter (#3523). I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. Meddelanden om spärrar, karantän och granskningar som ska göras går till värdens tillsynspersoner, annars till realmens, annars till administratörerna. Tomt, standardvärdet, är ingen: där inte heller en värd anger någon gör administratörerna detta och meddelas."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

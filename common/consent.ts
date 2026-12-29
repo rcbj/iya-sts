@@ -677,14 +677,18 @@ class Consent {
   /**
    * Returns every scope an application has been globally consented.
    *
-   * @param clientId - the application's identifier
+   * @param clientId - the client_id, read on the entry that answers for it
+   * @param byIdentifier - true where it is a service provider's or relying
+   *   party's own name, which names the entry of that identifier (#3426)
    * @returns the scopes, empty for an application with no entry
    */
-  globalConsentsOf(clientId) {
+  globalConsentsOf(clientId, byIdentifier?: boolean) {
     const { log, applications } = this.deps;
     log.debug("Entering Consent.globalConsentsOf(). clientId=" +
               (clientId || '(none)'));
-    const entry = applications.get(String(clientId || '').trim());
+    const name = String(clientId || '').trim();
+    const entry = byIdentifier ? applications.get(name)
+      : applications.clientOf(name);
     if (!entry) {
       log.debug("Leaving Consent.globalConsentsOf(). No entry for it.");
       return [];
@@ -1134,7 +1138,7 @@ class Consent {
     // and portal included, by rcbj's decision: the person approves each
     // client's scope once, and after that it is "previously authorized".
     const global = self.deps.fapi.honoursGlobalConsent()
-      ? self.globalConsentsOf(clientId) : [];
+      ? self.globalConsentsOf(clientId, asked.byIdentifier === true) : [];
     const held = self.consentsOf(asked.username).filter(function (one) {
       return one.client === clientId;
     });
@@ -1621,7 +1625,7 @@ class Consent {
     const { log, applications } = this.deps;
     const self = this;
     log.debug("Entering Consent.globalWithdrawalsOf().");
-    const entry = applications.get(String(clientId || '').trim());
+    const entry = applications.clientOf(String(clientId || '').trim());
     // The OAuthClient's (#1579).
     const raw = entry ? DomainMap.fieldOf('OAuthClient',
       'globalConsentWithdrawn', entry.fields || {}) : [];

@@ -1,0 +1,10 @@
+{
+  "lead": "Arbeit, die der Agent einer Anwendung für eine Person begonnen hat und andere Agenten fortführen. Wird sie beendet oder ein Schritt widerrufen, wird keine weitere Identitätszusicherung ausgestellt. Token, die ein anderer Autorisierungsserver bereits ausgestellt hat, bleiben gültig, bis sie ablaufen oder dieser Server sie beendet.",
+  "page": "Fortgeführte Arbeit",
+  "head": "{name, select, person {Person} began {Begonnen mit} steps {Schritte} started {Begonnen} until {Bis} status {Status} other {Ändern}}",
+  "state": "{state, select, live {aktiv} ended {beendet} other {abgelaufen}}",
+  "act": "{name, select, end {Beenden} other {Diesen Schritt widerrufen}}",
+  "revoked": "widerrufen",
+  "more": "Mehr",
+  "empty": "Kein Agent führt eine hier begonnene Arbeit fort."
+}

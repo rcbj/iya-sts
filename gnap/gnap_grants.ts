@@ -1763,7 +1763,8 @@ class GnapGrants {
       // same session and kind. A SAML subject assertion below is a
       // browser kind, so that check already gets the fact.
       const allowed = gate.check({
-        application: grant.client.identifier, kind: gate.ISSUANCE.ACCESS_TOKEN,
+        application: grant.client.identifier,
+        presentsClientId: false, kind: gate.ISSUANCE.ACCESS_TOKEN,
         // GNAP's, not OAuth 2.0's, for the protocol-declaration rule.
         protocolFamilies: ['gnap'],
             subject: username ? { kind: 'user', name: username, authenticated:
@@ -2095,7 +2096,8 @@ class GnapGrants {
       const kind = format === 'id_token' ? gate.ISSUANCE.ID_TOKEN :
                    gate.ISSUANCE.SAML_ASSERTION;
       const answer = gate.check({
-        application: grant.client.identifier, kind: kind,
+        application: grant.client.identifier,
+        presentsClientId: false, kind: kind,
         protocolFamilies: ['gnap'],
         subject: { kind: 'user', name: grant.ro.username,
                    authenticated: true },

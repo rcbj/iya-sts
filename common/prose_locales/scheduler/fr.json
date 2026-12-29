@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "Rappelle aux personnes responsables d’un agent, deux semaines avant l’échéance, que sa révision approche, et signale la révision en retard (#3028)."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Nettoyage des jetons d’applications terminés"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré ou son entrée supprimée) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Sources d’attributs : actualisation planifiée"
@@ -518,6 +526,14 @@
   "sched.jobs.oauth2.grant-management-purge.describe": {
     "en": "46dabea2677465d2",
     "text": "Supprime chaque autorisation OAuth dont le dernier jeton a expiré, ainsi que l’enregistrement de chaque jeton créé sous une autorisation une fois qu’il expire (#142)."
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Continuation d’identité : chaînes expirées"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Supprime chaque chaîne de travail poursuivi une fois qu’elle a expiré, avec ses étapes et ses compteurs, ainsi que chaque réponse conservée pour une nouvelle tentative (#3513)."
   },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",

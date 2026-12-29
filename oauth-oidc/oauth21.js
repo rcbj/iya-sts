@@ -778,6 +778,7 @@ function tokenClientDeclarationRefusal(opts) {
  */
 const ASSERTION_GRANTS = [
   'urn:ietf:params:oauth:grant-type:jwt-bearer',
+  'urn:ietf:params:oauth:grant-type:jwt-dpop',
   'urn:ietf:params:oauth:grant-type:saml2-bearer'
 ];
 

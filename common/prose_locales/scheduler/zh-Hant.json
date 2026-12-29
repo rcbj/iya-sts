@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "在代理程式的審查到期前兩週提醒與其相關的人員，並回報逾期的審查（#3028）。"
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "已終止的應用程式權杖清理"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回或其項目遭刪除）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "屬性來源：排程重新整理"
@@ -518,6 +526,14 @@
   "sched.jobs.oauth2.grant-management-purge.describe": {
     "en": "46dabea2677465d2",
     "text": "移除最後一個權杖已到期的每個 OAuth 授與，以及在某授與下產生之每個權杖到期後的記錄（#142）。"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "身分接續：已過期的鏈"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "移除每條已過期的接續工作鏈及其步驟與計數，以及為重試而保留的每個回應（#3513）。"
   },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",

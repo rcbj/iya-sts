@@ -889,6 +889,15 @@ class GnapSubject {
         out = { ok: true,
                 claims: helpers.verifyOwnCompactJws(value,
                   { algorithms: ['RS256'] }).claims };
+        // AN ID TOKEN WHOSE CLIENT'S TOKENS ENDED (#3426), by its `azp` or
+        // its audiences: it no longer says who signed in. Read as one that
+        // did not verify.
+        if (require('../oauth-oidc/dpop').endedTokenCode(out.claims,
+                                                         'id_token')) {
+          log.debug("GnapSubject.signedReadOf(): its client's tokens " +
+                    "ended.");
+          out = { ok: false };
+        }
       } catch (e) {
         log.debug("Caught in GnapSubject.signedReadOf(): " +
                   ((e && e.message) || e));

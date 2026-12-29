@@ -9,11 +9,12 @@
 // WHAT AN ACCESS TOKEN OF THIS SERVICE STANDS ON, READ IN ITS OWN REALM.
 //
 // A verified signature says who issued a token and nothing about now. What
-// it stands on now is five facts: the token, the delegation an agent was
-// issued it on (`agent_renewal.ts`, #3028), the account it was issued to,
-// that account's registration status and the sign-on session it was issued
-// on. Every one is kept PER REALM, so each has an answer only in the realm
-// that issued the token, whichever realm the request is about.
+// it stands on now is six facts: the token, the delegation an agent was
+// issued it on (`agent_renewal.ts`, #3028), whether its client's tokens
+// ended (#3426), the account it was issued to, that account's registration
+// status and the sign-on session it was issued on. Every one is kept PER
+// REALM, so each has an answer only in the realm that issued the token,
+// whichever realm the request is about.
 //
 // AN AGENT WORKS IN ONE REALM (#3028, docs `agents.md`). A token of the
 // default realm reaches every realm's management API, and an agent's does
@@ -25,10 +26,10 @@
 //
 // So a door that takes a token of a realm other than the request's asks
 // here, naming the issuing realm, and never asks the stores itself. The
-// doors: `/admin-api`'s gate and `/report-api`'s. `/account-api` takes its own
-// realm's token only, and asks here for the same answers. The person's roles
-// are the sixth fact and are `role_permissions.ts`'s, which takes the realm
-// too.
+// doors: `/admin-api`'s gate and `/report-api`'s. `/account-api` and Envoy's
+// external authorization take their own realm's token only, and ask here for
+// the same answers. The person's roles are the seventh fact and are
+// `role_permissions.ts`'s, which takes the realm too.
 //
 // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446). No token
 // carries a session identifier (`admin_stats.js`, `signJwt()`'s third
@@ -115,7 +116,7 @@ class TokenStanding {
     return yes;
   }
 
-  // The five questions, in the ambient realm. A store that cannot answer
+  // The six questions, in the ambient realm. A store that cannot answer
   // throws, and `refusal()` answers for it.
   private static here(claims: any): StandingReason {
     log.debug("Entering TokenStanding.here().");
@@ -130,6 +131,16 @@ class TokenStanding {
     // caller it is a revoked one. A register that cannot be read refuses.
     if (require('../oauth-oidc/agent_renewal').ended(claims)) {
       log.debug("Leaving TokenStanding.here(). Its delegation has ended.");
+      return 'revoked';
+    }
+    // A token whose CLIENT'S tokens ended (#3426): its registration was
+    // withdrawn or its entry deleted after the token's grant, or in product
+    // it is not registered now. The question every resource server asks
+    // through `dpop.ts`'s slot, asked here for the doors that verify a
+    // token themselves; in the issuing realm, whose record of ends it
+    // reads. To the caller it is a revoked one.
+    if (require('../oauth-oidc/dpop').endedTokenCode(claims)) {
+      log.debug("Leaving TokenStanding.here(). Its client's tokens ended.");
       return 'revoked';
     }
     const accountState = require('./account_state');

@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "PÅ (pki.paranoid=auto): common/certificate_trust.ts underkastar varje certifikat — vid en TLS-handskakning i någondera riktningen, under en signatur, som krypteringsmottagare, i ett intyg — en kedja till ett ankare som den här tjänsten fått veta om (förtroendelagret för klienter eller signerare, sfärens CA, en familjs egen inställning), giltighet vid nu, återkallelse, samt de basicConstraints, keyUsage och extendedKeyUsage som dess användningsfall frågar efter; en kontroll som användningsfallet aldrig körde är ett avslag. En pki.paranoid<UseCase>-rad per användningsfall återställer det användningsfallets tidigare beteende när den är av, och ritas röd på /admin/pki/trust (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "Ett identitetsintyg (ID-JAG) utfärdas till, och löses in av, en klient som bevisar en nyckel, och är bundet till den"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "AV (oauth2.identityAssertionBinding=auto): ett intyg utfärdas och löses in utan nyckel. En klient som bevisar en nyckel får det bundet. Sätt den till required för att pröva regeln här."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "PÅ (oauth2.identityAssertionBinding=auto): en begäran utan DPoP-bevis och utan klientcertifikat avvisas (STS-AGENT-0940), och det gör även ett intyg som inte anger någon nyckel (STS-AGENT-0948). Sätt den till optional för att godta båda."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "En persons behörighet för administrationsytan (konsolen, ett admin:*-omfång) kräver en kompatibel registrerad enhet"

@@ -1558,6 +1558,8 @@ Scope: `admin:read`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `hosts` | list |  |  |
 | `hosts[].application` | string | yes | The application the host runs (#3521), as in a host's own answer. |
@@ -1644,6 +1646,8 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was created. No session was opened.
 
@@ -1664,8 +1668,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing was created.
 
@@ -1796,6 +1830,8 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object | yes |  |
@@ -1899,6 +1935,8 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was changed.
 
@@ -1919,8 +1957,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -2962,6 +3030,160 @@ Scope: `admin:read`.
 | `ok` | boolean | yes |  |
 
 **404**: No such session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## GET /admin-api/agent-sessions/continuations
+
+`getAgentContinuations`
+
+**Work that agents carry on from one another (#3513)**
+
+Work that one application's agent began for a person and other agents continue, with each identity assertion issued in it, a page at a time. It is this realm's own as an identity provider: what another authorization server issued for an assertion is not here.
+
+**Mirrors** `GET /admin/agent-continuations` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `after` | query | string |  | Where the page before said the next one starts. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of the list.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `continuations` | list | yes |  |
+| `continuations[].audience` | string | yes | The authorization server the first identity assertion was for. |
+| `continuations[].client` | string | yes | The client whose request began it. |
+| `continuations[].createdAt` | string | yes |  |
+| `continuations[].expiresAt` | string | yes |  |
+| `continuations[].id` | string | yes |  |
+| `continuations[].startedBy` | object | yes |  |
+| `continuations[].startedBy.iss` | string | yes |  |
+| `continuations[].startedBy.sub` | string | yes |  |
+| `continuations[].state` | one of `live`, `ended`, `expired` | yes | Whether the work may still be carried on. |
+| `continuations[].steps` | list | yes |  |
+| `continuations[].steps[].actor` | object | yes |  |
+| `continuations[].steps[].actor.iss` | string | yes |  |
+| `continuations[].steps[].actor.sub` | string | yes |  |
+| `continuations[].steps[].after` | string | yes | The step this one was continued from, or empty for the first. |
+| `continuations[].steps[].audience` | string | yes | The authorization server the identity assertion was for. |
+| `continuations[].steps[].client` | string | yes | The client that asked for the identity assertion. |
+| `continuations[].steps[].createdAt` | string | yes |  |
+| `continuations[].steps[].id` | string | yes | The step's id. It is no handle, and continues nothing. |
+| `continuations[].steps[].revoked` | boolean | yes | Whether nothing more is issued from this step or any after it. |
+| `continuations[].username` | string | yes | The person the work is done for. |
+| `next` | string | yes | What `after` is for the next page. Empty on the last. |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/end
+
+`endAgentContinuation`
+
+**End work that agents carry on (#3513)**
+
+Issues no further identity assertion in it. Tokens another authorization server issued already stay good until they expire or that server ends them.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such work, or it ended already.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/revoke
+
+`revokeAgentContinuationStep`
+
+**Revoke one step of continued work (#3513)**
+
+Issues no further identity assertion from this step or any after it. The other steps go on.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such step, or it was revoked already.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

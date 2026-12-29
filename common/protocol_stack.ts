@@ -185,6 +185,14 @@ class ProtocolStack {
                       'revoked: oauth-oidc/grant_management.ts did not fill ' +
                       'admin_stats.js\'s setEndedGrantCheck()');
     }
+    // And whether a token's client's tokens ended (#3426): unfilled, every
+    // resource server refuses in product and none asks in development.
+    if (!require('../oauth-oidc/dpop').hasEndedCheck()) {
+      helpers.log.debug("Leaving ProtocolStack.checkOrigins(). A slot.");
+      throw new Error('nothing answers whether a token\'s client\'s tokens ' +
+                      'ended: oauth-oidc/oauth2.ts did not fill dpop.ts\'s ' +
+                      'setEndedCheck()');
+    }
     helpers.log.debug("Leaving ProtocolStack.checkOrigins().");
   }
 
@@ -1525,6 +1533,10 @@ class ProtocolStack {
     // #1955 P5: the YK-VAL nonce sweep. The store is built above and does
     // not require the scheduler; this is where the scheduler is in hand.
     require('./yubiotp_store').installScheduler(jobScheduler);
+    // #3426: the record that an application's tokens ended, removed once
+    // nothing issued before the end can be good. `applications.js` is
+    // loaded long before; it does not require the scheduler at load.
+    require('./applications').installTokenEndSweep(jobScheduler);
     require('./ssh_user_ca').installScheduler(jobScheduler);
     // #2050: the SSH user certificates on their holders' entries, kept in
     // step with the register (`ssh-user-ca.entries`), for the same reason.
@@ -1539,6 +1551,8 @@ class ProtocolStack {
     // And the expired-row purge (#333), for the same reason.
     require('../persistence/persistence_minted')
       .ensureExpiryPurgeJob(jobScheduler);
+    // AND THE EXPIRED CONTINUATION CHAINS (#3513), for the same reason.
+    require('../oauth-oidc/identity_continuation').scheduleJobs();
     // AND THE MEMORY REPORT (#341): `process.memory-report`, a per-process
     // job every process registers here for the same reason, whose owner is
     // a leaf `server.js` loads before the stack.
@@ -1988,6 +2002,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');
+    this.build('mgmt-api/agent_continuations_api',
+               require('../mgmt-api/agent_continuations_api'),
+               'AgentContinuationsApi');
     this.build('mgmt-api/admin_api', require('../mgmt-api/admin_api'),
                'AdminApi');
     this.register(app, require('../mgmt-api/admin_api'), 'mgmt-api/admin_api');

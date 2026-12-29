@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "Erinnert die Verantwortlichen eines Agenten zwei Wochen, bevor seine Überprüfung fällig ist, und meldet eine überfällige Überprüfung (#3028)."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Bereinigung beendeter Anwendungstoken"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Entfernt den Eintrag, dass die Token einer Anwendung beendet wurden (ihre Registrierung zurückgezogen oder ihr Eintrag gelöscht), sobald nichts, was vor dem Ende ausgestellt wurde, noch gültig sein kann: die längste Lebensdauer eines Tokens oder einer Anfrage, und eine Minute."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Attributquellen: geplante Aktualisierung"
@@ -518,6 +526,14 @@
   "sched.jobs.oauth2.grant-management-purge.describe": {
     "en": "46dabea2677465d2",
     "text": "Entfernt jeden OAuth-Grant, dessen letztes Token abgelaufen ist, und den Datensatz jedes unter einem Grant geprägten Tokens, sobald es abläuft (#142)."
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Identitätsfortführung: abgelaufene Ketten"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Entfernt jede Kette fortgeführter Arbeit, sobald sie abgelaufen ist, mit ihren Schritten und Zählern, sowie jede für einen Wiederversuch aufbewahrte Antwort (#3513)."
   },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
