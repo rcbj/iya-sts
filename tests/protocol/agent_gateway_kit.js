@@ -51,8 +51,6 @@ const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const registry = require('./sts_applications.js');
 const expectation = require('./expectation.js');
-const authnSignin = require('./authn_signin.js');
-const consentScreen = require('./consent_screen.js');
 const toolServers = require('./agent_gateway_tools.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_gateway_kit',
@@ -61,9 +59,6 @@ const log = require('bunyan').createLogger({ name: 'agent_gateway_kit',
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
 const TEMPLATES = path.join(__dirname, '..', 'agent-gateways');
-// A product service scores a sign-in from node's own agent as a risk.
-const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 // What `tools/list` asks a tool's delegation for.
 const SEEING = 'list';
 
@@ -298,9 +293,7 @@ function resourceOf(server, tool) {
  *   `workerFields`, the same for the worker's; `byAddress`, a tool server's
  *   audience is its address, for a gateway that names it by that; `asks`,
  *   the tool servers ask the realm about each tool themselves, for a gateway
- *   that cannot; `direct`, the person delegates to the gateway itself and
- *   signs in there, for a gateway that exchanges nothing; `overrides`,
- *   settings of the realm the gateway needs; `addressed`, the person's name
+ *   that cannot; `overrides`, settings of the realm the gateway needs; `addressed`, the person's name
  *   is an address, for a gateway that knows people by one
  * @returns {Promise<object>} the realm and the ways to use it
  */
@@ -469,13 +462,6 @@ async function realm(root, w, options) {
   // The person's delegation to the worker, and the worker's to the gateway.
   async function delegate() {
     log.debug('Entering delegate().');
-    if (options.direct) {
-      agents.gateway.delegation = (await kit.delegate(base, dn,
-        agents.gateway.urn, dn, Object.assign({}, terms,
-                                              { depth: 1 }))).id;
-      log.debug('Leaving delegate(). To the gateway.');
-      return;
-    }
     const top = await kit.delegate(base, dn, agents.worker.urn, dn,
       Object.assign({}, terms, { depth: 2,
         delegates: [agents.gateway.urn] }));
@@ -491,44 +477,6 @@ async function realm(root, w, options) {
   await kit.classify(base, SEEING + '=read,read=read,book=reversible,' +
     'publish=reversible,purge=reversible');
   await delegate();
-
-  // The person, in a browser, at an authorization address a gateway made for
-  // its own client: signs in, consents, and goes where the answer sends
-  // them, which is the gateway's callback. `browser` is what the person's
-  // browser holds for the gateway itself.
-  async function visit(address, browser) {
-    log.debug('Entering visit().');
-    const at = new URL(address);
-    assert.strictEqual(at.origin + at.pathname, base + '/oauth2/authorize',
-      'the gateway sent the person somewhere else: ' + address);
-    const first = await fetch(address, { redirect: 'manual',
-      headers: { 'User-Agent': DESKTOP } });
-    const screen = new URL(first.headers.get('location') || '', base);
-    assert.ok(/\/authn\/login$/.test(screen.pathname), 'the authorization ' +
-      'request reached ' + first.status + ' ' + screen + ' ' +
-      (await first.text()).slice(0, 300));
-    const signed = await authnSignin.submit(screen.origin +
-      screen.pathname.replace(/\/authn\/login$/, ''), screen.toString(),
-    { action: 'login', username: username, password: password },
-    { headers: { 'User-Agent': DESKTOP } });
-    assert.ok(signed.cookie && signed.location, 'the sign-in answered ' +
-      signed.status + ' ' + JSON.stringify(signed.errors));
-    const back = await fetch(new URL(signed.location, base), {
-      redirect: 'manual', headers: { Cookie: signed.cookie,
-        'User-Agent': DESKTOP } });
-    const answered = back.headers.get('location') || '';
-    const settled = await consentScreen.settleAuthorization({ base: base,
-      location: answered, cookie: signed.cookie,
-      headers: { 'User-Agent': DESKTOP } });
-    const callback = new URL(settled.location || answered, base);
-    // A refusal is the caller's to judge; a code goes to the gateway.
-    const landed = await fetch(callback, { redirect: 'manual',
-      headers: browser || {} });
-    log.debug('Leaving visit(). ' + landed.status);
-    return { callback: callback, status: landed.status,
-      location: landed.headers.get('location') || '',
-      text: await landed.text() };
-  }
 
   // Whether the realm lets the agent a token names see or call one tool.
   function permits(kind, server, tool, claims) {
@@ -595,7 +543,7 @@ async function realm(root, w, options) {
     servers: servers, agents: agents, secrets: secrets, scopes: scopes,
     clients: { web: web, worker: worker, gateway: gateway,
                receiver: forGateway }, pep: pep, redirect: redirect,
-    signIn: signIn, workerToken: workerToken, token: token, visit: visit,
+    signIn: signIn, workerToken: workerToken, token: token,
     introspect: introspect, permits: permits, delegate: delegate,
     exchangeAsGateway: exchangeAsGateway,
     seeing: SEEING,

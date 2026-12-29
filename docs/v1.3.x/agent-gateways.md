@@ -117,7 +117,7 @@ once.
 
 ## Tested gateways
 
-Four gateways are run in front of tools, unmodified, with a realm of this
+Two gateways are run in front of tools, unmodified, with a realm of this
 service issuing every token and making every decision. These are the versions
 that are tested:
 
@@ -125,10 +125,8 @@ that are tested:
 |---|---|---|---|---|
 | [agentgateway](https://agentgateway.dev) | 1.8.1 | a token of the realm, addressed to the gateway | token exchange, for each call | the gateway |
 | [ContextForge](https://ibm.github.io/mcp-context-forge/) | 1.1.3 | a token of the realm, addressed to the gateway | token exchange, kept until the token expires | the tool |
-| [Bifrost](https://docs.getbifrost.ai) (open source) | 2.9.2 | a virtual key of Bifrost's | the person signs in at the realm for each tool server | the tool |
-| [Obot](https://docs.obot.ai) | 0.30.0 | an agent key of Obot's | one person signs in at the realm for each tool server | the tool |
 
-With all four:
+With both:
 
 - a tool is listed, and called, only when the realm says so, and those are two
   questions;
@@ -143,7 +141,7 @@ the one transaction, and calls through the gateway with that token once the
 person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
-the Resource Authorization Server. None of the four asks for an approval
+the Resource Authorization Server. Neither asks for an approval
 itself, with the transaction in its own token exchange. That way is not
 available yet.
 
@@ -154,37 +152,30 @@ person itself, and the agent sends
 tested with agentgateway and Envoy, with an agent that speaks MCP 2026-07-28
 and holds its own token for the tool server.
 
-Three of them also stand in front of other agents, and all four in front of a
-model provider. What each does there, as tested:
+Both also stand in front of other agents, and in front of a model provider.
+What each does there, as tested:
 
 | Gateway | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
 |---|---|---|---|---|
 | agentgateway | yes, with its own key for the provider | a token of the realm | yes | yes, before the message goes on |
 | ContextForge | yes, with its own key for the provider | a token of the realm | yes, with `AUTH_HEADER_NAME` set | no, the agent has to |
-| Bifrost (open source) | yes, with its own key for the provider | a virtual key of Bifrost's | yes | no, the agent has to |
-| Obot | yes, with its own key for the provider | an agent key of Obot's | no | |
 
 The provider receives the gateway's key and nothing of the person's.
 
-**Have the tool introspect the token it receives, on every call.** Three of
-the four keep a token for some time. Introspection is what makes a hold or a
-revocation take effect at once.
+**Have the tool introspect the token it receives, on every call.**
+ContextForge keeps a token for some time. Introspection is what makes a hold
+or a revocation take effect at once.
 
-**At the model there is nobody to introspect.** None of the four asks the realm
+**At the model there is nobody to introspect.** Neither asks the realm
 again before it passes a request to the model provider. An agent whose
 delegation is suspended, or that is held, is refused at the next tool call and
-can still ask the model with what it has: a token until it expires, a
-gateway's own key until it is taken away. Keep the gateway's tokens short,
-and take the key away too. As they are set up here, none of the four receives
+can still ask the model with its token until that expires, so keep the gateway's
+tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
-**After a stop, two of the four want the person back.** When the delegation is
-resumed or the hold lifted, an agent that calls through agentgateway or ContextForge works
-again by itself. Obot has by then dropped the person's authorization and asks
-them to sign in again. **Bifrost keeps the token the realm ended and lists it as
-active**, and its `connect` tool answers that it is already connected. Its
-administrator starts the sign-in with `POST /api/mcp/sessions/{id}/reauth`, and
-the person follows the link in the answer.
+**After a stop, the agent works again by itself.** When the delegation is
+resumed or the hold lifted, an agent that calls through either gateway needs no
+new sign-in of the person's.
 
 ### A back end that takes no token
 
@@ -226,17 +217,10 @@ agentgateway can.
 
 An agent can [pass part of its delegation](agent-delegation.md) to another
 agent: fewer scopes, fewer operations, a shorter time. What holds the second
-agent to that part depends on the gateway in front of the tools:
-
-- **With agentgateway and ContextForge** the tool's token names the person and
-  every agent of the chain. The second agent is refused what it was not
-  handed, and revoking the person's delegation ends the hand-off with it.
-- **With Bifrost and Obot**, set up as [below](#bifrost), the gateway carries
-  only model traffic. Each agent calls the tool servers itself, with a token
-  of its own that names the person and every agent of the chain, so the
-  second agent is held to its part in the same way. Neither gateway can carry
-  those tool calls in its place: it does not accept a token of the Resource
-  Authorization Server at its gate, and does not exchange one.
+agent to that part is the tool's token. With agentgateway and ContextForge it
+names the person and every agent of the chain. The second agent is refused what
+it was not handed, and revoking the person's delegation ends the hand-off with
+it.
 
 An exchanging gateway adds no agent to the chain. It is an application named
 in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
@@ -387,61 +371,3 @@ It asks no AuthZEN decision point, so the tool has to. **Its catalog is shared
 by its callers**: it is filled by one caller's refresh and shows what the realm
 let that caller see. A tool another caller may not use can be listed to them,
 and is refused when they call it.
-
-### Bifrost
-
-- Register each tool server with `auth_type: per_user_oauth`,
-  `per_user_discovery: true` and the gateway's client in `oauth_config`. Its
-  callback is `/api/oauth/callback`.
-- List the hosts of the realm and the tool servers in
-  `mcp_oauth_private_allowlist` when they are inside your network.
-- Set each tool server's `oauthAudience` to the server's address. Bifrost asks
-  for a token by that address (RFC 8707).
-- **Behind a proxy that ends TLS**, set `mcp_external_client_url` to the https
-  address people use, and register the callback at that address. Product mode
-  sends no answer to an `http` address. Bifrost sends the browser on from its
-  callback to an `http` address of the same host, whatever
-  `X-Forwarded-Proto` says, so let the proxy correct the `Location` header. In
-  nginx that is `proxy_redirect http://$http_host/ https://$http_host/;`.
-
-**Bifrost's open-source edition has no token exchange of its own**, and it
-does not accept a token of the payroll Resource Authorization Server at its
-gate. The settings above make Bifrost sign a person in at the realm with the
-gateway's client, so the tool's token is the gateway's client's and does not
-name the agent that called Bifrost, which Bifrost knows only by its virtual
-key. To keep the agent named in every tool's token, set Bifrost up for the
-agent's model traffic only:
-
-- Give the agent a virtual key of Bifrost's, and give Bifrost the model
-  provider's key. The provider receives Bifrost's key and nothing of the
-  person's.
-- The agent calls each tool server itself, with its own token for that
-  server, redeemed at the Resource Authorization Server and bound to the
-  agent's key, as over agentgateway.
-- The person delegates to the agent alone. Bifrost is an application, and
-  nobody delegates to it.
-
-### Obot
-
-- Register each tool server as a remote catalog entry that requires static
-  OAuth, with the gateway's client as its credentials. Its callback is
-  `/oauth/mcp/callback`.
-- Add `offline_access` to `oauthAllowedScope` of the gateway's application,
-  beside the scopes of the tools. Obot always asks for it, and product mode
-  refuses the sign-in with `invalid_scope` when it is not listed. Without the
-  `refresh_token` grant it still gets no refresh token.
-- **Behind a proxy that ends TLS**, set `OBOT_SERVER_HOSTNAME` to the https
-  address people use, and register the callback at that address.
-- Set each tool server's `oauthAudience` to the server's address.
-- Put the entries in a vMCP whose profile names the agent, and authorize each
-  component. The person who signs in then is the person every call is made for.
-
-Obot sends the token it stored on its server for each tool server, the same
-one whoever calls, and that token does not name the agent that called Obot.
-Obot does not accept a token of the payroll Resource Authorization Server at
-its gate, and does not exchange one. To keep the agent named in every tool's
-token, set it up as Bifrost is above: for the agent's model traffic only, with
-the agent calling the tool servers itself, and with the person delegating to
-the agent alone. Obot can also have each person sign in for
-themselves, through its own approval pages; that is not tested. It needs a
-Docker or Kubernetes endpoint to start, even when every tool server is remote.

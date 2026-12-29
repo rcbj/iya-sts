@@ -9,9 +9,8 @@
 // THE MCP GATEWAYS ARE STARTED AS THEIR PROJECTS SHIP THEM (#3028, section
 // 19; #3257).
 //
-// docker-compose-agent-gateways.yml brings agentgateway, ContextForge, Obot
-// and Bifrost up beside the test stack, and tests/agent-gateways/ holds what
-// configures them. Envoy and a second agentgateway, which ask by external
+// docker-compose-agent-gateways.yml brings agentgateway and ContextForge up
+// beside the test stack, and tests/agent-gateways/ holds what configures them. Envoy and a second agentgateway, which ask by external
 // authorization (#3257), are there too. This holds those files to what the
 // jobs that drive the gateways cannot see from a passing run:
 //
@@ -45,8 +44,6 @@ const PREPARE = 'agent-gateways-prepare';
 const GATEWAYS = {
   agentgateway: 'cr.agentgateway.dev/agentgateway',
   contextforge: 'ghcr.io/ibm/mcp-context-forge',
-  obot: 'ghcr.io/obot-platform/obot',
-  bifrost: 'docker.io/maximhq/bifrost',
   envoy: 'docker.io/envoyproxy/envoy',
   agentgatewaygrpc: 'cr.agentgateway.dev/agentgateway'
 };
@@ -54,8 +51,6 @@ const GATEWAYS = {
 const JOBS = {
   agentgateway: 'sts_agent_gateway_agentgateway.js',
   contextforge: 'sts_agent_gateway_contextforge.js',
-  obot: 'sts_agent_gateway_obot.js',
-  bifrost: 'sts_agent_gateway_bifrost.js',
   envoy: 'sts_ext_authz_envoy.js',
   agentgatewaygrpc: 'sts_ext_authz_agentgateway.js'
 };
