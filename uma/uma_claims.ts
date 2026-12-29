@@ -105,6 +105,7 @@ interface ClaimsDeps {
   loadMail(): Json;
   loadAssertions(): Json;
   loadJwt(): Json;
+  loadOauth2(): Json;
 }
 
 // Whether the routes were registered in this process.
@@ -149,7 +150,8 @@ class UmaClaims {
       loadAuthn: lazy('loadAuthn', '../authn/authn'),
       loadMail: lazy('loadMail', '../common/mail_uses'),
       loadAssertions: lazy('loadAssertions', '../oauth-oidc/assertion_grant'),
-      loadJwt: lazy('loadJwt', '../oauth-oidc/jwt_access_token')
+      loadJwt: lazy('loadJwt', '../oauth-oidc/jwt_access_token'),
+      loadOauth2: lazy('loadOauth2', '../oauth-oidc/oauth2')
     };
   }
 
@@ -198,7 +200,10 @@ class UmaClaims {
    * Whether a token this realm signed is an ID Token: OpenID Connect gives
    * it no type of its own, and every other token signed here says what it
    * is — in the header's `typ`, in a `typ` claim, or, a logout token or a
-   * security event, by carrying `events`.
+   * security event, by carrying `events`. What says nothing (a groups
+   * endpoint's answer) lacks an ID Token's own members, which the caller
+   * asks `ownTokenKind()` about; this keeps out an ID Token bound to a key
+   * no proof came with.
    *
    * @param typ - the JOSE header's `typ`
    * @param claims - the claims
@@ -256,6 +261,7 @@ class UmaClaims {
       const aud = [].concat(claims.aud || []).map(String);
       if (!jwt.isHostedIssuer(claims.iss, base) ||
           !UmaClaims.isIdToken(jwt.typOf(token), claims) ||
+          this.deps.loadOauth2().ownTokenKind(token, claims) !== 'id_token' ||
           aud.indexOf(clientId) < 0 ||
           !(Number(claims.exp) > nowSec())) {
         log.debug("Leaving UmaClaims.verifyClaimToken(). Not usable.");

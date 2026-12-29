@@ -83,6 +83,7 @@ const CLIENT = "txr-client";
 const FRONT = "txr-front";
 const BACK = "txr-back";
 const IMP = "txr-imp";
+const INFO = "txr-info";
 const BACK_AUD = "https://txr-back-" + STAMP + ".example";
 const secretOf = function (id) {
   log.debug("Entering secretOf().");
@@ -262,6 +263,7 @@ async function setup() {
     log.debug("Leaving app().");
   };
   await app(CLIENT);
+  await app(INFO, { oauthUserinfoSignedResponseAlg: "RS256" });
   await app(BACK, { oauthAudience: [BACK_AUD] });
   await app(FRONT, { appAllowedToDelegateTo: [BACK] });
   await app(IMP, { appAllowedToDelegateTo: [BACK],
@@ -322,9 +324,26 @@ async function declaredTypes(tokens) {
   await accepted("D4 ID Token as id_token", function () {
     return exchange(CLIENT, idToken, "id_token");
   });
-  await accepted("D5 ours as jwt", function () {
+  await accepted("D5 our ID Token as jwt", function () {
     return exchange(CLIENT, idToken, "jwt");
   });
+  await accepted("D5b our access token as jwt", function () {
+    return exchange(CLIENT, access, "jwt");
+  });
+  // A response this realm signed about a person is no token to exchange.
+  const signedInfo = await send(RB + "/oauth2/userinfo",
+    { headers: { authorization: "Bearer " +
+      (await password(INFO, ALICE, "openid")).access_token } });
+  if (signedInfo.raw.split(".").length !== 3) {
+    problems.push("D5c precondition: no signed UserInfo response: " +
+                  signedInfo.status + " " + signedInfo.raw.slice(0, 200));
+  }
+  for (const type of ["jwt", "id_token", "access_token"]) {
+    problems.push(await refusedWith("D5c a signed UserInfo response as " +
+      type, function () {
+      return exchange(INFO, signedInfo.raw, type);
+    }, "invalid_request", C, "is a JWT of another kind"));
+  }
   problems.push(await refusedWith("D6 refresh token as access_token",
     function () {
       return exchange(CLIENT, refresh, "access_token");
@@ -350,8 +369,9 @@ async function declaredTypes(tokens) {
   });
   const unbound = await exchange(CLIENT, access, "access_token",
     { actor_token: unsigned, actor_token_type: T + "access_token" });
-  check("T1. DEVELOPMENT: an access token, an ID Token as id_token and any " +
-        "token of ours as jwt are exchanged; an ID Token as an access " +
+  check("T1. DEVELOPMENT: an access token, an ID Token as id_token and " +
+        "either of them as jwt are exchanged; a signed UserInfo response " +
+        "as any of the three, an ID Token as an access " +
         "token, an access token as an ID Token, a refresh token as an " +
         "access token and an ID Token as the actor are refused " +
         "invalid_request naming what they are, each recorded STS-OAUTH-0628; " +
