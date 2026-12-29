@@ -4559,6 +4559,14 @@
     "en": "84f555c98dac2ec4",
     "text": "JWE-algoritmen för innehållskryptering av uppdateringstokens. Liksom alg ovan läses den vid varje utfärdande och en ändring strandsätter ingen redan utfärdad token."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Försegla klienterna en token utfärdades från"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "En åtkomsttoken eller en ID-token som utfärdats från en annan applikations token listar de applikationer den härstammar från, så att den upphör när en av dem dras tillbaka eller tas bort. Av, standardvärdet, är listan det okrypterade anspråket sts_origin_clients, som en resursserver eller förlitande part som innehar token kan läsa. På är det i stället anspråket sts_oc, listan krypterad som en JWE under domänens krypteringsnycklar för förnyelsetoken, som bara den här tjänsten kan läsa. Båda formerna läses vad inställningen än säger, så en ändring lämnar ingen redan utfärdad token strandsatt."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Kryptering av uppdateringstoken: RSA-nyckelstorlek (bitar)"

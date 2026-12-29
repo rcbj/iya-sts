@@ -1567,7 +1567,10 @@ async function verify(opts) {
  * The claims never copied from an assertion onto an issued token.
  */
 const PROTOCOL_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti',
-                         'scope', 'cnf', 'typ', 'azp', 'client_id'];
+                         'scope', 'cnf', 'typ', 'azp', 'client_id',
+                         // The clients a token descends from (#3426),
+                         // which only this service writes.
+                         'sts_oc', 'sts_origin_clients'];
 
 /**
  * Returns an assertion's claims other than `PROTOCOL_CLAIMS`, to carry onto the

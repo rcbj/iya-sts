@@ -304,8 +304,12 @@ class UmaClaims {
       return refuse('its subject is not a person of this realm');
     }
     log.debug("Leaving UmaClaims.verifyClaimToken(). " + subject);
+    // An ID Token of this realm is what the RPT is issued from: it ends
+    // with the ID Token's clients and those it descends from (#3426).
     return { subject: subject, claims: UmaClaims.claimsFrom(claims),
-             issuer: issuer, acr: String(claims.acr || '') };
+             issuer: issuer, acr: String(claims.acr || ''),
+             originSource: own ? { claims: claims, kind: 'id_token' }
+                               : null };
   }
 
   /**
@@ -353,7 +357,9 @@ class UmaClaims {
         return { party: grant.partyOf(pushed.subject, 'claim_token',
                    { acr: pushed.acr, claimIssuer: pushed.issuer,
                      claimIssuerDeclared: true }),
-                 claims: pushed.claims };
+                 claims: pushed.claims,
+                 originSources: pushed.originSource ? [pushed.originSource]
+                                                    : [] };
       }
     }
     if (!party && ticket.requestingParty) {
@@ -457,9 +463,11 @@ class UmaClaims {
    * @param party - the requesting party
    * @param claims - the claims the decision read
    * @param pctRow - the PCT presented, or null
+   * @param originClients - the clients the RPT descends from (#3426)
    * @returns the PCT's value, or null
    */
-  pctFor(ctx: Json, party: Json, claims: Json, pctRow: Json): string | null {
+  pctFor(ctx: Json, party: Json, claims: Json, pctRow: Json,
+         originClients?: Json[]): string | null {
     const { log, store, config } = this.deps;
     log.debug("Entering UmaClaims.pctFor().");
     if (!party || ['session', 'claim_token'].indexOf(party.claimSource) < 0) {
@@ -474,7 +482,10 @@ class UmaClaims {
     }
     const made = store.issuePct({ requestingParty: party.id,
       client: String((ctx.client && ctx.client.client_id) || ''),
-      claims: claims || {}, acr: party.acr || '' },
+      claims: claims || {}, acr: party.acr || '',
+      // The clients its claims descend from (#3426), as the RPT says them.
+      originClients: Array.isArray(originClients) && originClients.length
+        ? originClients.slice() : undefined },
       Number(config.value('uma.pctLifetimeS')));
     log.debug("Leaving UmaClaims.pctFor(). Issued.");
     return made.value;
