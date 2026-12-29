@@ -4246,6 +4246,8 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   worker's delegation. `play()` does it and sets `w.form`; `realm.acting` is
   whose delegation, host and session the tool's token is of, `realm.named`
   how it names the gateway, and `realm.disown()` takes back what lets it act.
+  In the agent form the ContextForge job also holds the worker's host and
+  asserts that a token ContextForge kept as an agent is stopped too.
 * **ONE INBOUND TOKEN, ONE TOOL SERVER.** The realm holds a subject token to
   the first audience it was exchanged for (STS-AGENT-0109). So the worker has
   a token for each tool server, agentgateway a path for each

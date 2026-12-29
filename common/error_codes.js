@@ -28638,6 +28638,14 @@ const CODES = [
       'compromised (#3028).',
     spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
       'invalid_grant' },
+  { code: 'STS-AGENT-0988',
+    summary: 'An agent host was not deleted because a restriction hold is ' +
+      'in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0989',
+    summary: 'An agent host was not given another application or client ' +
+      'id because a restriction hold is in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
   { code: 'STS-AGENT-0990',
     summary: 'An identity assertion was refused because nobody could say ' +
       'whether the owner of its email address\'s domain lets that ' +
@@ -28718,6 +28726,18 @@ const CODES = [
       '10092) was asked for with an access token issued for one ' +
       'transaction, which is for that operation at its own service alone.',
     spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-1006',
+    summary: 'A change that takes a client id off its application, or an ' +
+      'agent host off its application, was refused because the hosts its ' +
+      'agents ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts; the registry\'s own ' +
+      'refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1007',
+    summary: 'A change to an agent platform registration\'s host, issuer ' +
+      'or tenant, or its removal, was refused because the host its agents ' +
+      'ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
+      'unwillingToPerform (RFC 4511 section 4.1.9)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

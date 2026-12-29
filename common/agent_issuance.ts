@@ -32,6 +32,7 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import agentQuestion = require('./agent_question');
+import agentBoundHosts = require('./agent_bound_hosts');
 import verdicts = require('../xacml/agent_verdicts');
 
 type Json = any;
@@ -77,6 +78,8 @@ interface IssuanceDeps {
   delegations(): Json;
   correlation(): Json;
   explanations(): Json;
+  /** The hosts each agent was issued on (`agent_bound_hosts.ts`). */
+  bound(): { record(agentId: string, hostIds: string[]): void };
 }
 
 const EMPTY = 'The intersection of the request and the relationship ' +
@@ -127,6 +130,9 @@ class AgentIssuance {
       },
       correlation: function (): Json {
         return require('./agent_correlation');
+      },
+      bound: function () {
+        return agentBoundHosts;
       },
       explanations: function (): Json {
         return require('../xacml/agent_explanations');
@@ -230,7 +236,30 @@ class AgentIssuance {
     { permit: verdict.ok, code: why.code, why: why.why,
       policy: verdict.policy },
     verdict.ok ? 'permit' : 'deny', '');
+    // A permit is issued on the hosts the agent's credentials map to, and a
+    // hold at any of them stops what it issued, wherever they map
+    // afterwards.
+    if (verdict.ok) {
+      this.recordIssued(about);
+    }
     log.debug("Leaving AgentIssuance.record().");
+  }
+
+  /**
+   * Writes down the hosts the agent's own credentials map to, for a door
+   * that issued on these facts (`agent_bound_hosts.ts`). Every door that
+   * issues an agent anything calls this or `record()`.
+   *
+   * @param about - what `gather()` answered for the permit
+   */
+  recordIssued(about: Gathered): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.recordIssued().");
+    if (about && about.ok === true) {
+      this.deps.bound().record(String(about.facts.agentId || ''),
+        about.credentialHosts || []);
+    }
+    log.debug("Leaving AgentIssuance.recordIssued().");
   }
 
   /**
@@ -654,5 +683,6 @@ export = {
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>
     shared.mayRenew(wanted, questions),
   mayUse: (token: Asking, questions: Question[]): Verdict =>
-    shared.mayUse(token, questions)
+    shared.mayUse(token, questions),
+  recordIssued: (about: Gathered): void => shared.recordIssued(about)
 };
