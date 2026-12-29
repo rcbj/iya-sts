@@ -3279,6 +3279,102 @@
     "en": "4ad57b3cfaf91b71",
     "text": "權杖端點是否執行 grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer——受信任的一方簽署一個指名某人的斷言，此授權伺服器為其簽發存取權杖。它預設為「開啟」，且只在開啟時才在中繼資料中公告此授權類型：grant_types_supported 成員是一項承諾。關閉它，是用戶端作者測試其程式碼面對不提供此授權類型之伺服器時表現的方式。它「不」影響 RFC 7523 第 2.2 節——以斷言進行用戶端驗證——那是共用文件格式的另一項功能。"
   },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "將身分斷言（ID-JAG）繫結至金鑰"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "身分斷言（ID-JAG）是否必須繫結至用戶端以 DPoP 證明或用戶端憑證證明持有的金鑰。`required` 拒絕在沒有金鑰時簽發斷言，也拒絕兌換未指名任何金鑰的斷言。`optional` 兩者都接受，且只要用戶端證明持有金鑰仍會繫結。`auto` 在產品模式下為 required，在開發模式下為 optional。"
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "身分斷言中的行為者"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "身分斷言（ID-JAG）是否依 OAuth Actor Profile for Delegation 指明哪個代理程式代表該人行事。`00` 是該草案的修訂版本，與本伺服器交換斷言的每個授權伺服器都必須遵循相同版本。開啟時，代理程式在請求斷言時以 actor_token 表明自己，為該斷言簽發的權杖帶有相同的行為者。由此類權杖產生的 Transaction Token 也會指名這些行為者，請求它的用戶端位於最外層。關閉時，為身分斷言傳送的 actor_token 不會被讀取。"
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "一條鏈中行為者的最大數量"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "oauth2.actorProfile 開啟時，身分斷言最多可指名多少個逐層代為行事的行為者。會再增加一個行為者的請求會被拒絕，送達時超過此數量的斷言亦同。鏈絕不會被截短。"
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "在更遠的授權伺服器上接續工作"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "以某人的存取權杖被呼叫的服務，是否可依 Identity Continuation Assertion for ID-JAG 在更遠的授權伺服器上接續該工作。`02` 是該草案的修訂版本，鏈中的每個伺服器都必須遵循相同版本。它對雙方皆開啟：本服務作為身分提供者發起並接續鏈，並作為某個 API 的授權伺服器為其接受的內容作證。在某個授權伺服器的記錄指明誰可以接續以及接續到何處之前，開啟它並不允許任何事。"
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "接續工作鏈中步驟的最大數量"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "一條鏈中（所有分支合計，含第一個）最多可簽發多少個身分斷言（ID-JAG）。同一用戶端針對同一伺服器、自同一次登入或同一重新整理權杖重新發起的鏈，會與其合併計算。"
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "接續工作中單一步驟的最大分支數"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "從鏈中的一個步驟可接續工作多少次。0 表示本身不設限制，鏈的步驟限制仍然適用。"
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "每分鐘接續次數上限"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "一條鏈在一分鐘內最多可簽發多少個身分斷言。0 表示不設限制。被拒絕的請求不計入。"
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "接續工作鏈的最長存留期（秒）"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "在第一個身分斷言之後多久內仍可接續工作。當發起該鏈的登入或授權結束時，鏈會提早結束。"
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "遺失的接續回應可重複取得的時間（秒）"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "對於遺失第一個回應的用戶端，附同一 Identity Continuation Assertion 再次傳送的相同請求，在多久內會取得同一身分斷言。0 表示拒絕任何第二次使用。回應以加密形式保存，只有該斷言能解密。"
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "依政策評斷身分斷言的簽發者"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "接受其他身分提供者之身分斷言（ID-JAG）的授權伺服器，是否可依 OAuth Trust Framework for JWT Authorization Grants 設定信任政策。`01` 是該草案的修訂版本。沒有政策的伺服器照舊接受其列出的簽發者。有政策的伺服器只接受符合政策的內容，且在此項關閉時不接受任何內容。"
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "網域政策的 DNS 解析器"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "DNS over HTTPS 解析器（RFC 8484）的 https 位址，用以詢問電子郵件網域的擁有者是否允許某個身分提供者代表其人員發言。它必須以 DNSSEC 驗證每個回應：未被其標記為已驗證的回應，視為來自未簽署的網域。未設定時，無法讀取任何網域的政策，需要網域政策的信任政策不接受任何內容。"
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "公共後綴清單位址"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "公共後綴清單的擷取來源，該清單指明電子郵件位址屬於誰的網域。僅在信任政策詢問某個網域時擷取，每個處理程序每天最多一次，存放滿 30 天後即不再使用。"
+  },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
     "text": "要求已註冊的斷言簽發者"
@@ -11504,8 +11600,8 @@
     "text": "代理程式監督員群組"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "其成員為此 realm 代理程式監督員的目錄群組（#3271），例如 agent-supervisors。在使用者入口網站中，他們在存取控制政策允許的範圍內設定和解除扣留、暫停和恢復代理程式或委派、將代理程式隔離和解除隔離，並進行定期審查。他們無權存取管理主控台。有關扣留、隔離和到期審查的通知會傳送給他們，而不是管理員。留空（預設值）表示沒有人：由管理員執行這些操作並接收通知。"
+    "en": "48da4d3149903f34",
+    "text": "其成員為此 realm 代理程式監督員的目錄群組（#3271），例如 agent-supervisors。他們監督每個未指定自有監督員的主機上的代理程式，以及不在任何主機上的代理程式。指定了自有監督員的主機（主機頁面上的 Supervisors，或 /admin-api/agent-hosts 中的 supervisors），其代理程式由這些監督員代替本 realm 的監督員負責（#3523）。在使用者入口網站中，他們在存取控制政策允許的範圍內設定和解除扣留、暫停和恢復代理程式或委派、將代理程式隔離和解除隔離，並進行定期審查。他們無權存取管理主控台。有關扣留、隔離和到期審查的通知傳送給主機的監督員，否則傳送給本 realm 的監督員，再否則傳送給管理員。留空（預設值）表示沒有人：若主機也未指定，則由管理員執行這些操作並接收通知。"
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

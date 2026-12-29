@@ -369,12 +369,16 @@ they read and sign there.
 
 #### Agent supervision
 
-`/portal/agent-supervision` is shown to the realm's
+`/portal/agent-supervision` is shown to
 [Agent Supervisors](agent-governance.md#the-agent-supervisor) and to nobody
-else. It counts the agents in quarantine, the holds, the overdue reviews and
-the suspended agents, and lists one of them at a time, twenty to a page, with
-who did it, when and why. An agent is also found by its id, or by the username
-of its owner, deputy, operator or sponsor.
+else: the realm's, and those an agent host
+[names of its own](agent-governance.md#a-hosts-own-agent-supervisors). A
+host's own supervisors see the agents of that host, and the realm's do not
+see the agents whose only hosts name their own. It counts the agents in
+quarantine, the holds, the overdue reviews and the suspended agents, and
+lists one of them at a time, twenty to a page, with who did it, when and why.
+An agent is also found by its id, or by the username of its owner, deputy,
+operator or sponsor.
 
 A row opens `/portal/agent-supervision/agent`: the agent, its delegations and
 the agent hosts it runs on. When the agent was resumed and some of its

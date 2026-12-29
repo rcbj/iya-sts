@@ -1475,6 +1475,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "終止代理程式工作階段"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "接續的工作"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "結束接續的工作"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "撤銷接續工作中的一個步驟"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "代理程式決定"
@@ -2139,6 +2151,14 @@
     "en": "846fc2797e4d73f5",
     "text": "授權伺服器中繼資料（簽發者帶有路徑）"
   },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
+  },
   "endpoints.route./.well-known/webfinger.name": {
     "en": "4ee1f8cf469f5a7d",
     "text": "WebFinger 簽發者探索"
@@ -2154,6 +2174,14 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID 提供者組態（簽發者帶有路徑）"
+  },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "身分斷言簽發者檢查"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "授權許可簽發者信任政策"
   },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
@@ -2574,6 +2602,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "工作階段結束（具名授權伺服器）"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "身分斷言簽發者檢查（具名伺服器）"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "授權許可簽發者信任政策（具名授權伺服器）"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",
@@ -3050,13 +3086,5 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS（會索取用戶端憑證，但從不強制要求）"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource.name": {
-    "en": "9a0f0c7bafd0e846",
-    "text": "Protected Resource Metadata"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
-    "en": "c7d7898e170bdcab",
-    "text": "Protected Resource Metadata (a resource path)"
   }
 }

@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "直到領域的 ou=applications 下有任何變更；下次讀取時會重新建立。"
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "網域的簽發者授權政策"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "電子郵件網域的擁有者就哪些身分提供者可代表其人員發言所發布的內容，以及某個網域未發布任何內容的情形。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "強制：每個領域 1000 個網域，最舊者被捨棄，下次需要時再重新查詢。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "依 DNS 與政策主機所允許的時間，最多一天；兩者都無法詢問時再延長一小時。"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "不透明存取權杖"

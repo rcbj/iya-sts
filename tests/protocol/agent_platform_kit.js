@@ -20,6 +20,8 @@ const log = require('bunyan').createLogger({ name: 'agent_platform_kit',
   level: process.env.LOG_LEVEL || 'info' });
 
 const GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+// The same, for an assertion that names a DPoP key.
+const DPOP_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-dpop';
 const WAG = 'oauth-wag+jwt';
 const ID_JAG = 'oauth-id-jag+jwt';
 const LIFE_S = 120;
@@ -65,9 +67,13 @@ function issuer(name) {
       jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } });
   }
 
+  // What `cnf.jkt` says of this key (RFC 7638).
+  const jkt = crypto.createHash('sha256').update(JSON.stringify({
+    crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })).digest('base64url');
   log.debug('Leaving issuer().');
   return { issuer: name, kid: kid, jwks: { keys: [jwk] }, sign: sign,
-           proof: proof };
+           proof: proof, jkt: jkt };
 }
 
-module.exports = { issuer: issuer, GRANT: GRANT, WAG: WAG, ID_JAG: ID_JAG };
+module.exports = { issuer: issuer, GRANT: GRANT,
+                   DPOP_GRANT: DPOP_GRANT, WAG: WAG, ID_JAG: ID_JAG };

@@ -1,0 +1,10 @@
+{
+  "lead": "Trabajo que el agente de una aplicación empezó para una persona y que otros agentes continúan. Al finalizarlo, o al revocar un paso, no se emite la siguiente aserción de identidad. Los tokens que otro servidor de autorización ya emitió siguen siendo válidos hasta que caducan o ese servidor los anula.",
+  "page": "Trabajo continuado",
+  "head": "{name, select, person {Persona} began {Empezó con} steps {Pasos} started {Inicio} until {Hasta} status {Estado} other {Cambiar}}",
+  "state": "{state, select, live {activo} ended {finalizado} other {caducado}}",
+  "act": "{name, select, end {Finalizar} other {Revocar este paso}}",
+  "revoked": "revocado",
+  "more": "Más",
+  "empty": "Ningún agente continúa un trabajo que empezó aquí."
+}

@@ -18,7 +18,9 @@ owner or an operator of a host cannot be one of its supervisors
 (`STS-AGENT-0927`), and the portal shows the supervisors to owners and
 operators without letting them change them (`STS-AGENT-0928`). Under
 two-person approval a change of who supervises a host waits for a second
-administrator.
+administrator. The description of `roles.agentSupervisorGroup`, on the
+console and in [*Every setting*](configuration.md#every-setting), and that of
+the AGENT_SUPERVISOR role say where a host names its own.
 
 **After upgrading:** nothing changes until a host names supervisors. A host
 made before this names none, and its agents stay with the realm's supervisors.
