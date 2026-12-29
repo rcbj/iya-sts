@@ -28243,9 +28243,9 @@ const CODES = [
       'out (#3271).',
     spec: 'HTTP 503' },
   { code: 'STS-AGENT-0886',
-    summary: 'A person who is no Agent Supervisor of the realm, or whom the ' +
-      'access-control policy does not let read agents, asked for the ' +
-      'supervision page (#3271).',
+    summary: 'A person who is no Agent Supervisor, of the realm or of a ' +
+      'host, or whom the access-control policy does not let read agents, ' +
+      'asked for the supervision page (#3271).',
     spec: 'HTTP 403' },
   // Agents that register themselves (#3309): 0890 to 0899.
   { code: 'STS-AGENT-0890',

@@ -102,7 +102,7 @@ const BUSY = 'Somebody else is changing this now. Send it again.';
 const NO_ACT = 'That is not something a supervisor does here.';
 
 const NOT_ONE: [string, string] = ['STS-AGENT-0886',
-  'This is for the Agent Supervisors of the realm.'];
+  'This is for Agent Supervisors.'];
 
 const UNREAD = 'The agents could not be read. Ask again.';
 
