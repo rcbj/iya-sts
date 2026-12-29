@@ -12122,7 +12122,10 @@ const CODES = [
       'again does not bring it back. So is a device code, a CIBA request ' +
       'or a pushed request_uri made before it, an UMA persisted claims ' +
       'token issued before it, and a subject_token or actor_token of an ' +
-      'exchange issued before it. At a resource server, ' +
+      'exchange issued before it. So is a token another client was issued ' +
+      'from such a token, by an exchange, a Native SSO exchange, an UMA ' +
+      'claim token or a GNAP user assertion, and ' +
+      'every token issued from that one in turn. At a resource server, ' +
       'also an access token of a client that is not registered where only ' +
       'a registered one is served.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint, invalid_request ' +
@@ -12144,6 +12147,16 @@ const CODES = [
       'this is a module loaded on its own.',
     spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1), or the door\'s ' +
       'own refusal of a token' },
+  { code: 'STS-OAUTH-1063',
+    summary: 'A token was not issued because what it would be issued from ' +
+      'descends from more clients than one token may carry (16): an ' +
+      'exchange, a Native SSO exchange, an UMA claim token, a GNAP user ' +
+      'assertion or a GNAP derivation at the end of a long chain of ' +
+      'clients. Each client it descends from is asked at every use, so ' +
+      'the list is bounded, and none is dropped to fit.',
+    spec: 'invalid_request (HTTP 400) for a token exchange, a Native SSO ' +
+      'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
+      'grant' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

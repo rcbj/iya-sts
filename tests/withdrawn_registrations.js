@@ -55,6 +55,12 @@
 //      they came from; with two entries listing one client_id the end holds
 //      through either; the record of an end is swept once nothing it ended
 //      can be good.
+//   P  what another client was issued from such a token ends with it: an
+//      exchange of the client's token, and a chain of them, ends when its
+//      registration is withdrawn and stays ended once it registers again;
+//      a grant of the other client's own does not, nor what it was issued
+//      from a token of the new registration; a Native SSO exchange of the
+//      client's ID Token the same; both modes.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -233,7 +239,7 @@ function childMain() {
           'urn:ietf:params:oauth:grant-type:device_code']
           .concat(c.grants || []),
         backchannel_token_delivery_mode: 'poll',
-        client_name: 'wr ' + c.kind, scope: SCOPE,
+        client_name: 'wr ' + c.kind, scope: c.scope || SCOPE,
         token_endpoint_auth_method: 'private_key_jwt',
         post_logout_redirect_uris: [c.redirect + '/out'],
         jwks: { keys: [c.key.jwk] } };
@@ -265,7 +271,7 @@ function childMain() {
     const paramsOf = function (c) {
       const verifier = crypto.randomBytes(32).toString('base64url');
       return { verifier: verifier, q: { response_type: 'code',
-        client_id: c.id, redirect_uri: c.redirect, scope: SCOPE,
+        client_id: c.id, redirect_uri: c.redirect, scope: c.scope || SCOPE,
         state: 'st', nonce: crypto.randomBytes(9).toString('hex'),
         code_challenge: crypto.createHash('sha256').update(verifier)
           .digest('base64url'), code_challenge_method: 'S256' } };
@@ -1936,6 +1942,263 @@ function childMain() {
          'O5. the sweep keeps what could still be good and removes the rest, ' +
          'on the scheduler', [sweptNow, keptNow, sweptLater, keptLater,
                               !!job, applications.tokenEndKeepMs()]);
+
+    // P. What another client was issued FROM a withdrawn client's token
+    // ends with it (rcbj, 2026-12-28): B's exchange of A's token, and C's of
+    // B's, end when A's registration is withdrawn, and stay ended once A
+    // registers again; B's own grant does not, and nor does an exchange of
+    // a token A was issued after it registered again. In both modes.
+    // Whether introspection, asked by the client the token is for, calls
+    // it active.
+    const activeFor = async function (c, access) {
+      helpers.log.debug("Entering activeFor().");
+      const r = await request('POST', P + '/oauth2/introspect',
+                              { form: authed(c, { token: access }) });
+      helpers.log.debug("Leaving activeFor().");
+      return { active: r.status === 200 && !!(r.json && r.json.active),
+               said: brief(r) };
+    };
+    const originsOf = function (access) {
+      helpers.log.debug("Entering originsOf().");
+      let out = [];
+      try {
+        out = inRealm(function () {
+          // Read as every door reads it (`TokenOrigins.of()`).
+          return require(ROOT + '/oauth-oidc/token_origins')
+            .of(helpers.verifyOwnJws(access));
+        }) || [];
+      } catch (e) {
+        // Not a token of this realm: the row that asks says so.
+        helpers.log.debug("Caught in originsOf(): " +
+          ((e && e.message) || e));
+        out = [];
+      }
+      helpers.log.debug("Leaving originsOf().");
+      return out.map(function (one) {
+        return one.client_id;
+      });
+    };
+    const exchangeOf = function (c, access) {
+      helpers.log.debug("Entering exchangeOf().");
+      helpers.log.debug("Leaving exchangeOf().");
+      // Another client's exchange names its target: the exchanging client.
+      return token(c, { grant_type: EXCHANGE, subject_token: access,
+        subject_token_type: TYPE + 'access_token', audience: c.id,
+        requested_token_type: TYPE + 'refresh_token' });
+    };
+    // The audience a Native SSO exchange names: this realm's issuer.
+    const issuer = (await request('GET', P +
+      '/.well-known/openid-configuration')).json.issuer || '';
+    // In both modes, and with the list sealed (`oauth2.sealOriginClients`,
+    // rcbj 2026-12-28) and plain: the end applies whichever form it is in.
+    for (const mode of ['product', 'development', 'product, sealed',
+                        'development, sealed']) {
+      const inProduct = mode.indexOf('product') === 0;
+      const sealed = / sealed$/.test(mode);
+      if (sealed) {
+        config.setOverride('oauth2.sealOriginClients', true);
+      } else {
+        config.clearOverride('oauth2.sealOriginClients');
+      }
+      product(true);
+      const chainA = await federated('chain a ' + mode, [EXCHANGE]);
+      const chainB = await federated('chain b ' + mode, [EXCHANGE]);
+      const chainC = await federated('chain c ' + mode, [EXCHANGE]);
+      await automatic(chainA);
+      await automatic(chainB);
+      await automatic(chainC);
+      // The delegation policy, enforced in product: A's token may be
+      // exchanged by B for B, and B's by C for C.
+      const allowed = inRealm(function () {
+        return [[chainA, 'appAllowedToDelegateTo', chainB],
+                [chainB, 'appAllowedToDelegateTo', chainC]]
+          .map(function (one) {
+            const done = applications.updateApplication(one[0].id, {
+              mode: 'add', attribute: one[1], value: one[2].id,
+              actor: 'wr' });
+            return !!done && done.ok !== false;
+          });
+      });
+      product(inProduct);
+      const fromA = await hold(chainA);
+      const toB = await exchangeOf(chainB, fromA.access);
+      const toC = await exchangeOf(chainC, toB.json.access_token || '');
+      const ownB = await hold(chainB);
+      const bSays = originsOf(toB.json.access_token || '');
+      const cSays = originsOf(toC.json.access_token || '');
+      const bBefore = await activeFor(chainB, toB.json.access_token || '');
+      const cBefore = await activeFor(chainC, toC.json.access_token || '');
+      // The form the list is in: sealed, `sts_oc` and no plain claim;
+      // plain, the claim and no `sts_oc`.
+      const formOf = function (access) {
+        helpers.log.debug("Entering formOf().");
+        let claims = {};
+        try {
+          claims = inRealm(function () {
+            return helpers.verifyOwnJws(access);
+          }) || {};
+        } catch (e) {
+          // Not a token of this realm: the row that asks says so.
+          helpers.log.debug("Caught in formOf(): " + ((e && e.message) || e));
+          claims = {};
+        }
+        helpers.log.debug("Leaving formOf().");
+        return sealed
+          ? typeof claims.sts_oc === 'string' &&
+            claims.sts_origin_clients === undefined
+          : Array.isArray(claims.sts_origin_clients) &&
+            claims.sts_oc === undefined;
+      };
+      const formed = [formOf(toB.json.access_token || ''),
+                      formOf(toC.json.access_token || '')];
+      note(formed[0] && formed[1],
+           'P0. ' + mode + ': the list is ' + (sealed
+             ? 'sealed as sts_oc, with no plain claim'
+             : 'the plain claim sts_origin_clients, with no sts_oc'),
+           formed);
+      note(allowed.every(Boolean) && toB.status === 200 &&
+           toC.status === 200 &&
+           bSays.indexOf(chainA.id) >= 0 && cSays.indexOf(chainA.id) >= 0 &&
+           cSays.indexOf(chainB.id) >= 0 && bBefore.active &&
+           cBefore.active,
+           'P1. ' + mode + ': what B exchanges A\'s token for, and C B\'s, ' +
+           'names the clients it descends from and is served',
+           [allowed, brief(toB), brief(toC), bSays, cSays, bBefore,
+            cBefore]);
+      // The end is asked with the setting the OTHER way round: a list
+      // issued sealed is read with it off, and a plain one with it on.
+      if (sealed) {
+        config.clearOverride('oauth2.sealOriginClients');
+      } else {
+        config.setOverride('oauth2.sealOriginClients', true);
+      }
+      product(true);
+      act('revoke-registration', chainA);
+      await automatic(chainA);
+      product(inProduct);
+      const bAfter = await activeFor(chainB, toB.json.access_token || '');
+      const bRenewed = await token(chainB, { grant_type: 'refresh_token',
+        refresh_token: toB.json.refresh_token || '' });
+      const cAfter = await activeFor(chainC, toC.json.access_token || '');
+      const cRenewed = await token(chainC, { grant_type: 'refresh_token',
+        refresh_token: toC.json.refresh_token || '' });
+      note(!bAfter.active && endedAs(bRenewed, 400),
+           'P2. ' + mode + ': B\'s access and refresh tokens from an ' +
+           'exchange of A\'s token end when A\'s registration is withdrawn, ' +
+           'and stay ended once A registers again',
+           [bAfter, brief(bRenewed)]);
+      note(!cAfter.active && endedAs(cRenewed, 400),
+           'P3. ' + mode + ': a chain A to B to C ends at A, with the ' +
+           'list read ' + (sealed ? 'once sealing is off' :
+             'once sealing is on'),
+           [cAfter, brief(cRenewed)]);
+      if (sealed) {
+        config.setOverride('oauth2.sealOriginClients', true);
+      } else {
+        config.clearOverride('oauth2.sealOriginClients');
+      }
+      const ownView = await activeFor(chainB, ownB.access);
+      const ownRenewed = await token(chainB, { grant_type: 'refresh_token',
+        refresh_token: ownB.refresh });
+      note(ownView.active && ownRenewed.status === 200,
+           'P4. ' + mode + ': B\'s tokens from its own grant are not ' +
+           'affected', [ownView, brief(ownRenewed)]);
+      const fromNewA = await hold(chainA);
+      const toBAgain = await exchangeOf(chainB, fromNewA.access);
+      const againView = await activeFor(chainB,
+                                        toBAgain.json.access_token || '');
+      const againRenewed = await token(chainB, { grant_type: 'refresh_token',
+        refresh_token: toBAgain.json.refresh_token || '' });
+      note(toBAgain.status === 200 && againView.active &&
+           againRenewed.status === 200,
+           'P5. ' + mode + ': what B gets by exchanging a token A was issued ' +
+           'after it registered again is served',
+           [brief(toBAgain), againView, brief(againRenewed)]);
+
+      // P6, P7. A NATIVE SSO exchange of A's ID Token: B's tokens end with A.
+      const nativeA = await federated('nsso a ' + mode, [EXCHANGE]);
+      const nativeB = await federated('nsso b ' + mode, [EXCHANGE]);
+      nativeA.scope = SCOPE + ' device_sso';
+      nativeB.scope = SCOPE + ' device_sso';
+      product(true);
+      await automatic(nativeA);
+      await automatic(nativeB);
+      // Native SSO is an OpenID Connect profile: the entry says so first.
+      const grouped = [nativeA, nativeB].map(function (c) {
+        return setOn(c.id, 'appAllowedProtocol', 'oauth2', 'add') +
+               setOn(c.id, 'appAllowedProtocol', 'oidc', 'add') +
+               setOn(c.id, 'oauthNativeSso', 'TRUE') +
+               setOn(c.id, 'oauthNativeSsoGroup', 'wr.nsso');
+      }).join('');
+      product(inProduct);
+      const signedIn = await redeem(nativeA, await codeFor(nativeA));
+      const native = await token(nativeB, { grant_type: EXCHANGE,
+        subject_token: signedIn.json.id_token || '',
+        subject_token_type: TYPE + 'id_token',
+        actor_token: signedIn.json.device_secret || '',
+        actor_token_type: 'urn:openid:params:token-type:device-secret',
+        audience: issuer, scope: SCOPE });
+      const nativeSays = originsOf(native.json.access_token || '');
+      const nativeBefore = await activeFor(nativeB,
+                                           native.json.access_token || '');
+      note(grouped === '' && !!signedIn.json.device_secret &&
+           native.status === 200 && nativeSays.indexOf(nativeA.id) >= 0 &&
+           nativeBefore.active,
+           'P6. ' + mode + ': what B is issued by a Native SSO exchange of ' +
+           'A\'s ID Token names A and is served',
+           [grouped, brief(signedIn), brief(native), nativeSays,
+            nativeBefore]);
+      product(true);
+      act('revoke-registration', nativeA);
+      await automatic(nativeA);
+      product(inProduct);
+      const nativeAfter = await activeFor(nativeB,
+                                          native.json.access_token || '');
+      const nativeRenewed = await token(nativeB, {
+        grant_type: 'refresh_token',
+        refresh_token: native.json.refresh_token || '' });
+      note(!!native.json.refresh_token && !nativeAfter.active &&
+           endedAs(nativeRenewed, 400),
+           'P7. ' + mode + ': B\'s access and refresh tokens from a Native ' +
+           'SSO exchange of A\'s ID Token end when A\'s registration is ' +
+           'withdrawn, and stay ended once A registers again',
+           [nativeAfter, brief(nativeRenewed)]);
+    }
+    config.clearOverride('oauth2.sealOriginClients');
+    product(true);
+
+    // P8. A SEALED LIST THAT DOES NOT OPEN FAILS CLOSED: read as ended, and
+    // nothing is issued from it.
+    const tampered = inRealm(function () {
+      const origins = require(ROOT + '/oauth-oidc/token_origins');
+      config.setOverride('oauth2.sealOriginClients', true);
+      const payload = {};
+      origins.stamp(payload, [{ client_id: 'wr-sealed-' + RUN,
+                                at: Date.now() }]);
+      config.clearOverride('oauth2.sealOriginClients');
+      const sealedList = String(payload.sts_oc || '');
+      const parts = sealedList.split('.');
+      const flip = parts[3] ? (parts[3][0] === 'A' ? 'B' : 'A') +
+        parts[3].slice(1) : '';
+      parts[3] = flip;
+      const altered = { sts_oc: parts.join('.') };
+      const none = { ended: function () {
+        return false;
+      }, tokensEnded: function () {
+        return false;
+      } };
+      return [parts.length === 5,
+              origins.of({ sts_oc: sealedList }).length === 1,
+              origins.ended({ sts_oc: sealedList }, none) === false,
+              origins.ended(altered, none) === true,
+              origins.from([{ claims: altered }]) === null,
+              origins.ended({ sts_oc: 'not.a.sealed.list.x' }, none) ===
+                true];
+    });
+    note(tampered.every(Boolean),
+         'P8. an altered sts_oc is read as ended and nothing is issued ' +
+         'from it; an unaltered one opens with the setting off',
+         tampered);
 
     // L, the low finding: an entry registered for other client_ids answers
     // for its own name while the only other entry that lists the name is

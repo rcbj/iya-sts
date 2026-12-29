@@ -91,6 +91,9 @@ interface Resolution {
   // the delegation policy reads when a client is issued tokens for them with
   // nobody asked. Null when no verified assertion carried one.
   mayAct?: any;
+  // The clients the verified ID Tokens descend from (#3426,
+  // `oauth-oidc/token_origins.ts`): the grant ends with any of them.
+  originClients?: any[];
   errorCode?: string;
   why?: string;
   gnapError?: string;
@@ -529,11 +532,15 @@ class GnapSubject {
     let mayAct = null;
     let elsewhere = false;
     let unproved = false;
+    const originSources: any[] = [];
     (user.assertions || []).forEach(function (assertion) {
       const name = self.usernameFromAssertion(assertion, context);
       if (name.ok) {
         named.push(name.username);
         verified = true;
+        if (name.claims) {
+          originSources.push({ claims: name.claims, kind: 'id_token' });
+        }
         if (!mayAct && name.mayAct) {
           mayAct = name.mayAct;
         }
@@ -588,11 +595,21 @@ class GnapSubject {
                           'assertions name more than one person (RFC 9635 ' +
                           'section 2.2).', 'invalid_request');
     }
+    // WHAT THE GRANT DESCENDS FROM (#3426): a verified ID Token is another
+    // client's word about the person, and the grant ends with that client.
+    const originClients = require('../oauth-oidc/token_origins').from(
+      originSources, require('../common/admin_stats'));
+    if (!originClients) {
+      log.debug("Leaving GnapSubject.resolveUser(). Too many clients.");
+      return this.refusal('STS-OAUTH-1063', 'the user assertions descend ' +
+                          'from more clients than a grant made from them ' +
+                          'may.', 'invalid_request');
+    }
     log.debug("Leaving GnapSubject.resolveUser(). username=" +
         (distinct[0] || '(none)') + ", " +
         "verified=" + verified);
     return { ok: true, username: distinct[0] || null, verified: verified,
-             mayAct: mayAct };
+             mayAct: mayAct, originClients: originClients };
   }
 
   // The name a recorded user reference's person has NOW: through its subject
@@ -772,7 +789,8 @@ class GnapSubject {
                                 ctx: any): { ok: boolean; username?: string;
                                              mayAct?: any;
                                              audience?: boolean;
-                                             unproved?: boolean } {
+                                             unproved?: boolean;
+                                             claims?: any } {
     const { log } = this;
     const { helpers, STS, stsCrypto, config } = this.deps;
     log.debug("Entering GnapSubject.usernameFromAssertion(). format=" +
@@ -838,7 +856,7 @@ class GnapSubject {
       const mayAct = claims.may_act && typeof claims.may_act === 'object' &&
         !Array.isArray(claims.may_act) ? claims.may_act : null;
       return name ? { ok: true, username: this.normaliseName(name),
-                      mayAct: mayAct } :
+                      mayAct: mayAct, claims: claims } :
              { ok: false };
     }
     if (assertion.format === 'saml2') {

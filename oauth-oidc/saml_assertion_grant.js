@@ -1639,7 +1639,10 @@ async function verify(opts) {
 /**
  * The attribute names never copied from an assertion onto an issued token.
  */
-const PROTOCOL_ATTRIBUTES = ['scope'];
+const PROTOCOL_ATTRIBUTES = ['scope',
+                             // The clients a token descends from (#3426),
+                             // which only this service writes.
+                             'sts_oc', 'sts_origin_clients'];
 
 // ---------------------------------------------------------------------------
 // RFC 7522 SECTION 3 ITEM 8 — the other statements, onto the token.
