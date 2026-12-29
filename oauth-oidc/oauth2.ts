@@ -10,7 +10,8 @@
 //
 // A dummy authorization server: every endpoint in the metadata document
 // answers, and every token it issues is a real JWT signed with the STS key
-// (RS256 unless a client registered another ID Token algorithm), so it
+// (ES384 unless a client registered another ID Token algorithm, or
+// oauth2.idTokenSigningAlg names another default), so it
 // verifies against the JWKS the same document points at (/oauth2/jwks). A
 // refresh token is then encrypted to its realm as well.
 //
@@ -6079,8 +6080,9 @@ class OAuth2Server {
   // one of those signatures takes seconds on the thread that owns every
   // listener this service has. See common/pq_native.js.
   //
-  // The RS256 default below does not go near the pool and is not deferred: it
-  // is microseconds, and it is the branch that records the token in the
+  // The default below (ES384 since #3598, RS256 where a setting puts it
+  // back) does not go near the pool and is not deferred: it is
+  // microseconds, and it is the branch that records the token in the
   // console's count.
   /**
    * Mints an ID Token for a client, with the claims its scope and claims
@@ -6113,9 +6115,12 @@ class OAuth2Server {
     // registration behind it is signed — and encrypted — as it says.
     const registered: Json = applications.clientConfigOf(opts.client_id);
     // PS256 under FAPI 1.0 Advanced when the client registered none (section
-    // 8.6, #139); RS256 otherwise, as Core section 3.1.3.7 says.
+    // 8.6, #139); otherwise `oauth2.idTokenSigningAlg`, ES384 by default
+    // since #3598 where Core section 3.1.3.7 and Registration section 2 say
+    // RS256 — rcbj's decision, RS256 a setting away.
     const idAlg = String(registered.id_token_signed_response_alg ||
-                         self.deps.fapi.defaultSigningAlg() || 'RS256');
+                         self.deps.fapi.defaultSigningAlg() ||
+                         helpers.idTokenDefaultAlg());
     // -----------------------------------------------------------------------
     // WHAT THE PAYLOAD CARRIES, AND WHAT IT STOPPED CARRYING ON 2026-09-22
     // (#118).
@@ -6394,9 +6399,10 @@ class OAuth2Server {
     const toldApart = !opts.about_person && user.sub &&
       payload.sub !== user.sub ? { person: String(user.sub) } : {};
     // OIDC Core section 3.1.3.7: an ID Token is signed with the algorithm the
-    // client REGISTERED as `id_token_signed_response_alg`, and with RS256 when
-    // it registered none — which is what every client here does unless it says
-    // otherwise, so the common path is unchanged.
+    // client REGISTERED as `id_token_signed_response_alg`, and when it
+    // registered none with the realm's default — `oauth2.idTokenSigningAlg`,
+    // ES384 unless an administrator put back the specification's RS256
+    // (#3598).
     //
     // Refused rather than downgraded, for the reason the UserInfo endpoint
     // refuses: a client that registered an algorithm and got RS256 has no way
@@ -18597,8 +18603,10 @@ class OAuth2Server {
     }
     const registered: Json = clientId
       ? (applications.clientConfigOf(clientId) || {}) : {};
+    // Signed as the client's ID Token is, the default included (#3598).
     const alg = String(registered.id_token_signed_response_alg ||
-                       self.deps.fapi.defaultSigningAlg() || 'RS256');
+                       self.deps.fapi.defaultSigningAlg() ||
+                       helpers.idTokenDefaultAlg());
     Promise.resolve().then(function () {
       return signJwtAsAsync(payload, alg, registered.client_secret,
                             { certificateHeader: 'userinfo' });

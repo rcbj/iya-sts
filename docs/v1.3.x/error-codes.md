@@ -1000,6 +1000,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0301` | Something sealed under a new data key was not written, because the key's own row could not be (STS-KEYS-0093 says why). What was to be written is kept, and is tried again after the key row, so nothing is stored that a restart could not open (#3344). | HTTP 503 where a response waited for the write |
+| `STS-KEYS-0302` | oauth2.idTokenSigningAlg names an algorithm the realm may not sign with (keys.signingAlgorithms, keys.pqcOnly or a switch), so an ID Token whose client registered no algorithm was signed RS256, OpenID Connect's own default, instead. Logged once per realm (#3598). | none — the setting should name an algorithm the realm signs with |
 
 ## STS-PKI
 

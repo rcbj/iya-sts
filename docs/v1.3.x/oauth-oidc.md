@@ -813,6 +813,20 @@ Connect Core section 12.2). An ID Token issued on a browser session carries
 
 * **Signing**: a client may register `id_token_signed_response_alg`. Every
   algorithm in this service's table is offered, the post-quantum ones included.
+  A client that registers none is signed with `oauth2.idTokenSigningAlg`,
+  **ES384 by default**. That departs from OpenID Connect, whose default is
+  RS256 (Dynamic Client Registration 1.0 section 2, Core section 3.1.3.7).
+  Set `oauth2.idTokenSigningAlg` to `RS256`, in a realm or for the whole
+  service, to restore it; a relying party that cannot verify ECDSA can also
+  register `id_token_signed_response_alg: RS256` for itself. RS256 stays in
+  `id_token_signing_alg_values_supported`, and the P-384 key that verifies an
+  ES384 ID Token is in `/oauth2/jwks`. Back-Channel Logout Tokens, Command
+  Tokens and the groups endpoint's answer are signed as the client's ID Token
+  is, so they follow the same default. Under FAPI 1.0 Advanced and FAPI 2.0
+  the default is PS256, as before. Where the realm may not sign with the
+  setting's algorithm (`keys.signingAlgorithms` leaves it out, `keys.pqcOnly`,
+  or a switch is off), ID Tokens are signed RS256 and `STS-KEYS-0302` is
+  logged once.
 * **Encryption** (OpenID Connect Core section 10.2): a client that registers
   `id_token_encrypted_response_alg` gets a signed-then-encrypted token,
   encrypted to a key in its `jwks` or registered `jwks_uri`. Only asymmetric key management
@@ -1389,8 +1403,8 @@ assertions accept every asymmetric one. The advertised metadata lists are
 derived from the same table, so what is advertised is what is accepted.
 
 * **The traditional keys**: RSA, P-256, P-384, P-521, secp256k1, Ed25519 and
-  Ed448, all published in `/oauth2/jwks` (RSA first, since the default
-  signature is RS256). In product mode the secp256k1 key is published, and
+  Ed448, all published in `/oauth2/jwks` (RSA first). In product mode the
+  secp256k1 key is published, and
   ES256K offered, only where `keys.signingAlgorithms` lists it (see
   [Limiting a realm to named signing algorithms](#limiting-a-realm-to-named-signing-algorithms)). ES256K's signature is the R‖S concatenation RFC 7518
   section 3.4 requires, not OpenSSL's DER.
@@ -2679,6 +2693,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.maxSignedMetadataEntries` | `STS_OAUTH2_MAX_SIGNED_METADATA_ENTRIES` | `64` | yes | How many distinct signed metadata documents are cached (the key includes the Host the request arrived on). |
 | `oauth2.signedMetadataCertificateHeader` | `STS_OAUTH2_SIGNED_METADATA_CERTIFICATE_HEADER` | `x5u` | yes | Whether `signed_metadata` names its signing certificate chain: `x5u`, `x5c`, `both` or `none`. |
 | `oauth2.accessTokenSigningAlg` | `STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG` | `ES384` | yes | The JWS algorithm of access and refresh tokens, ES384 by default; a post-quantum algorithm may be chosen (#2685). `default` is RS256, or PS256 under FAPI 1.0 Advanced, where ES384 is replaced by PS256 too. |
+| `oauth2.idTokenSigningAlg` | `STS_OAUTH2_ID_TOKEN_SIGNING_ALG` | `ES384` | yes | The JWS algorithm of an ID Token whose client registered no `id_token_signed_response_alg`, ES384 by default. OpenID Connect's own default is RS256, and setting this to `RS256` restores it. See [ID Tokens](#id-tokens). |
 | `oauth2.accessTokenFormat` | `STS_OAUTH2_ACCESS_TOKEN_FORMAT` | `jwt` | yes | `jwt` (the default) or `opaque`. Opaque returns a 256-bit handle and keeps the claims in this realm. Refresh tokens and ID tokens stay JWTs. |
 | `oauth2.maxOpaqueAccessTokens` | `STS_OAUTH2_MAX_OPAQUE_ACCESS_TOKENS` | `100000` | yes | How many opaque access tokens this realm remembers. A full store refuses the next mint rather than evicting a live token. |
 | `oauth2.jarmResponseLifetimeS` | `STS_OAUTH2_JARM_RESPONSE_LIFETIME_S` | `600` | yes | The `exp` of a JARM response, in seconds after it is signed (at most 600). |
@@ -2980,8 +2995,9 @@ the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
   responses (RFC 9701), JARM responses and logout tokens use a client's
   registered `*_signed_response_alg`, ML-DSA included. Access tokens and
   everything else follow `keys.signingAlgorithms` (put an ML-DSA algorithm
-  first) or `keys.pqcOnly`. With nothing configured, access tokens are ES384
-  and ID Tokens RS256. OpenID Connect Discovery requires RS256, and a
+  first) or `keys.pqcOnly`. With nothing configured, access tokens and ID
+  Tokens are ES384 (`oauth2.idTokenSigningAlg` puts the ID Token back on
+  RS256). OpenID Connect Discovery requires RS256 to be offered, and a
   relying party that is not an
   [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
   may not verify ML-DSA yet. Those libraries do.

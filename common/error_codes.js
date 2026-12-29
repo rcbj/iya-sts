@@ -5070,6 +5070,13 @@ const CODES = [
       'What was to be written is kept, and is tried again after the key ' +
       'row, so nothing is stored that a restart could not open (#3344).',
     spec: 'HTTP 503 where a response waited for the write' },
+  { code: 'STS-KEYS-0302',
+    summary: 'oauth2.idTokenSigningAlg names an algorithm the realm may not ' +
+      'sign with (keys.signingAlgorithms, keys.pqcOnly or a switch), so an ' +
+      'ID Token whose client registered no algorithm was signed RS256, ' +
+      'OpenID Connect\'s own default, instead. Logged once per realm ' +
+      '(#3598).',
+    spec: 'none — the setting should name an algorithm the realm signs with' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

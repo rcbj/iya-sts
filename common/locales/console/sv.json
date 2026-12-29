@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "Den inbäddade katalogen, förtroendesfärerna och inställningarna som ändras här skrivs ner (",
   "shell.persisted.after": ") och kommer tillbaka vid nästa start. Allt som den här tjänsten SKAPAR hålls fortfarande i minnet och dör med processen — sessionerna, tokenerna, artefakterna och biljetterna — precis som signeringsnyckeln som skapas på nytt vid varje start, eftersom en token som överlevde nyckeln den signerades med inte skulle kunna verifieras mot någonting.",
+  "shell.persisted.afterKeys": ") och kommer tillbaka vid nästa start, liksom nycklarna som den här tjänsten signerar med. Det den utfärdar hålls fortfarande i minnet: dess uppgifter om sessionerna och tokenerna går förlorade när processen stoppas.",
+  "shell.persisted.afterIssued": ") och kommer tillbaka vid nästa start. Det gör även sessionerna, tokenerna och de övriga uppgifterna om vad den här tjänsten har utfärdat, tills var och en går ut, samt nycklarna som den signerar med.",
   "shell.memory.before": "Allt på de här sidorna hålls i minnet och dör med processen, precis som signeringsnyckeln som den här tjänsten skapar på nytt vid varje start. En statistikfil som överlevde nyckeln som signerade de tokener den beskrev vore värre än ingen alls — men katalogen, förtroendesfärerna och inställningarna som ändras här KAN sparas, vilket är ",
   "shell.memory.link": "Beständighet",
   "shell.memory.after": " och är avstängt som standard.",

@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "Ang embedded directory, ang mga trust realm at ang mga setting na binago dito ay isinusulat (",
   "shell.persisted.after": ") at bumabalik sa susunod na pag-start. Ang lahat ng MINI-MINT ng serbisyong ito ay nasa memory pa rin at namamatay kasama ng process — ang mga session, ang mga token, ang mga artifact at ang mga ticket — gaya ng signing key na nire-regenerate nito sa bawat pag-start, dahil ang token na lumampas sa buhay ng key na pumirma rito ay walang mave-verify-an.",
+  "shell.persisted.afterKeys": ") at bumabalik sa susunod na pag-start, pati ang mga key na ginagamit ng serbisyong ito sa pagpirma. Nasa memory pa rin ang mga ini-issue nito: nawawala ang tala nito ng mga session at mga token kapag huminto ang process.",
+  "shell.persisted.afterIssued": ") at bumabalik sa susunod na pag-start. Bumabalik din ang mga session, ang mga token at ang iba pang tala ng mga in-issue ng serbisyong ito, hanggang mag-expire ang bawat isa, pati ang mga key na ginagamit nito sa pagpirma.",
   "shell.memory.before": "Ang lahat ng nasa mga pahinang ito ay nasa memory at namamatay kasama ng process, gaya ng signing key na nire-regenerate ng serbisyong ito sa bawat pag-start. Ang statistics file na lumampas sa buhay ng key na pumirma sa mga token na inilalarawan nito ay mas masama pa kaysa wala — pero PUWEDENG itago ang directory, ang mga trust realm at ang mga setting na binago dito, na siyang ",
   "shell.memory.link": "Persistence",
   "shell.memory.after": " at naka-off bilang default.",
