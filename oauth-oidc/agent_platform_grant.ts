@@ -392,7 +392,10 @@ class AgentPlatformGrant {
       act: claims.act,
       sub_profile: AgentPlatformGrant.subjectClass(claims),
       asserted_by: AgentPlatformGrant.origin(platform.issuer, claims.sub,
-                                             platform.tenantValue) };
+                                             platform.tenantValue),
+      // As for an agent's (`permitted()`): this realm's own assertion hands
+      // on its client and every client it descends from (#3426).
+      origin_sources: valid.own ? [{ claims: claims }] : undefined };
   }
 
   /**

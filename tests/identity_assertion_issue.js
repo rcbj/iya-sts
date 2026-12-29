@@ -295,6 +295,14 @@ function childMain() {
       said(link).aud === RAS && said(link).scope === w.READ,
     '5b. an access token sent to the client is exchanged for one',
     JSON.stringify(link).slice(0, 300));
+    const listed = said(link).sts_origin_clients || [];
+    note(listed.length === 1 && listed[0].client_id === 'somebody-else' &&
+      listed[0].at > 0, '5b. which ends with the client it was sent by ' +
+      '(#3426)', JSON.stringify(listed));
+    const own5b = chain({ client_id: plain, aud: ['x'] });
+    note(own5b.ok === true && said(own5b).sts_origin_clients === undefined,
+      '5b. and its own access token brings nobody else',
+      JSON.stringify(own5b).slice(0, 300));
     note(JSON.parse(Buffer.from(link.response.access_token.split('.')[0],
       'base64url')).typ === 'authorization-grant+jwt',
     '5b. with a type of its own');
@@ -387,6 +395,27 @@ function childMain() {
     const access = { actorTokenType: T + 'access_token' };
     note(!!(await actor(bearer, access)).actor,
       '6. the client\'s own access token names it too');
+    // The clients the actor's token descends from (#3426), with those of the
+    // subject_token, and refused where they are too many for one token.
+    const descends = function (name) {
+      return { sts_origin_clients: [{ client_id: name, at: 5 }] };
+    };
+    const sourced = await actor(Object.assign({}, bearer,
+      descends('of-the-actor')), access);
+    const both = ask(desk.client, { actor: sourced },
+                     descends('of-the-subject'));
+    note(both.ok === true && said(both).sts_origin_clients
+      .map((one) => one.client_id).sort().join() ===
+        'of-the-actor,of-the-subject',
+    '6. the assertion descends from what both tokens do',
+    JSON.stringify(both).slice(0, 300));
+    const crowd = { sts_origin_clients: [] };
+    for (let i = 0; i < 16; i += 1) {
+      crowd.sts_origin_clients.push({ client_id: 'crowd-' + i, at: 5 });
+    }
+    refused('6. one that would descend from too many clients',
+      'STS-OAUTH-1063', 'invalid_request',
+      ask(desk.client, { actor: sourced }, crowd));
     const wrong = [
       ['a delegated token', { act: me }, {}, 'STS-AGENT-0950'],
       ['an assertion that does not verify', {}, {

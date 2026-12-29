@@ -5720,9 +5720,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
    and the reader, so the form a signed token carries the list in is
    decided there. A token issued from A's before the upgrade that brought
-   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
-   asks nothing about clients after it is signed, and a WS-Trust token, are
-   not covered.
+   this carries no list and runs until it expires. A Transaction Token
+   carries the list of the access token it was made from, for whoever issues
+   from it, and asks nothing about clients itself after it is signed; a
+   WS-Trust token is not covered. The agent paths are in
+   `oauth-oidc/CLAUDE.md` (*A client's end*).
 
    **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
    `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,
