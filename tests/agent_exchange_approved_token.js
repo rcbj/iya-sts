@@ -41,6 +41,7 @@ delete process.env.CONFIG_FILE;
 process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const EventEmitter = require('events');
+const HttpStatus = require('../common/http_status');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({
@@ -70,7 +71,8 @@ function serverOf() {
 function responseOf() {
   log.debug('Entering responseOf().');
   const res = new EventEmitter();
-  Object.assign(res, { statusCode: 200, headers: {}, body: '', locals: {} });
+  Object.assign(res, { statusCode: HttpStatus.OK, headers: {}, body: '',
+    locals: {} });
   res.status = function (n) {
     res.statusCode = n;
     return res;
@@ -255,12 +257,12 @@ async function exchangeDoor(t, k, server) {
     resource: PAY, scope: ASKED,
     authorization_details: JSON.stringify([detail]) };
   const asked = await call(server, 'tokenGrant', '/oauth2/token', form);
-  t.check(asked.status !== 200 && !asked.json.access_token,
+  t.check(asked.status !== HttpStatus.OK && !asked.json.access_token,
     'fixture: the exchange asks a person', brief(asked));
   await approveFor(w);
   const got = await call(server, 'tokenGrant', '/oauth2/token', form);
   const scopes = scopesOf(got.claims);
-  t.check(got.status === 200 && scopes.indexOf('pay') >= 0 &&
+  t.check(got.status === HttpStatus.OK && scopes.indexOf('pay') >= 0 &&
     JSON.stringify(got.claims.authorization_details) ===
       JSON.stringify([detail]),
   'A. exchange: the approved token is issued, with the approved operation',
@@ -319,7 +321,7 @@ async function cibaDoor(t, k, server) {
       grant_type: CIBA, client_id: w.agent.client, client_secret: secret,
       auth_req_id: String(started.json.auth_req_id || '') });
     const scopes = scopesOf(got.claims);
-    t.check(got.status === 200 && scopes.indexOf('pay') >= 0 &&
+    t.check(got.status === HttpStatus.OK && scopes.indexOf('pay') >= 0 &&
       scopes.indexOf('payroll.pay') < 0 &&
       scopes.indexOf('unlisted.scope') < 0 && onlyTransaction(scopes, w),
     'A. CIBA: the approved token carries no other operation\'s scope, nor ' +
@@ -343,7 +345,7 @@ async function repeats(t, k, server, first) {
   const held = await call(server, 'tokenGrant', '/oauth2/token', form,
     { headers: key.proof(), hold: true });
   const one = held.claims;
-  t.check(held.status === 200 && !!one.jti && !!one.cnf &&
+  t.check(held.status === HttpStatus.OK && !!one.jti && !!one.cnf &&
     !!one.status && !!one.status.status_list,
   'B. the approved token is exchanged, bound to the key', brief(held));
   // C: the scope today's policy no longer issues (`payroll.pay`, which
@@ -354,7 +356,7 @@ async function repeats(t, k, server, first) {
     'approved operation', brief(held));
   const meanwhile = await call(server, 'tokenGrant', '/oauth2/token', form,
     { headers: key.proof() });
-  t.check(meanwhile.status === 503 &&
+  t.check(meanwhile.status === HttpStatus.SERVICE_UNAVAILABLE &&
     meanwhile.json.error === 'temporarily_unavailable' &&
     meanwhile.code === 'STS-AGENT-0982' && !meanwhile.json.access_token,
   'B. while the first has not finished, the same exchange is asked to ' +
@@ -365,7 +367,7 @@ async function repeats(t, k, server, first) {
   const again = await call(server, 'tokenGrant', '/oauth2/token', form,
     { headers: key.proof() });
   const two = again.claims;
-  t.check(again.status === 200 && two.jti === one.jti &&
+  t.check(again.status === HttpStatus.OK && two.jti === one.jti &&
     two.iat === one.iat && two.exp === one.exp &&
     JSON.stringify(two.cnf) === JSON.stringify(one.cnf) &&
     two.status.status_list.idx === one.status.status_list.idx,
@@ -406,7 +408,7 @@ async function repeats(t, k, server, first) {
   log.info('the variants were answered ' + JSON.stringify(answers));
   Object.keys(answers).forEach(function (what) {
     const a = answers[what];
-    t.check(a.status >= 400 && !a.jti,
+    t.check(a.status >= HttpStatus.BAD_REQUEST && !a.jti,
       'B. ' + what + ' is refused, and no token is issued',
       JSON.stringify(a));
   });
@@ -445,7 +447,7 @@ async function approvedScopeOnly(t, k, server) {
     grant_type: EXCHANGE, client_id: w.agent.client,
     subject_token: first.token, subject_token_type: ACCESS,
     resource: PAY, scope: 'pay' });
-  t.check(only.status === 200 &&
+  t.check(only.status === HttpStatus.OK &&
     JSON.stringify(scopesOf(only.claims)) === '["pay"]' &&
     JSON.stringify(only.claims.authorization_details) ===
       JSON.stringify([first.detail]),
@@ -456,7 +458,8 @@ async function approvedScopeOnly(t, k, server) {
     grant_type: EXCHANGE, client_id: w.agent.client,
     subject_token: person, subject_token_type: ACCESS,
     resource: PAY, scope: 'pay' });
-  t.check(unapproved.status === 400 && !unapproved.json.access_token &&
+  t.check(unapproved.status === HttpStatus.BAD_REQUEST &&
+    !unapproved.json.access_token &&
     unapproved.code === 'STS-AGENT-0490',
   'D. the same request on a token issued on no approval is refused ' +
     '(STS-AGENT-0490)', brief(unapproved));
@@ -639,12 +642,12 @@ async function twoServices(t, k, server) {
     subject_token: subjectToken, subject_token_type: ACCESS, scope: scope,
     authorization_details: JSON.stringify([detail]) }, [ONE, TWO]);
   const asked = await call(server, 'tokenGrant', '/oauth2/token', form);
-  t.check(asked.status !== 200 && !asked.json.access_token,
+  t.check(asked.status !== HttpStatus.OK && !asked.json.access_token,
     'fixture: E. the exchange asks a person', brief(asked));
   await approveFor(w);
   const got = await call(server, 'tokenGrant', '/oauth2/token', form);
   log.info('E. the approved token: ' + JSON.stringify(got.claims));
-  t.check(got.status === 200 &&
+  t.check(got.status === HttpStatus.OK &&
     JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([ONE]),
   'E. exchange: the approved token is for the transaction\'s service alone',
   brief(got) + ' ' + JSON.stringify(got.claims.aud));
@@ -658,7 +661,7 @@ async function twoServices(t, k, server) {
       subject_token: got.json.access_token, subject_token_type: ACCESS,
       scope: ONE + 'pay ' + TWO + 'pay' }, [ONE]));
   log.info('E. the carried token: ' + JSON.stringify(carried.claims));
-  t.check(carried.status === 200 &&
+  t.check(carried.status === HttpStatus.OK &&
     JSON.stringify(audiencesOf(carried.claims)) === JSON.stringify([ONE]) &&
     !holdsOther(carried.claims) && holdsOne(carried.claims),
   'E. carried exchange: the approved `pay` is kept, and the other ' +
@@ -667,7 +670,8 @@ async function twoServices(t, k, server) {
     pairsOf({ grant_type: EXCHANGE, client_id: w.agent.client,
       subject_token: got.json.access_token, subject_token_type: ACCESS,
       scope: TWO + 'pay' }, [TWO]));
-  t.check(elsewhere.status >= 400 && !elsewhere.json.access_token,
+  t.check(elsewhere.status >= HttpStatus.BAD_REQUEST &&
+    !elsewhere.json.access_token,
     'E. carried exchange: the other application\'s audience is refused',
     brief(elsewhere));
   // The carry itself, on a token that held both: the other application's
@@ -713,7 +717,7 @@ async function cibaTwo(t, k, server, w, resource) {
       grant_type: CIBA, client_id: w.agent.client, client_secret: secret,
       auth_req_id: String(started.json.auth_req_id || '') });
     log.info('E. the CIBA token: ' + JSON.stringify(got.claims));
-    t.check(got.status === 200 &&
+    t.check(got.status === HttpStatus.OK &&
       JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([ONE]) &&
       !holdsOther(got.claims) && holdsOne(got.claims),
     'E. CIBA: the approved token is for that application\'s audience and ' +
@@ -736,7 +740,7 @@ function noAudienceOutcome(t, what, got, resource, before) {
   const oauth2 = require('../oauth-oidc/oauth2');
   const auds = audiencesOf(got.claims);
   const scopes = scopesOf(got.claims);
-  const issued = got.status === 200 && !!got.json.access_token;
+  const issued = got.status === HttpStatus.OK && !!got.json.access_token;
   const fine = issued
     ? auds.length > 0 && auds.every(function (one) {
       return oauth2.OAuth2Server.resourceUnder(resource, one);
@@ -810,7 +814,8 @@ async function noAudience(t, k, server, resource) {
     subject_token: subjectToken, subject_token_type: ACCESS, scope: scope,
     resource: TWO,
     authorization_details: JSON.stringify([detailOf(w, 'na-o')]) });
-  t.check(other.code === 'STS-AGENT-0985' && other.status === 400 &&
+  t.check(other.code === 'STS-AGENT-0985' &&
+    other.status === HttpStatus.BAD_REQUEST &&
     other.json.error === 'invalid_target' && !other.json.access_token,
   'E. exchange: for the other application\'s audience alone, ' +
     'STS-AGENT-0985', brief(other));
