@@ -475,7 +475,7 @@ async function setting(key, value) {
 async function classes(c) {
   log.debug('Entering classes().');
   await setting('agents.operationClasses',
-    'read=read,list=read,file=reversible,sign=consequential');
+    kit.CLASSES + ',file=reversible,sign=consequential');
   const agent = await may(c, 'classes', ['read', 'file', 'sign', 'burn']);
   const portal = await portalSignin.signInToThePortal(BASE, c.w.username,
     null, { password: c.w.password });
@@ -535,8 +535,7 @@ async function classes(c) {
   }, denied);
   job.check('8. an agent that runs nothing alone names a transaction',
     function () {});
-  await setting('agents.operationClasses',
-    'read=read,list=read,sign=reversible');
+  await setting('agents.operationClasses', kit.CLASSES + ',sign=reversible');
   // AuthZEN asks for a live session, which the exchange opens.
   const signs = await c.w.exchange(none.client, await c.w.signIn());
   assert.ok(worlds.issued(signs), signs.text.slice(0, 300));

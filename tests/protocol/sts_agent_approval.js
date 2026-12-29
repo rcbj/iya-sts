@@ -565,10 +565,12 @@ async function notAPayment(w, alice) {
   await kit.refusedAs(BASE, 'STS-AGENT-0505', function () {
     return act({ transaction_id: 'no-1', actions: ['close_account'] });
   }, saying('invalid_authorization_details'));
-  await kit.refusedAs(BASE, 'STS-AGENT-0505', function () {
+  // One at another service than the token asked for is not a request to
+  // decide: a transaction's token is for the service its resource is under.
+  await kit.refusedAs(BASE, 'STS-AGENT-0985', function () {
     return act({ transaction_id: 'no-1',
       identifier: 'https://elsewhere.example/records/4711' });
-  }, saying('invalid_authorization_details'));
+  }, saying('invalid_target'));
   const asked = await waiting(alice, 'no-1');
   job.check('13. an operation or a resource outside the delegation asks nobody',
     function () {

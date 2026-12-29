@@ -488,7 +488,8 @@ async function realm(root, w, options) {
   }
   // `publish` and `purge` have a class too, so that what refuses them is the
   // delegation.
-  await kit.classify(base, SEEING + '=read,read=read,book=reversible,' +
+  await kit.classify(base, scopes.map((one) => one + '=read').join(',') +
+    ',' + SEEING + '=read,read=read,book=reversible,' +
     'publish=reversible,purge=reversible');
   await delegate();
 
