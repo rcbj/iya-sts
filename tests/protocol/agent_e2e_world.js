@@ -790,20 +790,25 @@ async function make(root, spec, gateway, state) {
   } else {
     // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
     // no delegation of its own. Each agent's application names it in
-    // `oauthAgentGateway`, and its exchange is decided on the agent's
+    // `oauthAgentGateway` (below), and its exchange is decided on the agent's
     // delegation. Its exchange is an ordinary one, so a token's `act` names
     // it by its client id: `urn:sts:client:<id>` where the realm writes a
     // client's subject that way (RFC 9700 mode), which the kit reads as the
     // same name.
     Object.assign(w.agents.gateway, { id: '', displayName: called,
       urn: own, standsIn: true });
-    for (const name of Object.keys(w.agents).filter(function (one) {
-      return one !== 'gateway';
-    })) {
-      await kit.admin(base, '/applications/add', {
-        application: w.agents[name].client,
-        attribute: 'oauthAgentGateway', value: own });
-    }
+  }
+  // Each agent's application names its gateway in both forms: the gateway is
+  // always an application, and in the agent form the client it names is the
+  // gateway agent's own. A person's approval for the agent carries over to a
+  // gateway registered as an agent only where the agent's application names
+  // it (#3585), so without this line the agent form could never pay.
+  for (const name of Object.keys(w.agents).filter(function (one) {
+    return one !== 'gateway';
+  })) {
+    await kit.admin(base, '/applications/add', {
+      application: w.agents[name].client,
+      attribute: 'oauthAgentGateway', value: own });
   }
   // A gateway registered as an agent is handed a delegation below each
   // agent's, where it exchanges.
