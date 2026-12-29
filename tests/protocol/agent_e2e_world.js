@@ -863,8 +863,9 @@ async function make(root, spec, gateway, state) {
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
     // In the agent form the gateway is one the agent may hand on to, and
-    // the bridges hang below the gateway's delegation instead.
-    const delegates = (gatewayHop ? ['gateway'] : bridges).concat(
+    // the bridges, which hang below the gateway's delegation then, stay on
+    // the list: a child's list cannot name more than its parent's.
+    const delegates = (gatewayHop ? ['gateway'] : []).concat(bridges,
       terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
