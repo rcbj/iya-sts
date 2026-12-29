@@ -1,6 +1,6 @@
 ---
 title: Settings that name a group are searched for
-kind: improvement
+kind: changed
 issue: 3524
 ---
 On the console's Configuration page, every setting that names a directory
