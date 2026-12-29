@@ -70,6 +70,7 @@ import umaGate = require('../common/uma_gate');
 import umaStore = require('./uma_store');
 import umaPep = require('./uma_pep');
 import umaPat = require('./uma_pat');
+import TokenOrigins = require('../oauth-oidc/token_origins');
 import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
@@ -465,6 +466,19 @@ class UmaGrant {
           'of its client was withdrawn or its entry deleted, and that ended ' +
           'it.');
       }
+      // Or one whose claims descend from a client whose tokens ended since
+      // (#3426): the PCT keeps the list the RPT it came with carried.
+      if (TokenOrigins.ended({ sts_origin_clients: pctRow.originClients },
+                             applications)) {
+        store.saveTicket(Object.assign(presented, { state: 'denied' }));
+        log.debug("Leaving UmaGrant.grant(). A PCT from a client whose " +
+                  "tokens ended.");
+        return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-OAUTH-1060',
+                                'invalid_grant',
+          'That persisted claims token was issued from a token of a client ' +
+          'whose registration was withdrawn or whose entry was deleted ' +
+          'since, and that ended it.');
+      }
       party = self.partyOf(String(pctRow.requestingParty), 'pct',
                            { acr: pctRow.acr });
     }
@@ -486,8 +500,9 @@ class UmaGrant {
 
     // AN UPGRADE: the old RPT, this client's, this party's, this RS's.
     let old: Json = null;
+    let oldClaims: Json = null;
     if (body.rpt) {
-      const oldClaims = self.claimsOf(String(body.rpt));
+      oldClaims = self.claimsOf(String(body.rpt));
       old = oldClaims && oldClaims.jti ? store.rpt(String(oldClaims.jti))
                                        : null;
       if (!old || old.client !== clientId ||
@@ -669,6 +684,11 @@ class UmaGrant {
         assertionClaims: extraClaims,
         lifetimeCapS: Number(config.value('uma.rptLifetimeS')),
         acr: party.acr || undefined,
+        // What it descends from (#3426): a claim token of this realm, the
+        // PCT's list and the upgraded RPT's.
+        origin_sources: (gathered.originSources || []).concat([
+          { origins: (pctRow && pctRow.originClients) || [] },
+          { origins: old && oldClaims ? TokenOrigins.of(oldClaims) : [] }]),
         grant: umaGate.GRANT_TYPE });
     } catch (e) {
       if (e && e.name === 'IssuanceRefused') {
@@ -702,7 +722,8 @@ class UmaGrant {
       tokens.upgraded = true;
     }
     if (self.deps.claims) {
-      const pct = self.deps.claims.pctFor(ctx, party, claims, pctRow);
+      const pct = self.deps.claims.pctFor(ctx, party, claims, pctRow,
+        TokenOrigins.of(minted));
       if (pct) {
         tokens.pct = pct;
       }
