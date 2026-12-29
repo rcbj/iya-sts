@@ -600,14 +600,13 @@ async function verifyAssertion(opts) {
     // cached set lacks it (a client that rotated its keys).
     let fetchedWhy = '';
     if (registered && !opts.jwks && opts.jwksUri) {
-      const fetched = await assertionGrant.ensurePartyKeys(
-        { oauthJwksUri: opts.jwksUri,
-          appRegisteredBy: opts.metadataDocument
-            ? ClientIdUrl.REGISTERED_BY : undefined },
+      const party = { oauthJwksUri: opts.jwksUri,
+                      appRegisteredBy: opts.metadataDocument
+                        ? ClientIdUrl.REGISTERED_BY : undefined };
+      const fetched = await assertionGrant.ensurePartyKeys(party,
         'application', header && header.kid);
       fetchedWhy = (fetched && fetched.why) || '';
-      assertionGrant.keysForParty({ oauthJwksUri: opts.jwksUri },
-                                  'application')
+      assertionGrant.keysForParty(party, 'application')
         .keys.forEach(function (one) { found.push(one); });
     }
     let boundUnfetched = 0;

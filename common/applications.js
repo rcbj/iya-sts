@@ -11299,6 +11299,28 @@ function clearForDocument(record) {
 }
 
 /**
+ * Whether an address a client named may only be a public one when this
+ * service connects to it (#3516): one its own metadata document names. A
+ * client of that kind whose entry is gone is still held to it, because a
+ * delivery may outlive the entry.
+ *
+ * @param clientId - the client_id
+ * @returns true when it may
+ */
+function dialsPublicOnly(clientId) {
+  log.debug("Entering dialsPublicOnly().");
+  let out = false;
+  if (ClientIdUrl.looksLike(clientId)) {
+    const loaded = loadClient(clientId);
+    out = (!loaded.known || !registeredByOf(loaded.record) ||
+           ClientIdUrl.isDocumentClient(loaded.record.fields)) &&
+      ClientIdUrl.publicOnly();
+  }
+  log.debug("Leaving dialsPublicOnly(). " + out);
+  return out;
+}
+
+/**
  * Says how a client_id that may be a document's URL stands in the register
  * (#3516), exactly as it is written.
  *
@@ -11821,20 +11843,33 @@ function noteRegisteredAgain(names, at) {
 }
 
 /**
- * Ends what a client was issued so far and leaves it registered (#3516): its
- * own metadata document replaced its key or stopped naming it. The end and
- * the registration that follows it are one instant, so what is issued from
- * now on is good and what was issued before is refused at use, however many
- * tokens there are. The caller revokes the ones the register lists.
+ * Ends what a client was issued so far, for a client that stays on file
+ * (#3516): its own metadata document replaced its key or stopped naming it,
+ * or the realm stopped accepting it. The caller revokes the tokens the
+ * register lists; this refuses every other one at use.
+ *
+ * NOTHING SAYS HERE THAT IT IS REGISTERED AGAIN. That is
+ * `clientRegisteredAgain()`, once what replaced the old facts is committed:
+ * until then another node may still serve the client by them, and what it
+ * issues meanwhile has to be on this side of the end, with the margin.
  *
  * @param clientId - the client_id
  */
-function endTokensSoFar(clientId) {
-  log.debug("Entering endTokensSoFar().");
-  const at = Date.now();
-  writeTokenEnd([String(clientId)], at);
-  noteRegisteredAgain([String(clientId)], at);
-  log.debug("Leaving endTokensSoFar().");
+function endClientTokens(clientId) {
+  log.debug("Entering endClientTokens().");
+  writeTokenEnd([String(clientId)], Date.now());
+  log.debug("Leaving endClientTokens().");
+}
+
+/**
+ * Records that what a client is issued from now on is good again.
+ *
+ * @param clientId - the client_id
+ */
+function clientRegisteredAgain(clientId) {
+  log.debug("Entering clientRegisteredAgain().");
+  noteRegisteredAgain([String(clientId)], Date.now());
+  log.debug("Leaving clientRegisteredAgain().");
 }
 
 // THE WALK: the tokens the register files under each name, revoked. What it
@@ -11907,6 +11942,14 @@ function tokenEndsFull() {
 function tokensEnded(clientId, instantMs, preciseOf) {
   log.debug("Entering tokensEnded().");
   const id = String(clientId == null ? '' : clientId);
+  // A CLIENT BY ITS OWN DOCUMENT THAT THIS REALM NO LONGER ACCEPTS (#3516):
+  // its tokens are refused from that moment, on every node, whether or not
+  // the end has been recorded yet (`endDelisted()` in client_id_metadata.ts).
+  if (ClientIdUrl.looksLike(id) &&
+      ClientIdUrl.withdrawn(load(id).record.fields, id)) {
+    log.debug("Leaving tokensEnded(). No longer accepted.");
+    return true;
+  }
   const row = id ? tokenEnds.get(id) : null;
   const endedAt = Number(row && row.endedAt) || 0;
   if (!endedAt) {
@@ -22564,11 +22607,13 @@ module.exports = {
   seen: seen,
   register: register,
   clientDocumentStateOf: clientDocumentStateOf,
+  dialsPublicOnly: dialsPublicOnly,
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,
   forgetRegistration: forgetRegistration,
   tokensEnded: tokensEnded,
-  endTokensSoFar: endTokensSoFar,
+  endClientTokens: endClientTokens,
+  clientRegisteredAgain: clientRegisteredAgain,
   tokenEndsFull: tokenEndsFull,
   // The scheduler job that removes the rows behind it, and its body (#3426).
   installTokenEndSweep: installTokenEndSweep,

@@ -248,6 +248,7 @@ import backchannel = require('./backchannel_logout');
 // registrations are kept and where every client_id this endpoint accepts is
 // recorded.
 import applications = require('../common/applications');
+import ClientIdUrl = require('./client_id_url');
 
 // The input validator. A LEAF (rule 3) — registers no route, requires only
 // `config`, `error_codes` and npm packages (bunyan, zod, xmldom), so it closes
@@ -28509,7 +28510,8 @@ class OAuth2Server {
    * @param metadata - the registration metadata
    * @returns a promise that settles when the fetch has
    */
-  async prefetchRegisteredKeys(metadata: Json): Promise<void> {
+  async prefetchRegisteredKeys(metadata: Json, fromDocument?: boolean):
+      Promise<void> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.prefetchRegisteredKeys().");
     const m = metadata || {};
@@ -28526,7 +28528,7 @@ class OAuth2Server {
                 "fetch.");
       return;
     }
-    await clientJwks.ensure(m.jwks_uri, '');
+    await clientJwks.ensure(m.jwks_uri, '', fromDocument === true);
     log.debug("Leaving OAuth2Server.prefetchRegisteredKeys().");
   }
 
@@ -28853,13 +28855,15 @@ class OAuth2Server {
 
   // Every check an RFC 7591 registration's metadata is held to, asked of
   // metadata that arrived in another way: a Trust Chain, or a Client ID
-  // Metadata Document (#3516).
-  private async metadataRefusal(metadata: Json): Promise<Json> {
+  // Metadata Document (#3516), whose addresses may then only be public ones,
+  // at every fetch made here.
+  private async metadataRefusal(metadata: Json, fromDocument?: boolean):
+      Promise<Json> {
     const { log, bcp, applications, idTokenEncryption,
             pairwiseSubjects } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.metadataRefusal().");
-    await self.prefetchRegisteredKeys(metadata);
+    await self.prefetchRegisteredKeys(metadata, fromDocument);
     const problem =
       applications.registrationUriProblem(metadata) ||
       applications.introspectionResponseProblem(metadata) ||
@@ -28886,7 +28890,8 @@ class OAuth2Server {
                problem.description, code: problem.errorCode ||
                'STS-REG-0070' };
     }
-    const sector = await pairwiseSubjects.sectorIdentifierProblem(metadata);
+    const sector = await pairwiseSubjects.sectorIdentifierProblem(metadata,
+      fromDocument === true && ClientIdUrl.publicOnly());
     if (sector) {
       log.debug("Leaving OAuth2Server.metadataRefusal(). The " +
                 "sector_identifier_uri.");
@@ -28943,7 +28948,7 @@ class OAuth2Server {
       Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.documentClientRecord().");
-    const refused = await this.metadataRefusal(metadata);
+    const refused = await this.metadataRefusal(metadata, true);
     if (refused) {
       log.debug("Leaving OAuth2Server.documentClientRecord(). Refused.");
       return refused;

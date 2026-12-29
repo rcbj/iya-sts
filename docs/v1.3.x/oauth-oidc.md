@@ -2343,7 +2343,7 @@ assertion and when it redeems one.
 | **The URL** | `https`, with a path, and with no fragment, user name, password or dot segment. It must be written in its normal form. One with a query must be listed exactly |
 | **The answer** | Status 200, `application/json` or a `+json` type, at most `oauth2.clientIdMetadataMaxBytes` (5 KB). A redirect is refused and not followed |
 | **The document** | Its `client_id` is exactly the URL. It holds no secret and no private key, and not both `jwks` and `jwks_uri` |
-| **The address** | A public one. `oauth2.clientIdMetadataInternalAddresses` allows internal ones, for development and testing |
+| **The address** | A public one. `oauth2.clientIdMetadataInternalAddresses` allows internal ones, for development and testing. The same holds for every address the document names, each time this service connects to it |
 | **Authentication** | `private_key_jwt`, the mutual TLS methods or an attestation method, under the realm's signing rules, post-quantum algorithms included. `none` is a public client. No method that uses a shared secret |
 | **Redirect URIs** | Exactly the ones in the document. `oauth2.clientIdMetadataSameOriginRedirects` also holds them to the document's own origin |
 
@@ -2366,11 +2366,11 @@ answer, a document that was good is used for up to one more day.
 | The change | What happens |
 |---|---|
 | A key is added, and an old one stays | The client goes on working. This is how to rotate a key |
-| Every key is replaced, or the client stops using one | Everything it was issued before ends: access tokens, refresh tokens and authorization codes |
+| Every key is replaced, or the client stops using one | Everything it was issued before ends: access tokens, refresh tokens and authorization codes. When the keys are at a `jwks_uri`, the client is answered `503` for a minute |
 | The document names another `client_id` | The same, and the client is refused |
 | A redirect URI is removed | It is no longer accepted |
 | The document cannot be used for another reason | The client is refused until it can. `oauth2.clientIdMetadataRevokeOnRefusal` revokes its tokens too |
-| You take the URL off the list | The client is refused at once |
+| You take the URL off the list, or turn the feature off | The client is refused at once, and everything it was issued ends. Listing it again does not bring that back |
 | You changed the scopes, grant types, response types or authorization details types on its application | Your change stays |
 | You changed its redirect URIs, keys or name there | The next changed document replaces them |
 

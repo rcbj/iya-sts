@@ -7441,9 +7441,23 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   URIs, keys and name are the document's to say, and are replaced.
 * **Every key replaced is another client** (section 10.5): what it was issued
   so far ends, by the rule of a withdrawn registration (#3426): the instant is
-  recorded (`applications.endTokensSoFar()`), so a token the revocation does
+  recorded (`applications.endClientTokens()`), so a token the revocation does
   not reach, a code or a pushed request from before is refused at use. One key
-  kept is a rotation.
+  kept is a rotation. **That the client is good again is recorded only after
+  what replaced the old facts is committed** (`clientRegisteredAgain()`).
+  Where the keys are at a `jwks_uri` another process may hold the old set, so
+  the client is 503 for the margin of the end and every process drops a set
+  older than the replacement (`client_jwks.js`'s `forgetOlder()`).
+* **A `client_id` the realm stops accepting ends the same way.** Its tokens
+  are refused at once (`applications.tokensEnded()`), and `endDelisted()`
+  records the end when the setting changes, with the clean-up job behind it,
+  so listing it again brings nothing back.
+* **An address a document names is checked when it is connected to**, every
+  time: pass `fromDocument` to `client_jwks.js`, and ask
+  `applications.dialsPublicOnly(clientId)` before any other dial to an address
+  a client registered. A name may be public when the document is read and
+  internal a second later. A key set or request object cached without that
+  check never answers for such a client.
 * **It is a client registering itself**, so a new one waits while the record
   of ends is full (`STS-REG-0386`), and the clean-up of an unused one is a
   deletion, which ends its tokens. **An entry an administrator made, or one
@@ -7454,7 +7468,8 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
 * **The fetch and the write are one act** under
   `common/registration_lock.ts`'s cluster claim, outside the request's own
   unit (`writeScope.independent()`), or the first request's own refusal would
-  take the client from everybody who waited.
+  take the client from everybody who waited. An administrator's act that puts
+  such a URL on an application takes the same claim (`alone()`).
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
   `consent_required`; `oauth2.consentRequired` off still turns it off.
 * **The JWT `typ` of an assertion is checked for these clients only** (section

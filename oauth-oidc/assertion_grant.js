@@ -744,7 +744,8 @@ function keysForParty(fields, kind, clientId) {
     String(fields.oauthJwksUri) : '';
   let fetched = false;
   if (uri) {
-    const held = clientJwks.cachedKeys(uri);
+    const held = clientJwks.cachedKeys(uri,
+                                       ClientIdUrl.isDocumentClient(fields));
     const read = held ? keysFrom(JSON.stringify(held)) : null;
     if (read && read.error) {
       problems.push('oauthJwksUri: ' + read.error);

@@ -64,6 +64,25 @@
 //     is not what the person agreed to. A redirect URI removed is refused
 //     from then on.
 //   * ANOTHER client_id in the document revokes everything (section 6.1).
+//   * A client_id THE REALM STOPS ACCEPTING ends everything too
+//     (`endDelisted()`), and accepting it again brings nothing back.
+//
+// **AN END AND A NEW START ARE TWO INSTANTS** (#3426). The end is recorded
+// before the new facts are written, and that the client is good again only
+// once they are committed. What another node issues by the old keys between
+// the two is refused, with the margin a withdrawn registration has. WHERE THE
+// KEYS ARE AT A `jwks_uri` THE ENTRY DOES NOT CHANGE, and another process may
+// hold the old set for its cache's whole lifetime. So the row carries when
+// they were replaced: a process that holds an older set drops it, and the
+// client is answered 503 until the margin has passed.
+//
+// **EVERY ADDRESS A DOCUMENT NAMES IS CHECKED WHEN IT IS CONNECTED TO**, not
+// only when the document is read: a name may answer a public address to the
+// one and an internal address to the other. `publicOnly` of
+// `federation_http.ts` decides and pins in one step. The documents, logos and
+// keys pass it here, the sector identifier and the registration checks in
+// `oauth2.ts`, and a later `request_uri`, logout, command or CIBA dial asks
+// `applications.dialsPublicOnly()`.
 //
 // The refusals a caller reads never say what an address resolved to or what
 // this service's network answered; the log line does.
@@ -77,6 +96,7 @@ import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import InstanceSlot = require('../common/instance_slot');
 import loopSlices = require('../common/loop_slices');
+import CommonProperties = require('../common/properties');
 import RegistrationLock = require('../common/registration_lock');
 import writeScope = require('../persistence/write_scope');
 import ClientIdUrl = require('./client_id_url');
@@ -106,7 +126,9 @@ const DROPPED = ['client_secret', 'client_secret_expires_at',
                  'registration_client_uri', 'agent_registration'];
 
 // url -> { v, url, fetchedAt, until, digest, credentials, redirects, name,
-//          consentAfter, changedAt, refusedAt, refusedCode, logo }
+//          consentAfter, changedAt, refusedAt, refusedCode, logo,
+//          ended (its tokens ended and it has not started again), keysAt
+//          (when every key at its jwks_uri was replaced), heldUntil }
 const rows = realms.map({ persist: 'oauth2.clientIdDocuments' });
 // sha256 of the image -> { type, data (base64), at }
 const logos = realms.map({ persist: 'oauth2.clientIdLogos',
@@ -133,6 +155,8 @@ interface MetadataDeps {
   scheduler: () => Json;
   agents: () => Json;
   audit: () => Json;
+  catchUp: () => Promise<void>;
+  commit: () => Promise<void>;
   now: () => number;
 }
 
@@ -194,8 +218,43 @@ class ClientIdMetadata {
       scheduler: () => require('../cluster/scheduler'),
       agents: () => require('../common/agents'),
       audit: () => require('../common/audit'),
+      catchUp: ClientIdMetadata.catchUp,
+      commit: ClientIdMetadata.commit,
       now: () => Date.now()
     };
+  }
+
+  // Hears what every other process has stored. A store that cannot be asked
+  // rejects, and the client is not decided on what this process last heard.
+  private static async catchUp(): Promise<void> {
+    helpers.log.debug("Entering ClientIdMetadata.catchUp().");
+    const store = RegistrationLock.persistence();
+    if (store && typeof store.clusterStore === 'function' &&
+        store.clusterStore() && typeof store.syncNow === 'function') {
+      const state = await store.syncNow();
+      if (state && state.caughtUp === false && state.coordinating !== false) {
+        helpers.log.debug("Leaving ClientIdMetadata.catchUp(). Behind.");
+        throw new Error('the store\'s changes could not be read');
+      }
+    }
+    helpers.log.debug("Leaving ClientIdMetadata.catchUp().");
+  }
+
+  // Resolves once what this process wrote is where another can read it.
+  private static async commit(): Promise<void> {
+    helpers.log.debug("Entering ClientIdMetadata.commit().");
+    const store = RegistrationLock.persistence();
+    const answers: Json[] =
+      store && typeof store.commitThrough === 'function'
+        ? [].concat(await store.commitThrough() || []) : [];
+    const failed = answers.filter(function (one: Json): boolean {
+      return !!(one && one.error);
+    })[0];
+    if (failed) {
+      helpers.log.debug("Leaving ClientIdMetadata.commit(). Failed.");
+      throw new Error('the store did not take the write: ' + failed.error);
+    }
+    helpers.log.debug("Leaving ClientIdMetadata.commit().");
   }
 
   /**
@@ -276,7 +335,18 @@ class ClientIdMetadata {
       }
       // SECTION 5: a client whose method is `none` that sends client
       // authentication MUST be refused, in every mode.
+      const row = this.deps.rows.get(id) || {};
+      if (Number(row.heldUntil) > this.deps.now()) {
+        log.debug("Leaving ClientIdMetadata.admit(). Its keys were replaced " +
+                  "a moment ago.");
+        return this.refuse('STS-OAUTH-1117', 'Every key of this client was ' +
+                           'replaced. Try again in a minute.', true);
+      }
       const client = applications().clientConfigOf(id);
+      if (Number(row.keysAt) > 0 && client.jwks_uri) {
+        this.deps.clientJwks().forgetOlder(client.jwks_uri,
+                                           Number(row.keysAt));
+      }
       if (sent.credential &&
           String(client.token_endpoint_auth_method) === 'none') {
         log.debug("Leaving ClientIdMetadata.admit(). A public client " +
@@ -297,7 +367,7 @@ class ClientIdMetadata {
     const { log } = this.deps;
     log.debug("Entering ClientIdMetadata.fresh().");
     const row = this.deps.rows.get(url);
-    const out = !!row && !row.refusedAt &&
+    const out = !!row && !row.refusedAt && !row.ended &&
       Number(row.until) > this.deps.now() &&
       this.deps.applications().clientDocumentStateOf(url) === 'document';
     log.debug("Leaving ClientIdMetadata.fresh(). " + out);
@@ -417,7 +487,7 @@ class ClientIdMetadata {
                 (kept.ok ? 'The last document is used.' : 'Refused.'));
       return kept;
     }
-    const out = await this.apply(url, row, read);
+    const out = await this.apply(url, read);
     log.debug("Leaving ClientIdMetadata.fetchAndApply(). ok=" + out.ok);
     return out;
   }
@@ -443,7 +513,7 @@ class ClientIdMetadata {
     }
     const at = now();
     if (read.transient) {
-      const usable = registered && !row.refusedAt &&
+      const usable = registered && !row.refusedAt && !row.ended &&
         at - Number(row.fetchedAt) <
           OauthOidcProperties.CLIENT_DOCUMENT_STALE_MS;
       if (usable) {
@@ -461,7 +531,8 @@ class ClientIdMetadata {
       if (!revoke || revocation().clientDocumentChanged(url,
           'the client\'s metadata document was refused')) {
         rows.set(url, Object.assign({}, row, {
-          until: 0, refusedAt: at, refusedCode: read.code }));
+          until: 0, refusedAt: at, refusedCode: read.code,
+          ended: revoke || !!row.ended }));
       }
     }
     log.debug("Leaving ClientIdMetadata.afterFailure(). Refused.");
@@ -557,6 +628,7 @@ class ClientIdMetadata {
                chosen.methods, jwks),
              // Its keys are at an address that did not answer.
              unread: !jwks && !!metadata.jwks_uri,
+             byUri: !metadata.jwks && !!metadata.jwks_uri,
              redirects: ClientIdMetadata.listed(metadata.redirect_uris),
              logoUri: typeof metadata.logo_uri === 'string'
                ? metadata.logo_uri : '' };
@@ -633,7 +705,7 @@ class ClientIdMetadata {
     const { log, config } = this.deps;
     log.debug("Entering ClientIdMetadata.publicOnly().");
     log.debug("Leaving ClientIdMetadata.publicOnly().");
-    return config.value('oauth2.clientIdMetadataInternalAddresses') !== true;
+    return ClientIdUrl.publicOnly();
   }
 
   // SECTION 10.1: a client_id that is also an authorization server's or a
@@ -781,12 +853,24 @@ class ClientIdMetadata {
 
   // -------------------------------------------------------------------------
   // A VALID DOCUMENT, WRITTEN. The comparison with the last one and every
-  // write are one synchronous step, inside the lock.
+  // write are one synchronous step, inside the lock, on what every process
+  // had stored when it began: the fetch took a while, and an administrator
+  // may have registered the client meanwhile.
   // -------------------------------------------------------------------------
-  private async apply(url: string, row: Json, read: Outcome):
-      Promise<Outcome> {
+  private async apply(url: string, read: Outcome): Promise<Outcome> {
     const { log, rows, applications, now, revocation, config } = this.deps;
     log.debug("Entering ClientIdMetadata.apply(). " + url);
+    try {
+      await this.deps.catchUp();
+    } catch (e) {
+      log.debug("Caught in ClientIdMetadata.apply(): " +
+                ((e && (e as Error).message) || e));
+      log.debug("Leaving ClientIdMetadata.apply(). Not caught up.");
+      return this.told(url, this.refuse('STS-OAUTH-1114', 'This client ' +
+        'cannot be read just now. Try again.', true),
+        String((e && (e as Error).message) || e));
+    }
+    const row = rows.get(url) || null;
     const at = now();
     const held = !!row &&
       applications().clientDocumentStateOf(url) === 'document';
@@ -822,6 +906,7 @@ class ClientIdMetadata {
           'store it');
       }
     }
+    const hold = replaced && read.byUri === true;
     const next = { v: 1, url: url, fetchedAt: at,
                    until: at + read.lifetimeS * 1000, digest: digest,
                    credentials: credentials, redirects: read.redirects,
@@ -831,9 +916,30 @@ class ClientIdMetadata {
                    changedAt: different || before.digest !== digest
                      ? at : Number(before.changedAt) || at,
                    refusedAt: 0, refusedCode: '',
+                   ended: !hold && (replaced || !!before.ended),
+                   keysAt: hold ? at : Number(before.keysAt) || 0,
+                   heldUntil: hold ? at + CommonProperties.TOKEN_END_MARGIN_MS
+                                   : 0,
                    logo: String(before.logo || ''),
                    logoUri: String(before.logoUri || '') };
     rows.set(url, next);
+    if (next.ended) {
+      // Not fresh until this is done, so a commit that fails is tried again
+      // by the next request and nothing is issued in between.
+      try {
+        await this.deps.commit();
+      } catch (e) {
+        log.debug("Caught in ClientIdMetadata.apply(): " +
+                  ((e && (e as Error).message) || e));
+        log.debug("Leaving ClientIdMetadata.apply(). Not committed.");
+        return this.told(url, this.refuse('STS-OAUTH-1117', 'This client ' +
+          'cannot be served just now. Try again.', true),
+          String((e && (e as Error).message) || e));
+      }
+      applications().clientRegisteredAgain(url);
+      next.ended = false;
+      rows.set(url, Object.assign({}, next));
+    }
     if (config.value('oauth2.clientIdMetadataLogos') === true &&
         ClientIdUrl.reviewed(url) && !ClientIdService.at(url) &&
         (read.logoUri !== next.logoUri || !next.logo ||
@@ -1000,6 +1106,38 @@ class ClientIdMetadata {
   }
 
   /**
+   * Runs an administrator's act on client_ids that may be a document's URL
+   * while none of them is being registered from its document (#3516).
+   *
+   * @param urls - the client_ids
+   * @param act - the act; it decides again on what is stored now
+   * @returns a promise of the act's answer
+   */
+  async alone(urls: string[], act: () => Json): Promise<Json> {
+    const { log, lock } = this.deps;
+    log.debug("Entering ClientIdMetadata.alone(). " + urls.length);
+    // In one order, so two acts never wait for each other's.
+    const names = Array.from(new Set(urls)).sort();
+    if (!names.length) {
+      log.debug("Leaving ClientIdMetadata.alone(). Running the act.");
+      return act();
+    }
+    const self = this;
+    const got: Json = await lock.withLock(
+      stsCrypto.sha256Hex(Buffer.from(names[0], 'utf8')),
+      function (held: Json): Json {
+        // Decided on what this process last heard, it could be wrong.
+        return held.caughtUp ? self.alone(names.slice(1), act)
+          : { ok: false, locked: 'store' };
+      }, LOCK_SCOPE);
+    log.debug("Leaving ClientIdMetadata.alone().");
+    return got && got.locked
+      ? this.act('STS-OAUTH-1114', 'The document of this client_id is being ' +
+                 'read right now. Try again.')
+      : got;
+  }
+
+  /**
    * Registers a client from its document as an ordinary, pre-registered
    * application (section 9.2). It is fetched now and never again.
    *
@@ -1010,33 +1148,53 @@ class ClientIdMetadata {
    */
   async preRegister(req: Req, clientId: string, actor: string):
       Promise<Json> {
-    const { log, applications } = this.deps;
+    const { log } = this.deps;
+    const self = this;
     log.debug("Entering ClientIdMetadata.preRegister().");
+    log.debug("Leaving ClientIdMetadata.preRegister(). Alone.");
+    return this.alone([clientId], function (): Promise<Json> {
+      return self.preRegisterAlone(req, clientId, actor);
+    });
+  }
+
+  private async preRegisterAlone(req: Req, clientId: string, actor: string):
+      Promise<Json> {
+    const { log, applications } = this.deps;
+    log.debug("Entering ClientIdMetadata.preRegisterAlone().");
     const problem = ClientIdUrl.problem(clientId);
     if (!ClientIdUrl.enabled() || problem) {
-      log.debug("Leaving ClientIdMetadata.preRegister(). Refused.");
+      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Refused.");
       return this.act('STS-OAUTH-1100', problem
         ? 'This is not a valid Client Identifier URL: ' + problem + '.'
         : 'Client ID Metadata Documents are off in this realm ' +
           '(oauth2.clientIdMetadataDocuments).');
     }
     if (applications().clientDocumentStateOf(clientId) !== 'none') {
-      log.debug("Leaving ClientIdMetadata.preRegister(). Already here.");
+      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Already here.");
       return this.act('STS-OAUTH-1121', 'An application with this ' +
                       'client_id is already registered.');
     }
     const read = await this.read(req, clientId);
     if (!read.ok) {
-      log.debug("Leaving ClientIdMetadata.preRegister(). " + read.code);
+      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). " + read.code);
       return this.act(String(read.code), String(read.description));
     }
     // Asked again after the fetch: the client may have been registered
     // meanwhile, and this act must not replace that.
+    try {
+      await this.deps.catchUp();
+    } catch (e) {
+      log.debug("Caught in ClientIdMetadata.preRegisterAlone(): " +
+                ((e && (e as Error).message) || e));
+      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Behind.");
+      return this.act('STS-OAUTH-1114', 'Whether this client_id is ' +
+                      'registered already could not be read. Try again.');
+    }
     const stored = applications().clientDocumentStateOf(clientId) === 'none' &&
       applications().register(clientId, read.record, {
         document: true, preRegistered: true, actor: actor,
         softwareStatement: read.statement });
-    log.debug("Leaving ClientIdMetadata.preRegister(). " + !!stored);
+    log.debug("Leaving ClientIdMetadata.preRegisterAlone(). " + !!stored);
     return stored
       ? { ok: true, identifier: clientId, message: 'The application is ' +
           'registered from its document. The document is not fetched again.' }
@@ -1165,6 +1323,7 @@ class ClientIdMetadata {
   async cleanUp(): Promise<Json> {
     const { log, rows, logos, now, applications, agents } = this.deps;
     log.debug("Entering ClientIdMetadata.cleanUp().");
+    await this.endDelisted();
     const cutoff = now() - OauthOidcProperties.CLIENT_DOCUMENT_IDLE_MS;
     const idle: string[] = [];
     const used = new Set<string>();
@@ -1204,6 +1363,85 @@ class ClientIdMetadata {
     const ended = ClientIdService.removeEnded();
     log.debug("Leaving ClientIdMetadata.cleanUp(). " + removed);
     return { removed: removed, published: ended };
+  }
+
+  /**
+   * Ends what every client was issued whose client_id the ambient realm does
+   * not accept any more, so accepting it again brings nothing back. Such a
+   * token is refused already (`applications.tokensEnded()`). Run when a
+   * setting changes, by whichever processes hear of it, and by the clean-up
+   * job for a change made while the service was down.
+   *
+   * @returns a promise of how many clients it ended
+   */
+  async endDelisted(): Promise<number> {
+    const { log, rows, applications, revocation } = this.deps;
+    log.debug("Entering ClientIdMetadata.endDelisted().");
+    const gone: string[] = [];
+    rows.forEach(function (row: Json, url: string): void {
+      if (!row.ended && !ClientIdUrl.accepts(url)) {
+        gone.push(url);
+      }
+    });
+    let count = 0;
+    await loopSlices.eachInSlices(gone, function (url: string): void {
+      const row = rows.get(url);
+      if (row && !row.ended && !ClientIdUrl.accepts(url) &&
+          applications().clientDocumentStateOf(url) === 'document' &&
+          revocation().clientDocumentChanged(url,
+            'the realm no longer accepts its client_id')) {
+        rows.set(url, Object.assign({}, row, { until: 0, ended: true }));
+        count += 1;
+      }
+    }, OauthOidcProperties.CLIENT_DOCUMENT_REMOVE_SLICE);
+    log.debug("Leaving ClientIdMetadata.endDelisted(). " + count);
+    return count;
+  }
+
+  /**
+   * Has `endDelisted()` run in each realm a change of the settings reaches.
+   */
+  watchSettings(): void {
+    const { log, config, realms, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering ClientIdMetadata.watchSettings().");
+    // Outside the write that changed the setting, and after it.
+    const later = function (ids: () => string[]): void {
+      log.debug("Entering later().");
+      writeScope.independent(function (): void {
+        setImmediate(function (): void {
+          ids().forEach(function (id: string): void {
+            realms.run(id, function (): void {
+              self.endDelisted().catch(function (e: Json): void {
+                log.error(errorCodes.tag('STS-OAUTH-1117') + 'oauth2: the ' +
+                          'tokens of the clients this realm no longer ' +
+                          'accepts could not be ended; the clean-up job ' +
+                          'tries again: ' + ((e && e.message) || e));
+              });
+            });
+          });
+        });
+      });
+      log.debug("Leaving later().");
+    };
+    config.onOverridesChanged(function (keys: string[]): void {
+      if (ClientIdUrl.decidedBy(keys)) {
+        later(function (): string[] {
+          return realms.list().map(function (one: Json): string {
+            return one.id;
+          });
+        });
+      }
+    });
+    realms.onChange(function (id: string, what: string): void {
+      if (what === 'set-override' || what === 'clear-override' ||
+          what === 'update') {
+        later(function (): string[] {
+          return [id];
+        });
+      }
+    });
+    log.debug("Leaving ClientIdMetadata.watchSettings().");
   }
 
   /**
@@ -1291,6 +1529,7 @@ const slot = new InstanceSlot<ClientIdMetadata>(
   () => new ClientIdMetadata(ClientIdMetadata.defaultDeps()),
   function (instance: ClientIdMetadata): void {
     instance.scheduleJobs();
+    instance.watchSettings();
   },
   helpers.log);
 
@@ -1322,6 +1561,8 @@ export = {
   describe: slot.forward('describe'),
   expire: slot.forward('expire'),
   preRegister: slot.forward('preRegister'),
+  alone: slot.forward('alone'),
+  endDelisted: slot.forward('endDelisted'),
   publish: slot.forward('publish'),
   unpublish: slot.forward('unpublish'),
   publishedView: slot.forward('publishedView'),

@@ -349,10 +349,12 @@ interface DeliveryResult {
   contentType?: string;
 }
 
-// A delivery's options: its timeout, and whether the answer's body is kept.
+// A delivery's options: its timeout, whether the answer's body is kept, and
+// whether only a public address may be connected to (`vetHost()`, #3516).
 interface DeliverOptions {
   timeoutMs?: number;
   keepBody?: boolean;
+  publicOnly?: boolean;
 }
 
 // What `fetchJson()` answers. It never rejects.
@@ -1790,7 +1792,8 @@ class FederationHttp {
     const cap = this.maxBodyBytes();
     const transport = secure ? this.deps.https : this.deps.http;
     log.debug("Leaving FederationHttp.deliver(). Vetting the host.");
-    return this.vetHost(target.hostname).then(function (vetted) {
+    return this.vetHost(target.hostname, opts.publicOnly
+      ? { publicOnly: true } : undefined).then(function (vetted) {
       if (!vetted.ok) {
         return { ok: false, status: 0, kind: vetted.kind || 'internal',
                  why: vetted.why || '', url: raw, cacheControl: '' };

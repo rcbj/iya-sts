@@ -32,6 +32,11 @@
 //      documents this realm publishes.
 //   I. The clean-up, which keeps a client an agent's credential names.
 //   J. The cache lifetime.
+//   M. An address that is public when the document is checked and internal
+//      when it is connected to.
+//   N. When a change ends what was issued and when the client starts again:
+//      the commit between the two, keys at a jwks_uri, a client_id taken off
+//      the list, and an administrator registering the same client_id.
 // ===========================================================================
 
 const fs = require('fs');
@@ -79,7 +84,9 @@ function childMain() {
         callback(new Error('getaddrinfo ENOTFOUND ' + host));
         return;
       }
-      const address = addresses[host] || PUBLIC;
+      const known = addresses[host];
+      const address = (typeof known === 'function' ? known() : known) ||
+        PUBLIC;
       callback(null, [{ address: address, family: net.isIP(address) }]);
     });
     return undefined;
@@ -482,7 +489,7 @@ function childMain() {
          'C13. a client_id another application lists is never fetched, nor ' +
          'registered from a document', JSON.stringify(listing.errors));
     // The record of ends at its bound (#3426), one row held.
-    applications.endTokensSoFar('somebody');
+    applications.endClientTokens('somebody');
     config.setOverride('applications.tokenEndsMax', '1');
     await refusal('a new client while the record of ends is full',
                   at('ends'), doc('ends'), 'STS-REG-0386', true);
@@ -811,7 +818,191 @@ function childMain() {
          'L4. nor one registered under another client_id',
          wrong + r.status);
 
+    // --- M. An address that changes ------------------------------------------
+    set('clientIdMetadataAllowed', 'https://app.example');
+    const clientJwks = require(ROOT + '/oauth-oidc/client_jwks');
+    const fedHttp = require(ROOT + '/federation/federation_http');
+    // Public the first `n` times it is looked up, and internal after.
+    const flips = function (host, n) {
+      let asked = 0;
+      addresses[host] = function () {
+        asked += 1;
+        return asked <= n ? PUBLIC : '10.1.2.3';
+      };
+    };
+    const KEYS = 'https://flip1.example/jwks';
+    pages[KEYS] = { body: { keys: [ka.jwk] } };
+    flips('flip1.example', 1);
+    pages[at('flipkeys')] = doc('flipkeys', { jwks_uri: KEYS,
+      token_endpoint_auth_method: 'private_key_jwt' });
+    r = await token(at('flipkeys'), ka);
+    note(r.status !== HttpStatus.OK && dials(KEYS) === 0,
+         'M1. a jwks_uri that has become internal is not connected to',
+         dials(KEYS) + ' ' + r.status + ' ' + r.text);
+    // The same address registered by hand is fetched; what that brought back
+    // answers no client that a document describes.
+    const plain = await clientJwks.ensure(KEYS, '');
+    const pinned = await clientJwks.ensure(KEYS, '', true);
+    note(plain.ok && dials(KEYS) === 1 && !pinned.ok && !pinned.jwks &&
+         !!clientJwks.cachedKeys(KEYS) &&
+         clientJwks.cachedKeys(KEYS, true) === null,
+         'M2. and keys fetched for another client do not answer for it',
+         JSON.stringify([plain.ok, dials(KEYS), pinned]));
+    const SECTOR = 'https://flip2.example/sector';
+    pages[SECTOR] = { body: ['https://app.example/cb'] };
+    flips('flip2.example', 1);
+    pages[at('flipsector')] = doc('flipsector', {
+      sector_identifier_uri: SECTOR, subject_type: 'pairwise' });
+    r = await admit(at('flipsector'));
+    const sectorDials = dials(SECTOR);
+    flips('flip2.example', 100);
+    const sectorAgain = await admit(at('flipsector'));
+    note(r && sectorDials === 0 && sectorAgain === null &&
+         dials(SECTOR) === 1,
+         'M3. nor a sector_identifier_uri, and at a public address it is',
+         JSON.stringify([r, sectorDials, sectorAgain, dials(SECTOR)]));
+    note(applications.dialsPublicOnly(at('flipsector')) === true &&
+         applications.dialsPublicOnly(at('never-seen')) === true &&
+         applications.dialsPublicOnly(P) === false &&
+         applications.dialsPublicOnly('plain') === false,
+         'M4. every later dial asks which clients are held to it');
+    const OBJECT = 'https://flip3.example/object';
+    pages[OBJECT] = { body: 'not.a.jwt',
+      headers: { 'content-type': 'application/oauth-authz-req+jwt' } };
+    flips('flip3.example', 1);
+    pages[at('flipobject')] = doc('flipobject', { request_uris: [OBJECT] });
+    note(await admit(at('flipobject')) === null, 'M5. admitted');
+    const asking = '/oauth2/authorize?response_type=code&client_id=' +
+      encodeURIComponent(at('flipobject')) + '&request_uri=' +
+      encodeURIComponent(OBJECT) + '&redirect_uri=' +
+      encodeURIComponent('https://app.example/cb');
+    await send('GET', asking);
+    const objectDials = dials(OBJECT);
+    flips('flip3.example', 100);
+    await send('GET', asking);
+    note(objectDials === 0 && dials(OBJECT) === 1,
+         'M6. a request_uri is checked again when it is fetched',
+         objectDials + ' ' + dials(OBJECT));
+    // The object is signed, so its key is looked for, at the same address.
+    clientJwks.forget(KEYS);
+    const keyDials = dials(KEYS);
+    await send('GET', '/oauth2/authorize?response_type=code&client_id=' +
+      encodeURIComponent(at('flipkeys')) + '&request=' +
+      assertion(at('flipkeys'), ka, { typ: 'oauth-authz-req+jwt' }));
+    const SelfSigned = require(ROOT + '/oauth-oidc/self_signed_subject');
+    await new SelfSigned(SelfSigned.defaultDeps()).verify(
+      assertion(at('flipkeys'), ka), at('flipkeys'), base);
+    note(dials(KEYS) === keyDials,
+         'M8. nor is the key of a signed request or subject token fetched ' +
+         'from there', dials(KEYS) - keyDials);
+    const OUTLET = 'https://flip4.example/logout';
+    pages[OUTLET] = { body: '' };
+    flips('flip4.example', 0);
+    const held = await fedHttp.deliverForm({ id: 'x',
+      oauthBackchannelLogoutUri: OUTLET }, 'oauthBackchannelLogoutUri',
+      { a: 'b' }, { publicOnly: true });
+    const heldDials = dials(OUTLET);
+    await fedHttp.deliverForm({ id: 'x',
+      oauthBackchannelLogoutUri: OUTLET }, 'oauthBackchannelLogoutUri',
+      { a: 'b' }, {});
+    note(!held.ok && heldDials === 0 && dials(OUTLET) === 1,
+         'M7. and so is a delivery', JSON.stringify(held) + dials(OUTLET));
+
+    // --- N. The end, and the new start ---------------------------------------
+    const N = at('ending');
+    const n1 = key();
+    const n2 = key();
+    pages[N] = { body: keyed(N, n1) };
+    r = await token(N, n1);
+    const early = r.json.access_token;
+    pages[N] = { body: keyed(N, n2) };
+    await expire(N);
+    const realCommit = one.deps.commit;
+    let during = null;
+    one.deps.commit = async function () {
+      throw new Error('the store is away');
+    };
+    r = await admit(N);
+    note(r && r.code === 'STS-OAUTH-1117' && r.transient &&
+         applications.tokensEnded(N, Date.now()) === true,
+         'N1. until the new key is stored, nothing issued is good',
+         JSON.stringify(r));
+    one.deps.commit = async function () {
+      during = applications.tokensEnded(N, Date.now());
+      await realCommit();
+    };
+    r = await token(N, n2);
+    one.deps.commit = realCommit;
+    note(during === true && r.status === HttpStatus.OK &&
+         await active(r.json.access_token) === true &&
+         await active(early) === false,
+         'N2. and it starts again after the commit, not before it',
+         during + ' ' + r.status + ' ' + r.text);
+
+    const byUri = at('byuri');
+    const SET = 'https://app.example/byuri-jwks';
+    pages[SET] = { body: { keys: [n1.jwk] } };
+    pages[byUri] = doc('byuri', { jwks_uri: SET,
+      token_endpoint_auth_method: 'private_key_jwt' });
+    r = await token(byUri, n1);
+    note(r.status === HttpStatus.OK, 'N3. a client with its keys at a ' +
+         'jwks_uri has a token', r.text);
+    pages[SET] = { body: { keys: [n2.jwk] } };
+    clientJwks.forget(SET);
+    await expire(byUri);
+    r = await admit(byUri);
+    note(r && r.code === 'STS-OAUTH-1117' && r.transient &&
+         applications.tokensEnded(byUri, Date.now()) === true,
+         'N4. every key there replaced: refused for the margin of the end',
+         JSON.stringify(r));
+    clock += 61 * 1000;
+    note(await admit(byUri) === null &&
+         applications.tokensEnded(byUri, Date.now() + 61 * 1000) === false,
+         'N5. and served after it');
+    await clientJwks.ensure(SET, '', true);
+    note(clientJwks.forgetOlder(SET, Date.now() - 60 * 1000) === false &&
+         clientJwks.forgetOlder(SET, Date.now() + 1) === true &&
+         clientJwks.cachedKeys(SET) === null,
+         'N6. a set fetched before the replacement is dropped');
+
+    r = await token(N, n2);
+    const listedToken = r.json.access_token;
+    const wasActive = await active(listedToken);
+    set('clientIdMetadataAllowed', 'https://other.example');
+    note(wasActive === true && await active(listedToken) === false,
+         'N7. a client_id taken off the list holds nothing from then on',
+         r.text);
+    await new Promise(function (resolve) { setTimeout(resolve, 100); });
+    set('clientIdMetadataAllowed', 'https://app.example');
+    r = await token(N, n2);
+    note(r.status === HttpStatus.OK && await active(listedToken) === false &&
+         await active(r.json.access_token) === true,
+         'N8. and putting it back does not bring that back', r.text);
+
+    const RACE = at('race');
+    pages[RACE] = Object.assign({ delay: 80 }, doc('race'));
+    const racing = admit(RACE);
+    await new Promise(function (resolve) { setTimeout(resolve, 20); });
+    const byAdmin = await act('create', { application: 'race-app',
+      identifier: 'race-app', kind: 'oauth2-client',
+      'field.oauthClientId': RACE });
+    const raced = await racing;
+    note(raced === null && !byAdmin.ok &&
+         errorCodes.codeOf(byAdmin) === 'STS-OAUTH-1114' &&
+         !applications.get('race-app'),
+         'N9. an administrator cannot register a client_id while its ' +
+         'document is being read', JSON.stringify([raced, byAdmin]));
+    const byHand = at('by-hand');
+    pages[byHand] = doc('by-hand');
+    const created = await act('create', { application: 'hand-app',
+      identifier: 'hand-app', kind: 'oauth2-client',
+      'field.oauthClientId': byHand });
+    note(created.ok && await admit(byHand) === null && dials(byHand) === 0,
+         'N10. and one who came first keeps it', JSON.stringify(created));
+
     // --- I. The clean-up ----------------------------------------------------
+    set('clientIdMetadataAllowed', 'https://app.example,' +
+        'https://q.example/c?v=1');
     clock += 91 * 24 * 3600 * 1000;
     const kept = instance({ agents: function () {
       return Object.assign({}, agents, { recordsClient: function (id) {

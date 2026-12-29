@@ -770,8 +770,12 @@ class OutboundDelivery {
     await (this.deps.beforeSend || OutboundDelivery.commitBeforeSending)();
     const record = { id: row.clientId };
     record[kind.attribute] = row.uri;
+    // An address a client's own metadata document named (#3516) is held to be
+    // a public one now, at the connection, whatever it was when it was read.
     const options = { timeoutMs: this.setting(kind.settings.timeoutMs),
-                      keepBody: !!kind.keepBody };
+                      keepBody: !!kind.keepBody,
+                      publicOnly: require('../common/applications')
+                        .dialsPublicOnly(row.clientId) };
     let result: Json = null;
     try {
       result = kind.send

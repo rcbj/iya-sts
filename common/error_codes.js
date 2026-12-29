@@ -14117,8 +14117,10 @@ const CODES = [
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1114',
     summary: 'A Client ID Metadata Document was not fetched because its host ' +
-      'was asked too often in a minute, or because another request ' +
-      'held the fetch for too long (#3516).',
+      'was asked too often in a minute, because another request held the ' +
+      'fetch for too long, or because the store\'s changes could not be ' +
+      'read. An administrator\'s act on the same client_id is refused with ' +
+      'it too (#3516).',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1115',
     summary: 'A client whose document gives it no client authentication ' +
@@ -14133,9 +14135,10 @@ const CODES = [
       '401 invalid_client' },
   { code: 'STS-OAUTH-1117',
     summary: 'The tokens of a client whose document no longer vouches for ' +
-      'them could not all be revoked (#3516). The new document is not ' +
-      'used and the client is refused until they are; the next ' +
-      'request tries again.',
+      'them, or that the realm no longer accepts, could not all be ended, ' +
+      'or the end could not be stored (#3516). The client is refused until ' +
+      'they are; the next request tries again. Also the answer for a minute ' +
+      'after a client replaced every key at its jwks_uri.',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1118',
     summary: 'A write of oauth2.clientIdMetadataAllowed or ' +

@@ -177,6 +177,7 @@ import resourceMetadata = require('../oauth-oidc/protected_resource_metadata');
 // OAuth Client ID Metadata Documents (#3516), for the four client-document
 // actions.
 import clientIdMetadata = require('../oauth-oidc/client_id_metadata');
+import ClientIdUrl = require('../oauth-oidc/client_id_url');
 // RFC 7591 SECTION 2.3 (2026-09-13): a LIBRARY (rule 3) registering no route,
 // which signs a software statement as this realm and writes it onto the entry.
 import softwareStatement = require('../oauth-oidc/software_statement');
@@ -9124,6 +9125,32 @@ class AdminActions {
     return text;
   }
 
+  // The client_ids an act would put on an application that this realm would
+  // also register from a Client ID Metadata Document (#3516). None, and
+  // nothing waits, in a realm that takes no such documents.
+  private documentClientIdsIn(action: string, identifier: string,
+                              body: any): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.documentClientIdsIn().");
+    if (['create', 'set', 'add', 'update-fields'].indexOf(action) < 0 ||
+        !ClientIdUrl.enabled()) {
+      log.debug("Leaving AdminActions.documentClientIdsIn(). None.");
+      return [];
+    }
+    const named = action === 'create'
+      ? [String(body.identifier || identifier)] : [];
+    const listed = body.attribute === 'oauthClientId' ? body.value
+      : (this.applicationFieldsFrom(body) as any).oauthClientId;
+    ([] as unknown[]).concat(listed === undefined ? [] : listed)
+      .forEach(function (one: unknown): void {
+        named.push.apply(named, String(one).split(/\s+/));
+      });
+    log.debug("Leaving AdminActions.documentClientIdsIn().");
+    return named.filter(function (one: string): boolean {
+      return ClientIdUrl.accepts(one);
+    });
+  }
+
   /**
    * Performs a `/admin/applications` action: create, edit attributes, confirm
    * or discard an observed address, manage secrets, software statements and TLS
@@ -9186,6 +9213,19 @@ class AdminActions {
                                    'holds it — the client_id, wtrealm, ' +
                                    'AppliesTo, entityID or service principal ' +
                                    'name.'] });
+    }
+
+    // A client_id THIS REALM ALSO TAKES FROM A METADATA DOCUMENT (#3516) is
+    // registered here while no process is registering it from there.
+    const contended = (context || {}).alone ? []
+      : this.documentClientIdsIn(action, identifier, body);
+    if (contended.length) {
+      log.debug("Leaving AdminActions.applicationsAction(). Waiting for the " +
+                "client_id.");
+      return clientIdMetadata.alone(contended, function () {
+        return (self as any).applicationsAction(body, protocols,
+          Object.assign({}, context || {}, { alone: true }));
+      });
     }
 
     if (action === 'create') {

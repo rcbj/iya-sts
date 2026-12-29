@@ -248,6 +248,33 @@ class ClientIdUrl {
   }
 
   /**
+   * Whether a change of some settings may change what `accepts()` answers.
+   *
+   * @param keys - the settings that changed
+   * @returns true when one of them is asked there
+   */
+  static decidedBy(keys: unknown): boolean {
+    log.debug("Entering ClientIdUrl.decidedBy().");
+    const all = ([] as unknown[]).concat(keys || []);
+    log.debug("Leaving ClientIdUrl.decidedBy().");
+    return all.indexOf(ALLOWED) >= 0 ||
+      all.indexOf('oauth2.clientIdMetadataDocuments') >= 0;
+  }
+
+  /**
+   * Whether an address a document names may only be a public one, asked at
+   * every connection to it. The one reader of
+   * `oauth2.clientIdMetadataInternalAddresses`.
+   *
+   * @returns true unless the realm admits internal addresses
+   */
+  static publicOnly(): boolean {
+    log.debug("Entering ClientIdUrl.publicOnly().");
+    log.debug("Leaving ClientIdUrl.publicOnly().");
+    return config.value('oauth2.clientIdMetadataInternalAddresses') !== true;
+  }
+
+  /**
    * Whether an application entry was registered from a document.
    *
    * @param fields - the entry's fields
