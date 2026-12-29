@@ -7,7 +7,7 @@
 //
 // ===========================================================================
 // THREE RENEWALS NOTHING DID ON ITS OWN, ON THE SCHEDULER (#2220, ASVS 5.0.0
-// Level 3; the Known gaps of docs/v1.2.x/key-management.md).
+// Level 3; the Known gaps of docs/v1.3.x/key-management.md).
 //
 // This module decides WHEN; what each renewal IS belongs to the module that
 // owns the key, as `common/signing_rotation.ts` decides when a signing key

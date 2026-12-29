@@ -534,7 +534,10 @@ async function assertionIat(dev) {
     log.debug("Entering sign().");
     const input = K.b64u({ alg: issued.jwsAlg, typ: "JWT",
                            kid: issued.kid }) + "." + K.b64u(claims);
-    const sig = nodeCrypto.sign("sha256", Buffer.from(input), pem)
+    // The key pair is EC P-384 on a new install, and signs ES384 (#2529).
+    const sig = nodeCrypto.sign("sha" + String(issued.jwsAlg).slice(2),
+      Buffer.from(input), /^ES/.test(issued.jwsAlg)
+        ? { key: pem, dsaEncoding: "ieee-p1363" } : pem)
       .toString("base64url");
     log.debug("Leaving sign().");
     return input + "." + sig;
@@ -577,6 +580,7 @@ async function test() {
     await hcClient(id);
     await K.person(id, user, PASSWORD);
   }
+  await portal.registerCallback(K.rb(prod));
   await passwordGrant(dev, prod, user);
   await dpopNonce(dev, prod, other);
   await registration(dev, prod);

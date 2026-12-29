@@ -528,7 +528,7 @@ pub const MAX_ELEMENT_DEPTH: usize = 100;
 /// Whether a document goes deeper than that, told from its tags alone.
 /// Where it is not well formed the count is right up to that point, and the
 /// parser refuses it there.
-fn is_too_deep(xml: &str) -> bool {
+pub fn is_too_deep(xml: &str) -> bool {
     let mut depth = 0_usize;
     let mut rest = xml;
     while let Some(at) = rest.find('<') {
@@ -823,7 +823,35 @@ pub fn parse_response(xml: &str) -> XacmlResult<ExpectedResponse> {
 
 #[cfg(test)]
 mod tests {
-    use super::declaration_in;
+    use super::*;
+
+    fn nested(depth: usize) -> String {
+        format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth))
+    }
+
+    #[test]
+    fn a_document_is_followed_no_deeper_than_the_bound() {
+        assert!(!is_too_deep(&nested(MAX_ELEMENT_DEPTH)));
+        assert!(is_too_deep(&nested(MAX_ELEMENT_DEPTH + 1)));
+        // Siblings, empty elements, comments, CDATA and a '>' in a value
+        // are not depth.
+        let wide = "<b c=\"/>\"/><!--<x>--><![CDATA[<x>]]><d>1</d>"
+            .repeat(MAX_ELEMENT_DEPTH * 2);
+        assert!(!is_too_deep(&format!("<a>{wide}</a>")));
+    }
+
+    #[test]
+    fn a_policy_and_a_request_nested_too_deeply_are_refused() {
+        let xml = nested(200_000);
+        let policy = parse_policy(&xml).unwrap_err();
+        assert!(
+            policy.message.contains("elements deep"),
+            "{}",
+            policy.message
+        );
+        assert!(parse_request(&xml).is_err());
+        assert!(parse_response(&xml).is_err());
+    }
 
     #[test]
     fn a_declaration_is_found_where_nodes_pattern_finds_one() {

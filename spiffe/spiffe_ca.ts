@@ -2527,6 +2527,14 @@ class SpiffeCa {
                reason: 'That is not a ' +
           'JWT.' };
     }
+    // JWT-SVID section 2: a `typ`, where there is one, is JWT or JOSE. A JWT
+    // of another kind signed by the same key is not an SVID.
+    const typ = (unverified.header || {}).typ;
+    if (typ !== undefined && typ !== 'JWT' && typ !== 'JOSE') {
+      log.debug('Leaving SpiffeCa.validateJwtSvid(). Its typ.');
+      return { ok: false, errorCode: 'STS-SPIFFE-0037',
+               reason: 'The typ header of a JWT-SVID is JWT or JOSE.' };
+    }
     const subject = String((unverified.payload || {}).sub || '');
     const parsedSub = spiffeId.parse(subject);
     if (!parsedSub.ok) {
@@ -2592,6 +2600,13 @@ class SpiffeCa {
                 lastError);
       return { ok: false, reason: lastError || 'The SVID did not verify.',
                errorCode: 'STS-SPIFFE-0037' };
+    }
+    // JWT-SVID section 3.3: `exp` is REQUIRED. The JWS library checks one
+    // that is there and lets a token without one through, for ever.
+    if (!Number.isFinite(verified.exp)) {
+      log.debug('Leaving SpiffeCa.validateJwtSvid(). It never expires.');
+      return { ok: false, errorCode: 'STS-SPIFFE-0037',
+               reason: 'A JWT-SVID must carry an exp claim.' };
     }
     if (String(verified.sub || '') !== parsedSub.id) {
       // Cannot happen with the check above, and checked anyway: this is the

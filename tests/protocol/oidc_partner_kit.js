@@ -92,7 +92,7 @@ function jwtParts(token) {
 async function partner(K, o) {
   log.debug("Entering partner().");
   const opts = o || {};
-  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const jwk = pair.publicKey.export({ format: "jwk" });
   jwk.kid = "opk-1";
   jwk.use = "sig";

@@ -416,6 +416,11 @@ const GLOBAL_MINTED = {
   // every cell's KRL. A row is a serial, a key fingerprint, two times and
   // the owner's urn:uuid subject — what the PKI row held, globally.
   'ssh_user_ca.issued': 'the SSH user certificates a realm issued',
+  // THE DEVICES AND KEYS A REALM REFUSES (#3147): a hardware token reported
+  // stolen in one cell must be refused in every cell, whoever offers it. A
+  // row is a maker, a serial or a key's hash, a reason and times. It names
+  // no person: the token register, in the cell, says who held it.
+  'hardware_tokens.blocks': 'the lost and stolen devices a realm refuses',
   // CONDITIONAL ACCESS POLICIES (#1396): the documents an administrator
   // saved. Configuration every cell enforces alike: a policy saved in
   // one cell must refuse, step up or restrict in every cell. A document
@@ -500,6 +505,9 @@ const CELL_MINTED = [
   // holder's — and is attested where their keys were registered, so it is
   // kept beside their entry in this cell.
   'hardware_tokens.register',
+  // How far the job that blocks the devices reported lost before 1.3.0 has
+  // read this cell's register (#3147).
+  'hardware_tokens.oldLosses',
   // The OATH token inventory (#1955 P4): an imported token becomes
   // somebody's, its secret on their entry in this cell, so the row that
   // described it (and, until it is assigned, held that secret sealed) stays
@@ -611,7 +619,8 @@ const CELL_MINTED = [
   'scimClient.keptOut',
   'security.rateLimitBuckets', 'spiffe.joinTokens',
   'spiffe.recordedConnections', 'spnego.pending',
-  'ssf_dead_letter_report.sweeps', 'ssf.relationshipInbox', 'ssf.relationshipLocks',
+  'ssf_dead_letter_report.sweeps', 'ssf.owedSignals',
+  'ssf.relationshipInbox', 'ssf.relationshipLocks',
   // An announcement a surface's receiver took in (#1086), for its own tabs:
   // minted here, beside the inbox it came out of.
   'ssf_receivers.announcements',
@@ -624,6 +633,10 @@ const CELL_MINTED = [
   // Each node's own listener key (2026-10-08), sealed: a node is a member of
   // one cell, and its key never leaves that cell's store.
   'tls.listenerKeys', 'tls.presentedChains',
+  // The tickets of full handshakes whose client chain passed its checks,
+  // per listener (#3105): a session the cell's ticket key resumes is held
+  // to its ticket's row, so beside that key.
+  'tls.verifiedTickets',
   // The server name a TLS 1.2 ticket was made under (#507), beside the
   // chain it presented: both are what a node that did not make the ticket
   // needs when the shared ticket key brings the session to it.
@@ -710,6 +723,9 @@ const GLOBAL_RUN_SCOPE = 'scheduler.run.global';
 // (`sts_pki_distribution_points`: "jose.crl is named by certificates of two
 // different authorities"), where the `cluster` mode, one database, did not.
 const PKI_BUILD_SCOPE = 'pki.build';
+// THE START'S LOOK AT THE REVOCATIONS KEPT OFF THE ROOT'S LIST (#3228,
+// `common/pki_revocation.js`): it writes the service's row, for that reason.
+const ROOT_REVOCATIONS_SCOPE = 'pki.root-revocations';
 // A YK-VAL NONCE (the #1955 review, `common/yubiotp_store.ts`): chosen by
 // the client and valid at every cell that answers the endpoint, so the
 // claim that spends it is the whole service's, `yubiotp.nonces`' reason.
@@ -739,6 +755,7 @@ const DUAL_CONTROL_SCOPE = 'admin.dual-control';
 const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
 
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
+                             ROOT_REVOCATIONS_SCOPE,
                              YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE,
                              STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE,
                              DUAL_CONTROL_SCOPE, PROFILE_CHANGE_SCOPE];
@@ -853,6 +870,7 @@ module.exports = {
   GLOBAL_JOBS: GLOBAL_JOBS,
   GLOBAL_RUN_SCOPE: GLOBAL_RUN_SCOPE,
   PKI_BUILD_SCOPE: PKI_BUILD_SCOPE,
+  ROOT_REVOCATIONS_SCOPE: ROOT_REVOCATIONS_SCOPE,
   isGlobalJob: isGlobalJob,
   claimTierOf: claimTierOf,
   counterTierOf: counterTierOf,

@@ -731,6 +731,216 @@ async function childBody() {
           'X6. the PEP\'s certificate stored on two entries is refused ' +
           '(STS-XACML-0180)', r.status);
 
+  ldap.changeStoredCertificate('person', 'scbob', { remove: shaOf(pepCred) });
+
+  // -------------------------------------------------------------------------
+  // Y. WHO HOLDS IT NOW, at the certificate doors: a disabled account's
+  // certificate opens none of them, and a certificate this service issued is
+  // its holder's, whatever name it carries.
+  // -------------------------------------------------------------------------
+  const issuedTo = async function (spec) {
+    log.debug("Entering issuedTo().");
+    const made = await tlsClient.issue(undefined,
+                                       Object.assign({ keyAlg: 'ec-p256' },
+                                                     spec));
+    t.check(made.ok, 'precondition: a certificate is issued to ' +
+            (spec.username || spec.application), JSON.stringify(made.errors || ''));
+    log.debug("Leaving issuedTo().");
+    return { certPem: made.issued.certificatePem +
+                      made.issued.chainPem.join(''),
+             keyPem: made.issued.privateKeyPem };
+  };
+  const disabled = function (name, on) {
+    log.debug("Entering disabled().");
+    const acted = adminActions.usersAction({
+      action: on ? 'disable' : 'enable', user: name },
+    { actor: 'test', via: 'test' });
+    t.check(acted.ok, 'precondition: ' + name + ' is ' +
+            (on ? 'disabled' : 'enabled'), JSON.stringify(acted));
+    log.debug("Leaving disabled().");
+  };
+  const xacmlUsers = String(config.value('roles.xacmlUserGroup'));
+  ['scissued', 'scsame'].forEach(function (name) {
+    ldap.createUser(name, { invent: false });
+    admit(xacmlUsers, name);
+  });
+  const issuedCred = await issuedTo({ username: 'scissued' });
+  r = await request(port, 'GET', '/xacml', issuedCred);
+  t.check(r.status === HttpStatus.OK, 'Y1. (a control: a certificate issued ' +
+          'here to an xacml-users member reaches GET /xacml)',
+          r.status + ' ' + r.text.slice(0, 300));
+  for (const [who, cred, how] of [['scissued', issuedCred, 'issued here'],
+                                  ['scfrank', first, 'stored']]) {
+    disabled(who, true);
+    for (const at of ['/xacml', '/xacml/policies']) {
+      since = marks.length;
+      r = await request(port, 'GET', at, cred);
+      t.check(r.status === HttpStatus.FORBIDDEN &&
+              markedSince(since, 'STS-XACML-0359'),
+              'Y2. a disabled holder\'s certificate (' + how + ') is ' +
+              'refused at GET ' + at + ' (STS-XACML-0359)',
+              r.status + ' ' + r.text.slice(0, 300));
+    }
+    since = marks.length;
+    r = await request(port, 'GET', '/scim/v2/Users?count=1', cred);
+    t.check(r.status === HttpStatus.UNAUTHORIZED &&
+            markedSince(since, 'STS-SCIM-0096'),
+            'Y3. and is no SCIM credential (' + how + ')',
+            r.status + ' ' + r.text.slice(0, 200));
+    r = await request(port, 'GET', '/tls/sign-in', cred, {});
+    t.check(r.json && r.json.signedIn === false,
+            'Y4. and signs nobody in (' + how + ')', r.text.slice(0, 300));
+    disabled(who, false);
+    r = await request(port, 'GET', '/xacml', cred);
+    t.check(r.status === HttpStatus.OK,
+            'Y5. and once enabled again it is (' + how + ')', r.status);
+  }
+  r = await request(port, 'GET', '/xacml/pep/policies', pepCred);
+  t.check(r.status === HttpStatus.OK, 'Y6. (a control: the remote PEP\'s ' +
+          'certificate, on one entry again)', r.status);
+  disabled('scpep', true);
+  since = marks.length;
+  r = await request(port, 'GET', '/xacml/pep/policies', pepCred);
+  t.check(r.status === HttpStatus.FORBIDDEN &&
+          markedSince(since, 'STS-XACML-0359'),
+          'Y7. a disabled remote PEP\'s certificate is refused at the PEP ' +
+          'door', r.status);
+  const edge = require(ROOT + '/xacml/xacml').certificateCaller(
+    derOf(pepCred));
+  t.check(edge.verified && edge.dn === '' &&
+          edge.unmapped === 'ACCOUNT_BLOCKED',
+          'Y7b. nor is it among the callers an edge PDP is given',
+          JSON.stringify(edge));
+  disabled('scpep', false);
+
+  // THE OTHER TWO SCIM CREDENTIALS THAT NAME A PERSON: a HOBA signature and
+  // a Digest. Each is made anew for every call, from that call's challenge.
+  ldap.createUser('schoba', { invent: false });
+  const hobaKey = nodeCrypto.generateKeyPairSync('rsa',
+                                                 { modulusLength: 3072 });
+  const kid = 'schoba-key';
+  const registered = require(ROOT + '/scim/scim_auth').registerHobaKey({
+    headers: {}, method: 'POST', body: new URLSearchParams({
+      pub: hobaKey.publicKey.export({ type: 'spki', format: 'pem' }),
+      username: 'schoba', kid: kid }).toString() });
+  t.check(registered.ok, 'precondition: a HOBA key registered for schoba',
+          JSON.stringify(registered));
+  const challenged = async function (scheme) {
+    log.debug("Entering challenged(). " + scheme);
+    const asked = await request(port, 'GET', '/scim/v2/Users?count=1');
+    // `scheme name="value", ...` up to the next scheme's name.
+    const all = [].concat(asked.headers['www-authenticate'] || '').join(', ');
+    const own = all.slice(all.indexOf(scheme + ' ') + scheme.length + 1);
+    const out = {};
+    for (const part of own.split(/,\s*/)) {
+      const found = /^([a-z-]+)=(?:"([^"]*)"|(\S+))$/.exec(part);
+      if (!found) {
+        break;
+      }
+      out[found[1]] = found[2] === undefined ? found[3] : found[2];
+    }
+    log.debug("Leaving challenged().");
+    return out;
+  };
+  const SCIM_URI = '/scim/v2/Users?count=1';
+  const byHoba = async function () {
+    log.debug("Entering byHoba().");
+    const given = await challenged('HOBA');
+    const nonce = nodeCrypto.randomBytes(12).toString('base64url');
+    const tbs = [nonce, '0', 'https://127.0.0.1:' + port, given.realm, kid,
+                 given.challenge].map(function (one) {
+      return Buffer.byteLength(one) + ':' + one;
+    }).join('');
+    const signature = nodeCrypto.sign('sha256', Buffer.from(tbs),
+                                      hobaKey.privateKey);
+    log.debug("Leaving byHoba().");
+    return request(port, 'GET', SCIM_URI, null, null, { authorization:
+      'HOBA result="' + [kid, given.challenge, nonce,
+                         signature.toString('base64url')].join('.') + '"' });
+  };
+  const byDigest = async function () {
+    log.debug("Entering byDigest().");
+    const given = await challenged('Digest');
+    const h = function (text) {
+      log.debug("Entering h().");
+      log.debug("Leaving h().");
+      return nodeCrypto.createHash('sha256').update(text).digest('hex');
+    };
+    const cnonce = nodeCrypto.randomBytes(8).toString('hex');
+    const response = h([h('schoba:' + given.realm + ':' +
+                          config.value('scim.digestPassword')),
+                        given.nonce, '00000001', cnonce, 'auth',
+                        h('GET:' + SCIM_URI)].join(':'));
+    log.debug("Leaving byDigest().");
+    return request(port, 'GET', SCIM_URI, null, null, { authorization:
+      'Digest username="schoba", realm="' + given.realm + '", nonce="' +
+      given.nonce + '", uri="' + SCIM_URI + '", algorithm=' +
+      given.algorithm + ', qop=auth, nc=00000001, cnonce="' + cnonce +
+      '", response="' + response + '"' + (given.opaque
+        ? ', opaque="' + given.opaque + '"' : '') });
+  };
+  for (const [what, ask] of [['HOBA', byHoba], ['Digest', byDigest]]) {
+    r = await ask();
+    t.check(r.status === HttpStatus.OK, 'Y7c. (a control: ' + what +
+            ' authenticates schoba at SCIM)', r.status + ' ' +
+            r.text.slice(0, 300));
+    disabled('schoba', true);
+    since = marks.length;
+    r = await ask();
+    t.check(r.status === HttpStatus.UNAUTHORIZED &&
+            markedSince(since, 'STS-SCIM-0096'),
+            'Y7d. and does not while the account is disabled (' + what + ')',
+            r.status + ' ' + r.text.slice(0, 300));
+    disabled('schoba', false);
+  }
+
+  // AN APPLICATION WHOSE NAME A PERSON HAS TOO.
+  applications.createApplication({ identifier: 'scsame',
+    protocols: ['oauth2'], fields: { oauthClientId: 'scsame' } });
+  const appIssued = await issuedTo({ application: 'scsame',
+                                     kind: 'application' });
+  since = marks.length;
+  r = await request(port, 'GET', '/xacml', appIssued);
+  t.check(r.status === HttpStatus.FORBIDDEN &&
+          markedSince(since, 'STS-XACML-0005'),
+          'Y8. a certificate issued to the application "scsame" is not the ' +
+          'person "scsame", who holds XACML_USER', r.status + ' ' +
+          r.text.slice(0, 600));
+
+  // A RENAME, and somebody else at the old name.
+  authn.sessionsOf('scissued').forEach(function (one) {
+    authn.endSessionById(one.id, 'test');
+  });
+  const oldDn = ldap.existingUserEntry('scissued').dn;
+  // A name is a protected field, so an administrator makes the change.
+  require(ROOT + '/admin-ui/admin_rbac').grant('scbob', 'write',
+                                               { via: 'test', actor: 'test' });
+  const renamed = ldap.performOperation('modifyDN', { dn: oldDn,
+    boundDn: ldap.objectFor('scbob').entry.dn, channel: 'ldaps',
+    newRdn: 'uid=scmoved', newSuperior: '', deleteOldRdn: true });
+  t.check(!!ldap.existingUserEntry('scmoved') &&
+          !ldap.existingUserEntry('scissued'),
+          'precondition: scissued is renamed to scmoved',
+          JSON.stringify(renamed));
+  ldap.createUser('scissued', { invent: false });
+  since = marks.length;
+  r = await request(port, 'GET', '/xacml', issuedCred);
+  t.check(r.status === HttpStatus.OK,
+          'Y9. after a rename the certificate is still its holder\'s, who ' +
+          'keeps the role', r.status + ' ' + r.text.slice(0, 600));
+  r = await request(port, 'GET', '/scim/v2/Users?count=1', issuedCred);
+  t.check(r.status === HttpStatus.OK &&
+          authn.sessionsOf('scmoved').length > 0 &&
+          authn.sessionsOf('scissued').length === 0,
+          'Y9b. and a SCIM call with it is recorded as theirs', r.status);
+  disabled('scmoved', true);
+  admit(xacmlUsers, 'scissued');
+  r = await request(port, 'GET', '/xacml', issuedCred);
+  t.check(r.status === HttpStatus.FORBIDDEN,
+          'Y10. and with its holder disabled it does not become the person ' +
+          'who has the old name now, who holds the role', r.status + ' ' +
+          r.text.slice(0, 300));
+
   // -------------------------------------------------------------------------
   // AND TAKEN OFF
   // -------------------------------------------------------------------------

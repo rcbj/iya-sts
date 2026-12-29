@@ -14,6 +14,7 @@
   "approve": "Approuver",
   "refuse": "Refuser",
   "by": "par {who}",
+  "queuedAs": "en file d’attente, exécution",
   "heldHeading": "Actes retenus",
   "thAct": "Acte",
   "thRequester": "Demandé par",

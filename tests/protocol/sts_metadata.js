@@ -3,7 +3,7 @@
 //
 // File: sts_metadata.js
 //
-// GET /admin/sts-metadata — IYA STS's own index of what it offers.
+// GET /admin/sts-metadata — Iya-STS's own index of what it offers.
 //
 // IT WAS `GET /sts-metadata` AND IT MOVED INTO THE CONSOLE on 2026-08-24, and
 // since the #446 cutover the console is a static page. Two things follow:

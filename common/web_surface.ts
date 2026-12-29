@@ -348,7 +348,7 @@ class WebSurface extends WebPage {
     // carries no brand, which is every shell of a realm that set nothing.
     const brand = WebSurface.brandOf(doc.documentElement);
     doc.title = title + (brand.name ? ' — ' + brand.name
-      : (this.options.brand === undefined ? ' — IYA STS'
+      : (this.options.brand === undefined ? ' — Iya-STS'
                                           : this.options.brand));
     // THE PAGE FOOTER the shell drew, drawn again below the page in the
     // browser's language (`common/web_footer.ts`); none where the shell
@@ -468,7 +468,7 @@ class WebSurface extends WebPage {
                     WebSurface.esc(flash.error) + '</div>' : '') +
                  (flash.message ? '<div class="ok">' +
                     WebSurface.esc(flash.message) + '</div>' : '');
-    const title = v.page.title ? v.page.title(v.json, ctx) : 'IYA STS';
+    const title = v.page.title ? v.page.title(v.json, ctx) : 'Iya-STS';
     // The frame is handed the view as well (#579); the renderer is not, so
     // what it draws is a function of its view and the context alone.
     this.put(title, said + v.page.render(v.json, ctx),

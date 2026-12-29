@@ -14,6 +14,7 @@
   "approve": "Godkänn",
   "refuse": "Avslå",
   "by": "av {who}",
+  "queuedAs": "i kö som körning",
   "heldHeading": "Kvarhållna åtgärder",
   "thAct": "Åtgärd",
   "thRequester": "Begärd av",

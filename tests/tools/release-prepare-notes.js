@@ -51,7 +51,7 @@
 //     to develop, or `{ "pr": null, "why": "…" }` when prepare-release.sh
 //     could not find it (#2908). A fragment naming LINE whose develop pull
 //     request NO merged pull request names, or whose develop pull request
-//     is not known, is a backport OWED (docs/v1.2.x/branching.md, *Security
+//     is not known, is a backport OWED (docs/v1.3.x/branching.md, *Security
 //     fixes and older releases*: matched before a patch is tagged), and
 //     refuses (exit 3) unless --allow-owed. Until #2908 it was matched by
 //     the ISSUE, and #1590 has more than twenty ports: any one of them
@@ -396,9 +396,9 @@ function grouped(notes, linkBase) {
 /**
  * A note's relative links, made relative to a page somewhere else. A note
  * is written beside its line's pages (`[LDAP](ldap.md#limits)` names
- * docs/v1.2.x/ldap.md) and drawn on its release's own page in
+ * docs/v1.3.x/ldap.md) and drawn on its release's own page in
  * docs/release-notes/, so each link that is not absolute, a fragment or a
- * `../` path already gets BASE in front (`../v1.2.x/`), as the page's loop
+ * `../` path already gets BASE in front (`../v1.3.x/`), as the page's loop
  * does to the HTML. An empty BASE changes nothing.
  * @param {string} text - markdown
  * @param {string} [base] - the prefix, ending in `/`

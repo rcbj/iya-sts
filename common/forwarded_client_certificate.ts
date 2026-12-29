@@ -262,6 +262,103 @@ class ForwardedClientCertificate {
     return { fingerprints: fingerprints, keys: keys, ranges: this.ranges };
   }
 
+  // A PROXY WHOSE OWN RESUMED SESSION IS STILL UNSETTLED IS NOT TRUSTED
+  // (#3105, third review). `authorized` is OpenSSL's `true` until
+  // `revocation_status.awaitResumedChain()` has settled the proxy's
+  // resumption against its ticket's row, and a chain demoted
+  // there must not vouch for a forwarded certificate. `common/app.js` runs
+  // that wait above this middleware; this is the backstop, by the one
+  // predicate every reader asks. Required lazily: `revocation_status`
+  // requires this module's neighbours. A check that cannot be made refuses.
+  private static resumedVerdictPending(socket: Json): boolean {
+    helpers.log.debug("Entering ForwardedClientCertificate." +
+                      "resumedVerdictPending().");
+    let pending = true;
+    try {
+      pending = require('./revocation_status')
+        .resumedVerdictPending(socket) === true;
+    } catch (e) {
+      helpers.log.debug("Caught in ForwardedClientCertificate." +
+                        "resumedVerdictPending(): " +
+                        ((e && (e as Error).message) || e));
+      pending = true;
+    }
+    helpers.log.debug("Leaving ForwardedClientCertificate." +
+                      "resumedVerdictPending(). " + pending);
+    return pending;
+  }
+
+  /**
+   * Says whether a request's peer IS a trusted proxy: at an address in
+   * `tls.trustedProxyAddresses` AND presenting a certificate
+   * `tls.trustedProxyCertificates` pins, by the test `fromTrustedProxy()`
+   * applies (#3105, fourth and fifth reviews). Its own resumed session's
+   * verdict, pending or not, is not asked: `common/app.js` asks this so
+   * that such a proxy waits only for a pending verdict, never for a chain
+   * the adopter replaces, while an ordinary client from inside the range —
+   * which the adopter will not adopt, and whose chain the revocation check
+   * needs — still waits for it.
+   *
+   * @param req - the request
+   * @returns true when the peer is a pinned proxy at a trusted address
+   */
+  fromPinnedProxy(req: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.fromPinnedProxy().");
+    const wanted = this.configured();
+    const pinned = wanted.fingerprints.length + wanted.keys.length > 0 &&
+      wanted.ranges.count > 0 && this.pinnedProxyAt(req, wanted);
+    log.debug("Leaving ForwardedClientCertificate.fromPinnedProxy(). " +
+              pinned);
+    return pinned;
+  }
+
+  // The one test of a proxy: its peer address in the configured ranges, and
+  // its certificate's SHA-256, or its key's, among the pins. Asked by
+  // `fromTrustedProxy()` (which also asks that the socket is verified and
+  // settled) and `fromPinnedProxy()`.
+  private pinnedProxyAt(req: Json, wanted: Json): boolean {
+    const { log, stsCrypto: c, clientAddress: addresses } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.pinnedProxyAt().");
+    const socket = req && req.socket;
+    if (!socket || typeof socket.getPeerCertificate !== 'function' ||
+        !addresses.inRanges(addresses.peerAddressOf(req), wanted.ranges)) {
+      log.debug("Leaving ForwardedClientCertificate.pinnedProxyAt(). " +
+                "Not from a proxy's address.");
+      return false;
+    }
+    let raw: Buffer | null = null;
+    try {
+      const peer = socket.getPeerCertificate();
+      raw = peer && peer.raw && peer.raw.length ? peer.raw : null;
+    } catch (e) {
+      log.debug("Caught in ForwardedClientCertificate.pinnedProxyAt(): " +
+                ((e && e.message) || e));
+      raw = null;
+    }
+    if (!raw) {
+      log.debug("Leaving ForwardedClientCertificate.pinnedProxyAt(). " +
+                "No certificate.");
+      return false;
+    }
+    let trusted = wanted.fingerprints.indexOf(
+      c.digest('sha256', raw, 'hex')) >= 0;
+    if (!trusted && wanted.keys.length) {
+      try {
+        trusted = wanted.keys.indexOf(c.digest('sha256',
+          c.certificateSpkiDer(raw.toString('base64')), 'hex')) >= 0;
+      } catch (e) {
+        // A certificate whose key cannot be read matches no key pin.
+        log.debug("Caught in ForwardedClientCertificate.pinnedProxyAt(): " +
+                  ((e && e.message) || e));
+        trusted = false;
+      }
+    }
+    log.debug("Leaving ForwardedClientCertificate.pinnedProxyAt(). " +
+              trusted);
+    return trusted;
+  }
+
   /**
    * Whether a request arrived from a trusted TLS-terminating proxy: on a
    * connection whose own client certificate verified and is one of
@@ -273,8 +370,7 @@ class ForwardedClientCertificate {
    * @returns true where it did
    */
   fromTrustedProxy(req: Json): boolean {
-    const { log, stsCrypto: c, errorCodes: codes,
-            clientAddress: addresses } = this.deps;
+    const { log, errorCodes: codes } = this.deps;
     log.debug("Entering ForwardedClientCertificate.fromTrustedProxy().");
     const wanted = this.configured();
     const pins = wanted.fingerprints.length + wanted.keys.length;
@@ -293,39 +389,12 @@ class ForwardedClientCertificate {
     }
     const socket = req && req.socket;
     if (!socket || socket.authorized !== true ||
-        typeof socket.getPeerCertificate !== 'function' ||
-        !addresses.inRanges(addresses.peerAddressOf(req), wanted.ranges)) {
+        ForwardedClientCertificate.resumedVerdictPending(socket)) {
       log.debug("Leaving ForwardedClientCertificate.fromTrustedProxy(). " +
-                "Not from a proxy's address with a verified certificate.");
+                "Not a verified, settled certificate.");
       return false;
     }
-    let raw: Buffer | null = null;
-    try {
-      const peer = socket.getPeerCertificate();
-      raw = peer && peer.raw && peer.raw.length ? peer.raw : null;
-    } catch (e) {
-      log.debug("Caught in ForwardedClientCertificate.fromTrustedProxy(): " +
-                ((e && e.message) || e));
-      raw = null;
-    }
-    if (!raw) {
-      log.debug("Leaving ForwardedClientCertificate.fromTrustedProxy(). " +
-                "No certificate.");
-      return false;
-    }
-    let trusted = wanted.fingerprints.indexOf(
-      c.digest('sha256', raw, 'hex')) >= 0;
-    if (!trusted && wanted.keys.length) {
-      try {
-        trusted = wanted.keys.indexOf(c.digest('sha256',
-          c.certificateSpkiDer(raw.toString('base64')), 'hex')) >= 0;
-      } catch (e) {
-        // A certificate whose key cannot be read matches no key pin.
-        log.debug("Caught in ForwardedClientCertificate.fromTrustedProxy(): " +
-                  ((e && e.message) || e));
-        trusted = false;
-      }
-    }
+    const trusted = this.pinnedProxyAt(req, wanted);
     log.debug("Leaving ForwardedClientCertificate.fromTrustedProxy(). " +
               trusted);
     return trusted;
@@ -857,6 +926,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   configured: slot.forward('configured'),
   fromTrustedProxy: slot.forward('fromTrustedProxy'),
+  fromPinnedProxy: slot.forward('fromPinnedProxy'),
   verify: slot.forward('verify'),
   middleware: slot.forward('middleware')
 };

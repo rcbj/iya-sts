@@ -28,8 +28,8 @@ mod reader;
 mod writer;
 
 pub use reader::{
-    parse_pip_query, parse_policy, parse_policy_unchecked, parse_request,
-    parse_response, read_request, ExpectedResponse, ExpectedResult, PipProblem,
-    PipQuery, MAX_ELEMENT_DEPTH,
+    is_too_deep, parse_pip_query, parse_policy, parse_policy_unchecked,
+    parse_request, parse_response, read_request, ExpectedResponse,
+    ExpectedResult, PipProblem, PipQuery, MAX_ELEMENT_DEPTH,
 };
 pub use writer::{escape, write_policy};

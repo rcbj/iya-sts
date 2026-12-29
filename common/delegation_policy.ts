@@ -87,7 +87,8 @@ interface DelegationPolicyDeps {
   applications: Json;
   credentials: Json;
   gate: Json;
-  roles: { rolesOf(who: Json): string[] };
+  roles: { rolesOf(who: Json): string[];
+           CONSOLE_GROUP_SETTINGS: readonly string[] };
 }
 
 // What a door asks (#186).
@@ -372,17 +373,19 @@ class DelegationPolicy {
     return found ? String(found.identifier) : '';
   }
 
-  // The console roster's two groups, as the settings name them.
+  // The console roster's groups, as the settings name them. Which settings
+  // is `roles.js`'s to say (`CONSOLE_GROUP_SETTINGS`, #3274): each console
+  // role's.
   /**
-   * Returns the console roster's two groups as `admin.readGroup` and
-   * `admin.writeGroup` name them.
+   * Returns the console roster's groups, as each console role's settings
+   * name them.
    *
    * @returns the group names that are set
    */
   rosterGroups(): string[] {
-    const { log, config } = this.deps;
+    const { log, config, roles } = this.deps;
     log.debug("Entering DelegationPolicy.rosterGroups().");
-    const out = ['admin.readGroup', 'admin.writeGroup'].map(function (key) {
+    const out = roles.CONSOLE_GROUP_SETTINGS.map(function (key) {
       let value = '';
       try {
         value = String(config.value(key) || '').trim();
@@ -722,8 +725,12 @@ class DelegationPolicy {
       // hold only a role granted to them by name (`alice@PARTNER.TEST`) or
       // to one of their FILTERED SIDs (`roles.js`, THE RESOLVER), so an
       // application requiring only EVERYBODY refuses them (`authority`)
-      // until it is narrowed to a role somebody granted.
-      if (!subject.registered) {
+      // until it is narrowed to a role somebody granted. AN ENTRY UNDER THE
+      // WHOLE NAME changes none of it (#3215): this realm keeps one for a
+      // person of another realm it has seen, and it grants nothing by being
+      // here.
+      if (!subject.registered || (question.subjectRealm &&
+          question.subjectRealm !== question.localRealm)) {
         let foreignRoles: string[] = [];
         try {
           foreignRoles = this.deps.roles.rolesOf({ kind: 'user',

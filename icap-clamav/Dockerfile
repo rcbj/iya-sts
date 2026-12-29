@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # An ICAP service in front of the `clamav` container, for a stack that wants
-# malware scanning with ClamAV. See docs/v1.2.x/malware-scanning.md.
+# malware scanning with ClamAV. See docs/v1.3.x/malware-scanning.md.
 #
 # C-ICAP IS PINNED (#2220, ASVS 5.0.0 15.2.4): the server, its library and its
 # virus-scan module at the versions Debian bookworm carried on 2026-11-25, so

@@ -151,12 +151,12 @@ function run(t) {
           '6a. a registered client\'s GET carries neither its client secret ' +
           'nor its registration access token',
           dynBody.length + ' characters');
-  t.check(doc.client_secret === '(set — not returned)' &&
-          doc.registration_access_token === '(set — not returned)' &&
+  t.check(doc.client_secret === null &&
+          doc.registration_access_token === null &&
           doc.client_name === 'Dynamic' &&
           (doc.redirect_uris || [])[0] === 'https://dyn.example/cb',
-          '6b. its registration document masks the two members and keeps ' +
-          'the rest', JSON.stringify(doc));
+          '6b. its registration document holds neither of the two ' +
+          'credentials and keeps the rest', JSON.stringify(doc));
   adminActions.applicationsAction({ action: 'forget', application: DYN });
 
   adminActions.applicationsAction({ action: 'forget', application: ID });

@@ -98,6 +98,11 @@
 //   5. THE AUDIT: every PEP of the scope's xacml.remote.proxy rows, its
 //      refusal of the person without the role among them.
 //
+//   and, where STS_TEST_NODE_URLS names the service's nodes (the cluster
+//   mode), EVERY NODE ANSWERS A MEMBER'S PROXY PULL ALIKE (#1904): two pulls
+//   through each node, one document and one sync token, while it is a member
+//   and again once it has left the cluster with a copy;
+//
 //   and for the cluster alone: both members serve the routes and decide
 //   alike, and the balancer's 9443 reaches both while its 9543 keeps a
 //   source on one (the session made through it is honoured by exactly one
@@ -1433,6 +1438,107 @@ async function proxyAuditRows() {
   return rows;
 }
 
+// ---------------------------------------------------------------------------
+// EVERY NODE OF THE SERVICE ANSWERS ONE PEP'S PROXY PULL ALIKE (#1904).
+//
+// The sync token is a digest of the body, and the body held the answering
+// node's own listener certificate, so a PEP behind the balancer saw its
+// token change with the node and rebuilt its relying party each time. Pulled
+// here as the member itself (its key, a DPoP-bound token), twice through
+// each node. The Host and the proof's `htu` are the balancer's, as
+// `sts_cluster_single_use.js` sends them: a node checks the proof against
+// the URL the request was made to. The nodes are given until CONVERGE_MS to
+// agree, because a write reaches the other node's next read; the second
+// round is then required to repeat the first. THE BODY CARRIES THE CLIENT'S
+// SECRET, so only tokens and member names are ever logged.
+// ---------------------------------------------------------------------------
+async function everyNodeAnswersThePullAlike(name, when) {
+  log.debug("Entering everyNodeAnswersThePullAlike(). " + name);
+  const nodes = String(process.env.STS_TEST_NODE_URLS || "").split(",")
+    .map(function (one) {
+      return one.trim().replace(/\/+$/, "");
+    }).filter(Boolean);
+  if (nodes.length < 2) {
+    log.info("One service node (STS_TEST_NODE_URLS names " + nodes.length +
+             "), so there is no second answer to compare " + name +
+             "'s proxy pull with.");
+    log.debug("Leaving everyNodeAnswersThePullAlike(). One node.");
+    return;
+  }
+  const key = fs.readFileSync(path.join(CERT_DIR, name, "pep-assertion.key"),
+                              "utf8");
+  const got = await credentials.pepAccessToken(base + "/realm/" + REALM,
+    name, key, "xacml:pep", "/xacml/pep");
+  assert.ok(got.status === HttpStatus.OK && got.token,
+    name + "'s self-assertion grant answered " + got.status);
+  const at = "/realm/" + REALM + "/xacml/pep/proxy";
+  const round = async function () {
+    log.debug("Entering round().");
+    const seen = [];
+    for (const node of nodes) {
+      /* eslint-disable no-await-in-loop */
+      const r = await requestOnce("GET", node + at, { headers: Object.assign(
+        { host: new URL(base).host, accept: "application/json" },
+        credentials.dpopHeaders(key, "GET", base + at, got.token)) });
+      /* eslint-enable no-await-in-loop */
+      seen.push({ node: node, status: r.status, body: r.json || {},
+                  error: r.error || "" });
+    }
+    log.debug("Leaving round().");
+    return seen;
+  };
+  const tokens = function (seen) {
+    log.debug("Entering tokens().");
+    log.debug("Leaving tokens().");
+    return JSON.stringify(seen.map(function (one) {
+      return [one.node, one.status, one.body.configured,
+              one.body.syncToken, one.error];
+    }));
+  };
+  // The members of the document that differ, by name and never by value.
+  const differing = function (seen) {
+    log.debug("Entering differing().");
+    const out = [];
+    ["pep", "configured", "proxy", "validation"].forEach(function (member) {
+      if (JSON.stringify(seen[0].body[member]) !==
+          JSON.stringify(seen[1].body[member])) {
+        out.push(member);
+      }
+    });
+    const a = seen[0].body.realm || {};
+    const b = seen[1].body.realm || {};
+    Object.keys(Object.assign({}, a, b)).forEach(function (member) {
+      if (JSON.stringify(a[member]) !== JSON.stringify(b[member])) {
+        out.push("realm." + member);
+      }
+    });
+    log.debug("Leaving differing().");
+    return out.join(", ");
+  };
+  let first = [];
+  await until("every node to answer " + name + "'s proxy pull with one " +
+              "token " + when, async function () {
+    first = await round();
+    return { ok: first.every(function (one) {
+      return one.status === HttpStatus.OK && one.body.configured === true &&
+             one.body.syncToken === first[0].body.syncToken;
+    }), note: tokens(first) + "; differing: " + differing(first) };
+  });
+  const second = await round();
+  check("every node answers " + name + "'s proxy pull with one document " +
+        "and one token, twice, " + when, function () {
+    first.concat(second).forEach(function (one) {
+      assert.strictEqual(one.status, HttpStatus.OK, tokens(second));
+      assert.strictEqual(one.body.syncToken, first[0].body.syncToken,
+        "round one " + tokens(first) + ", round two " + tokens(second) +
+        "; differing: " + differing(second));
+      assert.ok(JSON.stringify(one.body) === JSON.stringify(first[0].body),
+        "one token, two documents; differing: " + differing(second));
+    });
+  });
+  log.debug("Leaving everyNodeAnswersThePullAlike().");
+}
+
 // EVERY PEP OF THE SCOPE'S DECISIONS IN THE AUDIT LOG, its refusal of the
 // person without the role (a path carrying the scope's tag) among them.
 async function theScopeIsAudited(scope) {
@@ -1633,6 +1739,7 @@ async function theClusterBehindABalancer() {
   log.debug("Entering theClusterBehindABalancer().");
   const scope = clusterScope();
   await theClusterIsConfigured(scope);
+  await everyNodeAnswersThePullAlike(SOLO, "while it is a member");
   await publicAccess(scope);
   const readerSession = await aRoleHolderIsAdmitted(scope);
   await aPersonWithoutTheRoleIsRefused(scope);
@@ -2460,6 +2567,7 @@ async function theStandalonePepLeavesTheCluster() {
                    accept: "application/json" } });
     return { ok: r.status === HttpStatus.OK, note: told(r) };
   });
+  await everyNodeAnswersThePullAlike(SOLO, "once it has left the cluster");
   log.debug("Leaving theStandalonePepLeavesTheCluster().");
 }
 

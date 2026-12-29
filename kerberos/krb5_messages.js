@@ -1415,6 +1415,30 @@ function kdcOptionNames(bits) {
   return flagNames(KDC_OPTION, bits);
 }
 
+// RFC 4120 section 3.2.3, and 3.3.3.1 for a KDC: a ticket whose start is later
+// than now by more than the tolerance, or that carries INVALID, is refused
+// KRB_AP_ERR_TKT_NYV. One copy, asked wherever a ticket is presented: the
+// acceptor, the TGS, the FAST armor, user-to-user and an S4U2Proxy evidence
+// ticket. This KDC issues no postdated ticket, but a partner realm's may.
+/**
+ * Says whether a ticket may not be used yet: its start (`authtime` when it
+ * carries no `starttime`) is ahead of the clock by more than the skew, or it
+ * is flagged INVALID.
+ *
+ * @param ticketPart - the decrypted EncTicketPart
+ * @param atMs - the clock of whoever is asked to take it, in milliseconds
+ * @param skewMs - the tolerance, in milliseconds
+ * @returns true when it is not valid yet
+ */
+function ticketNotYetValid(ticketPart, atMs, skewMs) {
+  log.debug("Entering ticketNotYetValid().");
+  const start = ticketPart.starttime || ticketPart.authtime;
+  const early = !!start && start.getTime() > atMs + skewMs;
+  const invalid = (ticketPart.flags || []).indexOf(TICKET_FLAG.INVALID) !== -1;
+  log.debug("Leaving ticketNotYetValid().");
+  return early || invalid;
+}
+
 function ticketFlagNames(bits) {
   log.debug("Entering ticketFlagNames().");
   log.debug("Leaving ticketFlagNames().");
@@ -1571,6 +1595,7 @@ module.exports = {
   identify: identify,
   kdcOptionNames: kdcOptionNames,
   ticketFlagNames: ticketFlagNames,
+  ticketNotYetValid: ticketNotYetValid,
   apOptionNames: apOptionNames,
   flagNames: flagNames
 };

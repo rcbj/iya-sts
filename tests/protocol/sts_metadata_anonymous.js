@@ -771,7 +771,7 @@ const DOCUMENTS = [
     // is POST /sts/mex, a SOAP request rather than a document. The signing
     // certificate stays at /sts/cert. Since #1668 (rcbj on #1908) the
     // message signature is an AsymmetricBinding under sp:Basic256Sha256 on
-    // eight ports and the IYA-STS suite on eight more. The encryption
+    // eight ports and the Iya-STS suite on eight more. The encryption
     // certificate as each port's endpoint identity is
     // wstrust.advertiseEndpointIdentity, OFF BY DEFAULT (rcbj, 2026-11-19:
     // WS-AddressingIdentity was never standardised), so by default no port

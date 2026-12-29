@@ -804,6 +804,40 @@ function sealedRowOf(row) {
   return out;
 }
 
+// SEALS A ROW ONCE THIS PROCESS MAY (#3293). A process that did not make
+// the realm's data key holds no block of encryptions under it, only its
+// advance (64 at most), until the store has answered its first reservation. A
+// burst of claims in a new realm seals four values each, so it passed the
+// advance and the rest were refused: good requests, answered 401 for the few
+// milliseconds the reservation took. A claim waits for a database already, so
+// it waits for this too.
+//
+// Each round is one reservation landed; many claims share a block, so one may
+// need another. It ends when a round brought nothing: the store is down or
+// the bound is reached, and `sealedRowOf()` then refuses as before. Nothing
+// is awaited between the question and the seal: claims that all asked first
+// and sealed later each counted the same encryptions as theirs.
+async function sealedForClaim(row) {
+  log.debug("Entering sealedForClaim().");
+  const keystore = require('./keystore');
+  if (!keystore.persists() || !keystore.sealed()) {
+    log.debug("Leaving sealedForClaim(). Nothing durable seals.");
+    return sealedRowOf(row);
+  }
+  const wanted = { realm: row.realm, count: SEALED_FIELDS.length };
+  let reserved = -1;
+  while (!keystore.holdsEncryptions(SEALED_LABEL, undefined, wanted)) {
+    const answer = await keystore.reserveEncryptions(SEALED_LABEL, undefined,
+                                                     wanted);
+    if (!answer || answer.reserved === reserved) {
+      break;
+    }
+    reserved = answer.reserved;
+  }
+  log.debug("Leaving sealedForClaim().");
+  return sealedRowOf(row);
+}
+
 function openedRowOf(row) {
   log.debug("Entering openedRowOf().");
   if (!row) {
@@ -829,9 +863,8 @@ function claimInDatabase(row, cap, now) {
   log.debug("Entering claimInDatabase().");
   ensurePurgeJob();
   log.debug("Leaving claimInDatabase().");
-  return Promise.resolve().then(function () {
-    return store.driver.claimUsedAssertion(sealedRowOf(row),
-                                           { cap: cap, now: now });
+  return sealedForClaim(row).then(function (sealed) {
+    return store.driver.claimUsedAssertion(sealed, { cap: cap, now: now });
   }).then(function (answer) {
     const a = answer || {};
     if (typeof a.live === 'number') {

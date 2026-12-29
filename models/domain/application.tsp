@@ -294,6 +294,9 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthAccessTokenTtlS"})
   `accessTokenTtlS`?: string;
 
+  @fromAttr(#{attr: "oauthAccessTokenFormat"})
+  `accessTokenFormat`?: string;
+
   @fromAttr(#{attr: "oauthIdTokenTtlS"})
   `idTokenTtlS`?: string;
 
@@ -734,7 +737,7 @@ model Application {
   @fromAttr(#{attr: "appCertificateHostName"})
   `certificateHostName`?: string[];
 
-  @fromAttr(#{attr: "appRegistrationJson"})
+  @fromAttr(#{attr: "appRegistrationJson", secret: true})
   `registrationJson`?: string;
 
   @fromAttr(#{attr: "appRegistrationAccessToken", secret: true})

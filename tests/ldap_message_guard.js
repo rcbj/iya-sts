@@ -16,7 +16,7 @@
 //
 //   A. THE GUARD ALONE: a header split over chunks, the short and long
 //      forms, several messages in one chunk, the indefinite length, a first
-//      octet that is not a SEQUENCE (stepped aside), and the two limits.
+//      octet that is not a SEQUENCE, and the two limits.
 //   B. THE SERVICE: `ldap/ldap_server.js` started as `server.js` starts it,
 //      in a child process, with `ldap.maxMessageBytes` at 1 MiB:
 //        1. a bind and a search are answered (the control);
@@ -27,7 +27,8 @@
 //        4. a modify carrying a 300 KiB value after a bind is answered;
 //        5. a header declaring 2 MiB after a raw bind on the same
 //           connection closes it;
-//        6. the indefinite length closes it;
+//        6. the indefinite length closes it, and so does a stream that
+//           is not LDAP;
 //        7. on LDAPS (636) the 256 MiB header closes it too;
 //        8. afterwards the bind and the search are still answered.
 // ===========================================================================
@@ -153,10 +154,19 @@ function unitChecks(t) {
   t.check(indefinite && indefinite.reason === 'indefinite',
           'A: the indefinite length is refused', JSON.stringify(indefinite));
   g = new Guard(limits);
-  t.check(g.feed(Buffer.from([0x04, 0x84, 0xff, 0xff, 0xff, 0xff]),
-                 false) === null &&
-          g.feed(Buffer.alloc(500), false) === null,
-          'A: a stream that is not LDAP is left to ldapjs to refuse');
+  const foreign = [0x04, 0x31, 0x16, 0x00].map(function (octet) {
+    return new Guard(limits).feed(Buffer.from([octet, 0x84, 0xff, 0xff,
+                                               0xff, 0xff]), false);
+  });
+  t.check(foreign.every(function (one) {
+    return one && one.reason === 'not-ldap';
+  }), 'A: a stream that is not LDAP is refused at its first octet',
+          JSON.stringify(foreign));
+  g = new Guard(limits);
+  const second = g.feed(Buffer.from([0x30, 0x03, 1, 2, 3, 0x04, 0x02]), true);
+  t.check(second && second.reason === 'not-ldap',
+          'A: and so is one after a message, once bound',
+          JSON.stringify(second));
   g = new Guard(limits);
   t.check(g.feed(Buffer.from([0x30, 0x05, 1, 2]), false) === null &&
           g.feed(Buffer.from([3, 4, 5, 0x30, 0x10]), false) === null,
@@ -396,6 +406,10 @@ async function childBody() {
                                                        0x01, 0x01]));
   t.check(indefinite === 'closed',
           'B6: the indefinite length closes the connection', indefinite);
+  const foreign = await sendRaw(plain, Buffer.concat([
+    Buffer.from([0x31, 0x84, 0x10, 0x00, 0x00, 0x00]), Buffer.alloc(1024)]));
+  t.check(foreign === 'closed',
+          'B6a: a stream that is not LDAP closes the connection', foreign);
 
   if (ready.ldapsPort) {
     const secure = function () {

@@ -495,6 +495,10 @@ async function test() {
   // with `authn.multipleAccounts` on (the default since #561) another
   // person signing in ADDS an account instead (the multi-account jobs').
   await setting(REALM, "authn.multipleAccounts", "false");
+  // THE RECEIVER HEARS ABOUT EVERYBODY: it has nobody's session of its own,
+  // and by default an application's stream is sent only events about people
+  // with one (#2234), which would make "tells the receiver nothing" empty.
+  await setting(REALM, "ssf.applicationStreamScope", "all");
   await createPerson(REALM, ALICE);
   await createPerson(REALM, BOB);
   await apiOk(REALM, "/applications/create", { identifier: APP, name: APP,
@@ -537,7 +541,12 @@ async function test() {
            JSON.stringify({ sid: sid, cookie: first.cookie.slice(0, 80) }));
   });
   await sleep(1500);
-  await drain(rx, streamId);
+  const heard = typesOf(await drain(rx, streamId));
+  await check("1. the receiver's stream is live: it is told of the sign-in",
+              async function () {
+    expect(heard.indexOf("session-established") >= 0, "heard: " +
+           heard.join(","));
+  });
 
   log.info("=== 2, 3. the same person, again ===");
   const again = await codeFlow(b, ALICE, "login");

@@ -1271,7 +1271,8 @@ class UsersPage {
               html: UsersPage.userCredentialControlsSection(t, key,
                                                        json.factors,
                                                        gate, back,
-                                                       page.delegation) },
+                                                       page.delegation,
+                                                       json.subject) },
             // Whether they are a SERVICE ACCOUNT (#221), and its rotation.
             { id: 'ucred-service',
               label: t.text('consoleUsers.detail.tabService'),
@@ -1354,13 +1355,15 @@ class UsersPage {
       kit.frame('<h2>' + t.html('consoleUsers.detail.signOutHeading') +
       '</h2>' +
       kit.note(t.html('consoleUsers.detail.signOutBefore') + '<a ' +
-      'href="' + kit.esc('/admin/logout' + kit.queryWith({}, { user: key })) +
+      'href="' + kit.esc('/admin/logout' + kit.queryWith({}, { user:
+        UsersPage.exactName(key, json.subject) })) +
       '">' + t.html('consoleUsers.detail.signOutPage') + '</a>' +
       t.html('consoleUsers.detail.signOutAfter')) +
       kit.note(t.html('consoleUsers.detail.cannotDo')) +
       '<form method="post" action="/admin/logout">' +
         '<input type="hidden" name="action" value="global">' +
-        '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+        '<input type="hidden" name="user" value="' +
+        kit.esc(UsersPage.exactName(key, json.subject)) + '">' +
         '<input type="hidden" name="from" value="users">' +
         '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +
         '<div class="formrow"><button class="danger"' +
@@ -5133,6 +5136,23 @@ class UsersPage {
       listing;
   }
 
+  // THE ACCOUNT A PAGE IS ABOUT, WHATEVER IT IS CALLED (#3215). Sign-out,
+  // disable and enable also take a principal from an administrator who types
+  // one, and read a name spelt like a principal of this Kerberos realm as
+  // that principal's person. This page holds one entry, so a name with an '@'
+  // is sent as the entry's subject.
+  /**
+   * The name a person's page sends for the account it is about.
+   *
+   * @param key - the account's name
+   * @param subject - the account's subject, where it has one
+   * @returns the subject for a name with an '@', else the name
+   */
+  static exactName(key, subject?): string {
+    return String(key).indexOf('@') > 0 && subject ? String(subject)
+                                                   : String(key);
+  }
+
   /**
    * Draws the controls over a person's password, passkeys, second factors,
    * account and delegation: reset, reset link, disable or require MFA,
@@ -5147,10 +5167,11 @@ class UsersPage {
    * @param back - the list to return to after an action
    * @param delegation - who may act for them
    *   (`credentials.delegationFactsFor()`), or {}
+   * @param subject - their subject, when the directory holds them
    * @returns the section as HTML
    */
   static userCredentialControlsSection(t, key, factors, gate, back,
-                                       delegation) {
+                                       delegation, subject?) {
     const heading = '<h2 id="credential-controls">' +
       t.html('consoleUsers.controls.heading') + '</h2>';
     if (!factors) {
@@ -5244,13 +5265,16 @@ class UsersPage {
         kit.note(
           t.html('consoleUsers.controls.needsWrite')));
     }
+    const named = UsersPage.exactName(key, subject);
     // `extra` is markup for the form's own fields (#146): the reset forms'
     // "compromised" box and the disable form's RISC reason — the console half
     // of what `/admin-api/users` takes, per rule 7.
     const form = function (action, label, title, danger, extra?) {
       return '<form method="post" action="/admin/users">' +
         '<input type="hidden" name="action" value="' + kit.esc(action) + '">' +
-        '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+        '<input type="hidden" name="user" value="' +
+        kit.esc(action === 'disable' || action === 'enable' ? named : key) +
+        '">' +
         '<input type="hidden" name="from" value="user">' +
         '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +
         (action === 'disable-mfa' || action === 'disable-primary-keys'

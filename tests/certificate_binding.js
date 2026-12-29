@@ -478,7 +478,7 @@ async function sibling(h) {
 }
 
 // A value as an administrator writes it from `openssl x509 -noout -ext
-// subjectKeyIdentifier` (docs/v1.2.x/configure-tls.md, *Working out the
+// subjectKeyIdentifier` (docs/v1.3.x/configure-tls.md, *Working out the
 // values*): upper-case hexadecimal, a colon between bytes.
 function opensslHex(bytes) {
   log.debug("Entering opensslHex().");

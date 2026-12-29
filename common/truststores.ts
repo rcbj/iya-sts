@@ -93,6 +93,8 @@ const BUILT_INS: Json = {
     'anchor of the FIDO MDS3 BLOB.',
   'yubico-piv': 'Yubico\'s PIV attestation roots and intermediates, shipped ' +
     'and pinned by SHA-256.',
+  'yubico-openpgp': 'Yubico\'s OpenPGP attestation roots and ' +
+    'intermediates, shipped and pinned by SHA-256.',
   'device-vendors': 'Google\'s Android Key Attestation and Apple\'s App ' +
     'Attest roots, shipped and pinned by SHA-256.',
   'cloud-attestation': 'The Azure roots SPIRE embeds for its IMDS attestor, ' +
@@ -420,10 +422,22 @@ class Truststores {
         intermediates = ders(piv.intermediates);
         break;
       }
+      case 'yubico-openpgp': {
+        const opgp = pki.openpgpAttestationAnchors('');
+        pems = ders(opgp.anchors);
+        intermediates = ders(opgp.intermediates);
+        break;
+      }
       case 'device-vendors':
-        pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
-          .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
-            '').anchors));
+        // Asked for one platform's statements, it holds that platform's roots:
+        // Google's root vouches for nothing Apple attests.
+        pems = [['android', 'androidKeyAttestation'],
+                ['apple', 'appleAppAttest']].filter(function (one) {
+          return !context || !context.variant || context.variant === one[0];
+        }).reduce(function (all: any[], one) {
+          return all.concat(ders(pki.deviceAttestationAnchors(one[1], '')
+            .anchors));
+        }, []);
         break;
       case 'cloud-attestation':
         pems = ders(pki.azureImdsRoots());

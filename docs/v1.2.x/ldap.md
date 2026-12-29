@@ -813,7 +813,8 @@ bind's row says it was verified.
   `detail.reason` saying how — `client-closed`, `sign-out` (this service
   closed it, as [signing out](#signing-out-closes-the-connection) does),
   `message-too-large` (the message size guard, refused and coded
-  `STS-LDAP-0227`) or `error`. The row
+  `STS-LDAP-0227`), `not-ldap` (what arrived was not an LDAP message,
+  refused and coded the same) or `error`. The row
   names the identity bound when the connection ended (after a re-bind, the
   second one) as its actor, and carries the bind mechanism (`simple`,
   `simple (app password)` or `SASL EXTERNAL`), LDAP or LDAPS and the port, the

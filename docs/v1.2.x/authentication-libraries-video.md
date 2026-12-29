@@ -39,9 +39,10 @@ What the video shows:
 
 ## The video
 
-* **Video:** [authentication-libraries.mp4](videos/authentication-libraries.mp4) (6 min 12 s)
+* **Video:** [Iya-STS authentication libraries, with the Node.js demos](https://www.youtube.com/watch?v=RWgQDd3ByYA) (6 min 12 s)
 
-  <video controls preload="metadata" width="100%" src="videos/authentication-libraries.mp4"></video>
+  {% include video.html file="authentication-libraries.mp4" length="6 min 12 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=RWgQDd3ByYA)
 
 ## The setup
 

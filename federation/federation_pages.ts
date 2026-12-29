@@ -185,7 +185,7 @@ class FederationPages {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'Federation — IYA STS',
+      title: 'Federation — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
                     ['data-sts-state', state]] as Array<[string, string]>)

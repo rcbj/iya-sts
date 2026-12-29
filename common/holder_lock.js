@@ -48,6 +48,11 @@
 //   before its write: a certification (an HSM's, say) that ran past it is
 //   refused, STS-PKI-0319, and what it made is revoked, so a second
 //   issuance that took the lapsed claim can never be counted beside it.
+// * **ANOTHER READ-CHANGE-WRITE TAKES A LOCK OF ITS OWN KIND** (2026-12-23):
+//   `create()`'s second argument names the claim's scope, how long it lives,
+//   how long a caller waits for it and what a refusal says. The realm's
+//   policy repository (`xacml/xacml_admin.ts`) and its register of devices'
+//   keys (`common/devices.ts`) do.
 // ===========================================================================
 
 const bunyan = require('bunyan');
@@ -62,6 +67,32 @@ const SCOPE = 'pki.holder-issuance';
 const CommonProperties = require('./properties');
 const TTL_MS = CommonProperties.TTL_MS;
 const SAFETY_MS = CommonProperties.SAFETY_MS;
+
+// The kind this module was written for, and what `create()` takes from it
+// where another kind says nothing.
+const ISSUANCE = {
+  scope: SCOPE,
+  ttlMs: TTL_MS,
+  safetyMs: SAFETY_MS,
+  waitMs: 0,
+  status: HttpStatus.TOO_MANY_REQUESTS,
+  codes: { busy: 'STS-PKI-0317', store: 'STS-PKI-0318',
+           commit: 'STS-PKI-0323' },
+  says: {
+    busy: function (noun) {
+      log.debug("Entering ISSUANCE.says.busy().");
+      log.debug("Leaving ISSUANCE.says.busy().");
+      return 'A ' + noun + ' is being issued to this holder already. Try ' +
+             'again when it is done.';
+    },
+    store: function (noun) {
+      log.debug("Entering ISSUANCE.says.store().");
+      log.debug("Leaving ISSUANCE.says.store().");
+      return 'What this holder holds could not be counted, so no ' + noun +
+             ' was issued. Try again shortly.';
+    }
+  }
+};
 
 /**
  * A holder's name as the lock reads it: trimmed and case-folded, as the
@@ -122,11 +153,32 @@ function defaultDeps() {
  * one built over the service's.
  *
  * @param {any} depsIn - `{ claims(), persistence(), now() }`
+ * @param {any} [kindIn] - another kind of lock than an issuance's: `scope`,
+ *   `ttlMs`, `safetyMs`, `waitMs` (how long to wait for whoever holds it),
+ *   `codes` (`{ busy, store, commit }`), `status` (of a busy refusal) and
+ *   `says` (`{ busy, store }`, each `(noun) => sentence`)
  * @returns {any} `{ acquire, stillHeld, release, withLock }`
  */
-function create(depsIn) {
+function create(depsIn, kindIn) {
   log.debug("Entering create().");
   const deps = depsIn || defaultDeps();
+  const kind = Object.assign({}, ISSUANCE, kindIn || {});
+
+  // The claim, asked again until `waitMs` is over while another holds it.
+  async function claimed(opts) {
+    log.debug("Entering claimed().");
+    const until = deps.now() + kind.waitMs;
+    let taken = await deps.claims().claim(opts);
+    while (taken && !taken.ok && taken.reason === 'used' &&
+           deps.now() < until) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, CommonProperties.LOCK_POLL_MS);
+      });
+      taken = await deps.claims().claim(opts);
+    }
+    log.debug("Leaving claimed().");
+    return taken;
+  }
 
   /**
    * Takes the lock for one holder's issuance.
@@ -141,34 +193,32 @@ function create(depsIn) {
     const s = spec || {};
     const holder = normalName(s.holder);
     /** @type {any} */
-    const opts = { scope: SCOPE,
+    const opts = { scope: kind.scope,
                    value: keyOf(s.kind, s.purpose, s.holderKind, holder),
-                   ttlMs: TTL_MS };
+                   ttlMs: kind.ttlMs };
     if (s.realm !== undefined) {
       opts.realm = String(s.realm || '');
     }
-    const taken = await deps.claims().claim(opts);
+    const taken = await claimed(opts);
     if (!taken || !taken.ok) {
       const busy = !!taken && taken.reason === 'used';
       if (!busy) {
-        log.error(errorCodes.tag('STS-PKI-0318') + 'holder lock: the ' +
-                  'issuance lock for ' + String(s.kind) + ' ' + holder +
+        // error-code: none — the kind names the code
+        log.error(errorCodes.tag(kind.codes.store) + 'holder lock: the ' +
+                  'lock for ' + String(s.kind) + ' ' + holder +
                   ' could not be taken: ' +
                   String((taken && taken.why) || 'no answer'));
       }
       const noun = String(s.noun || 'credential');
-      const code = busy ? 'STS-PKI-0317' : 'STS-PKI-0318';
+      const code = busy ? kind.codes.busy : kind.codes.store;
       log.debug("Leaving acquire(). " + (busy ? 'Busy.' : 'No store.'));
       return { ok: false, refusal: errorCodes.mark({ ok: false,
-        status: busy ? HttpStatus.TOO_MANY_REQUESTS :
-          HttpStatus.SERVICE_UNAVAILABLE, errorCode: code,
-        errors: [busy
-          ? 'A ' + noun + ' is being issued to this holder already. Try ' +
-            'again when it is done.'
-          : 'What this holder holds could not be counted, so no ' + noun +
-            ' was issued. Try again shortly.'] }, code) };
+        status: busy ? kind.status : HttpStatus.SERVICE_UNAVAILABLE,
+        errorCode: code,
+        errors: [busy ? kind.says.busy(noun) : kind.says.store(noun)] },
+                                                       code) };
     }
-    const deadlineMs = deps.now() + TTL_MS - SAFETY_MS;
+    const deadlineMs = deps.now() + kind.ttlMs - kind.safetyMs;
     try {
       const persistence = deps.persistence();
       if (persistence.clusterStore && persistence.clusterStore()) {
@@ -229,7 +279,7 @@ function create(depsIn) {
       failed = String((e && e.message) || e);
     }
     if (failed) {
-      log.warn(errorCodes.tag('STS-PKI-0323') + 'holder lock: the writes ' +
+      log.warn(errorCodes.tag(kind.codes.commit) + 'holder lock: the writes ' +
                'of an issuance did not commit (' + failed + '); the ' +
                'holder\'s lock is given back anyway, and the next issuance ' +
                'counts what the store holds.');

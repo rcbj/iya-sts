@@ -1319,7 +1319,7 @@ function certificateInstant(at) {
 //
 // **A CLUSTER NEEDS THE SAME TOKEN ON EVERY NODE** — a network-attached HSM,
 // or one whose objects every node's module can see — exactly as a realm's
-// signing keys in the HSM do (docs/v1.2.x/hsm.md): the reference names the
+// signing keys in the HSM do (docs/v1.3.x/hsm.md): the reference names the
 // token's URI and the key's CKA_ID, and each node resolves it on its own
 // sessions. A node whose token lacks the key cannot sign with that CA
 // (STS-KEYS-0203). The CA builds themselves are already once in the cluster
@@ -2469,6 +2469,15 @@ async function buildRootNow(opts) {
                       '. Nothing was stored.'] }, 'STS-PKI-0005');
   }
   const row = serviceRow() || {};
+  // THE ROOT THIS BUILD REPLACES (#3102, the review of #3139), read HERE:
+  // inside the per-process queue and the cluster claim, after the row was
+  // read again, so it is the Root this build actually replaces. Read by the
+  // caller before `buildRoot()`, it was the Root of this worker's copy
+  // when the act began, and two overlapping acts (the second queued behind
+  // the first's build) or a copy behind the store named a Root two steps
+  // back; the front then ended the second answer's wait as superseded
+  // before the port moved to its Root.
+  const replaced = rootFingerprintOf(row.root);
   // **A ROOT CANNOT USEFULLY REVOKE ITSELF AND THIS DOES NOT PRETEND TO.**
   // The old Root is self-signed, so the only list that could carry it is the
   // one it signs — and a validator that does not already trust it will not
@@ -2494,7 +2503,7 @@ async function buildRootNow(opts) {
              : 'It is held in memory only — this service is in development ' +
                'mode, where key material is generated per start.'));
   log.debug('Leaving buildRoot().');
-  return { ok: true, root: describeTier(root) };
+  return { ok: true, root: describeTier(root), replaced: replaced };
 }
 
 /**
@@ -3582,6 +3591,19 @@ async function buildScopeNow(scopeId, opts, checked) {
   const existing = rawRowFor(id) || {};
   const label = kind === 'process' ? 'the process'
                                    : ('the "' + (id || 'default') + '" realm');
+  // A RUN OF THE SCHEDULER'S BUILDS ONCE (#1651). Its id is saved in the row
+  // with the branch it built, in one write, so a second attempt of a run
+  // whose node stopped after that write finds the build made and does not
+  // make another: that would orphan everything the first had re-issued.
+  // Asked here, under the claim and with the row just read again.
+  const buildId = String((opts && opts.buildId) || '');
+  if (buildId && (existing.builds || []).indexOf(buildId) >= 0) {
+    log.info('pki: ' + label + '\'s branch was already built by run ' +
+             buildId + '; this attempt of it builds nothing.');
+    log.debug('Leaving buildScope(). This run has built it.');
+    return { ok: true, chain: describeChain(rawChainFor(id)),
+             scope: describeScope(id) };
+  }
   const named = kind === 'process' ? 'Process' : (id || 'default');
 
   // THE INTERMEDIATE. Kept where it was imported, unless this call says
@@ -3657,6 +3679,16 @@ async function buildScopeNow(scopeId, opts, checked) {
     }
   }
 
+  // **THE LAST QUESTION BEFORE ANYTHING IS CHANGED** (#1651): a run that has
+  // timed out, or that another node has taken over, stops here. Nothing below
+  // awaits until the row is saved.
+  if (opts && opts.mayCommit && !(await opts.mayCommit())) {
+    log.debug('Leaving buildScope(). The run no longer owns the act.');
+    return errorCodes.mark({ ok: false,
+             errors: ['The run was stopped, or taken over by another node, ' +
+                      'before the new branch was kept. Nothing was changed.'] },
+                           'STS-PKI-0337');
+  }
   // **THE BRANCH BEING REPLACED IS SUPERSEDED.** Everything under the old
   // Intermediate chains to an authority that is about to stop existing, so the
   // Intermediate goes on the ROOT's list and each old Issuing CA on the old
@@ -3698,6 +3730,10 @@ async function buildScopeNow(scopeId, opts, checked) {
     // would be counting certificates that no longer have an issuer.
     issuedCount: 0
   });
+  if (buildId) {
+    // Ten is more than a realm may have waiting (`maxQueued`).
+    row.builds = (row.builds || []).concat([buildId]).slice(-10);
+  }
   // THE COMPATIBILITY SHAPE IS NOT STORED. `tiers` is composed on the way out
   // by `rawChainFor()` — the Root lives in the service row and one copy of a
   // private key is the whole of `pki.js`'s placement argument.
@@ -12951,6 +12987,7 @@ async function recertifyOrphanedSlots(scopeId, slots) {
   const id = String(scopeId);
   let done = 0;
   const failed = [];
+  let deferred = 0;
   for (let i = 0; i < (slots || []).length; i++) {
     const name = String(slots[i]);
     const row = rawRowFor(id) || {};
@@ -12999,10 +13036,24 @@ async function recertifyOrphanedSlots(scopeId, slots) {
       profile: (was.issuedAs && was.issuedAs.profile) || undefined,
       extensions: (was.issuedAs && was.issuedAs.extensions) || undefined,
       subject: (was.issuedAs && was.issuedAs.subject) || undefined,
-      holderSubject: was.holderSubject || undefined
+      holderSubject: was.holderSubject || undefined,
+      // NOT THE PROCESS BRANCH REBUILT HERE (#3102): a merge orphans a slot
+      // of the process row when another process's branch arrived over one
+      // this process wrote, and where this process still holds the Root that
+      // branch replaced, the branch does not chain to it. certify() would
+      // then rebuild the branch under the OLD Root, in a process that is not
+      // the one replacing it, and write it over the branch on its way — the
+      // race repairBranch: false closes for the listener (certify()'s block,
+      // 2026-09-13). The listener here never converged: it held the new Root
+      // with a branch it had built under the old one. So it waits, as
+      // certifyRegistered() does; the branch's arrival certifies the slot.
+      repairBranch: id !== PROCESS_SCOPE
     });
     if (made.ok) {
       done += 1;
+    } else if (made.deferred) {
+      // Not a failure: certify() has said why at info.
+      deferred += 1;
     } else {
       failed.push(name + ': ' + made.errors.join(' '));
     }
@@ -13017,8 +13068,10 @@ async function recertifyOrphanedSlots(scopeId, slots) {
              '" that a merge left under an Issuing CA it no longer holds ' +
              'were certified again from the live one.');
   }
-  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted.');
-  return { ok: !failed.length, recertified: done, failed: failed };
+  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted, ' +
+            deferred + ' waiting for the branch.');
+  return { ok: !failed.length, recertified: done, failed: failed,
+           deferred: deferred };
 }
 
 keystore.onOrphanedCertificates(function (scopeId, slots) {
@@ -15225,6 +15278,14 @@ async function publishStartupCrls() {
   log.debug("Entering publishStartupCrls().");
   const scopes = startupCrlScopes;
   startupCrlScopes = null;
+  // Whatever `pki.autoBuild` says (#3228): a hierarchy built by hand holds
+  // the revocations an earlier release kept as much as one built here.
+  try {
+    await require('./pki_revocation').adoptRootRevocations();
+  } catch (e) {
+    log.error(errorCodes.tag('STS-PKI-0340') + 'pki: the revocations kept ' +
+              'by an earlier release could not be read: ' + e.message);
+  }
   if (!scopes) {
     log.debug("Leaving publishStartupCrls(). Nothing was left for it.");
     return 0;
@@ -16893,6 +16954,38 @@ function attestationDeviceSerial(der) {
   return null;
 }
 
+// WHO MADE THE AUTHENTICATOR (#3146): the subject's organizationName, which
+// WebAuthn Level 3 section 8.2.1 requires of a packed attestation
+// certificate as the "Legal name of the Authenticator vendor". A serial is
+// unique per maker only, so the hardware token register needs both. The
+// caller believes it only once the attestation is trusted, as it does the
+// serial.
+/**
+ * Reads the authenticator maker's name from an attestation certificate.
+ *
+ * @param der - the certificate's DER
+ * @returns the subject's organizationName, or '' when there is none
+ */
+function attestationVendorName(der) {
+  log.debug("Entering attestationVendorName().");
+  try {
+    const cert = pkijs.Certificate.fromBER(
+      new Uint8Array(Buffer.from(der || [])));
+    const named = (cert.subject.typesAndValues || []).filter(function (tv) {
+      return tv.type === '2.5.4.10';
+    })[0];
+    const out = named
+      ? String(named.value.valueBlock.value || '').trim().slice(0, 128) : '';
+    log.debug("Leaving attestationVendorName().");
+    return out;
+  } catch (e) {
+    log.debug("Caught in attestationVendorName(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving attestationVendorName(). Not a certificate.");
+    return '';
+  }
+}
+
 // An attestation certificate's key identifier as the FIDO Metadata Service
 // lists it (`attestationCertificateKeyIdentifiers`, FIDO Metadata Statement
 // section 4): the hex SHA-1 of the subjectPublicKey BIT STRING's value,
@@ -18060,7 +18153,7 @@ async function buildSshUserKrlAsync(scopeId) {
     }
     const bytes = buildSshKrl({
       version: BigInt(version), generatedAt: BigInt(now),
-      comment: 'Iya STS SSH user CA',
+      comment: 'Iya-STS SSH user CA',
       authorities: authorities,
       keySha256: []
     });
@@ -18969,6 +19062,70 @@ function describePivAnchors() {
   return out;
 }
 
+// ----- YubiKey OpenPGP key attestation anchors (#3148) -----------------------
+//
+// The same arrangement for `common/openpgp_attestation.ts`, in
+// `pki_openpgp_anchors.json`: "Yubico OpenPGP Attestation CA" before firmware
+// 5.7.4, and "Yubico Attestation Root 1" through the OPGP intermediates from
+// it. A row that does not match its pin is not used, STS-OPENPGP-0048.
+let openpgpAnchors = null;
+const OPENPGP_ANCHOR_KINDS = ['yubicoOpenpgpAttestation',
+                              'yubicoOpenpgpIntermediate'];
+
+function openpgpAnchorTable() {
+  log.debug("Entering openpgpAnchorTable().");
+  if (!openpgpAnchors) {
+    const raw = require('./pki_openpgp_anchors.json');
+    const table = {};
+    OPENPGP_ANCHOR_KINDS.forEach(function (kind) {
+      table[kind] = (raw[kind] || []).filter(function (row) {
+        const one = certificateBundle(row.pem).certificates[0] || null;
+        const digest = one ? stsCrypto.digest('sha256', one.der, 'hex') : '';
+        if (!one || digest !== String(row.sha256 || '').toLowerCase()) {
+          log.error(errorCodes.tag('STS-OPENPGP-0048') + 'pki: the shipped ' +
+                    kind + ' certificate "' + String(row.subject || '') +
+                    '" does not match its pinned SHA-256 and is not used.');
+          return false;
+        }
+        return true;
+      }).map(function (row) {
+        return String(row.pem);
+      });
+    });
+    openpgpAnchors = table;
+  }
+  log.debug("Leaving openpgpAnchorTable().");
+  return openpgpAnchors;
+}
+
+/**
+ * Answers the anchors a YubiKey OpenPGP key attestation must chain to, the
+ * shipped intermediates, and where the anchors came from.
+ *
+ * @param configuredPem - the realm's `openpgp.attestationAnchors`, a PEM
+ *   bundle, which replaces the shipped roots
+ * @returns `{ anchors, intermediates, source }`, as
+ *   `pivAttestationAnchors()` answers them
+ */
+function openpgpAttestationAnchors(configuredPem) {
+  log.debug("Entering openpgpAttestationAnchors().");
+  const table = openpgpAnchorTable();
+  const intermediates = certificateBundle(
+    table.yubicoOpenpgpIntermediate.join('\n')).certificates;
+  const configured = certificateBundle(configuredPem).certificates;
+  if (configured.length) {
+    log.debug("Leaving openpgpAttestationAnchors(). Configured.");
+    return { anchors: configured, intermediates: intermediates,
+             source: 'configured' };
+  }
+  const shipped = certificateBundle(
+    table.yubicoOpenpgpAttestation.join('\n')).certificates;
+  log.debug("Leaving openpgpAttestationAnchors(). " + shipped.length +
+            " shipped.");
+  return { anchors: shipped, intermediates: intermediates,
+           source: shipped.length ? 'shipped' : 'none' };
+}
+
 // ----- The FIDO Metadata Service's BLOB (#62 P5, 2026-09-22) ----------------
 //
 // FIDO MDS3 (FIDO Metadata Service v3.0, section 3.1.8) publishes one signed
@@ -19547,14 +19704,59 @@ config.addWriteRule(sshUserCaLaneWriteRule);
 // process holds until its listener chains to the new Root. Nothing else
 // calls it: an act that moves the Root and leaves the branches (import-ca,
 // `ensureRoot()`) has no new listener chain coming.
+//
+// **AND WHICH ROOT IT REPLACED (#3102's fourth review).** The front process
+// tells a later act's Root from the one this act replaced; the Root it held
+// when its own wait began is not that one when another act's Root reached it
+// first (two build-roots back to back on two workers), and the wait then
+// ran its whole budget and warned STS-WORKER-0060 for nothing.
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it.
+ *
+ * @param replacedRoot - the SHA-256 fingerprint of the Root the act
+ *   replaced (`buildRoot()`'s `replaced`, read under its claim), or ''
+ *   when unknown
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug('Entering listenerRootReplaced().');
-  keystore.listenerRootReplaced();
+  keystore.listenerRootReplaced(replacedRoot || '');
   log.debug('Leaving listenerRootReplaced().');
+}
+
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, as node
+ * spells it, or '' when it holds none (or one that will not parse).
+ *
+ * @returns the fingerprint
+ */
+function serviceRootFingerprint() {
+  log.debug('Entering serviceRootFingerprint().');
+  log.debug('Leaving serviceRootFingerprint().');
+  return rootFingerprintOf(serviceRoot());
+}
+
+/**
+ * The SHA-256 fingerprint of a Root tier, as node spells it, or ''.
+ *
+ * @param root - a Root tier (`{ certificatePem }`), or nothing
+ * @returns the fingerprint
+ */
+function rootFingerprintOf(root) {
+  log.debug('Entering rootFingerprintOf().');
+  let fingerprint = '';
+  try {
+    if (root && root.certificatePem) {
+      fingerprint = String(stsCrypto.parseCertificate(root.certificatePem)
+        .fingerprint256 || '');
+    }
+  } catch (e) {
+    // No Root, or one that will not parse: nothing to name.
+    log.debug('Caught in rootFingerprintOf(): ' + ((e && e.message) || e));
+    fingerprint = '';
+  }
+  log.debug('Leaving rootFingerprintOf().');
+  return fingerprint;
 }
 
 module.exports = {
@@ -19591,6 +19793,7 @@ module.exports = {
   // --- WebAuthn attestation certificates (#105) ---
   attestationCertificateFacts: attestationCertificateFacts,
   attestationDeviceSerial: attestationDeviceSerial,
+  attestationVendorName: attestationVendorName,
   certificateSerialHex: certificateSerialHex,
   attestationKeyIdentifier: attestationKeyIdentifier,
   attestationSignatureAlgorithm: attestationSignatureAlgorithm,
@@ -19631,6 +19834,7 @@ module.exports = {
   describeDeviceAnchors: describeDeviceAnchors,
   pivAttestationAnchors: pivAttestationAnchors,
   describePivAnchors: describePivAnchors,
+  openpgpAttestationAnchors: openpgpAttestationAnchors,
   TIERS: TIERS,
   TIER_IDS: TIER_IDS,
   // A GETTER, so a reader of `pki.MAX_OBJECTS` sees `pki.maxStoredObjects`.
@@ -19656,6 +19860,7 @@ module.exports = {
   useCasesFor: useCasesFor,
   scopeKindOf: scopeKindOf,
   serviceRoot: serviceRoot,
+  serviceRootFingerprint: serviceRootFingerprint,
   // The service row as held, as `rawRowFor()` answers a scope's — for the
   // register of CA keys in the HSM (#2354) and its test.
   serviceRow: serviceRow,
@@ -19668,6 +19873,7 @@ module.exports = {
   ensureRoot: ensureRoot,
   buildsSettled: buildsSettled,
   buildScope: buildScope,
+  scopeBuildChecks: scopeBuildChecks,
   repairBranch: repairBranch,
   listenerRootReplaced: listenerRootReplaced,
   ensureScope: ensureScope,

@@ -212,8 +212,8 @@
     "text": "اقتصر تسجيل الدخول بعد استرداد الحساب على تسجيل مفتاح مرور"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "سجّل مفتاح مرور دخول أحدهم بعد استرداد الحساب"
+    "en": "f7e16a37fd478142",
+    "text": "سجّل مفتاح مرور أو بطاقة PIV دخول شخص بعد استرداد حساب"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",
@@ -595,6 +595,18 @@
     "en": "f7fb5461e2325e1e",
     "text": "أُبلغ عن فقد رمز مادي وأُبطلت بيانات اعتماده"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "ألغى مسؤول حظر رمز جهاز مفقود أو مسروق"
+  },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "دمج أحد المسؤولين سجلَّي رمز مادي لجهاز واحد"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "حدد أحد المسؤولين صانع رمز مادي"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "أُزيل رمز مادي من إدخال شخص، وغادرت بيانات اعتماده عليه السجل"
@@ -610,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "أُسند رمز OATH مستورد إلى شخص، أو طالب به شخص"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "حدد أحد المسؤولين صانع رمز OATH مستورد"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",
@@ -670,6 +686,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "لم يُسجَّل مفتاح OpenPGP"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "سُجّلت مصادقة جهاز على مفتاح OpenPGP"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

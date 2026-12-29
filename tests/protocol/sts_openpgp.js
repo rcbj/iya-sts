@@ -13,6 +13,11 @@
 //      openpgp/challenge`; a key made HERE by openpgp.js signs it as `gpg
 //      --clearsign` would, and `register` takes it — a tampered proof and a
 //      replay are refused, and no answer names an error code;
+//   b3. a third key (#3148) is attested by a Yubico-shaped device made here,
+//      in memory, whose root is the realm's `openpgp.attestationAnchors`:
+//      an attestation of another key is refused, the key's own is taken,
+//      the device is in `/admin-api/hardware-tokens` with it, and reporting
+//      it stolen removes the key and refuses it afterwards;
 //   c. the Web Key Directory answers nothing while the realm's switch is off
 //      and the person has not opted in; with `openpgp.wkd` on for a domain
 //      only this job uses, and the person published, the advanced method
@@ -29,6 +34,9 @@
 
 const assert = require("assert");
 const https = require("https");
+const crypto = require("crypto");
+const asn1js = require("asn1js");
+const pkijs = require("pkijs");
 const { Command, Option } = require("commander");
 const HttpStatus = require('../../common/http_status');
 
@@ -154,6 +162,152 @@ function wkdHash(local) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// A YUBICO-SHAPED DEVICE that attests an OpenPGP key (#3148): a root, the
+// device's certificate under it, and a statement for each P-256 key, with the
+// extensions Yubico's OpenPGP attestation page defines.
+// ---------------------------------------------------------------------------
+const EC = { name: "ECDSA", namedCurve: "P-256" };
+const YUBICO = "1.3.6.1.4.1.41482.5.";
+
+function extension(oid, bytes) {
+  log.debug("Entering extension().");
+  log.debug("Leaving extension().");
+  return new pkijs.Extension({ extnID: oid, critical: false,
+    extnValue: bytes instanceof ArrayBuffer ? bytes
+      : new Uint8Array(Buffer.from(bytes)).buffer });
+}
+
+async function certificate(cn, publicKey, issuer, extensions) {
+  log.debug("Entering certificate(). " + cn);
+  const cert = new pkijs.Certificate();
+  cert.version = 2;
+  cert.serialNumber = new asn1js.Integer({ valueHex: new Uint8Array(
+    Buffer.concat([Buffer.from([1]), crypto.randomBytes(8)])).buffer });
+  cert.subject.typesAndValues.push(new pkijs.AttributeTypeAndValue({
+    type: "2.5.4.3", value: new asn1js.Utf8String({ value: cn }) }));
+  cert.issuer = issuer.cert ? issuer.cert.subject : cert.subject;
+  cert.notBefore.value = new Date(Date.now() - 3600 * 1000);
+  cert.notAfter.value = new Date(Date.now() + 365 * 86400000);
+  cert.extensions = extensions;
+  await cert.subjectPublicKeyInfo.importKey(publicKey);
+  await cert.sign(issuer.key, "SHA-256");
+  const der = Buffer.from(cert.toSchema(true).toBER(false));
+  log.debug("Leaving certificate().");
+  return { cert: cert, pem: "-----BEGIN CERTIFICATE-----\n" +
+    der.toString("base64").replace(/(.{64})/g, "$1\n") +
+    "\n-----END CERTIFICATE-----\n" };
+}
+
+async function device() {
+  log.debug("Entering device().");
+  const ca = function () {
+    return [extension("2.5.29.19", new pkijs.BasicConstraints({
+      cA: true }).toSchema().toBER(false)),
+            extension("2.5.29.15", new asn1js.BitString({
+              valueHex: new Uint8Array([0x06]).buffer, unusedBits: 1 })
+              .toBER(false))];
+  };
+  const subtle = crypto.webcrypto.subtle;
+  const rootKeys = await subtle.generateKey(EC, true, ["sign", "verify"]);
+  const root = await certificate("OPGP job root " + STAMP,
+    rootKeys.publicKey, { key: rootKeys.privateKey }, ca());
+  const keys = await subtle.generateKey(EC, true, ["sign", "verify"]);
+  const att = await certificate("YubiKey OPGP Attestation", keys.publicKey,
+    { cert: root.cert, key: rootKeys.privateKey }, ca());
+  log.debug("Leaving device().");
+  return { rootPem: root.pem, attPem: att.pem, cert: att.cert,
+           key: keys.privateKey };
+}
+
+async function attestationOf(dev, publicKey, serial) {
+  log.debug("Entering attestationOf().");
+  const slots = ["SIG", "DEC"];
+  let out = "";
+  for (const [i, one] of [publicKey].concat(publicKey.subkeys).entries()) {
+    const number = Buffer.alloc(4);
+    number.writeUInt32BE(serial);
+    out += (await certificate("YubiKey OPGP Attestation " + slots[i],
+      await crypto.webcrypto.subtle.importKey("raw",
+        one.keyPacket.publicParams.Q, EC, true, ["verify"]), dev, [
+        extension(YUBICO + "2", [2, 1, 1]),
+        extension(YUBICO + "3", [4, 3, 5, 7, 4]),
+        extension(YUBICO + "7", Buffer.concat([Buffer.from([2, 4]),
+                                                number])),
+        extension(YUBICO + "8", [4, 1, 1]),
+        extension(YUBICO + "9", [4, 1, 3])])).pem;
+  }
+  log.debug("Leaving attestationOf().");
+  return out + dev.attPem;
+}
+
+async function checkAttestation() {
+  log.debug("Entering checkAttestation().");
+  log.info("=== b3. a device's attestation of a key ===");
+  const dev = await device();
+  const serial = 0x10000000 + crypto.randomInt(0x60000000);
+  const make = function () {
+    return openpgp.generateKey({ type: "ecc", curve: "nistP256",
+      userIDs: [{ email: ADDRESS }], format: "object" });
+  };
+  const key = await make();
+  const other = await make();
+  await send("POST", "/admin-api/config/set", { json: {
+    key: "openpgp.attestationAnchors", value: dev.rootPem } });
+  const register = async function (attestation) {
+    log.debug("Entering register().");
+    const issued = await send("POST", OPERATION + "/challenge",
+                              { json: { user: PERSON } });
+    const body = { user: PERSON, publicKey: key.publicKey.armor(),
+      signed: await openpgp.sign({
+        message: await openpgp.createCleartextMessage({
+          text: issued.json.challenge.text + "\n" }),
+        signingKeys: key.privateKey }) };
+    if (attestation) {
+      body.attestation = attestation;
+    }
+    log.debug("Leaving register().");
+    return send("POST", OPERATION + "/register", { json: body });
+  };
+  const wrong = await register(await attestationOf(dev, other.publicKey,
+                                                   serial));
+  const plain = await register("");
+  const right = await send("POST", OPERATION + "/attest", { json: {
+    user: PERSON, attestation: await attestationOf(dev, key.publicKey,
+                                                   serial) } });
+  const tokens = await send("GET", "/admin-api/hardware-tokens?q=" +
+                            serial);
+  const token = ((tokens.json || {}).tokens || []).filter(function (one) {
+    return one.serial === String(serial);
+  })[0];
+  check("an attestation of another key is refused with no code; the key's " +
+        "own is taken, and its device is recorded with it", function () {
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.raw
+      .slice(0, 300));
+    assert.ok(!/STS-[A-Z]+-\d{4}/.test(wrong.raw), wrong.raw.slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0, 300));
+    assert.strictEqual(right.status, HttpStatus.OK, right.raw.slice(0, 300));
+    assert.strictEqual(right.json.view.person.key.attested.serial,
+                       String(serial));
+    assert.ok(token && token.evidenceSources
+      .indexOf("openpgp-attestation") >= 0, tokens.raw.slice(0, 600));
+  });
+  const lost = await send("POST", "/admin-api/hardware-tokens/lost", {
+    json: { key: token.key, reason: "stolen" } });
+  const view = await send("GET", OPERATION + "?user=" +
+                          encodeURIComponent(PERSON));
+  const back = await register("");
+  check("reported stolen, the key is off the entry and is refused",
+        function () {
+    assert.strictEqual(lost.status, HttpStatus.OK, lost.raw.slice(0, 300));
+    assert.strictEqual(view.json.person.key, null);
+    assert.ok(back.status >= HttpStatus.BAD_REQUEST &&
+              back.status < HttpStatus.INTERNAL_SERVER_ERROR,
+              back.status + " " + back.raw.slice(0, 300));
+  });
+  log.debug("Leaving checkAttestation().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Directory → OpenPGP keys and the Web Key Directory at " + base);
@@ -262,6 +416,19 @@ async function test() {
                          second.publicKey.getFingerprint());
     });
 
+    await checkAttestation();
+    // The rest is about a key that is there: a fourth, which no device saw.
+    const next = await send("POST", OPERATION + "/challenge",
+                            { json: { user: PERSON } });
+    const fourth = await openpgp.generateKey({ type: "ecc",
+      curve: "curve25519Legacy", userIDs: [{ email: ADDRESS }],
+      format: "object" });
+    await send("POST", OPERATION + "/register", { json: { user: PERSON,
+      publicKey: fourth.publicKey.armor(), signed: await openpgp.sign({
+        message: await openpgp.createCleartextMessage({
+          text: next.json.challenge.text + "\n" }),
+        signingKeys: fourth.privateKey }) } });
+
     log.info("=== c. the Web Key Directory ===");
     const keyPath = "/.well-known/openpgpkey/" + DOMAIN + "/hu/" + hash +
       "?l=" + encodeURIComponent(PERSON);
@@ -305,6 +472,8 @@ async function test() {
   } finally {
     log.info("=== d. clean-up ===");
     await send("POST", OPERATION + "/remove", { json: { user: PERSON } });
+    await send("POST", "/admin-api/config/reset",
+               { json: { key: "openpgp.attestationAnchors" } });
     await send("POST", "/admin-api/config/reset",
                { json: { key: "openpgp.wkd" } });
     await send("POST", "/admin-api/config/reset",

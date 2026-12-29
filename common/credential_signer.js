@@ -603,6 +603,37 @@ function currentIn(keys, familySlot) {
 }
 
 /**
+ * The credential signer now signing for its family whose certificate carries
+ * this serial, on the realm's JOSE authority. An older generation signs
+ * nothing already, and the mdoc keys are certified elsewhere. A realm with no
+ * key set answers null and is not given one; a read that fails throws.
+ *
+ * @param realmId - the realm
+ * @param serialHex - the serial, in any spelling
+ * @returns the member, or null
+ */
+function liveForSerial(realmId, serialHex) {
+  log.debug("Entering liveForSerial().");
+  const revocation = require('./pki_revocation');
+  const wanted = revocation.normalSerial(String(serialHex || '').trim());
+  const keys = require('./helpers').keySetIfMade(realmId);
+  const found = keys ? membersOf(keys).filter(function (one) {
+    if (one.group === 'mdoc' || !one.publicJwk) {
+      return false;
+    }
+    const current = currentIn(keys, familySlotOf(one.slot));
+    if (!current || current.slot !== one.slot) {
+      return false;
+    }
+    const held = require('./pki').certificateFor(realmId, 'jose',
+                                                 pkiSlotOf(one.slot));
+    return !!held && revocation.normalSerial(held.serialHex) === wanted;
+  })[0] : null;
+  log.debug("Leaving liveForSerial(). " + !!found);
+  return found || null;
+}
+
+/**
  * Whether a credential signer's key is trusted, by the revocation status of
  * the certificate its slot holds: `ok`, `recertify` (revoked for a reason
  * that leaves the key trusted), `rotated` (such a revoke an administrator
@@ -1332,6 +1363,7 @@ module.exports = {
   familySlotOf: familySlotOf,
   generationOf: generationOf,
   currentIn: currentIn,
+  liveForSerial: liveForSerial,
   trustOf: trustOf,
   trustedMembersOf: trustedMembersOf,
   signerForAsync: signerForAsync,

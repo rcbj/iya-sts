@@ -30,6 +30,8 @@
 //   8  CONCURRENCY: ten certificates enrolled, and one revoked, while
 //      another enrollment of the realm is in flight: each is done at once,
 //      and stays when that one fails; its own serial stays in the register
+//   9  A hold released on the Root's list and on the row an earlier release
+//      kept it on (#3228) is one change: its operation's failure keeps both
 //   7  A realm created inside a unit that aborts is removed again; one
 //      whose unit commits stays.
 // ===========================================================================
@@ -332,6 +334,37 @@ async function sections(t, realm) {
           !!revocation.isRevoked(realm, ENROLLED, doomed.serialHex),
           '8. and the certificate of the one that failed is listed with ' +
           'whose it was, and can be revoked', JSON.stringify(unanswered));
+
+  // 9. A hold on the Root's list and on the process branch's row.
+  const HOLD = '9a9a9a';
+  const ROOT_ROWS = [pki.SERVICE_SCOPE, pki.PROCESS_SCOPE];
+  const holds = function (id) {
+    return (((pki.rawRowFor(id) || {}).revoked || {}).root || []).some(
+      function (one) {
+        return serialOf(one.serialHex) === HOLD;
+      });
+  };
+  t.check((await pki.ensureScope(pki.PROCESS_SCOPE)).ok,
+          '9. the process branch has a row');
+  ROOT_ROWS.forEach(function (id) {
+    const row = pki.rawRowFor(id);
+    row.revoked = Object.assign({}, row.revoked, {
+      root: ((row.revoked || {}).root || []).concat([{ serialHex: HOLD,
+        reason: 'certificateHold', reasonCode: 6, subject: 'CN=p3',
+        revokedAt: '2026-01-02T03:04:05.000Z' }]) });
+    pki.saveRow(id, row);
+  });
+  const nine = await failing(scope, '9 a release', function () {
+    return Promise.resolve(revocation.release('', 'root', HOLD));
+  });
+  t.equal([nine].concat(ROOT_ROWS.map(holds)).join(), 'rolledBack,true,true',
+          '9. a release whose operation is rolled back leaves the hold on ' +
+          'both rows');
+  const freed = await scope.unit('9 a release', function () {
+    return Promise.resolve(revocation.release('', 'root', HOLD));
+  });
+  t.equal([freed.ok].concat(ROOT_ROWS.map(holds)).join(), 'true,false,false',
+          '9. and one that commits takes it off both');
   log.debug("Leaving sections().");
 }
 

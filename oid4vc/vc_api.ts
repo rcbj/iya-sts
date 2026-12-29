@@ -1398,8 +1398,13 @@ class VcApi {
         return { verified: false, checks: checks, warnings: warnings,
                  errors: errors };
       }
-      const inner = await this.verifyPresentationDocument(opened.document,
-                                                          o, true);
+      // Those two are the ENVELOPE's claims, checked above, and no terms of
+      // the presentation: JSON-LD's safe mode refuses `nonce` as one, and an
+      // envelope that answered a challenge could never be verified.
+      const presented = Object.assign({}, opened.document);
+      delete presented.nonce;
+      delete presented.aud;
+      const inner = await this.verifyPresentationDocument(presented, o, true);
       log.debug("Leaving VcApi.verifyPresentationDocument(). Enveloped: " +
                 inner.verified);
       return { verified: inner.verified, checks: checks.concat(inner.checks),

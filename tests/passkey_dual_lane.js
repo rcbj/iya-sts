@@ -218,7 +218,8 @@ function childMain() {
                 oauthRedirectUri: [REDIRECT],
                 oauthTokenEndpointAuthMethod: 'none',
                 oauthGrantType: ['authorization_code'] } });
-    ['pkl-alice', 'pkl-bob', 'pkl-legacy', 'pkl-upgrade', 'pkl-failure'].forEach(function (name) {
+    ['pkl-alice', 'pkl-bob', 'pkl-legacy', 'pkl-upgrade', 'pkl-failure',
+     'pkl-lost', 'pkl-back'].forEach(function (name) {
       ldap.createUser(name, { invent: false });
       credentials.setPassword(name, PASSWORD);
     });
@@ -632,6 +633,59 @@ function childMain() {
          'none of it (#1100), and the alongside write records both keys and ' +
          'upgrade history',
          JSON.stringify([beginUpgrade, proveUpgrade, sideDone, sideHistory]));
+    // A PASSKEY ON A DEVICE REPORTED LOST (#3147) proves no upgrade.
+    const lostOld = await makeAuthenticator(-7, RPID, ORIGIN);
+    await enrol('pkl-lost', { kind: 'passkey', lane: 'classical' },
+      function (b) { return lostOld.register(b.challenge, b.userHandle); });
+    const lostBegin = credentials.beginKeyUpgrade('pkl-lost',
+      lostOld.credentialId);
+    const deviceBlocks = require(ROOT + '/common/device_blocks');
+    deviceBlocks.block({ reason: 'lost',
+      keys: deviceBlocks.DeviceBlocks.fidoKeys(lostOld.credentialId) });
+    const lostProof = await credentials.proveKeyUpgrade('pkl-lost',
+      lostBegin.upgradeId, lostOld.assert(lostBegin.challenge),
+      { origin: ORIGIN, rpId: RPID });
+    note(lostBegin.ok && !lostProof.ok &&
+         require(ROOT + '/common/error_codes').codeOf(lostProof) ===
+           'STS-HWTOKEN-0018',
+         '13a-ii. a passkey on a device reported lost upgrades nothing',
+         JSON.stringify([lostBegin, lostProof]));
+    // AN UPGRADE TAKEN BACK (#3147): the token's record refuses the new key
+    // after it was written, and the old passkey is as it was.
+    const backOld = await makeAuthenticator(-7, RPID, ORIGIN);
+    await enrol('pkl-back', { kind: 'passkey', lane: 'classical' },
+      function (b) { return backOld.register(b.challenge, b.userHandle); });
+    const backWas = JSON.stringify(credentials.keysOf('pkl-back'));
+    const backBegin = credentials.beginKeyUpgrade('pkl-back',
+      backOld.credentialId);
+    const backProof = await credentials.proveKeyUpgrade('pkl-back',
+      backBegin.upgradeId, backOld.assert(backBegin.challenge),
+      { origin: ORIGIN, rpId: RPID });
+    const backNew = await makeAuthenticator(-49, RPID, ORIGIN);
+    const register = require(ROOT + '/common/hardware_tokens');
+    const noteFidoKey = register.noteFidoKey;
+    register.noteFidoKey = function () {
+      return errorCodes.mark({ ok: false,
+                               status: HttpStatus.FORBIDDEN, why: 'lost',
+                               errors: ['lost'] }, 'STS-HWTOKEN-0018');
+    };
+    let backDone = null;
+    try {
+      backDone = await credentials.confirmKeyUpgrade('pkl-back',
+        backBegin.upgradeId,
+        backNew.register(backProof.challenge, backProof.userHandle),
+        { origin: ORIGIN, rpId: RPID });
+    } finally {
+      register.noteFidoKey = noteFidoKey;
+    }
+    const backNow = credentials.keysOf('pkl-back');
+    note(backProof.ok && !backDone.ok && backNow.length === 1 &&
+         backNow[0].credentialId === backOld.credentialId &&
+         !credentials.keyUpgradeHistory(backNow[0]) &&
+         !backNow[0].upgradedTo,
+         '13a-iii. an upgrade taken back leaves the old passkey as it was',
+         JSON.stringify([backDone, backWas, backNow]));
+
     const failOld = await makeAuthenticator(-7, RPID, ORIGIN);
     const failSeed = await enrol('pkl-failure',
       { kind: 'passkey', lane: 'classical' },

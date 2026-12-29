@@ -70,6 +70,7 @@
   "rowRequestsPer": "प्रति कनेक्शन अनुरोध",
   "noLimit": "कोई सीमा नहीं",
   "rowMaxConnections": "अधिकतम खुले कनेक्शन",
+  "rowMaxHeaders": "अनुरोध हेडर, अधिकतम (बाइट)",
   "rowHttp2": "HTTP/2 प्रस्तावित",
   "rowHttp2Streams": "प्रति कनेक्शन एक साथ HTTP/2 स्ट्रीम",
   "headInForce": "इस श्रोता पर प्रभावी",

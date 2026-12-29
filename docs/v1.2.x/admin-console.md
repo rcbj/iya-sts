@@ -241,10 +241,39 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
+| Revoking the certificate of a key the realm signs with now or next (credential signers included), or of a retired one as `keyCompromise` | always, for those certificates |
 | Importing a CA, and adding or removing a client-certificate or signer trust anchor | always |
 | Rotating signing keys on demand or as compromised, importing (pinning) a signing key, retiring (unpinning) one | always |
 | Rotating the key-encryption key | always |
+| Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+
+An act that a realm's own administrator may not make, such as re-keying the
+Root CA or rotating the key-encryption key, waits in the default realm
+whichever realm's address it was asked at, and a service administrator
+decides it there.
+
+An act on one realm asked for as a service administrator (removing the realm,
+**Run now** of a job in it, writing its two-person approval settings or
+resetting all of its settings) also waits in the default realm. While
+two-person approval is on in the realm it is about, that realm's
+administrators see it on their own **Pending approvals** and may decide it as
+well. That holds when a write of the realm's settings also changes one that
+names the whole service, such as `global.mode`, and it still holds for a
+waiting act if the realm's two-person approval is turned off later.
+
+A few settings have one value for every realm, such as `realms.*` and
+`workers.*`. Change those in a request of their own: one that changes both such
+a setting and a realm's two-person approval is refused.
+
+Whether a service-wide act waits depends on two-person approval in the default
+realm, whichever realm's address it is asked at.
+
+A service administrator's act on a realm waits when two-person approval is on
+in the default realm **or** in that realm, whichever address it is asked at.
+Where only the default realm's is on, the act waits there, and only a service
+administrator decides it. A realm that turns two-person approval off does so
+for its own administrators, whose acts follow the realm's setting alone.
 
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,
@@ -289,7 +318,10 @@ act's row names both administrators.
 
 **A realm cannot be locked out.** When fewer than two people could decide an
 act (nobody but the requester holds the authority, or the management API is
-open in development), the act runs at once. The audit row says nobody
+open in development), the act runs at once. The service's administrators
+count for an act in any realm, and so does every realm whose administrators
+may decide it. Somebody with the requester's name in the other realm is taken
+for the requester. The audit row says nobody
 approved it (`STS-ADMIN-0976`, `STS-ADMIN-0977`). **Mode** (`/admin/mode`)
 shows whether two-person approval is on and in force, and how many people
 could decide each kind of act.
@@ -529,12 +561,13 @@ valid" does not say what the other eleven are.
 **What one row is.** One person reaches this service as `alice` at the
 sign-in screen, `urn:uuid:<entryUUID>` in every token, `alice` as a SAML
 `NameID` and `alice@EXAMPLE.COM` as a Kerberos principal. The row is keyed on
-the **local name**: a `urn:uuid:` subject is resolved through the directory to
-the entry's current name (so a rename does not split one person into two rows),
-the older `urn:sts:user:` prefix is still read and stripped, and the realm is
-split off at the last `@`. The cost is shown rather than hidden: two different
-people called `alice` in two Kerberos realms are one row, which the Realms
-column makes visible. Case is never collapsed. A live sign-in name reaches
+the person's **whole name**: a `urn:uuid:` subject is resolved through the
+directory to the entry's current name (so a rename does not split one person
+into two rows), the older `urn:sts:user:` prefix is still read and stripped, and
+a principal of this realm's own Kerberos realm is its person, with the realm in
+the Realms column. Any other name with an `@`, such as `alice@two.example` or a
+principal of another Kerberos realm, is a person of its own and a row of its
+own. Case is never collapsed. A live sign-in name reaches
 that same row. [People](people.md#sign-in-names).
 
 **The list is built from three sources**: the authentications recorded, every

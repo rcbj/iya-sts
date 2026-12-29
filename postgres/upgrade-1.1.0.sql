@@ -119,7 +119,7 @@ END $refuse$;
 -- given `legacy`, the old set, and the operator moves it to `openid` once
 -- each client declares what it needs — /admin/mode reports the requirement
 -- as NOT MET while it is `legacy`, and each such client's page names the
--- default it is given (docs/v1.2.x/release-notes.md, "Behaviour change: a
+-- default it is given (docs/v1.3.x/release-notes.md, "Behaviour change: a
 -- client that declares no scopes is issued openid alone"). A new install
 -- gets the default.
 --
@@ -272,7 +272,7 @@ SELECT string_agg(key || '=' || (value->>'raw'), ', ' ORDER BY key)
 \gset
 \echo 'upgrade-1.1.0: the signing algorithms stored for the default realm, the fallback of every realm:' :'signing_algorithms_kept'
 \else
-\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so the 1.1.x signing algorithms were not written. Set them by hand (docs/v1.2.x/release-notes.md) to keep signing as 1.1.x did.'
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so the 1.1.x signing algorithms were not written. Set them by hand (docs/v1.3.x/release-notes.md) to keep signing as 1.1.x did.'
 \endif
 
 -- ---------------------------------------------------------------------------
@@ -323,7 +323,7 @@ SELECT string_agg(key || '=' || (value->>'raw'), ', ' ORDER BY key)
 -- from 1.1.x. A change-log row (origin `upgrade-1.1.0`) follows the write
 -- when it wrote, so a running process reads it at its next pull. An ldif
 -- store has no upgrade script; its operator sets the marker, or the list,
--- by hand (docs/v1.2.x/configuration.md).
+-- by hand (docs/v1.3.x/configuration.md).
 -- ---------------------------------------------------------------------------
 SELECT (to_regclass('sts_appconfig') IS NOT NULL
         AND to_regclass('sts_changes') IS NOT NULL)::int

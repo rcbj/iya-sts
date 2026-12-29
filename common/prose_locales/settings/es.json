@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Cuántas conexiones mantiene abiertas a la vez una escucha HTTP; una más se cierra al llegar. 0, el valor predeterminado, es sin límite (el de node)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Encabezados de solicitud como máximo (bytes)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "Ofrecer HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "Formato del token de acceso"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó."
+    "en": "c796970a7063485b",
+    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó. Antes decide el oauthAccessTokenFormat de una aplicación: primero el del servidor de recursos y después el del cliente."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "Tokens de acceso opacos recordados (por dominio)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat es opaque."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat, o el oauthAccessTokenFormat de una aplicación, es opaque."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -3934,6 +3942,22 @@
   "openpgp.algorithms|description": {
     "en": "f51a30de72243d25",
     "text": "Los algoritmos OpenPGP que puede usar una clave, en orden de preferencia. Primero los algoritmos poscuánticos de RFC 9980: ML-DSA-65+Ed25519 y ML-DSA-87+Ed448 firman, igual que SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f y SLH-DSA-SHAKE-256s en una clave v6; ML-KEM-768+X25519 y ML-KEM-1024+X448 cifran. Después los nombres clásicos: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sobre nistP256, nistP384 y nistP521, rsaSign y rsaEncryptSign, x25519, x448, ecdh sobre curve25519Legacy y las mismas curvas NIST, y rsaEncrypt. Un nombre ausente de esta lista se rechaza en el registro y en la verificación (STS-OPENPGP-0004). El valor predeterminado los nombra todos."
+  },
+  "openpgp.requireAttestation|label": {
+    "en": "fe30b738fcbfc481",
+    "text": "Exigir la certificación de un dispositivo para las claves OpenPGP"
+  },
+  "openpgp.requireAttestation|description": {
+    "en": "2e0082b1448d2bfa",
+    "text": "Activado, una clave OpenPGP solo se registra con una certificación de YubiKey de cada una de sus claves que firma o para la que se cifra (STS-OPENPGP-0047), de modo que solo puede registrarse una clave generada en un dispositivo así. Desactivado, el valor predeterminado, una clave sin certificación se registra sin prueba de hardware; una certificación enviada que no se verifica se rechaza en ambos casos. Una clave ya registrada no se vuelve a juzgar."
+  },
+  "openpgp.attestationAnchors|label": {
+    "en": "d6dc936e865c5324",
+    "text": "Raíces de certificación OpenPGP (PEM)"
+  },
+  "openpgp.attestationAnchors|description": {
+    "en": "3e8153b58b4a2a4e",
+    "text": "Las raíces a las que debe encadenarse la certificación de una clave OpenPGP de YubiKey, como paquete PEM. Vacío usa las dos que publica Yubico (Yubico OpenPGP Attestation CA y Yubico Attestation Root 1 para el firmware 5.7.4 y posteriores), incluidas en common/pki_openpgp_anchors.json y fijadas allí por SHA-256. Un certificado aquí sustituye a las raíces incluidas."
   },
   "openpgp.pqcOnly|label": {
     "en": "d3ff53ec011bbf1f",
@@ -5079,6 +5103,14 @@
     "en": "fdb7c0eb631758ea",
     "text": "Caso de uso `piv-attestation` (#1955): el certificado de atestación de la ranura y el certificado de atestación f9 de un registro PIV. El modo paranoico comprueba la ventana de validez en el momento actual, la ruta hasta piv.attestationAnchors y la revocación cuando la cadena indica una lista. Desactivado, solo este caso de uso hace la comprobación de ruta sin las comprobaciones de campos, mientras que las demás filas y el maestro no cambian; desactivado en modo producto, se registra una vez (STS-PKI-0239) y se muestra en rojo en /admin/pki/trust."
   },
+  "pki.paranoidOpenpgpAttestation|label": {
+    "en": "2c05585700276346",
+    "text": "Paranoico: una cadena de certificación de clave OpenPGP de YubiKey"
+  },
+  "pki.paranoidOpenpgpAttestation|description": {
+    "en": "1146b822b83de357",
+    "text": "Caso de uso `openpgp-attestation` (#3148): las certificaciones y el certificado de certificación del dispositivo enviados con una clave OpenPGP. El modo paranoico comprueba la ventana de validez en este momento, la ruta hasta openpgp.attestationAnchors y la revocación cuando la cadena nombra una lista. Desactivado, solo este caso de uso ejecuta la comprobación de la ruta sin las comprobaciones de campos, mientras que las demás filas y el interruptor principal no cambian; desactivado en modo producto se registra una vez (STS-PKI-0239) y se dibuja en rojo en /admin/pki/trust."
+  },
   "pki.paranoidPivCard|label": {
     "en": "4078a93e7117d6f9",
     "text": "Paranoico: una tarjeta PIV o CAC externa asociada por UUID de tarjeta"
@@ -6208,8 +6240,8 @@
     "text": "Prefijo para nombres de usuario federados"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Se antepone al nombre que busca una confirmación `link-at-first-sign-in`, y al nombre que hace coincidir `any-existing`, después de elegir ese valor y reducirlo a la parte anterior a la última `@`. VACÍO de forma predeterminada, de modo que un sujeto del socio `alice@partner.example` confirma a la `alice` local. Establézcalo (por ejemplo `fed-`) cuando esa búsqueda no deba encontrar a una persona local. Una entrada que crea un inicio de sesión con `link-at-first-sign-in` o `jit-namespaced` es `<relationship>~<subject>` en cualquier caso, y este prefijo no forma parte de ese nombre."
+    "en": "cae754eed9206602",
+    "text": "Se antepone al nombre que busca una confirmación `link-at-first-sign-in`, y al nombre que hace coincidir `any-existing`, después de elegir ese valor y reducirlo a la parte anterior a la última `@`. Un valor que una entrada de aquí tiene completo no se reduce. VACÍO de forma predeterminada, de modo que un sujeto del socio `alice@partner.example` confirma a la `alice` local. Establézcalo (por ejemplo `fed-`) cuando esa búsqueda no deba encontrar a una persona local. Una entrada que crea un inicio de sesión con `link-at-first-sign-in` o `jit-namespaced` es `<relationship>~<subject>` en cualquier caso, y este prefijo no forma parte de ese nombre."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",
@@ -10568,8 +10600,8 @@
     "text": "SET de socios conservados"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "El máximo de Security Event Tokens de socios de federación que se conservan por dominio, descartando primero el más antiguo. Lo que se conserva es también lo que permite reconocer un jti repetido."
+    "en": "00b3078e9fcebe97",
+    "text": "El máximo de Security Event Tokens de socios de federación que se conservan por dominio, descartando primero el más antiguo."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
@@ -10848,8 +10880,8 @@
     "text": "Tomar la huella del navegador al iniciar sesión"
   },
   "risk.fingerprinting|description": {
-    "en": "c6db23a8c4d1999b",
-    "text": "DESACTIVADO POR DEFECTO (#62 P6). Activado, la pantalla de inicio de sesión ejecuta un script, FingerprintJS (MIT; no envía nada a ninguna parte), que calcula un identificador a partir de lo que expone el navegador y lo pone en el formulario; el servicio conserva solo un resumen con clave, y un navegador desde el que esta persona nunca ha iniciado sesión es la señal new-device (x2). Una huella de navegador es un dato personal: complete la evaluación de impacto en la privacidad de docs/v1.2.x/risk-scoring.md, e informe a las personas que inician sesión, antes de activarlo. Por dominio, como todo ajuste."
+    "en": "8a22f27da3a33b19",
+    "text": "DESACTIVADO POR DEFECTO (#62 P6). Activado, la pantalla de inicio de sesión ejecuta un script, FingerprintJS (MIT; no envía nada a ninguna parte), que calcula un identificador a partir de lo que expone el navegador y lo pone en el formulario; el servicio conserva solo un resumen con clave, y un navegador desde el que esta persona nunca ha iniciado sesión es la señal new-device (x2). Una huella de navegador es un dato personal: complete la evaluación de impacto en la privacidad de docs/v1.3.x/risk-scoring.md, e informe a las personas que inician sesión, antes de activarlo. Por dominio, como todo ajuste."
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
@@ -11616,8 +11648,8 @@
     "text": "Un cierre de sesión detiene en el KDC los tickets de Kerberos anteriores"
   },
   "logout.kerberosSignOut|description": {
-    "en": "d05c2f61dde1a95b",
-    "text": "Si cerrar la sesión de alguien marca un INSTANTE DE CIERRE DE SESIÓN en su principal de Kerberos, tras el cual un TGS-REQ que lleve un ticket cuyo authtime sea ANTERIOR se rechaza con KDC_ERR_TGT_REVOKED (20). Es lo único que un KDC puede hacer honestamente respecto a una credencial que entregó y no puede recuperar. KDC_ERR_TGT_REVOKED es un código REGISTRADO cuyo texto dice lo que se quiere decir (RFC 4120 sección 7.5.9) — pero la especificación no define ningún mecanismo que lo emita, y Kerberos no tiene cierre de sesión, ni sesión, ni revocación alguna, así que este instante es una invención y no un comportamiento especificado. Es la misma palanca que tiene un KDC real: el intercambio TGS es el único momento en que el KDC vuelve a intervenir. Lo que NO hace es impedir que un ticket de servicio ya en una caché funcione contra el servicio que lo acepta — nada contacta con el KDC en ese intercambio —, lo cual es un hecho de Kerberos y no una carencia de aquí, y /logout lo indica en la fila. Un AS-REQ sigue teniendo éxito: cerrar sesión no es deshabilitar una cuenta. NO levanta el instante (#111): su nuevo ticket se acepta, mientras que todo ticket anterior al cierre de sesión, incluida una renovación, sigue rechazado hasta que el último pudiera seguir siendo válido. DESACTIVARLO deja el KDC comportándose exactamente como antes de que existiera esta función."
+    "en": "199ad326549118b6",
+    "text": "Si cerrar la sesión de alguien marca un INSTANTE DE CIERRE DE SESIÓN en su principal de Kerberos, tras el cual un TGS-REQ que lleve un ticket cuyo authtime sea ANTERIOR se rechaza con KDC_ERR_TGT_REVOKED (20). Es lo único que un KDC puede hacer honestamente respecto a una credencial que entregó y no puede recuperar. KDC_ERR_TGT_REVOKED es un código REGISTRADO cuyo texto dice lo que se quiere decir (RFC 4120 sección 7.5.9) — pero la especificación no define ningún mecanismo que lo emita, y Kerberos no tiene cierre de sesión, ni sesión, ni revocación alguna, así que este instante es una invención y no un comportamiento especificado. Es la misma palanca que tiene un KDC real: el intercambio TGS es el único momento en que el KDC vuelve a intervenir. Lo que NO hace es impedir que un ticket de servicio ya en una caché funcione contra el servicio que lo acepta — nada contacta con el KDC en ese intercambio —, lo cual es un hecho de Kerberos y no una carencia de aquí, y /logout lo indica en la fila. Un AS-REQ sigue teniendo éxito: cerrar sesión no es deshabilitar una cuenta. NO levanta el instante (#111): su nuevo ticket se acepta, mientras que todo ticket anterior al cierre de sesión, incluida una renovación, sigue rechazado hasta que el último pudiera seguir siendo válido. DESACTIVARLO deja el KDC comportándose exactamente como antes de que existiera esta función. Mientras está activado, el propio inicio de sesión Kerberos de este servicio también rechaza un ticket de servicio anterior al cierre de sesión."
   },
   "logout.ldapDisconnect|label": {
     "en": "9a948003c9516549",
@@ -13508,8 +13540,8 @@
     "text": "Dirección del remitente"
   },
   "mail.from|description": {
-    "en": "516eba44a1ff7127",
-    "text": "La dirección desde la que se envía cada mensaje. Vacío significa `no-reply@` el dominio DNS del dominio. El proveedor debe permitir enviar con ella: una identidad verificada en SES, una dirección MailFrom de un dominio conectado en Azure, el buzón suplantado (o uno de sus alias de envío) para Gmail — y SPF, DKIM y DMARC para su dominio son el tema de docs/v1.2.x/mail.md."
+    "en": "9dcc1eecebfc77b1",
+    "text": "La dirección desde la que se envía cada mensaje. Vacío significa `no-reply@` el dominio DNS del dominio. El proveedor debe permitir enviar con ella: una identidad verificada en SES, una dirección MailFrom de un dominio conectado en Azure, el buzón suplantado (o uno de sus alias de envío) para Gmail — y SPF, DKIM y DMARC para su dominio son el tema de docs/v1.3.x/mail.md."
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -13644,8 +13676,8 @@
     "text": "Algoritmo DKIM"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "ad612be778028551",
-    "text": "`rsa-sha256` (RFC 6376; una clave de 2048 bits o más, según RFC 8301) o `ed25519-sha256` (RFC 8463). Muchos receptores todavía solo verifican RSA, así que un dominio que pasa a Ed25519 publica ambas y firma dos veces en otros sitios. DKIM aún no tiene ningún algoritmo poscuántico registrado; docs/v1.2.x/mail.md lo indica."
+    "en": "e6d33cf4172a7c6e",
+    "text": "`rsa-sha256` (RFC 6376; una clave de 2048 bits o más, según RFC 8301) o `ed25519-sha256` (RFC 8463). Muchos receptores todavía solo verifican RSA, así que un dominio que pasa a Ed25519 publica ambas y firma dos veces en otros sitios. DKIM aún no tiene ningún algoritmo poscuántico registrado; docs/v1.3.x/mail.md lo indica."
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -13908,16 +13940,16 @@
     "text": "El restablecimiento de autoservicio requiere una dirección verificada"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "67e012b0195da1cf",
-    "text": "Envía un enlace de restablecimiento de autoservicio solo a una dirección que la persona haya VERIFICADO (un enlace que siguió desde ella). Activado por defecto, porque el enlace es la cuenta: una dirección que escribió una importación o una fuente de aprovisionamiento, y que nadie demostró nunca, no es un lugar al que enviarlo. **Desactivarlo es un ajuste más débil**, para un directorio cuyas direcciones se consideran fiables tal como están escritas; docs/v1.2.x/mail.md incluye la advertencia."
+    "en": "94b99c48b401c71a",
+    "text": "Envía un enlace de restablecimiento de autoservicio solo a una dirección que la persona haya VERIFICADO (un enlace que siguió desde ella). Activado por defecto, porque el enlace es la cuenta: una dirección que escribió una importación o una fuente de aprovisionamiento, y que nadie demostró nunca, no es un lugar al que enviarlo. **Desactivarlo es un ajuste más débil**, para un directorio cuyas direcciones se consideran fiables tal como están escritas; docs/v1.3.x/mail.md incluye la advertencia."
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "El restablecimiento de autoservicio requiere un código de recuperación"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "7ead107e5d7bd5f5",
-    "text": "El formulario de contraseña olvidada pide el NOMBRE DE USUARIO, la DIRECCIÓN verificada de la cuenta y uno de los CÓDIGOS DE RECUPERACIÓN de la persona, y envía un enlace de restablecimiento solo cuando los tres son correctos — en ese momento el código se consume. Cada combinación se responde con la misma frase. **Desactivarlo es un ajuste más débil**: el formulario vuelve a tener un solo campo (un nombre de usuario o la dirección), y un restablecimiento es entonces tan fuerte como el buzón al que va — lo que NIST SP 800-63B-4 permite para la recuperación y sobre lo que advierte docs/v1.2.x/mail.md. Una persona que no tiene códigos de recuperación no puede restablecer su contraseña por sí misma mientras esto esté activado; un administrador sí puede."
+    "en": "4980a22fbeec97ac",
+    "text": "El formulario de contraseña olvidada pide el NOMBRE DE USUARIO, la DIRECCIÓN verificada de la cuenta y uno de los CÓDIGOS DE RECUPERACIÓN de la persona, y envía un enlace de restablecimiento solo cuando los tres son correctos — en ese momento el código se consume. Cada combinación se responde con la misma frase. **Desactivarlo es un ajuste más débil**: el formulario vuelve a tener un solo campo (un nombre de usuario o la dirección), y un restablecimiento es entonces tan fuerte como el buzón al que va — lo que NIST SP 800-63B-4 permite para la recuperación y sobre lo que advierte docs/v1.3.x/mail.md. Una persona que no tiene códigos de recuperación no puede restablecer su contraseña por sí misma mientras esto esté activado; un administrador sí puede."
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",
@@ -16370,6 +16402,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxConnections. -1, el predeterminado, sigue a http.maxConnections; cualquier otro valor decide solo para esta escucha. Cuántas conexiones mantiene abiertas a la vez una escucha HTTP; una más se cierra en cuanto llega. 0, el predeterminado, es sin límite (el propio de node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Puerto principal: encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Solo para la escucha del puerto principal: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Depurador de protocolos: encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Solo para la escucha del depurador de protocolos: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Revocación (HTTP sin cifrar): encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

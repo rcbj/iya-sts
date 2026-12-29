@@ -16,7 +16,7 @@
 //      are one name key.
 //   3. The person's own uid is refused and not stored.
 //   4. userFor of a live alias, and of a live email, is the filing name.
-//      identityKeyOf stays a pure fold.
+//      identityKeyOf asks no directory; personKeyOf is the person.
 //   5. Removing the alias drops it from the index.
 //   6. A name another process removed, applied here as its row, drops it
 //      from the index too (CI run #532); the names the row keeps stay.
@@ -136,17 +136,22 @@ function childMain() {
            JSON.stringify({ username: claims.username,
                             preferred_username: claims.preferred_username,
                             sub: claims.sub }));
-      const folded = stats.identityKeyOf('P644.Other@example.com');
-      note(folded === 'P644.Other', 'identityKeyOf stays a fold', folded);
+      const whole = stats.identityKeyOf('P644.Other@example.com');
+      note(whole === 'P644.Other@example.com',
+           'identityKeyOf asks no directory and keeps the whole name', whole);
       const email = who + '@alias.example';
       const liveMail = await ldap.writePseudonyms(who, {
         op: 'add', value: email, source: 'admin'
       });
       note(liveMail && liveMail.ok === true,
            'an administrator\'s email is live', JSON.stringify(liveMail));
-      note(stats.identityKeyOf(email) === who,
-           'identityKeyOf of that email is still the local part',
-           stats.identityKeyOf(email));
+      note(stats.personKeyOf(email) === who,
+           'personKeyOf of that email is the person holding it',
+           stats.personKeyOf(email));
+      note(stats.personKeyOf(who + '@other.example') ===
+             who + '@other.example',
+           'and of an email nobody holds, that email',
+           stats.personKeyOf(who + '@other.example'));
       const byMail = helpers.userFor(email);
       note(byMail.username === who && byMail.sub === claims.sub,
            'userFor of the live email is the filing person',

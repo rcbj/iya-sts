@@ -74,6 +74,7 @@
 // ===========================================================================
 
 import helpers = require('./helpers');
+import CalendarDate = require('./calendar_date');
 
 type Json = any;
 
@@ -196,7 +197,8 @@ class AccessLimits {
    */
   static timeOf(text: Json): number | null {
     helpers.log.debug("Entering AccessLimits.timeOf().");
-    if (typeof text !== 'string' || !RFC3339_RE.test(text)) {
+    if (typeof text !== 'string' || !RFC3339_RE.test(text) ||
+        !CalendarDate.exists(text)) {
       helpers.log.debug("Leaving AccessLimits.timeOf(). Not RFC 3339.");
       return null;
     }

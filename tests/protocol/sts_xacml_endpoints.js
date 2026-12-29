@@ -2440,7 +2440,7 @@ async function aCertificateIsAnOptIn() {
 
 async function test() {
   log.debug("Entering test().");
-  log.info("Driving IYA STS's XACML endpoints at " + base + "/xacml");
+  log.info("Driving Iya-STS's XACML endpoints at " + base + "/xacml");
 
   // A SERVICE THAT IS NOT THERE IS A FAILURE AND NOT A SKIP, which is the rule
   // tests/CLAUDE.md records the 2026-08-28 default flip for: a job that reports
@@ -2493,7 +2493,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_xacml_endpoints")
-  .description("Drive IYA STS's seven /xacml endpoints over HTTP in a " +
+  .description("Drive Iya-STS's seven /xacml endpoints over HTTP in a " +
       "throwaway trust realm: the decision endpoint and its refusals, the " +
       "repository, the embedded PEP's bias and its obligation rule, and the " +
       "three a remote PEP registers, pulls and reports on.")

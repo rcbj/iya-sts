@@ -193,6 +193,9 @@ interface ClaimAttributesDeps {
     // The application an issuance's claims are for (#495). Optional, so a
     // test supplying the rest need not supply it: none means the realm's.
     claimApplicationOf?(setId: unknown, context: unknown): any;
+    // The names a set never carries for anybody but this service. Optional,
+    // so a test supplying the rest need not supply it.
+    reservedNames?(set: unknown): string[];
     // CAEP token-claims-change to the holders of what the set shapes (#238).
     // Optional, so a test supplying the rest need not supply it.
     announceClaimsReshaped?(change: Record<string, unknown>): void;
@@ -597,6 +600,25 @@ class ClaimAttributes {
     return custom.length ? CATALOGUE.concat(custom) : CATALOGUE;
   }
 
+  // The rows a set may release: a CUSTOM attribute named as a claim this
+  // service sets itself (`typ`, `cnf`, `act`) is left out of a set that
+  // reserves the name, as a typed claim of that name is refused. Every token
+  // of a realm is signed with its keys, and the code that reads one goes by
+  // those names. A SAML set and the PAC reserve none.
+  private releasable(setId: unknown, rows: CatalogueRow[]): CatalogueRow[] {
+    const { log, stats } = this.deps;
+    log.debug("Entering ClaimAttributes.releasable().");
+    const set = stats.CLAIM_SETS[String(setId || '')];
+    const reserved = set && typeof stats.reservedNames === 'function'
+      ? stats.reservedNames(set) : [];
+    const out = rows.filter(function (row) {
+      return !(row as CustomRow).custom ||
+        reserved.indexOf(row.claim[0].toLowerCase()) < 0;
+    });
+    log.debug("Leaving ClaimAttributes.releasable(). " + out.length + ".");
+    return out;
+  }
+
   // One row by its LDAP name, lower-cased: the catalogue's, else the
   // realm's.
   private rowByLdap(key: string): CatalogueRow | undefined {
@@ -778,7 +800,7 @@ class ClaimAttributes {
                             : null;
     if (!own) {
       log.debug("Leaving ClaimAttributes.effectiveRows(). The realm's.");
-      return this.selectedRows(setId);
+      return this.releasable(setId, this.selectedRows(setId));
     }
     const mode = scopeClaims.realmModeOf(setId, application) ||
       'application';
@@ -788,9 +810,9 @@ class ClaimAttributes {
       }),
       own.map(function (name) { return name.toLowerCase(); }), mode);
     log.debug("Leaving ClaimAttributes.effectiveRows(). " + mode + ".");
-    return this.rowsInRealm().filter(function (row) {
+    return this.releasable(setId, this.rowsInRealm().filter(function (row) {
       return keys.indexOf(row.ldap.toLowerCase()) >= 0;
-    });
+    }));
   }
 
   // -------------------------------------------------------------------------
@@ -1472,9 +1494,11 @@ class ClaimAttributes {
     const tag = hash >= 0 ? raw.slice(hash) : '';
     // A CUSTOM ATTRIBUTE IS ASKED FOR BY ITS OWN NAME (#700), which is
     // never a catalogue claim's (customRows() leaves such a one out).
-    const custom = this.customRows().filter(function (row) {
-      return row.ldap.toLowerCase() === base.toLowerCase();
-    });
+    // A claims request is answered in an ID Token or at UserInfo.
+    const custom = this.releasable('id_token', this.customRows().filter(
+      function (row) {
+        return row.ldap.toLowerCase() === base.toLowerCase();
+      }));
     const rows = BY_CLAIM.get(base.toLowerCase()) ||
       (custom.length ? custom : null);
     if (!rows || !rows.length) {

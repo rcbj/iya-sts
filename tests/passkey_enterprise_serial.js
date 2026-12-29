@@ -100,10 +100,12 @@ async function recorded(t, root) {
     const two = await assessed({ yubico: 5550001 });
     t.check(one.ok && one.attestation.trusted === true &&
             one.attestation.deviceSerial === 'SN-77' &&
+            one.attestation.deviceVendor === 'Synthetic Vendor' &&
             two.ok && two.attestation.deviceSerial === '5550001' &&
             two.attestation.deviceSerialSource === 'yubico-extension',
             '2b. a trusted packed attestation from an enterprise request ' +
-            'records the serial its certificate names, from either place',
+            'records the serial its certificate names, from either place, ' +
+            'and the maker (#3146)',
             JSON.stringify([one.attestation, two.attestation]));
   } finally {
     config.clearOverride('webauthn.attestation');

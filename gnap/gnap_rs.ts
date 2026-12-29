@@ -637,8 +637,14 @@ class GnapRs {
                             'request content cannot be read.',
                             'invalid_request', HttpStatus.UNAUTHORIZED);
       }
+      // THE CLIENT'S OWN MUTUAL TLS MODEL (#107), as at the grant endpoint and
+      // at token management: an application held to `pki` in a realm that
+      // pins is held to it where its token is used too.
+      const mtlsTrust = descriptor.proof.method === 'mtls'
+        ? grants.mtlsTrustOfIdentifier(record.instanceId) : null;
       const verified: any = proof.verifyRequest(req, body, descriptor,
-                                                { accessToken: value });
+                                                { accessToken: value,
+                                                  mtlsTrust: mtlsTrust });
       if (!verified.ok) {
         monitor.record(record.instanceId, 'proof.failed',
                        { gnapError: 'invalid_token' });

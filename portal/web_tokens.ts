@@ -319,6 +319,29 @@ class TokensPages {
   // (#2053). The Security keys page that drew this card left the column
   // in #2308.
   /**
+   * The two reports, lost and stolen (#3147), of a token by its key or of
+   * the device of a passkey by its credential id.
+   *
+   * @param field - `key` or `credentialId`
+   * @param value - its value
+   * @param t - the translator
+   * @param lost - the message id of the lost button
+   * @param stolen - the message id of the stolen button
+   * @returns the HTML
+   */
+  static lossForms(field: string, value: string, t: Json, lost: string,
+                   stolen: string): string {
+    return [['lost', lost], ['stolen', stolen]].map(function (one): string {
+      return '<form method="post" action="' + PATH + '">' +
+        '<input type="hidden" name="action" value="lost">' +
+        '<input type="hidden" name="reason" value="' + one[0] + '">' +
+        '<input type="hidden" name="' + field + '" value="' +
+        kit.esc(value) + '"><button class="danger" type="submit">' +
+        t.html(one[1]) + '</button></form>';
+    }).join('');
+  }
+
+  /**
    * The person's tokens, each with "I lost this key".
    *
    * @param view - the page's view; `tokens` is one page, `tokensPaging`
@@ -336,14 +359,15 @@ class TokensPages {
       return '<tr><td>' + kit.esc(one.model || one.vendor) + '</td><td>' +
         kit.esc(one.serial) + '</td><td>' +
         TokensPages.credentialsCell(one, t) + '</td><td>' +
-        (lost ? t.html('portalTokens.status.lost', { at: one.lostAt
-          ? t.date(one.lostAt) : '' })
-              : t.html('portalTokens.status.active')) + '</td><td>' +
-        (lost ? '' : '<form method="post" action="' + PATH + '">' +
-          '<input type="hidden" name="action" value="lost">' +
-          '<input type="hidden" name="key" value="' + kit.esc(one.key) +
-          '"><button class="danger" type="submit">' +
-          t.html('portalTokens.lost.button') + '</button></form>') +
+        (lost && !one.blocked && one.unblockedAt
+          ? t.html('portalTokens.status.unblocked',
+                   { at: t.date(one.unblockedAt) })
+          : (lost ? t.html('portalTokens.status.' +
+                           (one.lossReason === 'stolen' ? 'stolen' : 'lost'),
+                           { at: one.lostAt ? t.date(one.lostAt) : '' })
+                  : t.html('portalTokens.status.active'))) + '</td><td>' +
+        (one.blocked ? '' : TokensPages.lossForms('key', one.key, t,
+          'portalTokens.lost.button', 'portalTokens.stolen.button')) +
         '</td></tr>';
     });
     return '<div class="card"><h2>' + t.html('portalTokens.heading') +

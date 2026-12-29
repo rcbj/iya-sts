@@ -127,7 +127,7 @@
 // ONE ENTRY PER PERSON, HOWEVER MANY WAYS THEY GET IN. `rcbj` signing in at the
 // login screen, `urn:uuid:<entryUUID>` in a token, `rcbj@STS.MOCK` in a
 // Kerberos AS-REQ and `rcbj` on a WS-Security UsernameToken have always been
-// one entry — identityOf() in admin_stats.js normalises all four to one key
+// one entry — the funnel in admin_stats.js normalises all four to one key
 // before this hook ever sees them. What did NOT fold was the identity that is a
 // DN rather than a name, and now does: a certificate saying `CN=rcbj` lands on
 // the entry rcbj already has, and a password sign-in after a handshake lands on
@@ -5341,6 +5341,37 @@ function pivCardUuidRefusal(dn, attributes) {
   return null;
 }
 
+// A PRIVATE KEY WRITTEN OVER THE SOCKET TO AN APPLICATION'S PUBLISHED
+// ATTRIBUTE, usually pasted with its certificate: refused as the console and
+// `/admin-api` refuse it (`applications.privateKeyPasteProblem()`), before
+// anything is stored. `held` is the entry before the write; a value already
+// there is not what this write added, so it can still be taken off.
+function pastedKeyRefusal(dn, attributes, held) {
+  log.debug('Entering pastedKeyRefusal().');
+  if (!isUnder(dn, applicationsDn())) {
+    log.debug('Leaving pastedKeyRefusal(). No application.');
+    return '';
+  }
+  const names = {};
+  applications.SCHEMA.attributes.forEach(function (row) {
+    names[row.name.toLowerCase()] = row.name;
+  });
+  let problem = '';
+  Object.keys(attributes || {}).forEach(function (key) {
+    const name = names[key.toLowerCase()];
+    const before = valuesOf((held || {})[key.toLowerCase()] || [])
+      .map(String);
+    if (name && !problem) {
+      problem = applications.privateKeyPasteProblem(name,
+        valuesOf(attributes[key]).filter(function (one) {
+          return before.indexOf(String(one)) < 0;
+        }));
+    }
+  });
+  log.debug('Leaving pastedKeyRefusal(). ' + (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 // ---------------------------------------------------------------------------
 // `stsCertificateBinding` ON EVERY WRITE (#2012), for `stsPivCardUuid`'s
 // reason and at the same three doors (`putEntry()`, `writePersonAttribute()`
@@ -5988,7 +6019,7 @@ function seedTree() {
     description: mode.verifiesCredentials()
       ? 'The STS directory. A simple bind is verified against the entry\'s ' +
         'userPassword.'
-      : 'IYA STS directory. Every bind succeeds; nothing here ' +
+      : 'Iya-STS directory. Every bind succeeds; nothing here ' +
         'is a real account.',
     // A directory seeded since #1622 has never held a memberOf a client
     // wrote, so there is nothing for the back-link upgrade to make a
@@ -7248,29 +7279,85 @@ persistence.setDirectory(directoryHooks);
 // ---------------------------------------------------------------------------
 function subjectForName(name) {
   log.debug('Entering subjectForName(). name=' + name);
-  // The whole typed string is tried first (#644). A live pseudonym that
-  // is an email must resolve to its owner, not to whoever holds the local
-  // part. A federated uid is `<relationship>~<subject>` and the subject
-  // may itself be an email (#358); identityKeyOf() would strip that
-  // domain too. The fold runs only when the whole string names nobody.
-  // A Kerberos principal that merely contains '~' still falls through
-  // when nothing is stored under the whole name.
-  const text = String(name == null ? '' : name).trim();
-  let located = null;
-  if (text) {
-    const whole = locateEntry(text);
-    if (whole && whole.stored && isPersonEntry(whole.stored)) {
-      located = whole;
-    }
-  }
-  if (!located) {
-    const key = stats.identityKeyOf(name);
-    located = key ? locateEntry(key) : null;
-  }
-  const stored = located && located.stored;
-  const uuid = stored && isPersonEntry(stored) ? entryUuidOf(stored) : '';
+  // THE WHOLE NAME, OR NOBODY (#3215). A person's name may contain an '@'
+  // (an email uid, a live email pseudonym, #644, a federated
+  // `<relationship>~<subject>`, #358), so no part of a name is ever tried in
+  // its place. A door where somebody TYPES a name asks `signInNameFor()`
+  // first, and one that is handed a Kerberos principal
+  // `helpers.principalNameOf()`.
+  const stored = personNamed(withoutLegacyPrefix(name));
+  const uuid = stored ? entryUuidOf(stored) : '';
   log.debug('Leaving subjectForName(). ' + (uuid ? 'Found.' : 'Nobody.'));
   return uuid ? 'urn:uuid:' + uuid : '';
+}
+
+// A subject in the form this service issued before 2026-09-14,
+// `urn:sts:user:<name>`, as the name inside it; anything else as it is.
+function withoutLegacyPrefix(name) {
+  log.debug('Entering withoutLegacyPrefix().');
+  const text = String(name == null ? '' : name).trim();
+  const prefix = helpers.LEGACY_SUBJECT_PREFIX;
+  log.debug('Leaving withoutLegacyPrefix().');
+  return text.indexOf(prefix) === 0 ? text.slice(prefix.length) : text;
+}
+
+// The person entry that answers to a whole name, or null.
+function personNamed(text) {
+  log.debug('Entering personNamed().');
+  const stored = text ? locateEntry(text).stored : null;
+  log.debug('Leaving personNamed().');
+  return stored && isPersonEntry(stored) ? stored : null;
+}
+
+// ---------------------------------------------------------------------------
+// WHICH PERSON A NAME IS (#3215): the one resolver, behind
+// `helpers.personKeyOf()`, whose header says who asks it. Handed a name with
+// an '@' in it. The entry that answers to the WHOLE name decides, and the
+// name it is filed under is the key. For a caller that takes principals, and
+// only for one, this realm's own Kerberos realm comes off FIRST, whoever
+// holds the whole text: the authentication funnel reads a principal so, and
+// what an administrator ends has to be what that sign-in began. A caller
+// that holds a name and no principal does not ask for that, so an entry
+// named like a principal keeps its own key there; its subject names it at
+// every door. Otherwise the name stands for itself: two people
+// never share a key, and a name nobody holds is nobody's. An indexed lookup
+// (`existingUserEntry()`), never a walk.
+// ---------------------------------------------------------------------------
+function personKeyFor(name, opts) {
+  log.debug('Entering personKeyFor().');
+  const whole = withoutLegacyPrefix(name);
+  const text = opts && opts.principal && !DN_SHAPED.test(whole) &&
+    !DID_SHAPED.test(whole) ? helpers.principalNameOf(whole) : whole;
+  const stored = personNamed(text);
+  log.debug('Leaving personKeyFor(). ' + (stored ? 'An entry.' : 'No entry.'));
+  return stored ? personNameOf(stored) || text : text;
+}
+
+// ---------------------------------------------------------------------------
+// THE NAME SOMEBODY TYPED TO SIGN IN (#3215), behind
+// `helpers.signInNameOf()`. In product mode it is the name as typed: a name
+// nobody holds signs nobody in. DEVELOPMENT mode checks no password, and
+// there `x@y` has always signed in `x`, creating them where the realm
+// creates people; it still does, but only where no entry holds `x@y` itself.
+// The answer is the name every check, the session and every token then use.
+// ---------------------------------------------------------------------------
+function signInNameFor(typed) {
+  log.debug('Entering signInNameFor().');
+  const text = String(typed == null ? '' : typed).trim();
+  if (mode.verifiesCredentials() || identifierShaped(text) ||
+      personNamed(text)) {
+    log.debug('Leaving signInNameFor(). As typed.');
+    return text;
+  }
+  const at = text.lastIndexOf('@');
+  const local = at > 0 ? text.slice(0, at) : '';
+  const held = local && !identifierShaped(local) ? personNamed(local) : null;
+  if (held || (local && !identifierShaped(local) && autocreateUsers())) {
+    log.debug('Leaving signInNameFor(). Development: the part before "@".');
+    return held ? personNameOf(held) || local : local;
+  }
+  log.debug('Leaving signInNameFor(). Nobody.');
+  return text;
 }
 
 // The name the rest of this service files a person under: their `uid` where
@@ -7540,7 +7627,9 @@ helpers.setSubjectResolver({ subjectFor: subjectForName,
                              namesFor: namesForSubjects,
                              namesForAsync: namesForSubjectsAsync,
                              subjectsForAsync: subjectsForNamesAsync,
-                             warmNames: warmNamesAsync });
+                             warmNames: warmNamesAsync,
+                             keyFor: personKeyFor,
+                             signInFor: signInNameFor });
 
 // An RFC 4514 DN split into its RDNs, leaf first. The split is on commas that
 // are NOT escaped, because a value may legitimately contain one — `O=Example\,
@@ -7658,6 +7747,17 @@ const DID_SHAPED = /^did:[a-z0-9]+:/i;
 // module — recordAuthentication() is only called with an identity a credential
 // was accepted for, and spiffe_auth.js parses before it accepts.
 const SPIFFE_SHAPED = /^spiffe:\/\//i;
+
+// THE NAME A GROUP GOES BY: its cn, else the cn its OWN RDN gives it, and
+// never one further up its DN (2026-12-22): a group kept under another is not
+// that one. `rolesOf()` grants a console role by this name.
+function groupNameOf(entry) {
+  log.debug("Entering groupNameOf().");
+  const name = (entry.attributes.cn || [])[0] ||
+    SecurityOperations.rdnNames(entry.dn, 'cn')[0] || '';
+  log.debug("Leaving groupNameOf().");
+  return name;
+}
 
 // The CN out of a DN, unescaped, or '' where there is none. Used when the
 // certificate's own commonName was not passed — the DN always carries it if the
@@ -10598,55 +10698,21 @@ function subjectTextKind(text) {
   return kind;
 }
 
-// The fold `subjectForName()` applies only after the whole string names
-// nobody. A `urn:sts:user:` whose remainder is itself a `urn:uuid:` is
-// looked up by that uuid and is NOT handed to `identityKeyOf()`: that
-// would resolve the uuid through the synchronous `byUuid`. Anything else
-// is `identityKeyOf()`, which for a remainder that is not a uuid is string
-// work (a Kerberos realm, a DN and a DID kept whole).
-function foldedSubjectKey(original, trimmed) {
-  log.debug('Entering foldedSubjectKey().');
-  let rest = trimmed;
-  const prefix = helpers.LEGACY_SUBJECT_PREFIX;
-  if (rest.indexOf(prefix) === 0) {
-    rest = rest.slice(prefix.length);
-  }
-  if (/^urn:uuid:/i.test(rest)) {
-    log.debug('Leaving foldedSubjectKey(). A subject.');
-    return rest;
-  }
-  const key = String(stats.identityKeyOf(original) || '');
-  log.debug('Leaving foldedSubjectKey().');
-  return key;
-}
-
 // One round of `subjectForName()`'s whole-string lookup, for many strings,
-// each distinct string asked once. `prior` is a previous round's subjects
-// (the exact string, including ''), reused so a fold that was already
-// asked is not asked again. Nothing is put in the window and no
+// each distinct string asked once. Nothing is put in the window and no
 // `userNameAnswer` is written: a later `subjectForName()` stays a cold
 // read. A direct DN hit is kept even when it is not a person — a null miss
 // is what falls through to `x509subject`, and a DN outside `ou=users` and
 // `ou=devices` is that miss without a `byKeys`.
-async function locateWholeSubjectsAsync(texts, prior) {
+async function locateWholeSubjectsAsync(texts) {
   log.debug('Entering locateWholeSubjectsAsync(). ' + texts.length +
             ' text(s).');
-  const subjects = new Array(texts.length);
-  const byText = prior || new Map();
-  const pending = [];
-  texts.forEach(function (text, i) {
-    if (byText.has(text)) {
-      subjects[i] = byText.get(text);
-      return;
-    }
-    pending.push(i);
-  });
+  const byText = new Map();
   const buckets = { empty: [], uuid: [], dn: [], did: [], spiffe: [],
                     name: [] };
   const seen = new Set();
   const distinct = [];
-  pending.forEach(function (i) {
-    const text = texts[i];
+  texts.forEach(function (text) {
     if (seen.has(text)) {
       return;
     }
@@ -10724,25 +10790,19 @@ async function locateWholeSubjectsAsync(texts, prior) {
   distinct.forEach(function (text) {
     byText.set(text, subjectOfStored(found.get(text)));
   });
-  pending.forEach(function (i) {
-    if (subjects[i] === undefined) {
-      subjects[i] = byText.has(texts[i]) ? byText.get(texts[i]) : '';
-    }
-  });
   log.debug('Leaving locateWholeSubjectsAsync().');
-  return { subjects: subjects, byText: byText };
+  return texts.map(function (text) {
+    return byText.get(text) || '';
+  });
 }
 
 // ---------------------------------------------------------------------------
-// `subjectForName()` FOR MANY NAMES (#881). The whole string first, then
-// the fold, which is what a live email pseudonym and a federated uid
-// (`<relationship>~<subject>`, the subject itself an email) depend on: a
-// batch that folded first would name the wrong person. The five shapes are
+// `subjectForName()` FOR MANY NAMES (#881). Each whole string, without the
+// prefix of a subject issued before 2026-09-14 (#3215). The five shapes are
 // one `Promise.all` — `entriesByUuidsAsync()`, `entriesAtAsync()` then
 // `x509subject` eight at a time, `didsubject` and `spiffesubject` the same
 // way, and `existingUserEntriesAsync()` for a name (byKeys, then byName
-// eight at a time, never `withNames`). A direct `urn:uuid:` is decided in
-// that round and not folded. Outside a window each name is
+// eight at a time, never `withNames`). Outside a window each name is
 // `subjectForName()`. May reject; `helpers.subjectsForNamesAsync()` is the
 // policy that never does.
 // ---------------------------------------------------------------------------
@@ -10762,33 +10822,10 @@ async function subjectsForNamesAsync(names) {
     log.debug('Leaving subjectsForNamesAsync(). No window.');
     return list.map(subjectForName);
   }
-  const trimmed = list.map(function (one) {
-    return one.trim();
-  });
-  const phase1 = await locateWholeSubjectsAsync(trimmed, null);
-  const subjects = phase1.subjects.slice();
-  const againAt = [];
-  const againKeys = [];
-  trimmed.forEach(function (text, i) {
-    if (subjects[i] || /^urn:uuid:/i.test(text)) {
-      return;
-    }
-    const folded = foldedSubjectKey(list[i], text);
-    if (!folded || folded === text) {
-      return;
-    }
-    againAt.push(i);
-    againKeys.push(folded);
-  });
-  if (againKeys.length) {
-    const phase2 = await locateWholeSubjectsAsync(againKeys,
-                                                  phase1.byText);
-    againAt.forEach(function (at, k) {
-      subjects[at] = phase2.subjects[k];
-    });
-  }
+  const answered = await locateWholeSubjectsAsync(
+    list.map(withoutLegacyPrefix));
   log.debug('Leaving subjectsForNamesAsync().');
-  return subjects;
+  return answered;
 }
 
 // ---------------------------------------------------------------------------
@@ -11207,7 +11244,7 @@ function groupsFor(dn) {
     const presence = memberPresenceOf(entry);
     const row = {
       dn: entry.dn,
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       description: (entry.attributes.description || [])[0] || '',
       objectClass: (entry.attributes.objectclass || []).slice(0),
@@ -11280,7 +11317,7 @@ function groupsFor(dn) {
   out.found = true;
   out.group = {
     dn: stored.dn,
-    cn: (stored.attributes.cn || [])[0] || commonNameOf(stored.dn),
+    cn: groupNameOf(stored),
     rule: rule,
     origin: stored.origin || 'unstated',
     createdAt: stored.createdAt,
@@ -11619,7 +11656,7 @@ function buildGroupIndex(uncounted) {
       // in a token is the cn on the page. An entry under ou=groups with no cn
       // still has a name — its RDN — and a group with no name in a claim would
       // be an empty string in a list.
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       policies: policies
     });
@@ -12471,8 +12508,24 @@ if (typeof xacmlPepRegistry.setDirectory === 'function') {
     allPeps: allPeps,
     writePep: writePep,
     deletePep: deletePep,
-    certificateIdentity: function (certificate) {
+    // `holder` is `{ kind, username }` for a certificate this service issued:
+    // the entry is that holder's as they are NOW, found by kind and name, and
+    // never one the certificate's common name happens to spell (#33's rule,
+    // as `tls_server.js` applies it on the main port).
+    certificateIdentity: function (certificate, holder) {
       log.debug('Entering certificateIdentity().');
+      if (holder && holder.username) {
+        const theirs = holder.kind === 'application'
+          ? applicationEntry(holder.username)
+          : existingUserEntry(holder.username);
+        const name = theirs ? String(holder.username) : '';
+        const shown = (certificate || {}).subject;
+        log.debug('Leaving certificateIdentity(). The holder: ' +
+                  (theirs ? theirs.dn : 'no entry') + '.');
+        return { dn: theirs ? theirs.dn : '', commonName: name,
+                 subject: typeof shown === 'string' ? shown
+                                                    : dnRfc4514(shown) };
+      }
       // **THE SUBJECT HAS TO BE A STRING BEFORE IT GETS HERE, AND NODE HANDS
       // BACK AN OBJECT.** `getPeerCertificate()` returns `subject` as a
       // null-prototype object of RDN types, and `certificatePlan()` does
@@ -12622,11 +12675,10 @@ function reloadTrustAnchorsQuietly() {
 // been set to keep out.
 //
 // **THE IDENTITY IS ALREADY NORMALISED WHEN IT ARRIVES.** consent.js runs it
-// through `admin_stats.js`'s identityKeyOf() first, which is the same
-// normalisation `autoCreateUser()` used to place the entry — so `alice`,
-// `alice@EXAMPLE.COM` and `urn:uuid:<entryUUID>` reach `locateEntry()` as
-// one key and find one entry. A second normalisation here would be a second
-// opinion about who somebody is.
+// through `helpers.personKeyOf()` first — so `alice` and her
+// `urn:uuid:<entryUUID>` reach `locateEntry()` as one key and find one entry,
+// and a name nobody holds finds none (#3215). A second normalisation here
+// would be a second opinion about who somebody is.
 // ---------------------------------------------------------------------------
 
 // THE THREE ATTRIBUTES THESE FUNCTIONS WRITE, and no fourth: `oauthConsent`,
@@ -13149,8 +13201,9 @@ function boundDnHoldsRole(boundDn, role) {
     if (!stored) {
       return false;
     }
-    return rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                        realms.DEFAULT_ID), role);
+    // BY ITS DN, never by the name it carries (2026-12-22): a name is an
+    // attribute an administrator can write, and a role is held by an entry.
+    return rolesGrant(adminRbac.rolesOf(stored.dn, realms.DEFAULT_ID), role);
   })();
   log.debug('Leaving boundDnHoldsRole(). ' + answer);
   return answer;
@@ -13175,8 +13228,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
     log.debug('Leaving boundDnHoldsRealmRole(). Not in this realm.');
     return false;
   }
-  const answer = rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                              here), role);
+  // By its DN, for boundDnHoldsRole()'s reason.
+  const answer = rolesGrant(adminRbac.rolesOf(stored.dn, here), role);
   log.debug('Leaving boundDnHoldsRealmRole(). ' + answer);
   return answer;
 }
@@ -13192,7 +13245,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //
 //   * an entry under a Directory → Policies container (`ou=passwordPolicies`
 //     and the rest, read off the kinds);
-//   * the Security Administrator's group itself, whatever the operation;
+//   * the Security Administrator's group itself, whatever the operation, and
+//     the role's entry in the register (`cn=SECURITY_ADMIN,ou=roles`);
 //   * a policy REFERENCE attribute (an application's, a group's or a
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
@@ -13202,13 +13256,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
 // only, as everything here: development binds any DN with any password.
-// `_changedValues` is the add's or modify's attribute values by lower-cased
-// type; a delete and a rename have none. Nothing reads them since #1622: the
-// one value they were read for, a `memberOf` naming the role's group, is a
-// back-link no client may write (ALWAYS_PROTECTED_OPERATIONAL), and a
-// self-written one grants nothing anywhere.
+// `changedValues` is the add's or modify's attribute values by lower-cased
+// type, and a rename's new cn; a delete has none. Only the cn is read.
 // ---------------------------------------------------------------------------
-function securityNeedOf(operation, dn, changedTypes, _changedValues,
+function securityNeedOf(operation, dn, changedTypes, changedValues,
                         boundDn) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
@@ -13224,7 +13275,27 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   const securityCn = String(config.value(
     SecurityOperations.SECURITY_GROUP_SETTING) || '').trim();
   const securityDn = securityCn ? normalizeDn(groupDnFor(securityCn)) : '';
-  if (securityDn && target === securityDn) {
+  // BY ITS NAME TOO, as `rolesOf()` reads it: a group of that cn confers the
+  // role wherever it sits, so the name is asked of the DN, of what the entry
+  // holds and of what the write would give it (a rename's new RDN included).
+  const held = getEntry(dn);
+  const names = [].concat((held && held.attributes.cn) || [],
+                          (changedValues && changedValues.cn) || []);
+  const isNamed = function (wanted) {
+    log.debug('Entering isNamed().');
+    log.debug('Leaving isNamed().');
+    return SecurityOperations.rdnNames(dn, 'cn').concat(names)
+      .some(function (one) {
+        return SecurityOperations.sameName(one, wanted);
+      });
+  };
+  if (isUnder(dn, rolesDn()) &&
+      isNamed(SecurityOperations.REGISTER_ROLE)) {
+    log.debug('Leaving securityNeedOf(). The role itself.');
+    return 'it is ' + SecurityOperations.REGISTER_ROLE + ', the Security ' +
+           'Administrator\'s role';
+  }
+  if (securityDn && (target === securityDn || isNamed(securityCn))) {
     log.debug('Leaving securityNeedOf(). The role\'s group.');
     return 'it is ' + securityCn + ', the Security Administrator\'s group';
   }
@@ -13243,8 +13314,7 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
     if (stored && isPersonEntry(stored) &&
-        adminRbac.holdsSecurity(consoleKeyFor(stored.dn, stored),
-                                realms.currentId())) {
+        adminRbac.holdsSecurity(stored.dn, realms.currentId())) {
       log.debug('Leaving securityNeedOf(). A holder\'s entry.');
       return 'it is the entry of a person who holds the Security ' +
              'Administrator\'s role';
@@ -13294,8 +13364,10 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
       ': protected fields, in every mode'), dn);
 }
 
+// `movedTo` is a rename's new DN: what the entry would be there is asked as
+// what it is here is.
 function directoryWriteRefusal(req, operation, dn, changedTypes,
-                               changedValues) {
+                               changedValues, movedTo) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
   if (!mode.authorizesDirectoryWrites()) {
     log.debug('Leaving directoryWriteRefusal(). This mode does not authorize ' +
@@ -13314,7 +13386,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
   }
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
   const securityNeed = securityNeedOf(operation, dn, changedTypes,
-                                      changedValues, boundDn);
+                                      changedValues, boundDn) ||
+    (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
+             : '');
   if (securityNeed) {
     if (boundDnHoldsRole(boundDn, 'security') ||
         boundDnHoldsRealmRole(boundDn, 'security')) {
@@ -13849,6 +13923,22 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
   // #1955 P5: a YubiKey OTP's public identity and sealed AES key.
   stsyubiotpcredential: '/portal/mfa, or /admin/hardware-tokens (assign)',
   stsbackupcodes: '/portal/mfa, or /admin/users (clear)',
+  // A person's OpenPGP key (#3189): stored only once the key has signed a
+  // challenge (#1955), with the record of which key proved it and what a
+  // YubiKey attested (#3148). Written by hand it would be published, and
+  // mail encrypted to it, for a key nobody proved. The classical key kept
+  // beside a post-quantum one (#2009) is published too, so it is here as
+  // well. `stsMailEncryption` is a choice and `userSMIMECertificate` has
+  // this socket for one of its doors: neither is.
+  stsopenpgpkey: 'the OpenPGP tab of /portal/tokens-and-keys, or ' +
+    '/admin/users (OpenPGP and S/MIME)',
+  stsopenpgpfingerprint: 'the doors of stsOpenPgpKey, with which it is ' +
+    'written',
+  stsopenpgpkeyinfo: 'the doors of stsOpenPgpKey, with which it is written',
+  stsopenpgpclassicalkey: 'the doors of stsOpenPgpKey; it is kept when a ' +
+    'post-quantum key replaces a classical one',
+  stsopenpgpclassicalkeyinfo: 'the doors of stsOpenPgpKey, with whose ' +
+    'classical key it is written',
   stsapppassword: '/portal/app-passwords, or /admin/users',
   hobapublickey: 'the SCIM HOBA registration (/scim/v2 with Hobareg)',
   stsselfissuedsubject: '/portal/self-issued, or /admin/users',
@@ -16823,6 +16913,13 @@ if (typeof credentials.setDirectory === 'function') {
       log.debug("Leaving readRecoveryPending().");
       return flags ? String(flags.recoveryPending || '') : '';
     },
+    // The card UUID of an outside PIV card on the entry, or '' (#3149).
+    readPivCardUuid: function (key) {
+      log.debug("Entering readPivCardUuid().");
+      const flags = readPersonFlags(key);
+      log.debug("Leaving readPivCardUuid().");
+      return flags ? String(flags.pivCardUuid || '') : '';
+    },
     writeRecoveryPending: function (key, value) {
       log.debug("Entering writeRecoveryPending().");
       log.debug("Leaving writeRecoveryPending().");
@@ -19188,6 +19285,7 @@ function readPersonFlags(key) {
            passwordResetExpires: Number(one('stsPasswordResetExpires')) || 0,
            passwordResetSource: one('stsPasswordResetSource'),
            recoveryPending: one('stsRecoveryPending'),
+           pivCardUuid: one('stsPivCardUuid'),
            accountLockedTime: one('pwdAccountLockedTime'),
            notDelegated: one('stsNotDelegated').toUpperCase() === 'TRUE',
            mayAct: one('stsMayAct') };
@@ -20581,7 +20679,8 @@ function guardMessages(socket) {
     refused: function (one, refusal) {
       log.debug("Entering refused().");
       // Before the guard's destroy(), whose `close` writes the row (#2603).
-      noteConnectionEnding(one, 'message-too-large');
+      noteConnectionEnding(one, refusal.reason === 'not-ldap'
+        ? 'not-ldap' : 'message-too-large');
       const now = Date.now();
       if (now - messageRefusalLoggedAt < 60000) {
         messageRefusalsUnlogged += 1;
@@ -20595,6 +20694,8 @@ function guardMessages(socket) {
                (refusal.reason === 'indefinite'
                  ? 'a message used BER\'s indefinite length, which LDAP ' +
                    'does not allow'
+                 : refusal.reason === 'not-ldap'
+                 ? 'what it sent is not an LDAP message'
                  : 'a message declared ' + refusal.declared + ' bytes, ' +
                    'over the ' + refusal.limit + ' allowed ' +
                    (refusal.bound ? '(ldap.maxMessageBytes)'
@@ -20711,6 +20812,8 @@ const CONNECTION_END_SENTENCES = {
   'sign-out': 'was closed by this service on a sign-out',
   'message-too-large': 'was closed by this service: a message was over ' +
                        'the size limit',
+  'not-ldap': 'was closed by this service: what it sent was not an LDAP ' +
+              'message',
   'error': 'ended on a connection error'
 };
 
@@ -20783,7 +20886,7 @@ function recordConnectionEnd(socket, reason) {
   const unbind = reason === 'unbind';
   const why = unbind ? 'unbind'
     : (CONNECTION_END_SENTENCES[reason] ? reason : 'client-closed');
-  const refused = why === 'message-too-large';
+  const refused = why === 'message-too-large' || why === 'not-ldap';
   const secure = !!socket.encrypted;
   const protocol = secure ? 'LDAPS' : 'LDAP';
   const mechanism = String(socket.stsBindMechanism || '');
@@ -23356,6 +23459,46 @@ function stampLdapRegistration(req, dn, attributes) {
   log.debug('Leaving stampLdapRegistration(). ' + attributes.appRegisteredBy);
 }
 
+// A NAME IS ONE PERSON'S (2026-12-22). The add refuses a username another
+// entry under `ou=users` holds; a modify or a rename that would give an entry
+// one is refused the same way, for the names `personNameOf()` files a person
+// under. `before` and `after` are attributes by lower-cased type, and only a
+// name the write brings is asked about. Answers the entry that holds it, or
+// null.
+const PERSON_NAME_ATTRIBUTES = ['uid', 'x509subject', 'didsubject',
+                                'spiffesubject'];
+function nameHeldByAnother(dn, before, after) {
+  log.debug('Entering nameHeldByAnother(). ' + dn);
+  const self = normalizeDn(dn);
+  let holder = null;
+  PERSON_NAME_ATTRIBUTES.forEach(function (attribute) {
+    const had = (before[attribute] || []).map(function (one) {
+      return String(one).trim().toLowerCase();
+    });
+    (after[attribute] || []).forEach(function (one) {
+      const name = String(one).trim();
+      if (holder || !name || had.indexOf(name.toLowerCase()) >= 0) {
+        return;
+      }
+      const found = attribute === 'uid' ? existingUserEntry(name)
+                                        : locateEntry(name).stored;
+      if (found && normalizeDn(found.dn) !== self) {
+        holder = found;
+      }
+    });
+  });
+  log.debug('Leaving nameHeldByAnother(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
+function refuseHeldName(req, operation, dn, holder) {
+  log.debug('Entering refuseHeldName().');
+  log.debug('Leaving refuseHeldName().');
+  return ldapRefusal(req, 'STS-LDAP-0005', 'a ' + operation + ' of ' + dn +
+    ' named a username ' + holder.dn + ' already holds',
+    new ldap.EntryAlreadyExistsError(holder.dn), dn);
+}
+
 // The values an add or a modify writes, by lower-cased attribute type, for
 // `securityNeedOf()` (#645).
 function ldapValuesByType(rows) {
@@ -23607,6 +23750,13 @@ function ldapAddNow(req, res, next) {
         new ldap.ConstraintViolationError('a group lists only entries that ' +
           'exist; nothing is stored at ' + nothing.join(', ')), dn));
     }
+  }
+  const addedKey = pastedKeyRefusal(dn, attributes, null);
+  if (addedKey) {
+    log.debug('Leaving the LDAP add handler. A private key.');
+    return next(ldapRefusal(req, 'STS-REG-0382', 'an add of ' + dn +
+      ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
+      dn));
   }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
@@ -24358,6 +24508,13 @@ function ldapModifyNow(req, res, next) {
           dn));
     }
   }
+  // A name is one person's: see nameHeldByAnother().
+  const modifyHolder = isPersonEntry(stored)
+    ? nameHeldByAnother(stored.dn, stored.attributes, working) : null;
+  if (modifyHolder) {
+    log.debug('Leaving the LDAP modify handler. The name is taken.');
+    return next(refuseHeldName(req, 'modify', dn, modifyHolder));
+  }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
   // does not see a modify.
@@ -24412,6 +24569,13 @@ function ldapModifyNow(req, res, next) {
       'a modify of ' + dn + ' was refused: ' + rosterRefusal.errors[0],
       coded(errorCodes.codeOf(rosterRefusal),
             new ldap.ConstraintViolationError(rosterRefusal.errors[0])), dn));
+  }
+  const modifiedKey = pastedKeyRefusal(stored.dn, working, stored.attributes);
+  if (modifiedKey) {
+    log.debug('Leaving the LDAP modify handler. A private key.');
+    return next(ldapRefusal(req, 'STS-REG-0382', 'a modify of ' + dn +
+      ' was refused: ' + modifiedKey,
+      new ldap.ConstraintViolationError(modifiedKey), dn));
   }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
@@ -24660,7 +24824,8 @@ server.modifyDN('', function (req, res, next) {
                       parentDn(dn);
   const target = newRdn + (newSuperior ? ',' + newSuperior : '');
   log.info('ldap: MODIFYDN ' + dn + ' -> ' + target);
-  const renameRefusal = directoryWriteRefusal(req, 'rename', dn);
+  const renameRefusal = directoryWriteRefusal(req, 'rename', dn, [],
+    { cn: SecurityOperations.rdnNames(newRdn, 'cn') }, target);
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
@@ -24758,6 +24923,21 @@ server.modifyDN('', function (req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0018', 'a rename of ' + dn +
       ' would have moved it into another trust realm',
       new ldap.AffectsMultipleDsasError(target), dn));
+  }
+  // A name is one person's: see nameHeldByAnother(). An entry moved into
+  // `ou=users` brings every name it carries.
+  if (normalizeDn(parentDn(target)) === normalizeDn(usersDn())) {
+    const newNames = Object.assign({}, stored.attributes);
+    newNames.uid = (newNames.uid || []).concat(
+      rdnPairs(splitRdns(target)[0] || '').map(function (pair) {
+        return unescapeDnValue(pair.value);
+      }));
+    const renameHolder = nameHeldByAnother(dn, isPersonEntry(stored)
+      ? stored.attributes : {}, newNames);
+    if (renameHolder) {
+      log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
+      return next(refuseHeldName(req, 'rename', dn, renameHolder));
+    }
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
@@ -24975,8 +25155,8 @@ server.search('', function (req, res, next) {
           // look up; `mode.publishesBuildDetail()` is the one question every
           // other surface asks before it says what it is built from.
           vendorname: [mode.publishesBuildDetail()
-            ? 'IYA STS (ldapjs, unmodified, pinned as a submodule)'
-            : 'IYA STS'],
+            ? 'Iya-STS (ldapjs, unmodified, pinned as a submodule)'
+            : 'Iya-STS'],
           // supportedControl and supportedExtension are absent rather than
           // empty, and the difference is the point: an LDAP attribute always
           // has at least one value (RFC 4511 section 4.1.7), so "this server
@@ -29072,10 +29252,9 @@ function stampFederationRelationship(dn, fedId) {
 // the exceptions this service makes to that rule, so provisioning never
 // creates one of them and never adds anybody to one:
 //
-//   * a group a setting names as authority — the console rosters
-//     (`admin.readGroup`, `admin.writeGroup`; in a realm, its own roster)
-//     and the two group-derived roles, REMOTE_PEPS and XACML_USER — read
-//     from `common/ownership.ts`'s one list;
+//   * a group a setting names as authority — the console rosters (in a
+//     realm, its own) and the group of each built-in role that is held
+//     through one — read from `common/roles.js`'s one list (#3274);
 //   * a group an entry of this realm names, by cn or DN, in an attribute
 //     that confers something on its members: a role's `roleMemberGroup`, an
 //     `owner` / `appOwner` / `stsServiceAccountOwner` (#607: an owner group
@@ -29094,6 +29273,43 @@ function stampFederationRelationship(dn, fedId) {
 // Returns the reason, or '' when the name grants nothing.
 const GRANTING_ATTRIBUTES = require('../persistence/directory_codec')
   .GRANTING_ATTRIBUTES;
+
+// WHETHER A POLICY NAMES THE GROUP, asked of the policy as the PDP reads it:
+// the values of the parsed document, so a name written with a character
+// reference (`R&amp;D`) or in a CDATA section is the name it is compared as.
+// A document that no longer parses decides nothing and is still asked by its
+// text, since it can be mended without the group being looked at again.
+function policyNames(text, cn, dnKey) {
+  log.debug('Entering policyNames().');
+  const named = function (value) {
+    const held = value.trim().toLowerCase();
+    return held === cn || (!!dnKey && held.indexOf(dnKey) >= 0);
+  };
+  const waiting = [];
+  try {
+    waiting.push(xacmlStore.parseDocument(text));
+  } catch (e) {
+    log.debug('Caught in policyNames(): ' + ((e && e.message) || e));
+    text.replace(/<[^>]*>/g, '\n').split('\n').forEach(function (one) {
+      waiting.push(one);
+    });
+  }
+  while (waiting.length) {
+    const one = waiting.pop();
+    if (typeof one === 'string') {
+      if (named(one)) {
+        log.debug('Leaving policyNames(). Named.');
+        return true;
+      }
+    } else if (one && typeof one === 'object') {
+      Object.keys(one).forEach(function (key) {
+        waiting.push(one[key]);
+      });
+    }
+  }
+  log.debug('Leaving policyNames(). Not named.');
+  return false;
+}
 
 function federatedGroupAuthority(name, dn) {
   log.debug('Entering federatedGroupAuthority().');
@@ -29129,12 +29345,8 @@ function federatedGroupAuthority(name, dn) {
       log.debug('Leaving federatedGroupAuthority(). An entry.');
       return found;
     }
-    const pattern = new RegExp('>\\s*' +
-      cn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*<', 'i');
     const policy = xacmlStore.all().filter(function (row) {
-      const text = String((row && row.document) || '');
-      return pattern.test(text) ||
-             (!!dnKey && text.toLowerCase().indexOf(dnKey) >= 0);
+      return policyNames(String((row && row.document) || ''), cn, dnKey);
     })[0];
     if (policy) {
       log.debug('Leaving federatedGroupAuthority(). A policy.');
@@ -36070,6 +36282,8 @@ module.exports = {
   // instead of listing everybody (SCIM's `userName eq`).
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
+  // At most so many of them, as `{ names, more }` (AuthZEN's subject search).
+  personNamesUpTo: personNamesUpTo,
   personFoldTaken: personFoldTaken,
   unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,

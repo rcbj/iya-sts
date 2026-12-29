@@ -264,8 +264,11 @@ class Transactions {
         everyMs: function (): number {
           return spec.every;
         },
+        // IN MEMORY TOO: the maps are this one process's, and with the
+        // jobs off nothing ever left them, so they grew by a row for every
+        // identifier a client asked for.
         off: function (): string {
-          return self.databaseOff();
+          return self.driver() ? self.databaseOff() : '';
         },
         run: spec.run
       });
@@ -439,7 +442,7 @@ class Transactions {
       sessionId: sessionId,
       // The one operation this identifier may redeem. A later call names
       // its own operation, and a different one does not match.
-      operation: operationId,
+      operation: this.operationHere(operationId, realmOfRow),
       resource: resource
     };
     for (let attempt = 0; attempt < REDRAWS; attempt++) {
@@ -562,6 +565,13 @@ class Transactions {
     const subject = String(caller.sub || '');
     let affected = 0;
     try {
+      // The driver's statement compares the subject and not the session,
+      // which never changes on a row, so a cookie caller is asked first.
+      if (caller.sid && !this.owned(await this.readStatus(statusHash),
+                                    caller)) {
+        log.debug("Leaving Transactions.revoke(). Another session's.");
+        return this.unknownRevoke();
+      }
       affected = await this.revokeRow(statusHash, realm, clientId, subject);
     } catch (err) {
       log.debug("Caught in Transactions.revoke(): " +
@@ -1530,9 +1540,30 @@ class Transactions {
       clientId: String(caller.clientId || ''),
       subject: String(caller.sub || ''),
       sessionId: this.sessionOf(caller),
-      operation: String(input.operationId || ''),
+      operation: this.operationHere(String(input.operationId || ''),
+        String(caller.realm || this.deps.realms().currentId() || '')),
       resource: resource
     };
+  }
+
+  /**
+   * An operation as a row holds it: with the realm it ACTS in after an `@`,
+   * where that is not the realm that issued the caller's token. A service
+   * administrator's one token acts in every realm, so the token's realm alone
+   * let an identifier made for one realm's operation redeem the same
+   * operation in another. An operation id carries no `@` of its own.
+   *
+   * @param operationId - the operation
+   * @param tokenRealm - the realm the row is counted under
+   * @returns the operation, qualified where it has to be
+   */
+  private operationHere(operationId: string, tokenRealm: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Transactions.operationHere().");
+    const acting = String(this.deps.realms().currentId() || '');
+    log.debug("Leaving Transactions.operationHere().");
+    return !acting || acting === tokenRealm ? operationId
+                                            : operationId + '@' + acting;
   }
 
   /**
@@ -1829,7 +1860,12 @@ class Transactions {
     const yes = !!row && row.redemption !== 'TOMBSTONE' &&
       row.realm === String(caller.realm || '') &&
       row.clientId === String(caller.clientId || '') &&
-      row.subject === String(caller.sub || '') && row.subject !== '';
+      row.subject === String(caller.sub || '') && row.subject !== '' &&
+      // A COOKIE CALLER IS ITS SESSION. Before sign-in every browser has the
+      // one arrival subject, so the subject alone is nobody in particular.
+      // A token caller is not held to it: its next token may be another
+      // session's and its identifier is still its own.
+      (!caller.sid || row.sessionId === String(caller.sid));
     log.debug("Leaving Transactions.owned().");
     return yes;
   }
@@ -1849,7 +1885,7 @@ class Transactions {
       redemption: row.redemption,
       outcome: row.outcome ? row.outcome : null,
       type: row.type,
-      operation: row.operation,
+      operation: String(row.operation || '').split('@')[0],
       expiresAt: new Date(row.expiresAt).toISOString(),
       redeemedAt: row.redeemedAt ? new Date(row.redeemedAt).toISOString()
                                  : null,

@@ -41,7 +41,8 @@
 // the content. BER's indefinite length (0x80) is refused too — RFC 4511
 // section 5.1 allows only the definite form, and an indefinite message has
 // no length to bound. A first octet that is not a SEQUENCE (0x30) is not
-// LDAP: the guard steps aside and ldapjs's own parser refuses it as before.
+// LDAP (section 4.1.1), and is refused the same way: neither limit could be
+// held to a stream this file does not read.
 //
 // No Entering/Leaving pair in `feed()`, `limitFor()` or the constructor:
 // they run for every chunk (and every message) of every connection, and a
@@ -57,7 +58,7 @@ interface GuardRefusal {
   declared: number;
   limit: number;
   bound: boolean;
-  reason: 'too-long' | 'indefinite';
+  reason: 'too-long' | 'indefinite' | 'not-ldap';
 }
 
 interface GuardLimits {
@@ -74,11 +75,9 @@ interface GuardLimits {
  */
 export = class LdapMessageGuard {
   // Where the guard is in the stream: reading a header (`header` holds the
-  // octets read so far), skipping a message's remaining content, or stepped
-  // aside for a stream that is not LDAP.
+  // octets read so far) or skipping a message's remaining content.
   private header: number[] = [];
   private remaining = 0;
-  private off = false;
 
   /**
    * Builds a guard for one connection.
@@ -98,7 +97,7 @@ export = class LdapMessageGuard {
    */
   feed(chunk: Buffer, bound: boolean): GuardRefusal | null {
     let i = 0;
-    while (i < chunk.length && !this.off) {
+    while (i < chunk.length) {
       if (this.remaining > 0) {
         const step = Math.min(this.remaining, chunk.length - i);
         this.remaining -= step;
@@ -108,9 +107,8 @@ export = class LdapMessageGuard {
       this.header.push(chunk[i]);
       i += 1;
       if (this.header[0] !== 0x30) {
-        // Not an LDAPMessage: ldapjs refuses it, as it always did.
-        this.off = true;
-        break;
+        return { declared: -1, limit: this.limitFor(bound), bound: bound,
+                 reason: 'not-ldap' };
       }
       if (this.header.length < 2) {
         continue;

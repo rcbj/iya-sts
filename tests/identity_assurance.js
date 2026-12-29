@@ -137,6 +137,14 @@ function body(t) {
     trust_framework: 'eidas',
     evidence: [{ type: 'document', document_details: { type: 'library' } }]
   }).error || ''), '2e. a document type outside the vocabulary is refused');
+  t.check(/time must be an ISO 8601/.test(refused({
+    trust_framework: 'eidas', time: '2026-02-31T10:00:00Z' }).error || '') &&
+          /date_of_expiry must be a date/.test(refused({
+    trust_framework: 'eidas',
+    evidence: [{ type: 'document', document_details: { type: 'passport',
+      date_of_expiry: '2031-04-31' } }] }).error || ''),
+          '2e-ii. a day no calendar has is refused, as the time and as a ' +
+          'document\'s expiry');
   t.check(/serial_number is required/.test(refused({
     trust_framework: 'eidas',
     evidence: [{ type: 'electronic_signature', signature_type: 'qes',

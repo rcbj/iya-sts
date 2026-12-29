@@ -303,12 +303,12 @@ account to be "recovered" through a reset link, a recovery code or an
 emailed code instead.
 
 **What iya-sts does:** the passkey policy's `recoveryAssurance` row
-decides, for a person who holds a passkey:
+decides, for a person who holds a passkey or a PIV card:
 
 | Value | After a recovery that used no passkey |
 |---|---|
 | `any` (the development default) | access is restored at once |
-| `not-weaker` (the product default) | the first session reaches no application until the person registers a new passkey and signs in with it (`STS-AUTHN-0381`) |
+| `not-weaker` (the product default) | the first session reaches no application until the person registers a new passkey and signs in with it, or signs in with a PIV card (`STS-AUTHN-0381`) |
 | `operator-only` | as `not-weaker`, and the self-service doors are refused (`STS-AUTHN-0380`). Only an administrator's link or generated password is left. |
 
 There is no self-service reset of a second factor. See

@@ -439,10 +439,13 @@ async function checkTheRace(t) {
   // statement of the handler given to its http.createServer.
   const source = fs.readFileSync(path.join(__dirname, '..', 'common',
                                            'request_worker.ts'), 'utf8');
-  const at = source.indexOf('http.createServer(function (req, res) {');
-  const body = at < 0 ? '' : source.slice(at, at + 4000)
-    .replace(/\/\/[^\n]*\n/g, '');
-  const first = body.slice(body.indexOf('{') + 1).trim().split(';')[0];
+  // Its options come first, when it has any (#3235).
+  const made = /http\.createServer\((?:\{[^}]*\},\s*)?function \(req, res\) \{/
+    .exec(source);
+  const from = made ? made.index + made[0].length : 0;
+  const body = made ? source.slice(from, from + 4000)
+    .replace(/\/\/[^\n]*\n/g, '') : '';
+  const first = body.trim().split(';')[0];
   t.check(/^lingeringClose\.arm\(\s*req\s*,\s*res\s*\)$/.test(first),
           'and request_worker.ts arms it first thing in its server\'s handler',
           first.slice(0, 120));

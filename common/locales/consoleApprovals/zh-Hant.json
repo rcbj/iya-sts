@@ -14,6 +14,7 @@
   "approve": "核准",
   "refuse": "拒絕",
   "by": "由 {who}",
+  "queuedAs": "已排入佇列，執行",
   "heldHeading": "被暫緩的操作",
   "thAct": "操作",
   "thRequester": "提出者",

@@ -330,7 +330,7 @@ class ReportApp {
       // The set the route sends the policy from (#2402); a
       // caller that only reads the bytes passes none.
       scripts: scripts || ShellDocument.scripts(),
-      title: 'Reports — IYA STS',
+      title: 'Reports — Iya-STS',
       leavingNotice: true,
       attributes: [
         ['data-sts-oauth', there.oauth || ''],

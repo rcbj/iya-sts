@@ -348,6 +348,55 @@ async function childBody() {
           'A6: and the authorization endpoint answers the relying party ' +
           'with a code — the protocol endpoint itself is unchanged',
           back.status + ' ' + landed);
+
+  // #3149: THE CERTIFICATE IS REMEMBERED THROUGH A SECOND FACTOR. The
+  // finisher names the one-time code, and the session's start still knows
+  // which certificate came first: it tells the PIV re-issue
+  // (`post_login_piv.certificateUsed()`), which until then heard only of a
+  // sign-in on the certificate alone.
+  const totp = require('../common/totp');
+  const credentials = require('../common/credentials');
+  const piv = require('../common/post_login_piv');
+  const told = [];
+  const wasUsed = piv.certificateUsed;
+  piv.certificateUsed = function (username, serial) {
+    log.debug("Entering certificateUsed().");
+    told.push({ username: username, serial: String(serial) });
+    log.debug("Leaving certificateUsed().");
+    return Promise.resolve(0);
+  };
+  const begun = inRealm(function () {
+    return credentials.beginTotpEnrolment(PERSON);
+  });
+  const enrolled = inRealm(function () {
+    return credentials.confirmTotpEnrolment(PERSON,
+      totp.codeAt(begun.secret, Date.now() - 30000));
+  });
+  const two = await start(CLIENT, pem(mine), mine.issued.privateKeyPem);
+  const stepped = await act(two, pem(mine), mine.issued.privateKeyPem);
+  const toldBefore = told.length;
+  let finished = {};
+  if (stepped.next === 'mfa') {
+    const step = await screen.openStep({ port: port, ca: caPem,
+      jar: two.jar, userAgent: UA, cert: pem(mine),
+      key: mine.issued.privateKeyPem, at: stepped.location });
+    finished = await screen.stepAct({ port: port, ca: caPem, jar: two.jar,
+      userAgent: UA, cert: pem(mine), key: mine.issued.privateKeyPem,
+      opened: step, op: 'totp', body: { code: totp.codeAt(begun.secret) } });
+  }
+  await new Promise(function (ok) { setImmediate(ok); });
+  piv.certificateUsed = wasUsed;
+  inRealm(function () {
+    return credentials.removeTotp(PERSON);
+  });
+  t.check(enrolled.ok && stepped.next === 'mfa' && toldBefore === 0 &&
+          finished.next === 'redirect' && told.length === 1 &&
+          told[0].username === PERSON && !!told[0].serial,
+          'A7: a certificate followed by a one-time code still names the ' +
+          'certificate when the session starts (#3149)',
+          JSON.stringify([enrolled, stepped.next, finished.next, told,
+                          String(finished.text || '').slice(0, 200)]));
+
   const WebAuthnLogin = require('../authn/web_authn_login');
   const drawn = WebAuthnLogin.render(b.opened.view, { t: fakeTranslator() });
   const undrawn = WebAuthnLogin.render(bare.opened.view,

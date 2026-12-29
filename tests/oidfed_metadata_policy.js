@@ -256,6 +256,42 @@ async function run(t) {
             { allowed_entity_types: ['federation_entity'] }) !== '',
           '7c. allowed_entity_types strips the rest and never ' +
           'federation_entity, which it may not name');
+  t.log.info('=== names that are members of every object ===');
+  const before = Object.getOwnPropertyNames(Object.prototype).sort().join();
+  const named = JSON.parse('{"constructor":{"prototype":{"essential":true}},' +
+    '"__proto__":{"essential":{"value":"x"}}}');
+  const throughNames = MetadataPolicy.resolve([
+    { iss: 'https://ta.example', sub: 'https://org.example',
+      metadata_policy: named },
+    { iss: 'https://org.example', sub: 'https://rp.example',
+      metadata_policy: named }]);
+  const after = Object.getOwnPropertyNames(Object.prototype).sort().join();
+  const reached = before !== after;
+  // Put back at once: every later test of this process would inherit it.
+  after.split(',').filter(function (one) {
+    return before.split(',').indexOf(one) < 0;
+  }).forEach(function (one) {
+    delete Object.prototype[one];
+  });
+  t.check(!reached,
+          'an entity type or parameter named like a member of every object ' +
+          'is data, and writes nothing outside the policy',
+          JSON.stringify(throughNames));
+  const onLeaf = MetadataPolicy.resolvedMetadata([
+    { iss: 'https://rp.example', sub: 'https://rp.example',
+      metadata: { openid_relying_party: { client_name: 'x' } } },
+    { iss: 'https://ta.example', sub: 'https://rp.example',
+      metadata: JSON.parse('{"constructor":{"seen":1},' +
+                           '"openid_relying_party":{"toString":"y"}}') },
+    { iss: 'https://ta.example', sub: 'https://ta.example' }]);
+  t.check(Object.seen === undefined && onLeaf.ok &&
+          Object.prototype.hasOwnProperty.call(
+            onLeaf.metadata.openid_relying_party, 'toString'),
+          'and a superior\'s metadata of such a name is the entity\'s own ' +
+          'member, never a write to the constructor',
+          JSON.stringify(onLeaf));
+  delete Object.seen;
+
   log.debug("Leaving run().");
 }
 

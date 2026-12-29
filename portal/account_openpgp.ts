@@ -18,6 +18,10 @@
 //   register           `{ publicKey, signed }`: the key, and the challenge
 //                      signed with `gpg --clearsign` (on a YubiKey OpenPGP
 //                      card, the card signs)
+//                      `attestation` too, a YubiKey's attestation of it
+//                      (#3148)
+//   attest             `{ attestation }`: the same for the key registered
+//                      now
 //   remove             remove the key (and so its publication)
 //   publish, withdraw  publish the key in the Web Key Directory, or stop
 //   mail-encryption    `{ choice }`: none, openpgp or smime
@@ -53,8 +57,8 @@ const OPENPGP_QUERY = ModelZod.query('account', 'getOpenPgp');
 const OPENPGP_FORM = ModelZod.body('account', 'actOnOpenPgp');
 
 /** The acts, in the order the page offers them. */
-const ACTIONS = ['challenge', 'register', 'remove', 'publish', 'withdraw',
-                 'mail-encryption', 'smime', 'smime-kem-challenge',
+const ACTIONS = ['challenge', 'register', 'attest', 'remove', 'publish',
+                 'withdraw', 'mail-encryption', 'smime', 'smime-kem-challenge',
                  'smime-kem-issue'];
 
 interface AccountOpenPgpDeps {
@@ -165,7 +169,8 @@ class AccountOpenPgp {
                         { view: await this.view(caller) });
     }
     if ((action === 'challenge' || action === 'register' ||
-         action === 'publish' || action === 'withdraw') &&
+         action === 'attest' || action === 'publish' ||
+         action === 'withdraw') &&
         !require('./portal_offers').openPgpOn()) {
       log.debug("Leaving AccountOpenPgp.act(). Not offered.");
       return ctx.refuse(res, 403, 'STS-PORTAL-0639',
@@ -180,7 +185,12 @@ class AccountOpenPgp {
         case 'register':
           done = await keys.register(username, {
             publicKey: String(b.publicKey || ''),
-            signed: String(b.signed || '') }, where);
+            signed: String(b.signed || ''),
+            attestation: String(b.attestation || '') }, where);
+          break;
+        case 'attest':
+          done = await keys.attest(username, String(b.attestation || ''),
+                                   where);
           break;
         case 'remove':
           done = await keys.removeKey(username, where);
@@ -266,6 +276,10 @@ class AccountOpenPgp {
                      { fingerprint: String(done.fingerprint || '') }) +
           (done.choiceReset ? ' ' + t.text('portalOpenpgp.done.choiceReset')
                             : '');
+        break;
+      case 'attest':
+        out = t.text('portalOpenpgp.done.attested',
+                     { serial: String(done.attested.serial) });
         break;
       case 'remove':
         out = t.text('portalOpenpgp.done.removed');

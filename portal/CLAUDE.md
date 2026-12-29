@@ -87,7 +87,7 @@ of its own:
   every page, framed or bare, is put in the document — draws
   `WebSurface.brandHeader()` from `WebSurface.brandOf(<html>)` above the
   page and ends the title with the realm's display name instead of
-  `IYA STS`. One copy of the header's markup and escaping: the portal
+  `Iya-STS`. One copy of the header's markup and escaping: the portal
   imports the public runtime for its two static methods rather than drawing
   its own.
 

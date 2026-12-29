@@ -17,8 +17,10 @@
 //     certificate and mail encryption choice; with no `user`, only what the
 //     realm's directory serves.
 //   * `POST /admin-api/openpgp/<action>` with `{ user, ... }` — `challenge`,
-//     `register` (`publicKey`, `signed`), `remove`, `publish`, `withdraw`,
-//     `mail-encryption` (`choice`) and `smime` (`certificate`).
+//     `register` (`publicKey`, `signed`, and a device's `attestation` of
+//     the key), `attest` (`attestation`, for the registered key), `remove`,
+//     `publish`, `withdraw`, `mail-encryption` (`choice`) and `smime`
+//     (`certificate`).
 //
 // **AN ADMINISTRATOR'S REGISTRATION IS STILL THE PERSON'S PROOF.** The
 // challenge is issued for the person and names them; the administrator
@@ -53,11 +55,11 @@ interface OpenPgpApiDeps {
 const BASE = '/admin-api';
 
 /** The acts, as the portal's. */
-const ACTIONS = ['challenge', 'register', 'remove', 'publish', 'withdraw',
-                 'mail-encryption', 'smime'];
+const ACTIONS = ['challenge', 'register', 'attest', 'remove', 'publish',
+                 'withdraw', 'mail-encryption', 'smime'];
 
 /**
- * The `/admin-api/openpgp` operations: one person's view and the seven
+ * The `/admin-api/openpgp` operations: one person's view and the eight
  * acts.
  */
 class OpenPgpApi {
@@ -213,7 +215,11 @@ class OpenPgpApi {
               case 'register':
                 return keys.register(user, {
                   publicKey: String(body.publicKey || ''),
-                  signed: String(body.signed || '') }, where);
+                  signed: String(body.signed || ''),
+                  attestation: String(body.attestation || '') }, where);
+              case 'attest':
+                return keys.attest(user, String(body.attestation || ''),
+                                   where);
               case 'remove':
                 return keys.removeKey(user, where);
               case 'publish':
@@ -261,6 +267,7 @@ class OpenPgpApi {
         actions: [
           { action: 'challenge', operationId: 'issueOpenPgpChallenge' },
           { action: 'register', operationId: 'registerOpenPgpKey' },
+          { action: 'attest', operationId: 'attestOpenPgpKey' },
           { action: 'remove', operationId: 'removeOpenPgpKey' },
           { action: 'publish', operationId: 'publishOpenPgpKey' },
           { action: 'withdraw', operationId: 'withdrawOpenPgpKey' },
@@ -296,6 +303,10 @@ class OpenPgpApi {
         out = 'The OpenPGP key ' + String(result.fingerprint) + ' is ' +
           'registered for ' + who + (result.replaced ? ', replacing ' +
           String(result.replaced) : '') + '.';
+        break;
+      case 'attest':
+        out = 'YubiKey ' + String(result.attested.serial) + ' is recorded ' +
+          'as the device that holds the OpenPGP key of ' + who + '.';
         break;
       case 'remove':
         out = 'The OpenPGP key of ' + who + ' was removed.';

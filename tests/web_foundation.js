@@ -112,12 +112,12 @@ function childMain() {
                                   '"' : '');
       return '<!DOCTYPE html>\n<html lang="en"' + data + '><head><meta ' +
         'charset="utf-8"><meta name="viewport" content="width=device-width, ' +
-        'initial-scale=1"><title>IYA STS admin</title>' +
+        'initial-scale=1"><title>Iya-STS admin</title>' +
         '<link rel="stylesheet" href="/admin/console.css">' + FOOTER_CSS +
         (refused ? '' : CHECK +
                         '<script src="/admin/console.js" defer></script>') +
         '</head><body><div class="shell"><div class="main"><div ' +
-        'class="card"><h1>IYA STS admin</h1>' + (refused ? '' : NOTICE) +
+        'class="card"><h1>Iya-STS admin</h1>' + (refused ? '' : NOTICE) +
         (refused
           ? admin.warn(esc(registered.why || 'This console cannot sign ' +
                            'in at this address.'),
@@ -147,7 +147,7 @@ function childMain() {
       return '<!DOCTYPE html>\n<html lang="en"' + data + '><head>' +
         '<meta charset="utf-8"><meta name="viewport" ' +
         'content="width=device-width,initial-scale=1"><title>Your account — ' +
-        'IYA STS</title><link rel="stylesheet" href="' + BASE +
+        'Iya-STS</title><link rel="stylesheet" href="' + BASE +
         '/portal.css">' + FOOTER_CSS +
         (refused ? '' : CHECK + '<script src="' + BASE +
                         '/portal.js" defer></script>') +
@@ -606,7 +606,7 @@ function childMain() {
                        ' &lt;b&gt;x&lt;/b&gt;</p>') >= 0 &&
          body1.indexOf('<details class="language-row">') === 0 &&
          one.attrs.lang === 'fr' && one.env.document.title ===
-           'Demo — IYA STS',
+           'Demo — Iya-STS',
          'E1. a surface draws its page from the operation\'s JSON in the ' +
          'language negotiated in the browser (ui_locales first), with the ' +
          'chooser', body1.slice(0, 300));

@@ -73,5 +73,8 @@ class SpiffeProperties {
   static readonly DEFAULT_SECURE_PORT = 10250;
   // spiffe/workload_agent.ts
   static readonly ATTEST_PAUSE_MS = 500;
+  // spiffe/spiffe_server.ts: how often a process asks whether a listener's
+  // certificate is past half its life.
+  static readonly LISTENER_CHECK_MS = 300000;
 }
 export = SpiffeProperties;

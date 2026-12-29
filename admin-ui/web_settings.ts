@@ -558,7 +558,7 @@ class SettingsForms {
     // rather than an oversight — see the paragraph in `admin-ui/CLAUDE.md` that
     // used to say the opposite. What pays for it is that a setting's
     // description is also on `/admin/config`'s own JSON view, in
-    // `GET /admin-api/config`, and in docs/v1.2.x/configuration.md's table, so
+    // `GET /admin-api/config`, and in docs/v1.3.x/configuration.md's table, so
     // the text has three other doors that a keyboard or a screen reader can
     // reach. A field whose prose has NO other door does not get this
     // treatment.

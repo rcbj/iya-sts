@@ -90,9 +90,12 @@ class GcpIitAttestor {
    */
   readonly verifies = 'A Compute Engine instance identity token signed by ' +
     'Google, for an allowed project; once per instance.';
-  // Google's certificates by kid, and until when they may be kept.
-  private certs: Record<string, string> = {};
-  private certsUntil = 0;
+  // Per certificate URL: the certificates by kid, and until when they may be
+  // kept. A realm may set its own `spiffe.gcpIitCertsUrl`, and this is one
+  // object for every realm: held as one set, one realm's certificates
+  // verified another realm's tokens.
+  private readonly held = new Map<string, { until: number,
+    certs: Record<string, string> }>();
 
   /**
    * Builds the attestor over its dependencies.
@@ -174,12 +177,13 @@ class GcpIitAttestor {
   async googleCertificates(): Promise<Record<string, string>> {
     const { log, config, outbound, now } = this.deps;
     log.debug("Entering GcpIitAttestor.googleCertificates().");
-    if (this.certsUntil > now() && Object.keys(this.certs).length) {
+    const url = String(config.value('spiffe.gcpIitCertsUrl'));
+    const kept = this.held.get(url);
+    if (kept && kept.until > now() && Object.keys(kept.certs).length) {
       log.debug("Leaving GcpIitAttestor.googleCertificates(). Held.");
-      return this.certs;
+      return kept.certs;
     }
-    const answer = await outbound.requestConfigured(
-      String(config.value('spiffe.gcpIitCertsUrl')));
+    const answer = await outbound.requestConfigured(url);
     if (!answer.ok) {
       log.debug("Leaving GcpIitAttestor.googleCertificates(). Failed.");
       // error-code: none — turned into STS-SPIFFE-0099 by the caller
@@ -191,9 +195,9 @@ class GcpIitAttestor {
     Object.keys(parsed || {}).forEach(function (kid) {
       held[kid] = String(parsed[kid]);
     });
-    this.certs = held;
     const expires = Date.parse(String((answer.headers || {}).expires || ''));
-    this.certsUntil = Number.isFinite(expires) ? expires : 0;
+    this.held.set(url, { certs: held,
+                         until: Number.isFinite(expires) ? expires : 0 });
     log.debug("Leaving GcpIitAttestor.googleCertificates(). " +
               Object.keys(held).length + " certificate(s).");
     return held;

@@ -23,6 +23,13 @@ class OidfedProperties {
   static readonly MAX_PROBLEMS = 50;
   // oidfed/entity_collection.ts
   static readonly MAX_MARKS = 20;
+  // oidfed/trust_chain.ts: the statements of one chain, the chains one
+  // resolution collects, and the steps its walk takes to find them.
+  static readonly MAX_CHAIN_STATEMENTS = 32;
+  static readonly MAX_CHAINS = 64;
+  static readonly MAX_WALK_STEPS = 1024;
+  // oidfed/oidfed_registration.ts: the keys of one published JWK Set.
+  static readonly MAX_JWKS_KEYS = 256;
   // oidfed/entity_statement.ts
   static readonly MAX_DATE_MS = 8.64e15;
   // oidfed/federation_keys.ts

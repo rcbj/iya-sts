@@ -294,6 +294,15 @@ async function boot() {
   // `noTimestamp` is deliberately NOT passed: jsonwebtoken DELETES a
   // payload's own `iat` under it, and every proof here carries one.
   function jws(header, payload, holder) {
+    if (payload.iat !== undefined && typeof payload.iat !== 'number') {
+      // jsonwebtoken refuses to write one, which is no reason a wallet would.
+      const input = [header, payload].map(function (part) {
+        return Buffer.from(JSON.stringify(part)).toString('base64url');
+      }).join('.');
+      return input + '.' + nodeCrypto.sign('sha256', Buffer.from(input),
+        { key: holder.privateKey, dsaEncoding: 'ieee-p1363' })
+        .toString('base64url');
+    }
     return m.stsCrypto.signJws(payload, holder.privateKey, {
       algorithm: header.alg,
       header: header
@@ -388,8 +397,9 @@ async function boot() {
           }
         }
         return jws(h,
-          { aud: base + prefix, iat: Math.floor(Date.now() / 1000),
-            nonce: cNonce }, one);
+          Object.assign({ aud: base + prefix,
+                          iat: Math.floor(Date.now() / 1000),
+                          nonce: cNonce }, o.proofClaims), one);
       }) };
     }
     const got = await request('POST', prefix + '/oid4vci/credential', {

@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Ilang connection ang sabay-sabay na pinananatiling bukas ng isang HTTP listener; isinasara pagdating ang isa pang lampas doon. Ang 0, ang default, ay walang limit (ang sa node mismo)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Mga request header, pinakamarami (byte)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "Mag-alok ng HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "Format ng access token"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint."
+    "en": "c796970a7063485b",
+    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint. Nauuna ritong magpasya ang oauthAccessTokenFormat ng isang application: ang sa resource server muna, saka ang sa client."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "Mga opaque na access token na naaalala (bawat realm)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat o ang oauthAccessTokenFormat ng isang application."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -3934,6 +3942,22 @@
   "openpgp.algorithms|description": {
     "en": "f51a30de72243d25",
     "text": "Ang mga OpenPGP algorithm na maaaring gamitin ng isang key, ayon sa pagkakasunod ng kagustuhan. Una ang mga post-quantum algorithm ng RFC 9980: pumipirma ang ML-DSA-65+Ed25519 at ML-DSA-87+Ed448, gayundin ang SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f at SLH-DSA-SHAKE-256s sa isang v6 key; nag-e-encrypt ang ML-KEM-768+X25519 at ML-KEM-1024+X448. Pagkatapos ang mga klasikong pangalan: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sa nistP256, nistP384 at nistP521, rsaSign at rsaEncryptSign, x25519, x448, ecdh sa curve25519Legacy at sa parehong mga NIST curve, at rsaEncrypt. Ang pangalang wala sa listahang ito ay tinatanggihan sa pagrehistro at sa pag-verify (STS-OPENPGP-0004). Pinangangalanan ng default ang bawat isa sa mga ito."
+  },
+  "openpgp.requireAttestation|label": {
+    "en": "fe30b738fcbfc481",
+    "text": "Humingi ng patunay ng device para sa mga OpenPGP key"
+  },
+  "openpgp.requireAttestation|description": {
+    "en": "2e0082b1448d2bfa",
+    "text": "Kapag naka-on, inirerehistro lamang ang isang OpenPGP key kung may patunay ng YubiKey ang bawat key nito na pumipirma o pinag-e-encrypt-an (STS-OPENPGP-0047), kaya key lamang na ginawa sa ganoong device ang maaaring irehistro. Kapag naka-off, ang default, inirerehistro ang key na walang patunay nang walang ebidensya ng hardware; tinatanggihan sa alinmang kaso ang ipinadalang patunay na hindi mapatotohanan. Hindi na muling hinuhusgahan ang key na nakarehistro na."
+  },
+  "openpgp.attestationAnchors|label": {
+    "en": "d6dc936e865c5324",
+    "text": "Mga root ng patunay ng OpenPGP (PEM)"
+  },
+  "openpgp.attestationAnchors|description": {
+    "en": "3e8153b58b4a2a4e",
+    "text": "Ang mga root na dapat puntahan ng patunay ng OpenPGP key ng YubiKey, bilang PEM bundle. Kapag walang laman, ginagamit ang dalawang inilalathala ng Yubico (Yubico OpenPGP Attestation CA, at Yubico Attestation Root 1 para sa firmware 5.7.4 at mas bago), kasama sa common/pki_openpgp_anchors.json at naka-pin doon sa pamamagitan ng SHA-256. Pinapalitan ng isang certificate dito ang mga kasamang root."
   },
   "openpgp.pqcOnly|label": {
     "en": "d3ff53ec011bbf1f",
@@ -5079,6 +5103,14 @@
     "en": "fdb7c0eb631758ea",
     "text": "Use case na `piv-attestation` (#1955): ang attestation na sertipiko ng slot at ang f9 attestation na sertipiko ng isang PIV enrolment. Sinusuri ng paranoid ang validity window sa kasalukuyan, ang path patungo sa piv.attestationAnchors at ang revocation kung saan may pinangalanang listahan ang chain. Kapag naka-off, ang use case na ito lamang ang nagpapatakbo ng path check nang walang field check, habang hindi ginagalaw ang bawat ibang row at ang master; kapag naka-off sa product mode, nilo-log ito nang isang beses (STS-PKI-0239) at iginuguhit nang pula sa /admin/pki/trust."
   },
+  "pki.paranoidOpenpgpAttestation|label": {
+    "en": "2c05585700276346",
+    "text": "Paranoid: isang chain ng patunay ng OpenPGP key ng YubiKey"
+  },
+  "pki.paranoidOpenpgpAttestation|description": {
+    "en": "1146b822b83de357",
+    "text": "Use case na `openpgp-attestation` (#3148): ang mga patunay at ang attestation certificate ng device na ipinadala kasama ng isang OpenPGP key. Sinusuri ng paranoid ang palugit ng bisa sa ngayon, ang path papunta sa openpgp.attestationAnchors at ang pagbawi kung saan may pinangalanang listahan ang chain. Kapag naka-off, ang use case lamang na ito ang nagpapatakbo ng pagsusuri ng path nang walang pagsusuri ng mga field, habang hindi nagagalaw ang lahat ng ibang row at ang master; kapag naka-off sa product mode, itinatala ito nang isang beses (STS-PKI-0239) at iginuguhit nang pula sa /admin/pki/trust."
+  },
   "pki.paranoidPivCard|label": {
     "en": "4078a93e7117d6f9",
     "text": "Paranoid: isang panlabas na PIV o CAC card na itinutugma ayon sa card UUID"
@@ -6208,8 +6240,8 @@
     "text": "Prefix para sa mga federated username"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Inilalagay sa unahan ng pangalang hinahanap ng isang `link-at-first-sign-in` na confirm, at ng pangalang itinutugma ng `any-existing`, pagkatapos piliin ang value na iyon at paikliin sa bahaging bago ang huling `@`. WALANG LAMAN bilang default, kaya kinukumpirma ng subject ng partner na `alice@partner.example` ang lokal na `alice`. Itakda ito (halimbawa `fed-`) kapag hindi dapat makatagpo ng lokal na tao ang paghahanap na iyon. Ang entry na ginagawa ng sign-in sa ilalim ng `link-at-first-sign-in` o `jit-namespaced` ay `<relationship>~<subject>` alinman ang mangyari, at hindi bahagi ng pangalang iyon ang prefix na ito."
+    "en": "cae754eed9206602",
+    "text": "Inilalagay sa unahan ng pangalang hinahanap ng isang `link-at-first-sign-in` na confirm, at ng pangalang itinutugma ng `any-existing`, pagkatapos piliin ang value na iyon at paikliin sa bahaging bago ang huling `@`. Hindi pinaiikli ang value na buong hawak ng isang entry dito. WALANG LAMAN bilang default, kaya kinukumpirma ng subject ng partner na `alice@partner.example` ang lokal na `alice`. Itakda ito (halimbawa `fed-`) kapag hindi dapat makatagpo ng lokal na tao ang paghahanap na iyon. Ang entry na ginagawa ng sign-in sa ilalim ng `link-at-first-sign-in` o `jit-namespaced` ay `<relationship>~<subject>` alinman ang mangyari, at hindi bahagi ng pangalang iyon ang prefix na ito."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",
@@ -10568,8 +10600,8 @@
     "text": "Mga SET ng partner na iniingatan"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Ang pinakamaraming Security Event Token mula sa mga federation partner na iniingatan kada realm, unang tinatanggal ang pinakaluma. Ang iniingatan din ang ginagamit para makilala ang na-replay na jti."
+    "en": "00b3078e9fcebe97",
+    "text": "Ang pinakamaraming Security Event Token mula sa mga federation partner na iniingatan kada realm, unang tinatanggal ang pinakaluma."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
@@ -10848,8 +10880,8 @@
     "text": "I-fingerprint ang browser sa sign-in"
   },
   "risk.fingerprinting|description": {
-    "en": "c6db23a8c4d1999b",
-    "text": "NAKA-OFF BILANG DEFAULT (#62 P6). Kapag naka-on, nagpapatakbo ang sign-in screen ng isang script, ang FingerprintJS (MIT; wala itong ipinapadala kahit saan), na kumakalkula ng identifier mula sa inilalantad ng browser at inilalagay ito sa form; keyed digest lang ang iniingatan ng serbisyo, at ang browser na hindi pa kailanman pinag-sign in-an ng taong ito ay ang signal na new-device (x2). Personal data ang browser fingerprint: kumpletuhin ang privacy impact assessment sa docs/v1.2.x/risk-scoring.md, at sabihan ang mga taong nagsa-sign in, bago ito i-on. Kada realm, gaya ng bawat setting."
+    "en": "8a22f27da3a33b19",
+    "text": "NAKA-OFF BILANG DEFAULT (#62 P6). Kapag naka-on, nagpapatakbo ang sign-in screen ng isang script, ang FingerprintJS (MIT; wala itong ipinapadala kahit saan), na kumakalkula ng identifier mula sa inilalantad ng browser at inilalagay ito sa form; keyed digest lang ang iniingatan ng serbisyo, at ang browser na hindi pa kailanman pinag-sign in-an ng taong ito ay ang signal na new-device (x2). Personal data ang browser fingerprint: kumpletuhin ang privacy impact assessment sa docs/v1.3.x/risk-scoring.md, at sabihan ang mga taong nagsa-sign in, bago ito i-on. Kada realm, gaya ng bawat setting."
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
@@ -11616,8 +11648,8 @@
     "text": "Pinipigilan ng logout ang mas lumang Kerberos ticket sa KDC"
   },
   "logout.kerberosSignOut|description": {
-    "en": "d05c2f61dde1a95b",
-    "text": "Kung ang pag-log out sa isang tao ay nagtatatak ng SIGN-OUT INSTANT sa Kerberos principal niya, pagkatapos nito ay tinatanggihan ng KDC_ERR_TGT_REVOKED (20) ang TGS-REQ na may dalang ticket na ang authtime ay MAS MAAGA. Ito lang ang tapat na magagawa ng KDC tungkol sa credential na ipinamigay nito at hindi na mababawi. Ang KDC_ERR_TGT_REVOKED ay REGISTERED na code na ang text ay nagsasabi ng ibig sabihin (RFC 4120 section 7.5.9) — pero walang tinutukoy na mekanismo ang specification na naglalabas nito, at ang Kerberos ay walang logout, walang session at walang revocation, kaya imbensyon ang instant na ito sa halip na asal na nasa spec. Ito rin ang parehong pingga na mayroon ang tunay na KDC: ang TGS exchange ang tanging sandali na bumabalik sa eksena ang KDC. Ang HINDI nito ginagawa ay pigilan ang service ticket na nasa cache na sa paggana laban sa serbisyong tumatanggap nito — walang kumokontak sa KDC sa palitang iyon — na katotohanan tungkol sa Kerberos sa halip na kakulangan dito, at sinasabi ito ng /logout sa row. Nagtatagumpay pa rin ang AS-REQ: ang pag-sign out ay hindi pag-disable ng account. HINDI nito inaalis ang instant (#111): tinatanggap ang bago nitong ticket, habang nananatiling tinatanggihan ang bawat ticket mula bago ang sign-out, kasama ang renewal, hanggang sa ang pinakahuli ay maaari pang maging valid. Ang pag-OFF dito ay nag-iiwan sa KDC na kumikilos eksakto gaya ng dati bago umiral ang feature na ito."
+    "en": "199ad326549118b6",
+    "text": "Kung ang pag-log out sa isang tao ay nagtatatak ng SIGN-OUT INSTANT sa Kerberos principal niya, pagkatapos nito ay tinatanggihan ng KDC_ERR_TGT_REVOKED (20) ang TGS-REQ na may dalang ticket na ang authtime ay MAS MAAGA. Ito lang ang tapat na magagawa ng KDC tungkol sa credential na ipinamigay nito at hindi na mababawi. Ang KDC_ERR_TGT_REVOKED ay REGISTERED na code na ang text ay nagsasabi ng ibig sabihin (RFC 4120 section 7.5.9) — pero walang tinutukoy na mekanismo ang specification na naglalabas nito, at ang Kerberos ay walang logout, walang session at walang revocation, kaya imbensyon ang instant na ito sa halip na asal na nasa spec. Ito rin ang parehong pingga na mayroon ang tunay na KDC: ang TGS exchange ang tanging sandali na bumabalik sa eksena ang KDC. Ang HINDI nito ginagawa ay pigilan ang service ticket na nasa cache na sa paggana laban sa serbisyong tumatanggap nito — walang kumokontak sa KDC sa palitang iyon — na katotohanan tungkol sa Kerberos sa halip na kakulangan dito, at sinasabi ito ng /logout sa row. Nagtatagumpay pa rin ang AS-REQ: ang pag-sign out ay hindi pag-disable ng account. HINDI nito inaalis ang instant (#111): tinatanggap ang bago nitong ticket, habang nananatiling tinatanggihan ang bawat ticket mula bago ang sign-out, kasama ang renewal, hanggang sa ang pinakahuli ay maaari pang maging valid. Ang pag-OFF dito ay nag-iiwan sa KDC na kumikilos eksakto gaya ng dati bago umiral ang feature na ito. Habang naka-on ito, tinatanggihan din ng sariling Kerberos sign-in ng serbisyong ito ang service ticket mula bago ang sign-out."
   },
   "logout.ldapDisconnect|label": {
     "en": "9a948003c9516549",
@@ -13508,8 +13540,8 @@
     "text": "From address"
   },
   "mail.from|description": {
-    "en": "516eba44a1ff7127",
-    "text": "Ang address na pinagpapadalhan ng bawat mensahe. Ang walang laman ay nangangahulugang `no-reply@` ang DNS domain ng realm. Dapat payagan ang provider na magpadala bilang ito: isang verified identity sa SES, isang MailFrom address ng nakakonektang domain sa Azure, ang ini-impersonate na mailbox (o isa sa mga send-as alias nito) para sa Gmail — at ang SPF, DKIM at DMARC para sa domain nito ay paksa ng docs/v1.2.x/mail.md."
+    "en": "9dcc1eecebfc77b1",
+    "text": "Ang address na pinagpapadalhan ng bawat mensahe. Ang walang laman ay nangangahulugang `no-reply@` ang DNS domain ng realm. Dapat payagan ang provider na magpadala bilang ito: isang verified identity sa SES, isang MailFrom address ng nakakonektang domain sa Azure, ang ini-impersonate na mailbox (o isa sa mga send-as alias nito) para sa Gmail — at ang SPF, DKIM at DMARC para sa domain nito ay paksa ng docs/v1.3.x/mail.md."
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -13644,8 +13676,8 @@
     "text": "DKIM algorithm"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "ad612be778028551",
-    "text": "`rsa-sha256` (RFC 6376; isang 2048-bit na key o mas malaki, ayon sa RFC 8301) o `ed25519-sha256` (RFC 8463). Marami pang receiver ang RSA lang ang vine-verify, kaya ang domain na lumilipat sa Ed25519 ay naglalathala ng dalawa at pumipirma nang dalawang beses sa ibang lugar. Wala pang nakarehistrong post-quantum algorithm ang DKIM; sinasabi iyon ng docs/v1.2.x/mail.md."
+    "en": "e6d33cf4172a7c6e",
+    "text": "`rsa-sha256` (RFC 6376; isang 2048-bit na key o mas malaki, ayon sa RFC 8301) o `ed25519-sha256` (RFC 8463). Marami pang receiver ang RSA lang ang vine-verify, kaya ang domain na lumilipat sa Ed25519 ay naglalathala ng dalawa at pumipirma nang dalawang beses sa ibang lugar. Wala pang nakarehistrong post-quantum algorithm ang DKIM; sinasabi iyon ng docs/v1.3.x/mail.md."
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -13908,16 +13940,16 @@
     "text": "Kailangan ng self-service reset ang verified address"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "67e012b0195da1cf",
-    "text": "Ipadala lang ang self-service reset link sa address na VERIFIED na ng tao (isang link na sinundan niya mula rito). Naka-on bilang default, dahil ang link ay ang account mismo: ang address na isinulat ng isang import o provisioning feed, at hindi kailanman napatunayan ninuman, ay hindi lugar na pagpapadalhan nito. **Mas mahinang setting ang pag-off dito**, para sa directory na pinagkakatiwalaan ang mga address kung paano isinulat; dala ng docs/v1.2.x/mail.md ang babala."
+    "en": "94b99c48b401c71a",
+    "text": "Ipadala lang ang self-service reset link sa address na VERIFIED na ng tao (isang link na sinundan niya mula rito). Naka-on bilang default, dahil ang link ay ang account mismo: ang address na isinulat ng isang import o provisioning feed, at hindi kailanman napatunayan ninuman, ay hindi lugar na pagpapadalhan nito. **Mas mahinang setting ang pag-off dito**, para sa directory na pinagkakatiwalaan ang mga address kung paano isinulat; dala ng docs/v1.3.x/mail.md ang babala."
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "Kailangan ng self-service reset ang recovery code"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "7ead107e5d7bd5f5",
-    "text": "Hinihingi ng forgot-password form ang USERNAME, ang verified na ADDRESS sa account at isa sa mga RECOVERY CODE ng tao, at nagpapadala lang ng reset link kapag tama ang tatlo — saka nagagamit ang code. Sinasagot ang bawat kombinasyon ng parehong pangungusap. **Mas mahinang setting ang pag-off dito**: bumabalik ang form sa iisang field (isang username o ang address), at ang reset ay kasinlakas lang ng mailbox na pinupuntahan nito — na pinapayagan ng NIST SP 800-63B-4 para sa recovery, at binababalaan ng docs/v1.2.x/mail.md. Ang taong walang hawak na recovery code ay hindi makakapag-reset ng sariling password habang naka-on ito; kaya ito ng administrator."
+    "en": "4980a22fbeec97ac",
+    "text": "Hinihingi ng forgot-password form ang USERNAME, ang verified na ADDRESS sa account at isa sa mga RECOVERY CODE ng tao, at nagpapadala lang ng reset link kapag tama ang tatlo — saka nagagamit ang code. Sinasagot ang bawat kombinasyon ng parehong pangungusap. **Mas mahinang setting ang pag-off dito**: bumabalik ang form sa iisang field (isang username o ang address), at ang reset ay kasinlakas lang ng mailbox na pinupuntahan nito — na pinapayagan ng NIST SP 800-63B-4 para sa recovery, at binababalaan ng docs/v1.3.x/mail.md. Ang taong walang hawak na recovery code ay hindi makakapag-reset ng sariling password habang naka-on ito; kaya ito ng administrator."
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",
@@ -16370,6 +16402,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxConnections. Ang -1, ang default, ay sumusunod sa http.maxConnections; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang connection ang sabay-sabay na pinananatiling bukas ng isang HTTP listener; ang isa pang lampas ay isinasara pagdating nito. Ang 0, ang default, ay walang limit (ang sa node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Main port: mga request header, pinakamarami (byte)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Para lang sa listener ng Main port: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Protocol debugger: mga request header, pinakamarami (byte)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Para lang sa listener ng Protocol debugger: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Revocation (plain HTTP): mga request header, pinakamarami (byte)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

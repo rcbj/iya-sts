@@ -34,7 +34,7 @@
 # the service image's own. The OpenSSL built in is the `openssl-src`
 # component, whose version carries the OpenSSL release after its `+`
 # (300.6.1+3.6.3 is OpenSSL 3.6.3); tests/xacml_pep.js holds
-# docs/v1.2.x/risky-components.md to that version. The tool is pinned and
+# docs/v1.3.x/risky-components.md to that version. The tool is pinned and
 # built `--locked` from its published crate, in the `cargo-fetch` stage
 # below with the crates.
 # Advisories in Cargo.lock are the daily workflow's `cargo audit`
@@ -194,7 +194,7 @@ RUN GIT_COMMIT="${GIT_COMMIT}" STS_RELEASE="${STS_RELEASE}" \
 
 LABEL org.opencontainers.image.source="https://github.com/rcbj/iya-sts" \
       org.opencontainers.image.title="iya-sts-xacml-pep" \
-      org.opencontainers.image.description="IYA STS remote XACML policy enforcement point: pulls policy from the STS and decides locally (port 9090)" \
+      org.opencontainers.image.description="Iya-STS remote XACML policy enforcement point: pulls policy from the STS and decides locally (port 9090)" \
       org.opencontainers.image.licenses="BUSL-1.1" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       io.artifacthub.package.readme-url="https://raw.githubusercontent.com/rcbj/iya-sts/main/README.md" \

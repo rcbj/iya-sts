@@ -76,6 +76,10 @@ class ClusterProperties {
   // cluster/scheduler.ts
   static readonly HISTORY_MAX_BATCHES = 25;
   // cluster/scheduler.ts
+  static readonly ANSWERS_KEPT = 10;
+  // cluster/scheduler.ts
+  static readonly ANSWER_KEPT_MS = 60 * 60 * 1000;
+  // cluster/scheduler.ts
   static readonly EXPIRY_SLACK_MS = 2 * 60 * 60 * 1000;
   // cluster/scheduler.ts
   static readonly PIN_AHEAD_MS = 60 * 60 * 1000;

@@ -19,7 +19,7 @@
 //      its version's RST and answering its RSTR (an RSTRC for a 1.3/1.4
 //      Issue), WS-Trust's input action and the output action an RSTR
 //      carries; sixteen ports at the realm's /sts (eight under the
-//      IYA-STS suite), by default none naming an endpoint identity, and
+//      Iya-STS suite), by default none naming an endpoint identity, and
 //      all sixteen naming the encryption certificate while
 //      `wstrust.advertiseEndpointIdentity` is on (V5); a schema per trust
 //      namespace; the capability document and WS-MEX named, optionally.
@@ -212,7 +212,7 @@ async function wsdl(id, label) {
     });
   }
   const ports = elements(root, WSDL, "port");
-  // #1668 (rcbj on #1908): eight more ports carry the IYA-STS algorithm
+  // #1668 (rcbj on #1908): eight more ports carry the Iya-STS algorithm
   // suite in a policy of their own. The encryption certificate as each
   // port's endpoint identity is wstrust.advertiseEndpointIdentity, OFF BY
   // DEFAULT (rcbj, 2026-11-19): WS-AddressingIdentity is Microsoft's and was

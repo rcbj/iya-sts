@@ -279,6 +279,63 @@ async function run(t) {
           '4c. and the fetch budget stops a resolution outright',
           budget.why);
 
+  const long = presented.slice(0, 1);
+  while (long.length < 40) {
+    long.push(presented[1]);
+  }
+  const tooLong = tc.validate(long, anchors);
+  t.check(!tooLong.ok && /holds 40 statements/.test(tooLong.why),
+          '4d. a presented chain is not read past its bound, whatever its ' +
+          'statements say', tooLong.why);
+  // Every entity of a layer names every entity of the next, so the paths
+  // multiply by the hints at each layer while the statements do not.
+  const lattice = chainFor(fed, { limits: { maxHints: 8, maxDepth: 12,
+                                            maxFetches: 100000 } });
+  const width = 6;
+  const layers = 9;
+  const nameOf = function (layer, i) {
+    log.debug("Entering nameOf().");
+    log.debug("Leaving nameOf().");
+    return 'https://l' + layer + 'n' + i + '.test';
+  };
+  let reads = 0;
+  let stopped = false;
+  lattice.tc.configurationOf = async function (entityId) {
+    log.debug("Entering configurationOf().");
+    reads += 1;
+    const layer = Number(entityId.replace(/^https:\/\/l(\d+)n.*$/, '$1'));
+    const hints = [];
+    for (let i = 0; layer < layers && i < width; i++) {
+      hints.push(nameOf(layer + 1, i));
+    }
+    log.debug("Leaving configurationOf().");
+    // A turn of the event loop, so the clock below is not starved.
+    await new Promise(setImmediate);
+    return { ok: !stopped, why: 'stopped', jwt: 'x', claims: {
+      iss: entityId, sub: entityId, authority_hints: hints,
+      metadata: { federation_entity: {
+        federation_fetch_endpoint: entityId + '/fetch' } } } };
+  };
+  lattice.tc.subordinateStatementOf = function () {
+    log.debug("Entering subordinateStatementOf().");
+    log.debug("Leaving subordinateStatementOf().");
+    return Promise.resolve({ ok: true, jwt: 'y', claims: {} });
+  };
+  const began = Date.now();
+  const wide = await Promise.race([
+    lattice.tc.resolve(nameOf(0, 0), anchors),
+    new Promise(function (resolve) {
+      const stop = setTimeout(resolve, 8000, { ok: true, why: 'still ' +
+        'walking after eight seconds' });
+      stop.unref();
+    })]);
+  stopped = true;
+  t.check(!wide.ok && reads < 5000,
+          '4e. a lattice of hints is walked a bounded number of steps, not ' +
+          'once for every path through it',
+          reads + ' reads in ' + (Date.now() - began) + ' ms: ' +
+          String(wide.why).slice(0, 200));
+
   t.log.info('=== 5. constraints ===');
   const constrained = presented.slice();
   constrained[2] = fed.ss('ta', 'i1', { constraints: { max_path_length: 0 } });

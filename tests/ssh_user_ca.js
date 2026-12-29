@@ -85,12 +85,18 @@ function issuerWith(policy, opts) {
     config: { value: function (name) {
       return settings[name];
     } },
-    hardwareTokens: {
+    hardwareTokens: Object.assign({
+      sharedRefusalFor: async function () {
+        return null;
+      },
+      underDevice: async function (_device, act) {
+        return act();
+      },
       recordAttested: function (spec) {
         calls.recorded.push(spec);
         return { ok: true };
       }
-    },
+    }, o.hardwareTokens),
     errorCodes: errorCodes,
     audit: { record: function () {} },
     directory: function () {
@@ -240,6 +246,43 @@ async function checkLifetimesAndKeys(t) {
           'ssh-keygen signed is refused');
   t.equal(noChallenge.calls.issues.length, 0, '4e. and nothing is issued');
   log.debug('Leaving checkLifetimesAndKeys().');
+}
+
+// #3168: a key on a card that is another person's.
+async function checkSharedDevice(t) {
+  log.debug('Entering checkSharedDevice().');
+  const other = function () {
+    return errorCodes.mark({ ok: false, errors: ['another person\'s'] },
+                           'STS-HWTOKEN-0026');
+  };
+  const onCard = async function () {
+    return { token: 'yubico/12345678', serial: 'a1' };
+  };
+  const asked = [];
+  const before = issuerWith(always, { hardwareTokens: {
+    sharedRefusalFor: async function (device) {
+      asked.push(device);
+      return other();
+    } } });
+  before.issuer.pivEvidenceFor = onCard;
+  t.equal(errorCodes.codeOf(await before.issuer.issue(issueFor(['alice']))) +
+          ' ' + before.calls.issues.length, 'STS-HWTOKEN-0026 0',
+          '4f. A KEY ON ANOTHER PERSON\'S DEVICE is refused, and nothing is ' +
+          'signed');
+  t.equal([asked[0].username, asked[0].vendor, asked[0].serial].join(' '),
+          'alice yubico 12345678', '4g. asked of the device and the person');
+  const after = issuerWith(always, { hardwareTokens: {
+    underDevice: async function () {
+      return other();
+    } }, issued: { pqcSerialHex: 'b2' } });
+  after.issuer.pivEvidenceFor = onCard;
+  t.equal(errorCodes.codeOf(await after.issuer.issue(issueFor(['alice']))) +
+          ' ' + after.calls.revocations.map(function (one) {
+            return one.serial;
+          }).join(','), 'STS-HWTOKEN-0026 a1,b2',
+          '4h. and where that is found out after it was signed, every ' +
+          'certificate it made is revoked and the reason is the same');
+  log.debug('Leaving checkSharedDevice().');
 }
 
 async function checkPqcAndRevocation(t) {
@@ -739,6 +782,7 @@ async function run(t) {
   await checkPrincipals(t);
   await checkPersonCap(t);
   await checkLifetimesAndKeys(t);
+  await checkSharedDevice(t);
   await checkPqcAndRevocation(t);
   await checkPublication(t);
   await checkRegister(t);

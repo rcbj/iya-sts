@@ -25,7 +25,8 @@
 //      a metadata document signed with the key verifies against
 //      `set-metadata-signing-certificate` (`samlSpMetadataSignature`
 //      verified), its KeyDescriptor certificate is consumed, and a tampered
-//      one is refused.
+//      one is refused. The two SHA-224 families are refused first
+//      (STS-SAML-0062) and then named in saml.acceptedSignatureAlgorithms.
 //   2. Single Logout for ECDSA P-384, Ed25519 and ML-DSA-44: a signed
 //      LogoutRequest accepted, a tampered one refused ending nothing, a
 //      signed LogoutResponse verified, another key's refused.
@@ -188,18 +189,38 @@ function refused(label, c, status) {
   log.debug("Leaving refused().");
 }
 
+// The families product refuses until the operator names them in
+// `saml.acceptedSignatureAlgorithms` (#3037): each is asked for both.
+const WEAK = { "rsa-sha224": "RSA-SHA224",
+               "ecdsa-p256-sha224": "ECDSA-SHA224" };
+
 // --------------------------------------------------------------------- 1
 async function families() {
   log.debug("Entering families().");
   log.info("=== 1. every family, on every surface ===");
   const keys = {};
   for (let i = 0; i < kit.FAMILIES.length; i += 1) {
-    const row = kit.FAMILIES[i];
+    // An RSA key at product's floor (saml.xmlSignatureMinRsaBits, 3072),
+    // where the shared kit's families name 2048.
+    const row = kit.FAMILIES[i].slice();
+    if (row[2] === "rsa") {
+      row[3] = { modulusLength: 3072 };
+    }
     const key = kit.keyFor(row);
     keys[row[0]] = key;
     const spF = await sp(P, "fam-" + slug(row[0]));
     await K.ok(K.rb(P) + "/admin-api/saml2/set-signing-certificate",
                { sp: spF, value: key.cert.pem }, row[0] + ": registered");
+    const weakId = WEAK[row[0]];
+    if (weakId) {
+      const unnamed = await coded(P, "STS-SAML-0062", function () {
+        return postSso(P, kit.signEnveloped(ENGINE, authn(P, spF), key));
+      });
+      refused(row[0] + ": a weak method no accept list names is REFUSED, " +
+              "403, STS-SAML-0062", unnamed, HttpStatus.FORBIDDEN);
+      // Beside what the realm signs with, which the list may not leave out.
+      await K.set(P, "saml.acceptedSignatureAlgorithms", "RS256," + weakId);
+    }
     const post = await postSso(P, kit.signEnveloped(ENGINE, authn(P, spF),
                                                     key));
     let f = await fieldsOf(P, spF);
@@ -216,37 +237,23 @@ async function families() {
             "STS-SAML-0061", c, HttpStatus.FORBIDDEN);
     const q = query(authn(P, spF), key, "SAMLRequest", "rs-" + i);
     const redirect = await K.send(K.rb(P) + "/saml2/sso?" + q);
-    if (q.length > 16000) {
-      // PINNED, WHERE THE WIRE DIFFERS: an SLH-DSA signature (17 088 bytes)
-      // does not fit a request line node's HTTP parser takes (16 KiB of
-      // headers), so the Redirect binding cannot carry it at all — the
-      // listener answers 431 before the service reads anything. The
-      // in-process file calls the handler and never meets the limit.
-      K.check(row[0] + ": a Redirect-binding request this long (" +
-              q.length + " octets) is refused by the listener, 431",
-              function () {
-                assert.strictEqual(redirect.status, 431, K.shown(redirect));
-              });
-      K.check(row[0] + ": and so its tampered twin never reaches a verifier",
-              function () {
-                assert.ok(!K.toSignIn(redirect));
-              });
-    } else {
-      f = await fieldsOf(P, spF);
-      K.check(row[0] + ": a Redirect-binding AuthnRequest is VERIFIED",
-              function () {
-                assert.ok(K.toSignIn(redirect), K.shown(redirect));
-                assert.strictEqual(String(f.samlAuthnRequestVerification ||
-                  "").indexOf("verified redirect " + row[1]), 0,
-                JSON.stringify(f.samlAuthnRequestVerification));
-              });
-      c = await coded(P, "STS-SAML-0061", function () {
-        return K.send(K.rb(P) + "/saml2/sso?" + q.replace(
-          "RelayState=rs-" + i, "RelayState=rX-" + i));
-      });
-      refused(row[0] + ": a tampered Redirect request is REFUSED, 403", c,
-              HttpStatus.FORBIDDEN);
-    }
+    // SLH-DSA INCLUDED: its signature alone is 17 088 bytes, past the 16 KiB
+    // of headers node's parser stops at by itself, and within the 64 KiB
+    // the service takes (`http.maxHeaderBytes`, #3235).
+    f = await fieldsOf(P, spF);
+    K.check(row[0] + ": a Redirect-binding AuthnRequest is VERIFIED",
+            function () {
+              assert.ok(K.toSignIn(redirect), K.shown(redirect));
+              assert.strictEqual(String(f.samlAuthnRequestVerification ||
+                "").indexOf("verified redirect " + row[1]), 0,
+              JSON.stringify(f.samlAuthnRequestVerification));
+            });
+    c = await coded(P, "STS-SAML-0061", function () {
+      return K.send(K.rb(P) + "/saml2/sso?" + q.replace(
+        "RelayState=rs-" + i, "RelayState=rX-" + i));
+    });
+    refused(row[0] + ": a tampered Redirect request is REFUSED, 403", c,
+            HttpStatus.FORBIDDEN);
     const anchored = await sp(P, "md-" + slug(row[0]));
     await K.ok(K.rb(P) + "/admin-api/saml2/set-metadata-signing-certificate",
                { sp: anchored, value: key.cert.b64 },
@@ -272,6 +279,9 @@ async function families() {
       assert.ok([].concat(f.samlSigningCertificate || [])
         .indexOf(key.cert.b64) >= 0);
     });
+    if (weakId) {
+      await K.unset(P, "saml.acceptedSignatureAlgorithms");
+    }
   }
   log.debug("Leaving families(). " + Object.keys(keys).length);
   return keys;
@@ -405,4 +415,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 6 * kit.FAMILIES.length + 16);
+K.main(test, 6 * kit.FAMILIES.length + 18);

@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "छोड़ने की सूचना का जारी रखें"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML सतह क्या है"
@@ -962,6 +958,10 @@
   "endpoints.route./admin-api/truststores/:action.name": {
     "en": "22e0c653af6cd6b9",
     "text": "किसी नामित ट्रस्टस्टोर को या किसी उपयोग-मामले के भरोसे को बदलें"
+  },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "पदानुक्रम की एक कार्रवाई जो अपने उत्तर के बाद चलती है"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -2098,6 +2098,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "भाषा चयनक"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "छोड़ने की सूचना का जारी रखें"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

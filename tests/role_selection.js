@@ -208,6 +208,24 @@ function sectionR(t, k) {
                                  applications: ['sel-app'] }).length, 0,
           'R4. an ended session (or an offline token past it) carries ' +
           'nothing');
+  // The switch that cannot be read: an administrator may have turned it off.
+  const config = require('../common/config');
+  const applications = require('../common/applications');
+  const settingFor = applications.settingFor;
+  config.setOverride('global.mode', 'product');
+  applications.settingFor = function () {
+    throw new Error('planted');
+  };
+  try {
+    got = instance.selectedFor({ username: 'sel-op', sessionId: 's1',
+                                 applications: ['sel-app'] });
+  } finally {
+    applications.settingFor = settingFor;
+    config.clearOverride('global.mode');
+  }
+  t.equal(got.length, 0,
+          'R4a. product: nothing is carried while roles.dynamicSelection ' +
+          'cannot be read');
   const since = Date.now() - 1;
   eligibility.setPolicy('sel-oncall', { alfa: NOBODY_ALFA });
   got = instance.selectedFor({ username: 'sel-op', sessionId: 's1',

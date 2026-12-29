@@ -388,11 +388,12 @@ named authentication policies (see
 [Authentication](authentication.md#named-authentication-policies)).
 
 A recovery code, an emailed code and an emailed link are also ways back
-into an account. For a person who holds a passkey, product mode's passkey
-policy (`recoveryAssurance`, `not-weaker`) treats a sign-in completed with
+into an account. For a person who holds a passkey or a PIV card, product
+mode's passkey policy (`recoveryAssurance`, `not-weaker`) treats a sign-in completed with
 one of them as a recovery: the sign-in screen asks the person to register
 a passkey and sign in with it before the session reaches an application
-(`STS-AUTHN-0381`). A person with no passkey is not asked.
+(`STS-AUTHN-0381`). Signing in with a PIV card does as well. A person with
+neither is not asked.
 
 ## Sessions
 

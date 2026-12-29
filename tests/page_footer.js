@@ -71,7 +71,7 @@ function childMain() {
   }
 
   const LINKS = [
-    'https://rcbj.github.io/iya-sts/v1.2.x/',
+    'https://rcbj.github.io/iya-sts/v1.3.x/',
     'https://github.com/rcbj/iya-sts/issues',
     'https://github.com/rcbj/iya-sts',
     'https://www.linkedin.com/company/18811689/',

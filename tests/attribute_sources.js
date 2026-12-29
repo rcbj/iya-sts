@@ -28,12 +28,19 @@
 //      refused when it is not certificates or is expired, and trusted alone
 //      unless the source also asks for the public roots. The certificates
 //      are made here, at test time — no key material is committed.
+//   H. a location that holds a secret of this service's own is never read
+//      for a source, whose password goes to the host its row names;
+//   I. no answer carries a failure's code.
 // In a throwaway realm.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const nodeCrypto = require('crypto');
+const secrets = require('../common/secrets');
 const realms = require('../common/realms');
 const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
@@ -394,6 +401,102 @@ async function trustChain(t) {
   log.debug('Leaving trustChain().');
 }
 
+// H. A source's password goes to the host its own row names, so no secret
+// of this service's is ever read for it.
+async function ownSecrets(t) {
+  log.debug('Entering ownSecrets().');
+  t.log.info('=== H. the service\'s own secrets are no source\'s ===');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-secret-'));
+  const key = nodeCrypto.randomBytes(32).toString('base64');
+  const kek = path.join(dir, 'kek');
+  const link = path.join(dir, 'link');
+  const both = path.join(dir, 'both.json');
+  const own = path.join(dir, 'hr');
+  fs.writeFileSync(kek, key, { mode: 0o600 });
+  fs.symlinkSync(kek, link);
+  fs.writeFileSync(both, JSON.stringify({ kek: key, databasePassword: 'db-pw',
+                                          hr: 'hr-pw' }), { mode: 0o600 });
+  fs.writeFileSync(own, 'hr-own-pw\n', { mode: 0o600 });
+  const read = async function (ref, field) {
+    try {
+      return { text: await secrets.readSourceSecret({ realm: 'r', id: 'hr',
+        provider: 'file', ref: ref, field: field || '' }) };
+    } catch (e) {
+      log.debug('Caught in ownSecrets(): ' + ((e && e.message) || e));
+      return { refused: errorCodes.codeOf(e), why: String(e.message) };
+    }
+  };
+  const names = ['STS_KEYS_KEK_PROVIDER', 'STS_KEYS_KEK_FILE',
+                 'STS_KEYS_KEK_FIELD', 'STS_DATABASE_PASSWORD_PROVIDER'];
+  const was = names.map(function (name) {
+    return process.env[name];
+  });
+  try {
+    names.forEach(function (name) {
+      delete process.env[name];
+    });
+    process.env.STS_KEYS_KEK_PROVIDER = 'file';
+    process.env.STS_KEYS_KEK_FILE = kek;
+    for (const one of [['H1. no ref of its own', '', ''],
+                       ['H2. the key\'s file by name', kek, ''],
+                       ['H3. a link to it', link, ''],
+                       ['H4. it with a field, as it is no JSON', kek, 'hr']]) {
+      const got = await read(one[1], one[2]);
+      t.check(got.text === undefined && got.refused === 'STS-KEYS-0049' &&
+              got.why.indexOf(key) < 0, one[0] + ' is refused',
+              JSON.stringify(got).split(key).join('<THE KEY>'));
+    }
+    process.env.STS_KEYS_KEK_FILE = both;
+    process.env.STS_KEYS_KEK_FIELD = 'kek';
+    process.env.STS_DATABASE_PASSWORD_PROVIDER = 'file';
+    for (const field of ['', 'kek', 'databasePassword']) {
+      const got = await read(both, field);
+      t.check(got.text === undefined && got.refused === 'STS-KEYS-0049',
+              'H5. a shared JSON secret is not read for the field "' + field +
+              '"', JSON.stringify(got).split(key).join('<THE KEY>'));
+    }
+    t.equal((await read(both, 'hr')).text, 'hr-pw',
+            'H6. a field of its own beside them is read');
+    t.equal((await read('', 'hr')).text, 'hr-pw',
+            'H7. and so it is from the borrowed place');
+    t.equal((await read(own, '')).text, 'hr-own-pw',
+            'H8. a file of its own is read whole');
+  } finally {
+    names.forEach(function (name, n) {
+      if (was[n] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = was[n];
+      }
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  log.debug('Leaving ownSecrets().');
+}
+
+// I. The code of a failure is recorded, and in no answer.
+async function noCodes(t) {
+  log.debug('Entering noCodes().');
+  const failed = new attributeSources.AttributeSources(Object.assign(
+    attributeSources.AttributeSources.defaultDeps(), { drivers: {
+      lookup: async function () {
+        throw errorCodes.mark(new Error(errorCodes.tag('STS-ATTR-0002') +
+          errorCodes.tag('STS-KEYS-0047') + 'the file could not be read'),
+                              'STS-ATTR-0002');
+      }, close: function () {} } }));
+  const tested = await failed.act({ action: 'test-source', id: 'hr',
+                                    key: 'x' }, { actor: 'test' });
+  const person = await failed.act({ action: 'refresh-person',
+                                    username: ALICE }, { actor: 'test' });
+  t.check(tested.ok === false && person.ok === false &&
+          errorCodes.codeOf(tested) === 'STS-ATTR-0002' &&
+          /could not be read/.test(tested.errors.join()) &&
+          !/STS-/.test(JSON.stringify([tested, person])),
+          'I1. test-source and refresh-person say why without a code',
+          JSON.stringify([tested, person]));
+  log.debug('Leaving noCodes().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const realm = realms.create({ id: 'as-' + RUN,
@@ -407,7 +510,9 @@ async function run(t) {
       await scheduled(t);
       await acts(t);
       await trustChain(t);
+      await noCodes(t);
     });
+    await ownSecrets(t);
   } finally {
     realms.remove(realm.id);
   }

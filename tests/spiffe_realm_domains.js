@@ -45,6 +45,7 @@ const path = require('path');
 const fs = require('fs');
 
 const config = require('../common/config');
+const stsCrypto = require('../common/crypto');
 const realms = require('../common/realms');
 const ca = require('../spiffe/spiffe_ca');
 const spiffeId = require('../spiffe/spiffe_id');
@@ -240,12 +241,48 @@ async function run(t) {
           'URI subjectAltName',
           String(certA.subjectAltName));
 
+  // The authority's key, as the minting hands it to the signer.
+  const signJws = stsCrypto.signJws;
+  let signing = null;
+  stsCrypto.signJws = function (payload, key, options) {
+    log.debug("Entering signJws().");
+    signing = { key: key, options: options };
+    log.debug("Leaving signJws().");
+    return signJws(payload, key, options);
+  };
   const jwtA = await ca.mintJwtSvid(idA, ['probe'], { realm: REALM_A });
+  stsCrypto.signJws = signJws;
   const checkedHere = await ca.validateJwtSvid(jwtA.token, 'probe',
                                                { realm: REALM_A });
   t.check(checkedHere.ok,
           'and a JWT-SVID minted in realm A verifies in realm A',
           checkedHere.ok ? checkedHere.spiffeId : checkedHere.reason);
+
+  // The same key, over a token that is not a JWT-SVID (2026-12-22).
+  await realms.run(realms.get(REALM_A), async function () {
+    const nowS = Math.floor(Date.now() / 1000);
+    const made = function (claims, typ) {
+      log.debug("Entering made().");
+      log.debug("Leaving made().");
+      return stsCrypto.signJws(Object.assign({ sub: idA, aud: 'probe',
+        iat: nowS }, claims), signing.key,
+        Object.assign({}, signing.options, { header: { typ: typ } }));
+    };
+    const ask = async function (token) {
+      log.debug("Entering ask().");
+      log.debug("Leaving ask().");
+      return ca.validateJwtSvid(token, 'probe', { realm: REALM_A });
+    };
+    const jose = await ask(made({ exp: nowS + 60 }, 'JOSE'));
+    t.check(jose.ok, 'a typ of JOSE is accepted', jose.reason);
+    const endless = await ask(made({}, 'JWT'));
+    t.check(!endless.ok && endless.errorCode === 'STS-SPIFFE-0037',
+            'one with no exp is refused', JSON.stringify(endless));
+    const other = await ask(made({ exp: nowS + 60 }, 'at+jwt'));
+    t.check(!other.ok && other.errorCode === 'STS-SPIFFE-0037',
+            'and one whose typ is another kind of JWT is refused',
+            JSON.stringify(other));
+  });
 
   const checkedThere = await ca.validateJwtSvid(jwtA.token, 'probe',
                                                 { realm: REALM_B });

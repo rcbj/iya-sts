@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "Continuer de l’avis de sortie"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Ce qu’est la surface XACML"
@@ -962,6 +958,10 @@
   "endpoints.route./admin-api/truststores/:action.name": {
     "en": "22e0c653af6cd6b9",
     "text": "Modifier un magasin de confiance nommé ou ce à quoi un cas d’usage fait confiance"
+  },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "Une action sur la hiérarchie qui s’exécute après sa réponse"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -2098,6 +2098,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "Choix de la langue"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Continuer de l’avis de sortie"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

@@ -290,6 +290,7 @@ async function run(t) {
         return serviceTrust.isUntrusted({ code: code });
       }), 'F1. each way this client refuses a certificate is untrusted');
     t.check(!['ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED',
+              'ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED',
               'ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE', 'ECONNRESET',
               'ERR_SSL_NO_SHARED_CIPHER', '']
       .some(function (code) {

@@ -70,6 +70,7 @@
   "rowRequestsPer": "Requests per connection",
   "noLimit": "no limit",
   "rowMaxConnections": "Open connections at most",
+  "rowMaxHeaders": "Request headers at most (bytes)",
   "rowHttp2": "HTTP/2 offered",
   "rowHttp2Streams": "HTTP/2 streams at once per connection",
   "headInForce": "In force on this listener",

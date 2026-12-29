@@ -104,6 +104,16 @@ class OpenPgpPage {
           ? '<div id="openpgp-not-aead">' +
             WebKit.warn(t.html('consoleOpenpgp.notAead')) + '</div>'
           : '') +
+        '<p id="openpgp-device">' + (!k.attested
+          ? t.html('consoleOpenpgp.notAttested')
+          : t.html(k.attested.whole ? 'consoleOpenpgp.attested'
+                                    : 'consoleOpenpgp.attestedPart', {
+              serial: k.attested.serial,
+              missing: (k.attested.missing || []).join(', ') })) + '</p>' +
+        (write && !(k.attested && k.attested.whole)
+          ? OpenPgpPage.form(p.username, 'attest',
+              OpenPgpPage.attestField(t), t.html('consoleOpenpgp.attest')) +
+            '<br>' : '') +
         (write ? OpenPgpPage.form(p.username, 'remove', '',
           t.html('consoleOpenpgp.remove'), true) : '')
       : WebKit.note(t.html('consoleOpenpgp.noKey'));
@@ -141,6 +151,18 @@ class OpenPgpPage {
   }
 
   /**
+   * The box a device's attestation of the key goes in (#3148).
+   *
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static attestField(t: Json): string {
+    return '<label>' + t.html('consoleOpenpgp.attestation') +
+      '<br><textarea name="attestation" rows="6" cols="66"></textarea>' +
+      '</label><br>';
+  }
+
+  /**
    * The registration tab: issue a challenge, then take back what was signed.
    *
    * @param t - the translator
@@ -173,7 +195,8 @@ class OpenPgpPage {
             '<br><textarea name="publicKey" rows="6" cols="66"></textarea>' +
             '</label><br><label>' + t.html('consoleOpenpgp.signed') +
             '<br><textarea name="signed" rows="6" cols="66"></textarea>' +
-            '</label><br>', t.html('consoleOpenpgp.register')) +
+            '</label><br>' + OpenPgpPage.attestField(t),
+            t.html('consoleOpenpgp.register')) +
           OpenPgpPage.form(p.username, 'challenge', '',
                            t.html('consoleOpenpgp.challengeAgain'))
         : OpenPgpPage.form(p.username, 'challenge', '',

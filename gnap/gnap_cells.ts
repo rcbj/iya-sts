@@ -789,12 +789,13 @@ class GnapCells {
         return GnapCells.hintOfSubject(subId.uri);
       }
       if (subId.format === 'account') {
-        const m = /^acct:([^@]+)@/.exec(String(subId.uri || ''));
-        return m ? { kind: 'name', value: m[1] } : null;
+        const named = gnapSubject.GnapSubject.nameInAddress(
+          String(subId.uri || '').replace(/^acct:/, ''));
+        return named ? { kind: 'name', value: named } : null;
       }
       if (subId.format === 'email') {
-        const local = String(subId.email || '').split('@')[0];
-        return local ? { kind: 'name', value: local } : null;
+        const named = gnapSubject.GnapSubject.nameInAddress(subId.email);
+        return named ? { kind: 'name', value: named } : null;
       }
       if (subId.format === 'aliases' && Array.isArray(subId.identifiers)) {
         for (let i = 0; i < subId.identifiers.length; i++) {

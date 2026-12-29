@@ -700,7 +700,9 @@ function locationOf(spec, which) {
   const own = String(specValue(spec, which) || '').trim();
   if (own) {
     log.debug("Leaving locationOf().");
-    return { where: own, borrowed: false };
+    // NAMED OUTRIGHT AND STILL SHARED: an attribute source whose ref is
+    // where one of this service's own secrets is (readSourceSecret()).
+    return { where: own, borrowed: !!spec.shared };
   }
   if (!spec.fallbackRef) {
     log.debug("Leaving locationOf().");
@@ -867,7 +869,11 @@ const fileProvider = {
                  : 'It is a credential for this service\'s store.') +
                ' `chmod 600` it.');
     }
-    const body = fs.readFileSync(path);
+    // An attribute source's file is an administrator's name, as its CA file
+    // is: checked and read through one descriptor (#2247).
+    const body = secret.confined
+      ? Buffer.from(require('./outbound_tls').readNamedFile(path), 'utf8')
+      : fs.readFileSync(path);
     log.info('secrets: ' + secret.label + ' was read from ' + path + '.');
     log.debug('Leaving fileProvider.read().');
     return pick(body.toString('utf8').trim() || body, secret, at.borrowed);
@@ -3473,6 +3479,69 @@ async function readSecretText(spec) {
 // vault address, the region, the token), and `none` means no password. The
 // ledger records it under `attribute-source:<realm>:<id>`, so two sources
 // never share a row.
+//
+// **A SOURCE IS SENT TO THE HOST ITS OWN ROW NAMES**, and an administrator of
+// one realm may write that row. So a location where this service keeps a
+// secret of its own — borrowed from the key-encryption key by an empty ref,
+// or named outright — is never read for it as a whole, nor for the field the
+// service reads there: the source names another field of a JSON object.
+// ONE PLACE, HOWEVER IT IS SPELLED: a file by its real path, an ARN by its
+// name, a version of a secret by the secret.
+function plainLocation(provider, given) {
+  log.debug('Entering plainLocation(). ' + provider);
+  let text = String(given || '').trim();
+  if (provider === 'file') {
+    try {
+      text = fs.realpathSync(text);
+    } catch (e) {
+      log.debug("Caught in plainLocation(): " + ((e && e.message) || e));
+      // A file that is not there is compared as it is written.
+    }
+    log.debug('Leaving plainLocation(). A file.');
+    return text;
+  }
+  text = text.toLowerCase();
+  if (provider === 'aws' && text.indexOf(':secret:') >= 0) {
+    text = text.split(':secret:')[1].replace(/-[a-z0-9]{6}$/, '');
+  }
+  if (provider === 'gcp') {
+    text = text.split('/versions/')[0];
+  }
+  log.debug('Leaving plainLocation().');
+  return text.split('/').filter(function (part) {
+    return part && part !== '.';
+  }).join('/');
+}
+
+// The field a provider reads where none is named (`vault`'s is `value`).
+function effectiveField(provider, field) {
+  log.debug('Entering effectiveField().');
+  log.debug('Leaving effectiveField().');
+  return field || (provider === 'vault' ? 'value' : '');
+}
+
+// The fields this service reads its own secrets by at a location, '' for a
+// value read whole; none where it keeps nothing there.
+function ownFieldsAt(provider, where) {
+  log.debug('Entering ownFieldsAt(). ' + provider);
+  const wanted = plainLocation(provider, where);
+  const out = [];
+  [KEK, PREVIOUS_KEK, CELL_KEK, PREVIOUS_CELL_KEK, DATABASE_PASSWORD,
+   GLOBAL_DATABASE_PASSWORD, MAIL_DKIM_NEXT_KEY].concat(MAIL_SECRETS)
+    .forEach(function (one) {
+      const named = String(specValue(one, 'provider') || '').trim() || 'file';
+      if (named !== provider) {
+        return;
+      }
+      const at = locationOf(one, provider === 'file' ? 'file' : 'ref').where;
+      if (at && plainLocation(provider, at) === wanted) {
+        out.push(effectiveField(provider, fieldOf(one)));
+      }
+    });
+  log.debug('Leaving ownFieldsAt(). ' + out.length + '.');
+  return out;
+}
+
 /**
  * Reads an attribute source's password as text, decoded and trimmed.
  *
@@ -3495,13 +3564,31 @@ async function readSourceSecret(source) {
     fallbackRef: KEK,
     failureCode: 'STS-ATTR-0006',
     emptyCode: 'STS-ATTR-0007',
-    values: { provider: String(given.provider || 'none'),
+    shared: false,
+    confined: true,
+    values: { provider: String(given.provider || 'none').trim(),
               file: String(given.ref || ''), ref: String(given.ref || ''),
-              field: String(given.field || '') }
+              field: String(given.field || '').trim() }
   };
   if (!configuredFor(spec)) {
     log.debug('Leaving readSourceSecret(). No password.');
     return null;
+  }
+  const provider = spec.values.provider;
+  const at = locationOf(spec, provider === 'file' ? 'file' : 'ref');
+  const taken = at.where ? ownFieldsAt(provider, at.where) : [];
+  if (at.borrowed || taken.length) {
+    const field = effectiveField(provider, fieldOf(spec));
+    if (!field || taken.indexOf(field) >= 0) {
+      const own = errorCodes.mark(new Error(spec.label + ' would be read ' +
+        'from a place where this service keeps a secret of its own, and ' +
+        'names no field of its own there. Name the field of a JSON object ' +
+        'that holds it, or a place of its own.'), 'STS-KEYS-0049');
+      recordRead(spec, current(spec), 0, own);
+      log.debug('Leaving readSourceSecret(). Refused.');
+      throw tagReadFailure(spec, own);
+    }
+    spec.shared = true;
   }
   const value = await read(spec);
   const text = (Buffer.isBuffer(value) ? value.toString('utf8')

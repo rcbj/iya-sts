@@ -210,7 +210,7 @@ const BY_INDEX_LIMIT = PersistenceProperties.BY_INDEX_LIMIT;
  * @param {string} name - `minted.read`, `minted.page`, `minted.byIndex`,
  *   `minted.newest`, `minted.count` or `minted.estimate`
  * @param {unknown[]} args - `[handle, realm, key]`,
- *   `[handle, realm, indexKey]`, `[handle, realm, now, limit]`,
+ *   `[handle, realm, indexKey, limit?]`, `[handle, realm, now, limit]`,
  *   `[handle, realm, now]` or `[handle, realm]`
  * @param {string} [engine] - 'mariadb' for MariaDB's spelling; anything
  *   else (the bridge's thread passes nothing) is PostgreSQL's
@@ -268,7 +268,9 @@ function buildPostgres(name, args) {
     log.debug("Leaving buildPostgres().");
     return { text: BY_INDEX, values: [String(a[0]), String(a[1]),
                                       String(a[2]), TOMBSTONE,
-                                      BY_INDEX_LIMIT] };
+                                      Math.max(1, Math.min(BY_INDEX_LIMIT,
+                                        Math.floor(Number(a[3]) ||
+                                                   BY_INDEX_LIMIT)))] };
   }
   log.debug("Leaving buildPostgres().");
   throw new Error('minted_queries: unknown query "' + name + '"');

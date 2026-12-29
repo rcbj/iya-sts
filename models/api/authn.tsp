@@ -196,7 +196,7 @@ using IyaSts.Api.Common;
   `x-iya-every-operation`:#[#{`name`:"X-Requested-With",`in`:"header",`required`:false,`description`:"Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it.",`schema`:#{`type`:"string"}},#{`name`:"X-Step-Id",`in`:"header",`required`:false,`description`:"A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths.",`schema`:#{`type`:"string"}},#{`name`:"X-Step-Query",`in`:"header",`required`:false,`description`:"The `authn`, `mfa` and `enrol` query values a page took off the address (#1454), as a query string. Read as if they were in the query.",`schema`:#{`type`:"string"}}],
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS Sign-in API",
+    `title`:"Iya-STS Sign-in API",
     `version`:"0.0.0",
     `description`:"The sign-in screen's API: what the screen offers for a pending sign-in, and the acts it sends. Unauthenticated and keyed by the pending sign-in's id; every act is bound to the browser's session cookie by a CSRF token. Answers name the next step; refusals are English and carry no error code. And the sign-out page's (#577): what a sign-out would end for the person the session names, and the act that ends it."
   },

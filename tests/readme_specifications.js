@@ -17,7 +17,7 @@
 // `readme_ports.js`'s answer applied to that list.
 //
 // SINCE #2272 (2026-11-25) THE SAME LIST IS ON THE SITE TOO, as
-// `docs/v1.2.x/specifications.md`'s `## Every specification`, because rcbj
+// `docs/v1.3.x/specifications.md`'s `## Every specification`, because rcbj
 // wants the breadth advertised to a reader of the documentation as well; it is
 // held to the same rule, on its own (`DOCUMENTS`).
 //
@@ -66,8 +66,8 @@ const ROOT = path.join(__dirname, '..');
 const DOCUMENTS = [
   { label: 'README.md', file: path.join(ROOT, 'README.md'),
     heading: '## Specifications' },
-  { label: 'docs/v1.2.x/specifications.md',
-    file: path.join(ROOT, 'docs', 'v1.2.x', 'specifications.md'),
+  { label: 'docs/v1.3.x/specifications.md',
+    file: path.join(ROOT, 'docs', 'v1.3.x', 'specifications.md'),
     heading: '## Every specification' }
 ];
 

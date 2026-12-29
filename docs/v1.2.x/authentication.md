@@ -609,7 +609,10 @@ a device-bound, attested security key does.
   Only an administrator's reset link, generated password or activation link
   remains.
 
-A person holding no passkey is not affected by any value. Whether a recovery
+A person who holds a **PIV card** is covered in the same way, and signing in
+with the card completes the recovery as a passkey does. See
+[Recovering an account protected by a card](smart-cards-guide.md#recovering-an-account-protected-by-a-card).
+A person who holds neither is not affected by any value. Whether a recovery
 may restore access is decided by the issuance policy (`recover-account`), so
 a realm's own policy can refine it. The codes are `STS-AUTHN-0380` (refused)
 and `STS-AUTHN-0381` (limited to registering a passkey).
@@ -1229,7 +1232,8 @@ off.** The setting is on by default, by the owner's decision of
 accepted: a TOTP code from an authenticator app, a recovery code, an
 emailed sign-in link and an emailed code, as the authentication policy
 allows them. (The emailed factors are still off in the built-in policy,
-and for a person who holds a passkey a recovery code or an emailed factor
+and for a person who holds a passkey or a PIV card a recovery code or an
+emailed factor
 counts as a recovery, `recoveryAssurance`.) ASVS 5.0.0 6.3.3's Level 3
 hardware clause is met only with the setting off, or where the policy
 requires attested hardware; see
@@ -1482,7 +1486,7 @@ lock and ends nothing.
 | A phishing-resistant hardware factor | Asked only where `requireAttestedHardware` is `always` | Asked only where `requireAttestedHardware` is `always`, unless `authn.allowOptionalAttestedHardware` (on by default) is off: then required of a browser sign-in, federation is not asked, and plain Kerberos and SPNEGO are refused |
 | A TOTP code | Accepted one step either side of now (`totp.window` 1) | Accepted in the current time step only (`totp.window` 0) |
 | An unused session | Lasts its lifetime | Ends after 30 idle minutes (`authn.sessionIdleTimeoutS`) |
-| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
+| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting, running a scheduler job by hand | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
 | An administrator clearing a person's second factor or passkeys | No reason asked | Must say how the person was verified (`evidence`) |
 
 A second factor is asked for only at the sign-in screen. `GET /tls/sign-in`

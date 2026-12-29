@@ -37,6 +37,11 @@
 //   H. A CRASH BEFORE THE RESERVATION LANDS: a process that adopted the
 //      key seals its advance with the store refusing and exits; it sealed
 //      at most the advance, and the stored total does not include them.
+//   I. A BURST OF CLAIMS (#3293): a process that adopted the key, with no
+//      block of its own, is asked to record thirty assertions at once, four
+//      values each: every claim waits for the reservation and is recorded.
+//      With the store refusing, the claims past the advance are refused and
+//      nothing of them is recorded.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -216,6 +221,63 @@ function childMain() {
     const store = fileStore(DIR + '/store.json');
     keystore.setStore(store);
     await keystore.start();
+
+    if (MODE === 'create-claims') {
+      note(keystore.seal('i', 'used-assertion', undefined, { realm: '' }) !==
+           null, 'I0. another process made the key');
+      await keystore.settleAll();
+      return;
+    }
+
+    if (MODE === 'burst') {
+      // ------------------------------------------------------------- I
+      const used = require(ROOT + '/common/used_assertions');
+      const rows = [];
+      used.ensurePurgeJob({ register: function () {},
+                            job: function () { return true; } });
+      await used.setStore({
+        claimUsedAssertion: function (row) {
+          rows.push(row);
+          return Promise.resolve({ claimed: true, live: rows.length });
+        },
+        settleUsedAssertion: function () { return Promise.resolve(true); },
+        listUsedAssertions: function () { return Promise.resolve([]); },
+        purgeUsedAssertions: function () { return Promise.resolve(0); },
+        removeUsedAssertions: function () { return Promise.resolve(0); }
+      }, 'postgres');
+      const burst = function (name) {
+        return Promise.all(Array.from({ length: 30 }, function (_, i) {
+          return used.claim({ format: 'jwt', use: 'client-authentication',
+            issuer: 'gateway', identifier: name + i, clientId: 'gateway',
+            subject: 'gateway', expiresAt: Date.now() + 120000 });
+        }));
+      };
+      const answers = await burst('one-');
+      const good = answers.filter(function (a) { return a.ok; }).length;
+      note(good === 30 && rows.length === 30,
+           'I1. thirty claims at once are all recorded, by a process that ' +
+           'held no block', good + ' accepted, ' + rows.length + ' recorded');
+      note(rows.every(function (row) {
+        return ['issuer', 'identifier', 'clientId', 'subject'].every(
+          function (field) { return !!stsCrypto.dekIdOf(row[field]); });
+      }), 'I2. each with its four values sealed');
+      store.setFailing(true);
+      rows.length = 0;
+      let refused = 0;
+      for (let i = 0; i < 10 && !refused; i++) {
+        const later = await burst('down-' + i + '-');
+        const no = later.filter(function (a) { return !a.ok; });
+        refused = no.length;
+        note(no.every(function (a) { return a.reason === 'store'; }) &&
+             rows.length === (i + 1) * 30 - refused,
+             'I3. with the store down, what is not accepted is not recorded',
+             refused + ' refused, ' + rows.length + ' recorded');
+      }
+      note(refused > 0, 'I4. and past what is held, claims are refused',
+           refused);
+      store.setFailing(false);
+      return;
+    }
 
     if (MODE === 'create') {
       fs.writeFileSync(DIR + '/first', idOf(seal('created')));
@@ -590,6 +652,15 @@ async function run(t) {
             'H2. and those encryptions are not in the stored total: the ' +
             'uncounted loss of one crash is the advance, no more',
             before + ' then ' + storeOf().reserved);
+
+    // I: a burst of claims in a process that adopted the key.
+    const claims = fs.mkdtempSync(path.join(dir, 'claims-'));
+    fs.copyFileSync(dir + '/kek', claims + '/kek');
+    const claimsMade = path.join(claims, 'create.json');
+    report(t, claimsMade, child(claims, 'create-claims', claimsMade, true),
+           'I create');
+    const outI = path.join(claims, 'i.json');
+    report(t, outI, child(claims, 'burst', outI, true), 'I burst');
   } finally {
     try {
       fs.rmSync(dir, { recursive: true, force: true });

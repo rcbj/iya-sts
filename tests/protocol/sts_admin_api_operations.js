@@ -4,7 +4,7 @@
 // File: sts_admin_api_operations.js
 //
 // ---------------------------------------------------------------------------
-// EVERY OPERATION OF IYA STS'S MANAGEMENT API, DRIVEN FOR REAL.
+// EVERY OPERATION OF Iya-STS'S MANAGEMENT API, DRIVEN FOR REAL.
 //
 // `admin_api.js` next door asserts that the API is SHAPED right: that the
 // OpenAPI document is well formed, that every console page and every console
@@ -1175,6 +1175,19 @@ async function everyReadAnswersAboutThisRealm(doc) {
       assert.strictEqual(typeof missing.body, "object",
         "GET " + api + path + "'s 400 should be a JSON object; it was " +
         String(missing.raw).slice(0, 200));
+      continue;
+    }
+    // GET /pki/run names a hierarchy act this realm has queued (#1651), and
+    // this one has queued none: its documented refusal is a JSON 404.
+    if (path === "/pki/run") {
+      const none = await get(path + "?run=no-such-run");
+      assert.strictEqual(none.status, HttpStatus.NOT_FOUND,
+        "GET " + api + path + " for a run this realm does not have should " +
+        "answer 404; it answered " + none.status + " " +
+        String(none.raw).slice(0, 200));
+      assert.strictEqual(typeof none.body, "object",
+        "GET " + api + path + "'s 404 should be a JSON object; it was " +
+        String(none.raw).slice(0, 200));
       continue;
     }
     // AND SO DOES THE OPENID4VCI NOTIFICATION READ (#594): GET
@@ -6183,7 +6196,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_admin_api_operations")
-  .description("Drive every operation of IYA STS's management API at " +
+  .description("Drive every operation of Iya-STS's management API at " +
       "/admin-api for real: replay each documented example, round-trip each " +
       "write through a read, and check that a configuration change reaches " +
       "the persistence store.")

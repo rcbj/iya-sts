@@ -181,10 +181,9 @@ Five things about it are load-bearing:
   (`urn:uuid:<entryUUID>` since 2026-09-14) in every token that follows — is
   found under, and leaving the realm on would make a typed sign-in and a
   ticket sign-in two entries for one person. A FOREIGN realm is kept whole — `bob@PARTNER.COM` is
-  not this service's `bob` — and the asymmetry is deliberate:
-  `admin_stats.js`'s `identityOf()` folds them onto one DIRECTORY entry anyway,
-  so the directory answers "which human" while the token answers "who am I
-  asserting", and they are allowed to differ.
+  not this service's `bob` — and the asymmetry is deliberate. The directory
+  reads the whole name too (#3215): he is a person of his own where the realm
+  creates people or somebody created him, and otherwise nobody, with no session.
 * **`amr` AND `acr` ARE READ OFF THE TICKET'S OWN FLAGS**, which is the only
   place in this service where they are derived from something a credential
   actually says. `pre-authent` → `pwd` (RFC 4120 section 2.1: the KDC verified
@@ -438,7 +437,7 @@ ticket-granting ticket.
 Kerberos policed delegation from msDS-* fields on its own principal table; it
 now asks the issuance policy that decides WS-Trust and RFC 8693 too, over the
 common controls on the directory's entries (`../common/CLAUDE.md` rule 3az,
-`../docs/v1.2.x/delegation.md`). `krb5_delegation.ts` is the Kerberos side, and it
+`../docs/v1.3.x/delegation.md`). `krb5_delegation.ts` is the Kerberos side, and it
 decides nothing: it names the parties (a service is the ONE application
 entry that is it — an application listing its SPN on
 `krb5ServicePrincipalName`, else the entry whose identifier is its
@@ -467,7 +466,7 @@ policy. rcbj's decisions on #186, each load-bearing:
   than a mismatch — an S4U2Proxy ticket carries the chain in its PAC
   (S4U_DELEGATION_INFO), and an exchanged token with no `act` carries none —
   and the console's Kerberos rows say it under their mode
-  (`web_delegation.ts`'s `kerberosModeNote()`), as `docs/v1.2.x/delegation.md` and
+  (`web_delegation.ts`'s `kerberosModeNote()`), as `docs/v1.3.x/delegation.md` and
   the chain jobs' headers do.
 * **FORWARDABLE EVIDENCE FOR BOTH ROUTES, AND THE REPLY'S FLAG (#492).**
   [MS-SFU] 3.2.5.2.1 refuses non-forwardable evidence for classic delegation
@@ -700,6 +699,29 @@ wrong:**
   accepts one decrypts it with its own key and never contacts the KDC. That is a
   fact about Kerberos rather than a gap here, and `/logout` says so on the row
   rather than implying a completeness it has not got.
+* **EXCEPT AT THIS SERVICE'S OWN ACCEPTOR** (`krb5_service.js`,
+  STS-KRB-0280), which is one service with the KDC and reads the same stamp.
+  Until this, a service ticket fetched before a sign-out signed
+  its person straight back in at `/authn/spnego`. The WS-Trust and RFC 8693
+  Kerberos tokens go through the same `accept()`. It is asked before the replay
+  cache, and what a refused person needs is a new AS exchange.
+  `tests/kerberos_ticket_presented.js` holds it.
+* **AND AT S4U2PROXY**, of the user its evidence ticket names (STS-KRB-0281):
+  the TGS held only the REQUESTER to a sign-out, so a front end went on acting
+  for somebody who had signed out.
+* **These two hold a service ticket to when it was ISSUED**
+  (`signedOutSinceIssue()`, `starttime`), where the TGS holds a TGT to
+  `authtime`. A ticket a service got in somebody's name carries the service's
+  own authtime, so that rule would refuse every one of them until the service
+  signed in again. Nothing older gets through: the KDC issues and renews
+  nothing from a sign-in a sign-out ended.
+
+**A ticket that has not started is refused wherever one is presented** (RFC
+4120 section 3.2.3, KRB_AP_ERR_TKT_NYV): `krb5_messages.js`'s
+`ticketNotYetValid()` reads `starttime`, or `authtime` where there is none, and
+the INVALID flag, for the acceptor, the TGS, the FAST armor, user-to-user and
+the S4U2Proxy evidence. This KDC issues no postdated ticket; a partner realm's
+may, and its referral ticket is a TGT here.
 
 `logout.kerberosSignOut` turns the whole thing off, and then this KDC behaves
 exactly as it did before the feature existed — the same switchability most
@@ -1396,6 +1418,34 @@ topLevelNames: [{ name, enabled }] }`, cross-forest only, `STS-KRB-0237`),
 `claimsTransformation` (`drop-all` | `allow-all`, `STS-KRB-0238`), and the
 attribute bit `pim-trust` (with `treat-as-external` and `forest-transitive`,
 `STS-KRB-0217`). Phase 4's form carries all three.
+
+### What a realm passes on is what it accepted (2026-12-22)
+
+* **Evidence is held to its own times** in `resolveS4u()`, as the TGT is:
+  ended, not yet valid or INVALID is refused (`STS-KRB-0277`). Without it a
+  front end acted for a user long after that user's ticket had ended.
+* **A PAC with NO logon information crosses without the buffers rows 18 and
+  19 drop.** MIT's KDC writes one, so it is not refused; it used to be handed
+  on whole. Logon information that does not DECODE is refused
+  (`STS-KRB-0239`), because its SIDs cannot be filtered.
+* **The claims merged with a service's own rows, and the evidence relayed to
+  a third realm, are read from the FILTERED PAC.** Both read the one that
+  arrived, which put back what the trust had dropped.
+* **A TGS reply names the enctype of the SESSION KEY** it is sealed with. It
+  named the presented ticket's, and a client whose TGT held a key of another
+  enctype could not open the reply.
+
+`tests/kerberos_cross_realm_delegation.js` E7, E8, SF-R19b to d, SF-R1-RELAY
+and RE. **There is still no replay cache at the KDC**, as MIT has none: a
+replayed request buys a reply sealed to a key the replayer does not hold.
+**Guesses at one principal are checked one at a time** (`oneGuess()` in
+`krb5_kdc.js`, 2026-12-23), each asking the `krb5-preauth` limit after the one
+before it was counted: guesses in flight together were all admitted before any
+had failed. Asking the limit again before a right one is answered was tried
+and does not hold it, because the right one is checked sooner than the wrong
+ones are. Counting before the check would lock out a client whose clock is
+wrong. The order is one process's; workers serving MS-KKDCP each keep their
+own, so the budget is at most one guess over for each of them.
 
 ## THE TRUSTS IN THE CONSOLE AND `/admin-api` (#430 Phase 4, 2026-10-20)
 
@@ -2319,6 +2369,10 @@ at a full stack WILL see is one more entry, PA-FX-FAST (136), in every
 factor it takes, the indicator — which `GET /admin-api/kerberos` carries as
 `status` (rule 7).
 
+**A ONE-TIME CODE IS ASKED OF THIS REALM'S PERSON ONLY (2026-12-22).** A
+principal of the development partner realm may share a bare name with a
+person here, whose code was then asked for and spent.
+
 **NOT BUILT**: RFC 6113 authentication sets, OTP PIN change and hashed OTP
 values. (PKINIT and anonymous PKINIT armor were on this list until #179 — the
 section below.) (FAST in the TGS exchange
@@ -2716,7 +2770,7 @@ keeps its password-derived development krbtgt exactly as before.
 **PQC.** No post-quantum Kerberos enctype is standardised; the strongest registered are
 aes256-cts-hmac-sha384-192 (20) and aes256-cts-hmac-sha1-96 (18), and Grover leaves
 AES-256 at about 128 bits, so the rotation needs no new enctype. PKINIT's public-key key
-agreement is the quantum-exposed part and is #179. `docs/v1.2.x/kerberos.md` says so.
+agreement is the quantum-exposed part and is #179. `docs/v1.3.x/kerberos.md` says so.
 
 **TESTS.** `tests/kerberos_krbtgt_rotation.js` (three children: product first start —
 creation, a TGT across a rotation, the timing, FAST armor and cookie across one, the
@@ -2938,7 +2992,7 @@ two-cell stack, `tests/protocol/sts_cells_kerberos.js` (`--modes=cells`, TCP).
 are the sixth claim set of `common/admin_stats.js`, `kerberos-pac`, with a
 per-application override applied to SERVICE tickets; claim ids are
 `ad://ext/<name>:<hex>`; roles go as claims and never as extraSids; a claims
-set is never compressed. `docs/v1.2.x/kerberos.md`, *PAC claims*, is the user's half.
+set is never compressed. `docs/v1.3.x/kerberos.md`, *PAC claims*, is the user's half.
 
 **THE CODEC IS THE PARENT'S, AS EVER.** The NDR encoder and decoder for
 `CLAIMS_SET_METADATA` / `CLAIMS_SET` and the XPRESS Huffman decompressor are in
@@ -3407,3 +3461,12 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## WHOSE A PKINIT CERTIFICATE IS (2026-12-22)
+
+`krb5_pkinit.ts`'s `binding()` compares an id-pkinit-san component by
+component: joined with a slash, the two components `a`, `b` and the one
+component `a/b` read the same. **A lookup that FAILS refuses**
+(`STS-KRB-0278`) rather than falling back on the SAN, since what it would have
+answered may be another person. A SignedData with certificates and no
+signature is refused `STS-KRB-0181` instead of throwing.

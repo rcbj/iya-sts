@@ -66,7 +66,7 @@ const OTHER = ("oth" + STAMP).slice(0, 24);
 const PASSWORD = "Ssh-Cert-Key9!xQ";
 const CERT_TYPE = "ssh-ed25519-cert-v01@openssh.com";
 const KRL_MAGIC = BigInt("0x5353484b524c0a00");
-const KRL_COMMENT = "Iya STS SSH user CA";
+const KRL_COMMENT = "Iya-STS SSH user CA";
 
 let checks = 0;
 function check(what, fn) {

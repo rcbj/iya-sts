@@ -330,6 +330,9 @@ async function partD(t) {
   const db = storeDouble();
   stores.resetForTests();
   stores.setDriver(db, 'test');
+  require('../report/rights').installOwnerCheck(function () {
+    return { ok: true, username: 'app' };
+  });
   const job = function (id) {
     return { id: id, status: 'queued', owner: 'app', ownerKind: 'application',
       ownerRealm: '', submittedAt: Date.now(), parameters: null,
@@ -358,6 +361,7 @@ async function partD(t) {
     audit.fresh = realFresh;
     audit.list = realList;
     audit.record = realRecord;
+    require('../report/rights').installOwnerCheck(null);
     stores.clearDriver();
     stores.resetForTests();
   }

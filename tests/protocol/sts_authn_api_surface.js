@@ -94,15 +94,6 @@ const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 
 let checks = 0;
-// An address that is gone: nothing is there, or not for this method (ASVS
-// 5.0.0 4.1.4), where a page of the same path is read with GET.
-function isGone(status) {
-  log.debug("Entering isGone().");
-  log.debug("Leaving isGone().");
-  return status === HttpStatus.NOT_FOUND ||
-         status === HttpStatus.METHOD_NOT_ALLOWED;
-}
-
 function check(what, fn) {
   log.debug("Entering check().");
   fn();
@@ -814,7 +805,13 @@ async function sectionSteps(rb, app) {
   const oldScript = await send(base + "/authn/webauthn.js");
   check("F11. the old step form POST and /authn/webauthn.js are gone",
         function () {
-    assert.ok(isGone(oldPost.status), String(oldPost.status));
+    // 405 and not 404: /authn/totp is still the shell a GET is served, and a
+    // method a route does not list is refused with Allow (STS-HTTP-0037,
+    // 2026-11-29).
+    const allow = String(oldPost.headers.get("allow"));
+    assert.strictEqual(oldPost.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(oldPost.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
     assert.strictEqual(oldScript.status, HttpStatus.NOT_FOUND, String(oldScript
       .status));
   });
@@ -1199,7 +1196,11 @@ async function sectionConsent(rb) {
                cookie: b.cookie },
     body: "consent=" + encodeURIComponent(denyOpen.id) + "&action=allow" });
   check("G13. POST /oauth2/consent is gone", function () {
-    assert.ok(isGone(oldPost.status), String(oldPost.status));
+    // 405, as F11: a GET is still served the shell.
+    const allow = String(oldPost.headers.get("allow"));
+    assert.strictEqual(oldPost.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(oldPost.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
   });
   log.debug("Leaving sectionConsent().");
 }
@@ -1213,7 +1214,11 @@ async function sectionAudit(rb, app) {
     body: "authn_id=" + encodeURIComponent(authnSignin.pendingIdOf(at)) +
           "&username=" + user("old") + "&password=x&action=login" });
   check("H1. POST /authn/login is gone", function () {
-    assert.ok(isGone(old.status), String(old.status));
+    // 405, as F11: a GET is still served the shell.
+    const allow = String(old.headers.get("allow"));
+    assert.strictEqual(old.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(old.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
   });
   const rows = await send(rb + "/admin-api/audit?per=500");
   const text = rows.raw;

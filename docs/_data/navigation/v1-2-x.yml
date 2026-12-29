@@ -21,6 +21,7 @@
 - section: Start here
   items:
     - { title: Overview, url: / }
+    - { title: "Video: introducing Iya-STS", url: /introduction-video.html }
     - { title: Getting started, url: /getting-started.html }
     - { title: Release notes, url: /release-notes/, root: true }
     - { title: Support policy, url: /support-policy.html }
@@ -43,6 +44,7 @@
     - { title: User-facing pages, url: /user-facing-pages.html }
     - { title: Languages and regions, url: /languages.html }
     - { title: Browser requirements, url: /browser-requirements.html }
+    - { title: Requirements for passkeys and smart cards, url: /authenticator-requirements.html }
 
 - section: Security
   items:
@@ -287,6 +289,7 @@
   items:
     - { title: The compose stack, url: /docker-compose.html }
     - { title: Availability and resource limits, url: /availability.html }
+    - { title: System sizing, url: /sizing.html }
     - { title: Dependencies, limits and timeouts, url: /dependencies.html }
     - { title: Persistence, url: /persistence.html }
     - { title: PostgreSQL schema, url: /postgres-schema.html }

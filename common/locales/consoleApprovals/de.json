@@ -14,6 +14,7 @@
   "approve": "Freigeben",
   "refuse": "Ablehnen",
   "by": "von {who}",
+  "queuedAs": "in der Warteschlange als Lauf",
   "heldHeading": "Zurückgehaltene Aktionen",
   "thAct": "Aktion",
   "thRequester": "Angefordert von",

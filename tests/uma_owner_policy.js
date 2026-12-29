@@ -155,10 +155,16 @@ async function run(t) {
                         recipient: 'x' }, 'STS-UMA-0304') &&
               refused({ resource: photo._id, scopes: ['view'],
                         recipientKind: 'realm', expires: '2001-01-01' },
-                      'STS-UMA-0305'),
+                      'STS-UMA-0305') &&
+              ['2097-02-31', '2097-02-31T10:00:00Z', '2097-04-31'].every(
+                function (day) {
+                  return refused({ resource: photo._id, scopes: ['view'],
+                                   recipientKind: 'realm', expires: day },
+                                 'STS-UMA-0305');
+                }),
               'B1. every refusal under its code: another owner\'s resource, ' +
               'an unregistered or no scope, nobody, the owner, no group, a ' +
-              'bad claim, a past expiry');
+              'bad claim, a past expiry, a day no calendar has');
 
       // --- E: through the engine ------------------------------------
       const policy = owner.documentOf(ann).policy;

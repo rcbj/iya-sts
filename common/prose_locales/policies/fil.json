@@ -1336,8 +1336,8 @@
     "text": "Pag-recover ng account para sa taong may hawak na passkey"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1378,6 +1378,14 @@
   "passkey.FIELDS.enforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, hinihiling sa browser na ipatupad ang hilera sa itaas (enforceCredentialProtectionPolicy), at tinatanggihan ang pagrehistro na ang authenticator ay nag-uulat ng mas mababang antas kaysa sa hinihingi ng hilera sa itaas; ang key na walang iniuulat ay nasa antas 1. Kailangang nakatakda ang hilera sa itaas sa antas na hindi none. Kapag inalis sa isang pag-save, pinananatili ang built-in na default."
+  },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Payagang ibahagi ng mga tao ang isang hardware device"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "NAKA-OFF BILANG DEFAULT. Sa product mode, ang security key o smart card na may credential ng isang tao (passkey, certificate, SSH o OpenPGP key, code token) ay tinatanggihan sa sinumang iba sa realm na ito. Kapag naka-on, maaaring magrehistro ng credential ang ilang tao sa isang device; kapag iniulat ng isa sa kanila na nawala o nanakaw ito, aalisin ang credential nilang lahat. Nakikilala lamang ang device kung nakasaad sa attestation nito ang serial number. Ang mga device na hawak na ng ilang tao ay patuloy na gagana at hindi tatanggap ng bagong tao habang naka-off ito. Walang tinatanggihan ang development mode. Itakda lamang sa default na profile, para sa buong realm. Kapag hindi isinama sa pag-save, mananatili ang nakaimbak na halaga."
   },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
@@ -1472,8 +1480,8 @@
     "text": "NAKA-ON BILANG DEFAULT: iisang hakbang na \"Use passkey\" na ang request ay naglilista ng bawat passkey ng tao, at iniaalok ng browser kung alin ang naroroon. Kapag naka-off, ang taong may higit sa isa ay pinapakitaan ng pagpipilian sa bawat passkey, ayon sa pangalan nito, at iyon lang ang pinangangalanan ng request."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1495,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, hinihiling sa browser na ipatupad ang hilera sa itaas (enforceCredentialProtectionPolicy), at tinatanggihan ang pagrehistro na ang authenticator ay nag-uulat ng mas mababang antas kaysa sa hinihingi ng hilera sa itaas; ang key na walang iniuulat ay nasa antas 1. Kailangang nakatakda ang hilera sa itaas sa antas na hindi none. Kapag inalis sa isang pag-save, pinananatili ang built-in na default."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "NAKA-OFF BILANG DEFAULT. Sa product mode, ang security key o smart card na may credential ng isang tao (passkey, certificate, SSH o OpenPGP key, code token) ay tinatanggihan sa sinumang iba sa realm na ito. Kapag naka-on, maaaring magrehistro ng credential ang ilang tao sa isang device; kapag iniulat ng isa sa kanila na nawala o nanakaw ito, aalisin ang credential nilang lahat. Nakikilala lamang ang device kung nakasaad sa attestation nito ang serial number. Ang mga device na hawak na ng ilang tao ay patuloy na gagana at hindi tatanggap ng bagong tao habang naka-off ito. Walang tinatanggihan ang development mode. Itakda lamang sa default na profile, para sa buong realm. Kapag hindi isinama sa pag-save, mananatili ang nakaimbak na halaga."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Kung aling named passkey policy ang mananaig kapag ilan ang tumugma: ang pinakamababa, mula 1 hanggang 1000."
@@ -1504,8 +1516,8 @@
     "text": "Para saan ang profile, para sa susunod na tao."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Ibinalik ng isang pag-recover ang access ng taong ito, na may hawak na passkey, at wala pang passkey na nag-sign in sa kanya mula noon: ang pinto at kailan, bilang `<door> <ISO 8601 instant>`. Habang not-weaker o operator-only ang recoveryAssurance ng patakaran sa passkey, ang sign-in na hindi passkey ay hindi makakarating sa anumang application. Pinananatili ng serbisyong ito."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Ibinalik ng isang pag-recover ang access ng taong ito, na may hawak na passkey, at wala pang passkey na nag-sign in sa kanya mula noon: ang pinto at kailan, bilang `<door> <ISO 8601 instant>`. Habang not-weaker o operator-only ang recoveryAssurance ng patakaran sa passkey, ang sign-in na hindi passkey ay hindi makakarating sa anumang application. Pinananatili ng serbisyong ito. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1640,12 @@
     "text": "agad na ibinabalik ng pag-recover ng account ang access, anuman ang passkey na hawak ng tao"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "pagkatapos ng pag-recover ng account, ang taong may hawak na passkey ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito"
+    "en": "8fd46912799a95d3",
+    "text": "pagkatapos ng pag-recover ng account, ang taong may hawak na passkey ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito (ang PIV card ay ibinibilang na parang passkey)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "ang taong may hawak na passkey ay makakapag-recover lang ng account sa pamamagitan ng isang administrator, at pagkatapos ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito"
+    "en": "bdc2253d91ed2897",
+    "text": "ang taong may hawak na passkey ay makakapag-recover lang ng account sa pamamagitan ng isang administrator, at pagkatapos ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito (ang PIV card ay ibinibilang na parang passkey)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "maaaring mag-enrol ang isang administrator ng passkey para sa isang tao, sa sariling browser ng administrator, na bini-verify gaya ng sa tao"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "maaaring maglaman ang isang hardware device ng mga credential ng ilang tao"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

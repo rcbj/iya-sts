@@ -311,6 +311,21 @@ class CommonProperties {
   static readonly MAX_CREDENTIALS = 64;
   // common/hardware_tokens.ts
   static readonly MAX_EVIDENCE = 16;
+  // The shortest one-word maker's name compared without its legal form.
+  static readonly MIN_MAKER_LENGTH = 6;
+  // How long a loss report has before the entries job finishes it.
+  static readonly LOSS_SETTLE_MS = 120000;
+  // common/openpgp_attestation.ts: a device has three attested slots.
+  static readonly MAX_OPENPGP_STATEMENTS = 3;
+  static readonly MAX_OPENPGP_ATTESTATION_CERTS = 8;
+  // common/hardware_tokens.ts: how long one run of the job that blocks the
+  // devices reported lost before 1.3.0 reads on (#3147)
+  static readonly OLD_LOSS_BUDGET_MS = 45000;
+  // common/hardware_tokens.ts: the records of one serial number read for the
+  // warning that another maker's is in use, since a maker may ship one
+  // number on every unit, and how many rows of a page ask at once (#3182)
+  static readonly SAME_SERIAL_READ = 20;
+  static readonly SAME_SERIAL_AT_ONCE = 4;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js
@@ -327,6 +342,13 @@ class CommonProperties {
   static readonly TTL_MS = 5 * 60 * 1000;
   // common/holder_lock.js
   static readonly SAFETY_MS = 60 * 1000;
+  // common/holder_lock.js
+  static readonly LOCK_POLL_MS = 50;
+  // common/devices.ts: the lock of a device key being registered
+  static readonly DEVICE_LOCK_MS = 60 * 1000;
+  static readonly DEVICE_LOCK_SAFETY_MS = 10 * 1000;
+  static readonly DEVICE_LOCK_WAIT_MS = 5000;
+  static readonly DEVICE_LOCK_KEYS = 32;
   // common/hotp.ts
   static readonly MAX_WINDOW = 100;
   // common/hotp.ts
@@ -452,7 +474,7 @@ class CommonProperties {
   // common/outbound_limits.ts
   static readonly MAX_REQUEST_TARGET_BYTES = 8192;
   // common/outbound_limits.ts
-  static readonly MAX_HEADER_BYTES = 16384;
+  static readonly MAX_HEADER_BYTES = 65536;
   // common/outbound_tls_profiles.ts
   static readonly MAX_RULES = 1024;
   // common/outbound_tls_profiles.ts
@@ -493,6 +515,10 @@ class CommonProperties {
   static readonly LISTING_SLICE = 50;
   // common/person_assertions.js
   static readonly LISTING_SLICES_PER_RUN = 20;
+  // common/hardware_tokens.ts: the passkeys with no device serial one
+  // person's reports may block in a year.
+  static readonly SERIALLESS_BLOCKS = 20;
+  static readonly SERIALLESS_BLOCKS_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
   // common/piv_attestation.ts
   static readonly MAX_CERTS = 8;
   // common/piv_enrolment.ts
@@ -598,6 +624,12 @@ class CommonProperties {
   static readonly MAX_PACKAGES = 2000;
   // common/realms.js
   static readonly ABSENT_MS = 60 * 1000;
+  // common/realms.js and persistence/persistence_minted.js: how long a row
+  // that could not be read is not asked for again (#3219).
+  static readonly UNREAD_MS = 5 * 1000;
+  // persistence/persistence_minted.js: how many of them are remembered as
+  // logged.
+  static readonly UNREAD_LOGGED_MAX = 10000;
   // common/realms.js
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
@@ -671,6 +703,8 @@ class CommonProperties {
   static readonly REPLAY_BODY_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly WORKER_ANSWER_MAX_HEADER_BYTES = 1024 * 1024;
+  // common/request_worker.ts, common/cell_channel.ts
+  static readonly WORKER_REQUEST_MAX_HEADER_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly LOOP_LAG_FRESH_MS = 30 * 1000;
   // common/request_pool.js
@@ -696,6 +730,18 @@ class CommonProperties {
   static readonly PRESENTED_CHAIN_ENTRIES = 1024;
   // common/revocation_status.js
   static readonly PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+  // common/revocation_status.js: the rows of `tls.verifiedTickets` a
+  // process holds per realm before the one that expires soonest is
+  // forgotten to make room (#3105); forgetting one only demotes a
+  // resumption of it. About 364 client-certificate full handshakes a second
+  // across a cell at the default lifetime (*Sizing* there)
+  static readonly VERIFIED_TICKET_ENTRIES = 262144;
+  // common/revocation_status.js: the looks for a row to forget per insert,
+  // so a store outage (every row journalled) costs bounded work
+  static readonly VERIFIED_TICKET_EVICT_TRIES = 32;
+  // common/revocation_status.js: the pause between two read barriers for a
+  // TLS 1.2 ticket's row (#3105), as `tls_server.js`'s ticket names
+  static readonly VERIFIED_TICKET_BARRIER_PAUSE_MS = 250;
   // common/revocation_status.js
   static readonly ALL_REASONS = 0x1FE;
   // common/revocation_status.js
@@ -809,6 +855,10 @@ class CommonProperties {
   static readonly FAILURE_DELAY_CAP_MS = 4000;
   // common/registration_lock.ts: one registration act on one person
   static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/pki_revocation.js: one start's look at misplaced revocations
+  static readonly ROOT_ADOPTION_TTL_MS = 2 * 60 * 1000;
+  // common/pki_revocation.js: the claim must have this long left at the write
+  static readonly ROOT_ADOPTION_SAFETY_MS = 30 * 1000;
   // common/registration_jobs.ts: the expiry job's fixed interval
   static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
   // authn/registration_signups.ts: how long one step-2 submit holds a

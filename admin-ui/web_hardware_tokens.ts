@@ -28,7 +28,8 @@
 //     password, which the browser sends once and nothing keeps), an Assign
 //     form on each unassigned token and Remove on each that is not
 //     assigned. Each posts to `/admin/hardware-tokens` and so reaches `POST
-//     /admin-api/hardware-tokens/{import-pskc,assign-oath,remove-oath}`.
+//     /admin-api/hardware-tokens/{import-pskc,assign-oath,
+//     name-oath-maker,remove-oath}`.
 //
 // #2071 adds the `yubiotp` tab — the imported YubiKey OTP inventory,
 // composed from `GET /admin-api/hardware-tokens/yubiotp` under `yq`,
@@ -86,6 +87,99 @@ class HardwareTokensPage {
   // fixed, by that person's Hardware tokens sub-tab on Directory → Users
   // (#2052): one table, so the two cannot disagree about a token.
   /**
+   * The acts on a row: report a token lost or stolen, or unblock one that
+   * was (#3147), which asks for a reason.
+   *
+   * @param t - the translator
+   * @param r - the token's row
+   * @param c - the render context
+   * @returns the forms; nothing for a reader who may not write
+   */
+  static lossForms(t: Json, r: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const open = '<form method="post" action="' + PAGE + '" class="inline">' +
+      '<input type="hidden" name="key" value="' + esc(r.key) + '">';
+    if (!c.write) {
+      return '';
+    }
+    if (r.blocked) {
+      return open + '<input type="hidden" name="action" value="unblock">' +
+        '<input type="text" name="reason" size="24" maxlength="256" ' +
+        'required aria-label="' +
+        esc(t.text('consoleHardwareTokens.unblockReason')) +
+        '" placeholder="' +
+        esc(t.text('consoleHardwareTokens.unblockReason')) + '">' +
+        '<button type="submit">' + t.html('consoleHardwareTokens.unblock') +
+        '</button></form>';
+    }
+    return ['lost', 'stolen'].map(function (reason: string): string {
+      return open + '<input type="hidden" name="action" value="lost">' +
+        '<input type="hidden" name="reason" value="' + reason + '">' +
+        '<button class="danger" type="submit">' +
+        t.html('consoleHardwareTokens.' + (reason === 'stolen'
+          ? 'reportStolen' : 'reportLost')) + '</button></form>';
+    }).join(' ');
+  }
+
+  /**
+   * That a file named no maker (#3195), and the form that names it.
+   *
+   * @param t - the translator
+   * @param key - the token's key
+   * @param action - the act, or '' where it cannot be named here
+   * @returns the HTML
+   */
+  static makerNote(t: Json, key: string, action: string): string {
+    const esc = WebKit.esc;
+    const label = esc(t.text('consoleHardwareTokens.oath.maker'));
+    return '<br><strong>' + t.html('consoleHardwareTokens.oath.noMaker') +
+      '</strong>' + (action
+        ? ' <form method="post" action="' + PAGE + '" class="inline">' +
+          '<input type="hidden" name="action" value="' + action + '">' +
+          '<input type="hidden" name="key" value="' + esc(key) + '">' +
+          '<input type="text" name="manufacturer" size="16" ' +
+          'maxlength="128" required aria-label="' + label +
+          '" placeholder="' + label + '">' +
+          '<button type="submit">' +
+          t.html('consoleHardwareTokens.oath.nameMaker') +
+          '</button></form>' : '');
+  }
+
+  /**
+   * That a token's device may have a second record (#3195), and in the list
+   * of them a Merge for each: the record that names a maker stays.
+   *
+   * @param t - the translator
+   * @param r - the token's row
+   * @param c - the render context
+   * @returns the HTML; nothing for a token with no other record
+   */
+  static duplicateNote(t: Json, r: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const others: string[] = r.duplicateOf || [];
+    if (!r.possibleDuplicate && !others.length) {
+      return '';
+    }
+    return '<br><strong>' +
+      t.html('consoleHardwareTokens.maybeDuplicate') + '</strong>' +
+      others.map(function (other: string): string {
+        const swap = !r.namesMaker;
+        return '<br><code>' + esc(other) + '</code>' + (c.write
+          ? ' <form method="post" action="' + PAGE + '" class="inline">' +
+            '<input type="hidden" name="action" value="merge">' +
+            '<input type="hidden" name="key" value="' +
+            esc(swap ? other : r.key) + '">' +
+            '<input type="hidden" name="duplicate" value="' +
+            esc(swap ? r.key : other) + '">' +
+            // The browser asks for the tick: a merge cannot be undone.
+            '<label><input type="checkbox" required> ' +
+            t.html('consoleHardwareTokens.mergeConfirm') + '</label> ' +
+            '<button class="danger" type="submit">' +
+            t.html('consoleHardwareTokens.merge') + '</button></form>' : '');
+      }).join('');
+  }
+
+  /**
    * The tokens table, a Report lost on each active token.
    *
    * @param t - the translator
@@ -99,17 +193,30 @@ class HardwareTokensPage {
       const lost = r.status === 'lost';
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
         esc(r.key) + '</code></small></td><td>' + esc(r.holder || '—') +
+        (r.shared ? '<br><strong>' + t.html('consoleHardwareTokens.shared') +
+          '</strong>' : '') +
         '</td><td>' + esc((r.evidenceSources || []).join(', ')) +
         '</td><td>' + HardwareTokensPage.credentialsCell(t, r) + '</td><td>' +
-        (lost ? t.html('consoleHardwareTokens.lostOn', { at: r.lostAt,
-                                                         by: r.lostBy })
-              : t.html('consoleHardwareTokens.active')) + '</td><td>' +
-        (lost || !c.write ? '' : '<form method="post" action="' + PAGE +
-          '" class="inline"><input type="hidden" name="action" ' +
-          'value="lost"><input type="hidden" name="key" value="' +
-          esc(r.key) + '"><button class="danger" type="submit">' +
-          t.html('consoleHardwareTokens.reportLost') + '</button></form>') +
-        '</td></tr>';
+        (lost ? t.html('consoleHardwareTokens.' +
+                       (r.lossReason === 'stolen' ? 'stolenOn' : 'lostOn'),
+                       { at: r.lostAt, by: r.lostBy })
+              : t.html('consoleHardwareTokens.active')) +
+        (r.unblockedAt ? '<br><small>' +
+          t.html('consoleHardwareTokens.unblockedOn', { at: r.unblockedAt,
+            by: r.unblockedBy, why: r.unblockReason }) + '</small>' : '') +
+        // #3182: the same number under another maker, in use.
+        ((r.sameSerial || []).length ? '<br><strong>' +
+          t.html('consoleHardwareTokens.sameSerial',
+                 { keys: r.sameSerial.join(', ') }) + '</strong>' : '') +
+        (r.sameSerialCheck === 'more' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialMore') + '</small>' : '') +
+        (r.sameSerialCheck === 'unchecked' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialUnchecked') + '</small>'
+          : '') +
+        (r.vendor === 'unknown' ? HardwareTokensPage.makerNote(t, r.key,
+          c.write ? 'name-maker' : '') : '') +
+        HardwareTokensPage.duplicateNote(t, r, c) +
+        '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
       ? '<table class="grid"><thead><tr><th>' +
@@ -155,24 +262,37 @@ class HardwareTokensPage {
       'value="' + esc(v.q || '') + '"><label for="hwt-status">' +
       t.html('consoleHardwareTokens.status') + '</label>' +
       '<select id="hwt-status" name="status">' +
-      ['', 'active', 'lost'].map(function (s: string): string {
+      ['', 'active', 'lost', 'shared',
+       'duplicate'].map(function (s: string): string {
         return '<option value="' + s + '"' + (s === (v.status || '')
           ? ' selected' : '') + '>' + (s === 'active'
             ? t.html('consoleHardwareTokens.active')
             : (s === 'lost' ? t.html('consoleHardwareTokens.lost')
-                            : t.html('consoleHardwareTokens.any'))) +
+              : (s === 'shared' ? t.html('consoleHardwareTokens.shared')
+                : (s === 'duplicate'
+                  ? t.html('consoleHardwareTokens.duplicates')
+                  : t.html('consoleHardwareTokens.any'))))) +
           '</option>';
       }).join('') + '</select><button type="submit">' +
       t.html('consoleHardwareTokens.filter') + '</button></div></form>';
     const table = self.tokensTable(t, v.tokens || [], c);
-    return WebKit.note(t.html('consoleHardwareTokens.lead'),
+    // A NODE THAT CANNOT TELL (#3147) refuses these credentials, said first.
+    const check = v.blockCheck || {};
+    const refusing = !check.refusing ? ''
+      : WebKit.warn(t.html(check.why === 'switched-off'
+        ? 'consoleHardwareTokens.refusingOff'
+        : 'consoleHardwareTokens.refusingBehind'));
+    return refusing + WebKit.note(t.html('consoleHardwareTokens.lead'),
                        t.text('consoleHardwareTokens.whatThisIs')) +
       '<h2 data-tab="tokens">' + t.html('console.nav.hardware-tokens') +
       '</h2>' +
       WebKit.frame(filters + (v.capped
         ? WebKit.note(t.html('consoleHardwareTokens.capped')) : '') +
+        (v.status === 'duplicate'
+          ? WebKit.note(t.html('consoleHardwareTokens.duplicateWhat')) : '') +
         nav.head + table + nav.foot +
-        WebKit.note(t.html('consoleHardwareTokens.lostWhat'))) +
+        WebKit.note(t.html('consoleHardwareTokens.lostWhat')) +
+        WebKit.note(t.html('consoleHardwareTokens.blockedWhat'))) +
       '<h2 data-tab="oath">' + t.html('consoleHardwareTokens.oath.heading') +
       '</h2>' + self.oathTab(v, c) +
       '<h2 data-tab="yubiotp">' +
@@ -485,8 +605,12 @@ class HardwareTokensPage {
           '<button class="danger" type="submit">' +
           t.html('consoleHardwareTokens.oath.remove') + '</button></form>'
         : '';
+      // #3195: a file that named no maker.
+      const maker = r.vendor ? '' : HardwareTokensPage.makerNote(t, r.key,
+        r.status === 'unassigned' && c.write ? 'name-oath-maker' : '');
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
-        esc(r.key) + '</code></small></td><td><code>' + esc(r.kind) +
+        esc(r.key) + '</code></small>' + maker + '</td><td><code>' +
+        esc(r.kind) +
         '</code> ' + esc(String(r.digits)) + ' ' +
         t.html('consoleHardwareTokens.oath.digits') +
         (r.kind === 'totp' ? ', ' + esc(String(r.period)) + ' s' : '') +
@@ -528,6 +652,10 @@ class HardwareTokensPage {
       t.html('consoleHardwareTokens.oath.password') + '</label>' +
       '<input type="password" id="oath-password" name="password" ' +
       'size="32" maxlength="1024" autocomplete="off"></div>' +
+      '<div class="formrow"><label for="oath-maker">' +
+      t.html('consoleHardwareTokens.oath.makerIfNone') + '</label>' +
+      '<input type="text" id="oath-maker" name="manufacturer" size="32" ' +
+      'maxlength="128"></div>' +
       '<div class="formrow"><button type="submit">' +
       t.html('consoleHardwareTokens.oath.import') + '</button></div>' +
       '</form>');

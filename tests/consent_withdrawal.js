@@ -115,9 +115,9 @@ function statsStub(records) {
   const revoked = [];
   const self = {
     revoked: revoked,
-    identityKeyOf: function (value) {
-      log.debug("Entering identityKeyOf().");
-      log.debug("Leaving identityKeyOf().");
+    personKeyOf: function (value) {
+      log.debug("Entering personKeyOf().");
+      log.debug("Leaving personKeyOf().");
       return String(value || '').toLowerCase();
     },
     holderKeyOf: function (username) {

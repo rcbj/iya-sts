@@ -554,6 +554,84 @@ async function submitFormHolding(driver, tab, selector, fields, answerMs,
   log.debug("Leaving submitFormHolding(). From " + before);
 }
 
+// RENEW ON /admin/pki RUNS AFTER ITS ANSWER (#1651): the page says how the
+// run stands under the form, its button waiting, and then draws what the act
+// answered. A renewal, because it keeps the authority and the keys, so
+// nothing else in the run loses what it holds. What the status line says is
+// recorded by an observer, since a fast run is over between two polls here.
+async function renewAndFollow(driver) {
+  log.debug("Entering renewAndFollow().");
+  await driver.get("about:blank");
+  await driver.get(base + "/admin/pki");
+  await waitForDrawn(driver);
+  const field = await driver.findElement(By.css(
+    "form input[name='action'][value='recertify']"));
+  const form = await field.findElement(By.xpath("ancestor::form"));
+  const button = await form.findElement(By.css("button[type='submit']"));
+  // The tab it is on, opened as its link opens it, and any disclosure.
+  await driver.executeScript(
+    "for (let at = arguments[0]; at; at = at.parentElement) {" +
+    "  if (at.tagName === 'DETAILS') { at.open = true; }" +
+    "  if (at.id && document.querySelector('a[href$=\"#' + at.id + '\"]') &&" +
+    "      getComputedStyle(at).display === 'none') {" +
+    "    location.hash = at.id;" +
+    "  }" +
+    "}", form);
+  await driver.executeScript(
+    "window.__stsRun = { said: [], waited: false };" +
+    "const form = arguments[0];" +
+    "const button = arguments[1];" +
+    "new MutationObserver(function () {" +
+    "  const line = form.querySelector('[data-pki-run][role=status]');" +
+    "  const text = line ? line.textContent : '';" +
+    "  if (text && window.__stsRun.said.indexOf(text) < 0) {" +
+    "    window.__stsRun.said.push(text);" +
+    "    window.__stsRun.waited = button.disabled;" +
+    "  }" +
+    "}).observe(form, { childList: true, subtree: true," +
+    " characterData: true });", form, button);
+  await waitSubmittable(driver, form, button);
+  const start = await steps.before();
+  await press(driver, form, button);
+  const queued = function () {
+    log.debug("Entering queued().");
+    log.debug("Leaving queued().");
+    return driver.executeScript(
+      "return performance.getEntriesByType('resource').some(" +
+      "function (one) { return one.name.endsWith(" +
+      "'/admin-api/pki/recertify') && one.responseStatus === 201; });");
+  };
+  await steps.after(start, { settled: queued });
+  const wasQueued = await driver.wait(queued, 15000).catch(function (e) {
+    // The check below reports it.
+    log.debug("Caught in renewAndFollow(): " + ((e && e.message) || e));
+    return false;
+  });
+  // The scheduler's tick, the renewal, and a loaded machine.
+  let page = "";
+  await driver.wait(async function () {
+    page = String(await driver.executeScript(
+      "return document.body.innerText;"));
+    return /were renewed under the same/.test(page);
+  }, 120000).catch(function (e) {
+    // The checks below report what the page said instead.
+    log.debug("Caught in renewAndFollow(): " + ((e && e.message) || e));
+  });
+  const seen = await driver.executeScript("return window.__stsRun;");
+  check("Renew is answered 201, a run made and not an act done", function () {
+    assert.strictEqual(wasQueued, true, JSON.stringify(seen));
+  });
+  check("Renew is answered at once and the page says how the run stands, " +
+        "its button waiting", function () {
+    assert.ok(seen && seen.said.length >= 1, JSON.stringify(seen));
+    assert.ok(seen.waited, "the button could be pressed again");
+  });
+  check("and then draws what the act answered", function () {
+    assert.ok(/were renewed under the same/.test(page), page.slice(0, 600));
+  });
+  log.debug("Leaving renewAndFollow().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("/admin/pki/trust at " + base);
@@ -732,6 +810,9 @@ async function test() {
       assert.strictEqual(state, "succeeded");
       assert.ok(afterJob.json.assessedAt >= rechecked.json.assessedAt);
     });
+
+    log.info("=== d. an act the page follows to its answer (#1651) ===");
+    await renewAndFollow(driver);
   } finally {
     await driver.quit();
     const held = await api("GET", "/admin-api/pki/trust");

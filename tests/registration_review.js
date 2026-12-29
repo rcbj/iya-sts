@@ -450,6 +450,15 @@ async function child() {
     const r = await nat(body(name, {}));
     shapes.push(r.status);
   }
+  // An application's name, read as its service account where a name and a
+  // password are taken, is not one a person gives themselves.
+  const appName = 'revapp' + process.pid;
+  const appMade = require('../common/applications').createApplication({
+    identifier: appName, protocols: ['oauth2'],
+    fields: { oauthClientId: appName } });
+  const asApp = await nat(body(appName, {}));
+  out.s3app = { made: !!(appMade && appMade.ok), status: asApp.status,
+                created: !!entry(appName) };
   out.s3 = { reserved: reserved, shapes: shapes,
              plain: policy.usernameProblem('alice.smith') };
 
@@ -1965,6 +1974,9 @@ async function run(t) {
     return /=409$/.test(one);
   }), 'S3. reserved usernames and their lookalikes are refused, and none ' +
           'is created', say(got.s3));
+  t.check(got.s3app.made && got.s3app.status === HttpStatus.CONFLICT &&
+          !got.s3app.created,
+          'S3. and so is the name of an application', say(got.s3app));
   t.check(got.s3.shapes.every(function (s) {
     return s === 400;
   }) && got.s3.plain === '', 'S3. a username that is not plain ASCII, or ' +

@@ -1,0 +1,33 @@
+{%- comment -%}
+  One documentation video's player (rcbj, 2026-12-21: the videos are on
+  YouTube, @iyasec, and the pages look and work as they did).
+
+  In a page, in Liquid braces:
+
+    include video.html file="scim-servers-and-clients.mp4" length="3 min 52 s"
+
+  `file` is the video's file name, the key of _data/videos.yml; `length`,
+  optional, is the length the page states, added to the player's title for
+  a screen reader. With an id in the data file it draws YouTube's
+  privacy-enhanced player (www.youtube-nocookie.com: no cookie and no
+  tracking until the reader plays it), lazily loaded, allowed only what
+  playback needs, and sending no more than this site's origin as the
+  referrer. Without one it draws the <video> tag every page had, from the
+  page's own videos/ folder: the six YubiKey videos, which rcbj decided are
+  not uploaded, keep their MP4s and play this way. tests/docs_videos.js
+  allows no other video without an id.
+
+  The output is ONE line: the include sits inside a markdown list item on
+  most pages, indented, and a line break would end the item. The line
+  after it is a plain markdown "Watch on YouTube" link with the id written
+  in it, so the video can be reached in GitHub's own view of the page,
+  which renders no Liquid (tests/docs_videos.js holds the id to the data
+  file).
+{%- endcomment -%}
+{%- assign video = site.data.videos[include.file] -%}
+{%- if video and video.id -%}
+{%- capture video_title -%}{{ video.title | default: include.file }}{% if include.length %} ({{ include.length }}){% endif %}{%- endcapture -%}
+<div class="video-embed"><iframe src="https://www.youtube-nocookie.com/embed/{{ video.id | uri_escape }}" title="{{ video_title | escape }}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+{%- else -%}
+<video controls preload="metadata" width="100%" src="videos/{{ include.file }}"></video>
+{%- endif -%}

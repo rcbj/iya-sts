@@ -46,9 +46,10 @@ What the video shows:
 
 ## The video
 
-* **Video:** [pqc-hybrid-overview.mp4](videos/pqc-hybrid-overview.mp4) (6 min 34 s)
+* **Video:** [Post-quantum and hybrid cryptography in Iya-STS: an overview](https://www.youtube.com/watch?v=Pw2zjBJamlM) (6 min 34 s)
 
-  <video controls preload="metadata" width="100%" src="videos/pqc-hybrid-overview.mp4"></video>
+  {% include video.html file="pqc-hybrid-overview.mp4" length="6 min 34 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=Pw2zjBJamlM)
 
 ## The setup
 

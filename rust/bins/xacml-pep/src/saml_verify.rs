@@ -394,6 +394,10 @@ pub fn verify_local(
     if xml.to_ascii_uppercase().contains("<!DOCTYPE") {
         return cannot("it carries a DOCTYPE");
     }
+    // The caller sent it, and what canonicalises it follows it down.
+    if sts_xacml::xml::is_too_deep(xml) {
+        return cannot("it nests elements too deeply");
+    }
     let Ok(document) = Document::parse(xml) else {
         return cannot("it is not well-formed XML");
     };
@@ -749,6 +753,18 @@ mod tests {
 
     const ISSUER: &str = "https://sts.example/realm/r1";
     const AUDIENCE: &str = "https://app.example/api";
+
+    #[test]
+    fn an_assertion_nested_too_deeply_is_not_followed_down() {
+        let xml =
+            format!("{}{}", "<a>".repeat(200_000), "</a>".repeat(200_000));
+        match verify_local(&xml, &[], ISSUER, AUDIENCE, now()) {
+            Outcome::CannotEstablish(why) => {
+                assert_eq!(why, "it nests elements too deeply")
+            }
+            _ => panic!("a document nested that deeply was read"),
+        }
+    }
 
     #[test]
     fn canonicalization_matches_the_form_written_by_hand() {

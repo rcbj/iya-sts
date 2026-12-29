@@ -214,7 +214,7 @@ function childMain() {
     note(r.status === HttpStatus.OK && r.json.ok === true &&
          /no-store/.test(String(r.headers['cache-control'])),
          '4b. the view answers 200, no-store', r.status);
-    note(view.name === 'IYA STS' &&
+    note(view.name === 'Iya-STS' &&
          view.version === String(version.load().version) &&
          view.build === version.buildInfo(version.load()),
          '4c. it carries the name, and the version and build this build ' +
@@ -266,7 +266,7 @@ function childMain() {
                                                             ctx)) : '';
     const sentence = mode.verifiesCredentials() ? own.signInProduct
                                                 : own.signInDevelopment;
-    note(drawn.indexOf('<h1>IYA STS</h1>') === 0 &&
+    note(drawn.indexOf('<h1>Iya-STS</h1>') === 0 &&
          // The version is the page footer's since 2026-11-14, not the
          // card's: the card names no version.
          drawn.indexOf(view.version) < 0 && drawn.indexOf('class="ver"') < 0 &&

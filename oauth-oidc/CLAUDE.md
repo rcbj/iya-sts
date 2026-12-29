@@ -67,6 +67,14 @@ so must `admin-ui/admin.ts`.
    the access token alone: `accessToken()` / `accessTokenAsync()` call
    `mint()` instead of `signJwt`. Refresh tokens stay nested JWTs. ID tokens
    stay JWTs. GNAP's `gnap.accessTokenFormat` is not this switch.
+   **An application decides before the realm does (#3236)**:
+   `oauthAccessTokenFormat` on the resource server the token's `aud` names,
+   then on the client (`applications.accessTokenFormatFor()`), GNAP's order.
+   Resource servers that disagree get an opaque token. So there are two
+   questions: `issuesOpaqueTo()` is the mint's, and `issuesOpaque()` is what a
+   door offered an unknown handle asks, true when the realm or ANY application
+   issues them (`applications.anyOpaqueFormat()`, a flag on the kept listing,
+   so it costs no walk).
 
    **The handle is 32 bytes from `crypto.randomBytes`, base64url, with no
    `.`.** The store key is `crypto.credentialDigest` (SHA-256). The handle
@@ -826,7 +834,7 @@ so must `admin-ui/admin.ts`.
    push, `code`, `private_key_jwt`, DPoP — and, with the ordinary consent
    rules, their seeded global consent counts again.
    `tests/fapi2_units.js` and `tests/protocol/sts_fapi2.js` hold it; the
-   Attacker Model's mapping is in `docs/v1.2.x/oauth-security.md`.
+   Attacker Model's mapping is in `docs/v1.3.x/oauth-security.md`.
 
    **FAPI 2.0 MESSAGE SIGNING (#141, 2026-09-22) IS THE FOURTH VALUE,
    `2-message-signing`: the Security Profile PLUS ALL THREE COMPONENTS** —
@@ -839,7 +847,7 @@ so must `admin-ui/admin.ts`.
    JARM required (`STS-OAUTH-0591`, and discovery lists JARM's modes alone);
    and RFC 9701's signed introspection, which every JWT introspection response
    here already was. Section 5.2's non-repudiation is guidance, answered in
-   `docs/v1.2.x/oauth-security.md` (keep the retired keys and the audit log). **THE
+   `docs/v1.3.x/oauth-security.md` (keep the retired keys and the audit log). **THE
    FINAL SPECIFICATION HAS NO RFC 9421 SECTIONS**, though the #45 review was
    written against a draft that did; rcbj split HTTP signatures on the resource
    servers out to #178. The surfaces ask for JARM under this profile as under
@@ -1188,7 +1196,7 @@ so must `admin-ui/admin.ts`.
    base of the listener the path's application is mapped to before the
    main pin (#2478), so a sign-in screen on a custom listener is where the
    direct name sends a browser back to. A client assertion should carry the
-   issuer as `aud` (`docs/v1.2.x/cdn.md`).
+   issuer as `aud` (`docs/v1.3.x/cdn.md`).
 
 3j. **`authorization_servers.ts` makes one process BE several authorization
    servers, and the document is the server rather than a description of one.**
@@ -1207,7 +1215,11 @@ so must `admin-ui/admin.ts`.
    2026-09-12), past which a name is still SERVED with the defaults and
    simply not recorded: the id comes off a URL path, so any caller can invent
    one, and a load generator must not take the feature away from the names that
-   matter.
+   matter. **Nor from an administrator (2026-12-22):** `create()` on a full
+   registry drops the `autoCreated` profile nobody configured that was asked
+   for longest ago (`makeRoom()`), and refuses only when every one held is
+   somebody's. A request never drops one.
+   `tests/authorization_server_room.js`.
 
    **`capabilitiesOf()` IS READ BY BOTH THE DOCUMENT AND THE ENDPOINTS.** That
    is the whole of how they are kept in step — there is no second table of what
@@ -5074,7 +5086,7 @@ every action, the API gated by two scopes tied to the client, a DELETE
 revoking the grant's tokens, consent records staying the source of "the
 person agreed", a console page and `/admin-api`, on in every mode;
 FAPI-CIBA FOLLOWS `oauth2.fapi` with no setting of its own; lodging intent
-DOCUMENTED as RAR through PAR (`docs/v1.2.x/oauth-oidc.md`); the conformance suite
+DOCUMENTED as RAR through PAR (`docs/v1.3.x/oauth-oidc.md`); the conformance suite
 a job — which is #176's, where it lives.
 
 * **`grant_management.ts` is the register and every rule** (its header
@@ -6269,7 +6281,7 @@ Left for their own tickets:
 
 **A REVOKED GRANT IS A `session-revoked` ABOUT THE GRANT.** The design is in
 `oauth_grant_signals.ts`'s header and the receiver's view is in
-`docs/v1.2.x/caep-events.md`. What reaches outside that file:
+`docs/v1.3.x/caep-events.md`. What reaches outside that file:
 
 * **The grant is named when a token is issued, not when it is revoked.**
   `issuanceContext()` states `grantId` and `grantRefresh` into `signJwt()`'s
@@ -6492,7 +6504,7 @@ other client are untouched, and the API explorer's unbound token still works.
   refusing it would leave such a realm with no console. **The console does
   not conform to the profile there**: the two requirement rows
   (`no-public-clients`, `confidential-only`) say so, and so do
-  `docs/v1.2.x/oauth-security.md` and `docs/v1.2.x/spec-departures.md`. This qualifies 3av's
+  `docs/v1.3.x/oauth-security.md` and `docs/v1.3.x/spec-departures.md`. This qualifies 3av's
   *the hosted surfaces conforming*: the portal still does.
 
 **THE PORTAL JOINED BOTH LISTS ON #568 (2026-10-12)**: rcbj's decision made
@@ -6804,7 +6816,7 @@ token". Tests: `tests/kerberos_tokens.js` X and
 
 ## ASVS 5.0.0 IN THIS FAMILY (#1453-#1565, 2026-11-09)
 
-`docs/v1.2.x/product-security.md` is the user's account and `docs/v1.2.x/oauth-oidc.md` the
+`docs/v1.3.x/product-security.md` is the user's account and `docs/v1.3.x/oauth-oidc.md` the
 behaviour; this is why each is shaped as it is. Every product-only rule is a
 `common/mode.js` predicate, never `isProduct()`.
 

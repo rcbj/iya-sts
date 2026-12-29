@@ -459,7 +459,7 @@ function maxArtifacts(): number {
   return Number(config.value('saml2.maxArtifacts'));
 }
 
-// Described to `/admin/caches` (#614, rule 3ap), in `docs/v1.2.x/caches.md`'s
+// Described to `/admin/caches` (#614, rule 3ap), in `docs/v1.3.x/caches.md`'s
 // other protocols. A one-time value made to work once, so a `replay` store: its
 // entries cannot be rebuilt. The key shown is the stored digest, clipped
 // again by `digestKey()` so the page shows the same short form every other

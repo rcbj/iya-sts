@@ -97,6 +97,29 @@ function childScript() {
     "    forNobody: await ask({ authenticated: false, spiffeId: A }),",
     "    forNoCaller: await ask(null)",
     "  };",
+    // A stored selector nobody can read, and a register full of agents of
+    // which the oldest is banned (2026-12-22).
+    "  const broken = registry.entryById(made.underA);",
+    "  broken.selectors = [{ type: 'unix', value: 'uid:1' },",
+    "                      { type: '', value: 'nocolon' }];",
+    "  const inner = new registry.SpiffeRegistry(",
+    "    registry.SpiffeRegistry.defaultDeps());",
+    "  const back = inner.attributesFromRecord(broken);",
+    "  out.brokenWritten = back.spiffeselector;",
+    "  out.brokenRead = inner.recordFromEntry(",
+    "    { dn: 'x', attributes: back }).selectors;",
+    "  out.brokenMatches = registry.selectorsMatch(out.brokenRead,",
+    "    [{ type: 'unix', value: 'uid:1' }]);",
+    "  out.brokenUpdate = inner.checkRecord(broken, td).ok;",
+    "  const C = id('/spire/agent/join_token/probe-c');",
+    "  registry.recordAttestation(B, { attestationType: 'join_token' });",
+    "  registry.setAgentBanned(A, true, 'test');",
+    "  require(" + JSON.stringify(path.join(ROOT, 'common/config')) +
+    ").setOverride('spiffe.maxAgents', String(registry.agentCount()));",
+    "  registry.recordAttestation(C, { attestationType: 'join_token' });",
+    "  out.stillBanned = !!registry.recordAttestation(A, {}).banned;",
+    "  out.dropped = !registry.agentById(B) && !!registry.agentById(C);",
+    "  registry.setAgentBanned(A, false, 'test');",
     "  const agentA = { authenticated: true, spiffeId: A };",
     "  const batch = grpc.localMethod('server', 'SVID.BatchNewX509SVID');",
     "  const codeOf = async function (entryName) {",
@@ -223,6 +246,20 @@ function run(t) {
           'a caller whose identity did not verify is authorized for nothing');
   t.equal(out.forNoCaller.length, 0,
           'and so is a call with no caller at all');
+
+  t.log.info('=== an unreadable selector, and a ban at the cap ===');
+  t.equal(JSON.stringify(out.brokenWritten), '["unix:uid:1","nocolon"]',
+          'a stored selector that does not parse is written back as it was');
+  t.equal(JSON.stringify(out.brokenRead), JSON.stringify([
+    { type: 'unix', value: 'uid:1' }, { type: '', value: 'nocolon' }]),
+          'and is read, not dropped');
+  t.equal(out.brokenMatches, false,
+          'an entry carrying one matches no workload, where it matched every ' +
+          'workload that met the rest');
+  t.equal(out.brokenUpdate, false, 'and an update keeping it is refused');
+  t.equal(out.stillBanned, true,
+          'a banned agent is still banned after the register overflowed');
+  t.equal(out.dropped, true, 'the oldest agent that is not banned went');
 
   t.log.info('=== the stream answers the same set ===');
   t.equal(out.syncError, '', 'SyncAuthorizedEntries answers rather than ' +

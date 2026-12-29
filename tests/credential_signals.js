@@ -487,7 +487,10 @@ function childMain() {
                             'hobaPublicKey', 'stsAssertionKeyPair',
                             'stsSamlAssertionKeyPair',
                             'stsSelfIssuedSubject', 'stsCibaUserCode',
-                            'stsKrb5Keys']) {
+                            'stsKrb5Keys', 'stsOpenPgpKey',
+                            'stsOpenPgpFingerprint', 'stsOpenPgpKeyInfo',
+                            'stsOpenPgpClassicalKey',
+                            'stsOpenPgpClassicalKeyInfo']) {
           const answer = await modify('replace', type, ['x']);
           refusedWrites.push({ type: type, ok: answer.ok,
                                name: answer.errorName,
@@ -517,6 +520,37 @@ function childMain() {
              !(ldap.objectFor('cs-ldap-new') || {}).entry,
              'D2. an add carrying one is refused and adds nothing',
              JSON.stringify(added));
+
+        // #3189: the OpenPGP key. Its own door still writes it, the socket
+        // can neither replace nor remove what that door wrote, and the
+        // person's choice of mail encryption, no key, is still written.
+        const { OpenPgpKeys } = require(ROOT + '/common/openpgp_keys');
+        const keyDoor = new OpenPgpKeys(OpenPgpKeys.defaultDeps());
+        const holder = keyDoor.person('cs-ldap');
+        const stored = function (name) {
+          const entry = (ldap.objectFor('cs-ldap') || {}).entry || {};
+          const attributes = entry.attributes || {};
+          const key = Object.keys(attributes).filter(function (one) {
+            return one.toLowerCase() === name;
+          })[0];
+          return [].concat(key ? attributes[key] : []).map(String);
+        };
+        const wrote = keyDoor.write(holder, 'stsOpenPgpFingerprint',
+                                    ['ab'.repeat(20)]);
+        const swapped = await modify('replace', 'stsOpenPgpFingerprint',
+                                     ['cd'.repeat(20)]);
+        const taken = await modify('delete', 'stsOpenPgpFingerprint', []);
+        note(wrote === true && !swapped.ok && !taken.ok &&
+             stored('stsopenpgpfingerprint')[0] === 'ab'.repeat(20) &&
+             /\/portal\/tokens-and-keys/.test(String((await modify('replace',
+               'stsOpenPgpKey', ['x'])).error || '')),
+             'D2a. the OpenPGP door writes the key\'s attributes, and the ' +
+             'socket neither replaces nor removes them, naming ' +
+             '/portal/tokens-and-keys', JSON.stringify([wrote, swapped, taken,
+               stored('stsopenpgpfingerprint')]));
+        const choice = await modify('replace', 'stsMailEncryption', ['none']);
+        note(choice.ok, 'D2b. stsMailEncryption, which is no key, is still ' +
+             'written over LDAP', JSON.stringify(choice));
         mark = since();
         const hashed = await modify('replace', 'userPassword',
                                     ['$scrypt$made-up-by-the-test']);

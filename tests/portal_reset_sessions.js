@@ -40,7 +40,7 @@ function run(t) {
       } };
     },
     stats: function () {
-      return { identityKeyOf: function (name) {
+      return { personKeyOf: function (name) {
         return 'key:' + name;
       } };
     }

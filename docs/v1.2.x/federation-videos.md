@@ -32,11 +32,11 @@ The token is encrypted wherever the protocol defines a way to do it. Each video 
 
 | Protocol | Video | Length | The token HR Cloud receives |
 |---|---|---|---|
-| OpenID Connect | [federation-oidc.mp4](videos/federation-oidc.mp4) | 6 min 12 s | An ID Token, **encrypted** to HR Cloud (ECDH-ES, A256GCM) |
-| SAML 2.0 | [federation-saml2.mp4](videos/federation-saml2.mp4) | 5 min 46 s | An assertion, signed and **encrypted** to HR Cloud's RSA-3072 certificate; HR Cloud's AuthnRequest is signed |
-| SAML 1.1 | [federation-saml11.mp4](videos/federation-saml11.mp4) | 5 min 27 s | An assertion, **signed**: SAML 1.1 defines no encryption |
-| WS-Federation | [federation-wsfed.mp4](videos/federation-wsfed.mp4) | 5 min 48 s | A SAML 1.1 assertion in the `wresult`, **encrypted** to HR Cloud (RSA-OAEP, AES-256-GCM) |
-| OAuth 2.0 | [federation-oauth2.mp4](videos/federation-oauth2.mp4) | 5 min 53 s | A JWT access token (RFC 9068), **signed**, whose `aud` must be HR Cloud's API: plain OAuth 2.0 defines no encryption for the client |
+| OpenID Connect | [Federation between two trust realms: OpenID Connect](https://www.youtube.com/watch?v=TLsWbLZQPTM) | 6 min 12 s | An ID Token, **encrypted** to HR Cloud (ECDH-ES, A256GCM) |
+| SAML 2.0 | [Federation between two trust realms: SAML 2.0](https://www.youtube.com/watch?v=c68Hbp0t2Rg) | 5 min 46 s | An assertion, signed and **encrypted** to HR Cloud's RSA-3072 certificate; HR Cloud's AuthnRequest is signed |
+| SAML 1.1 | [Federation between two trust realms: SAML 1.1](https://www.youtube.com/watch?v=kTJ6HC-6xv4) | 5 min 27 s | An assertion, **signed**: SAML 1.1 defines no encryption |
+| WS-Federation | [Federation between two trust realms: WS-Federation](https://www.youtube.com/watch?v=dVVznbay-FU) | 5 min 48 s | A SAML 1.1 assertion in the `wresult`, **encrypted** to HR Cloud (RSA-OAEP, AES-256-GCM) |
+| OAuth 2.0 | [Federation between two trust realms: OAuth 2.0](https://www.youtube.com/watch?v=sruSL9XtEbc) | 5 min 53 s | A JWT access token (RFC 9068), **signed**, whose `aud` must be HR Cloud's API: plain OAuth 2.0 defines no encryption for the client |
 
 ## What is the same in all five
 
@@ -57,7 +57,8 @@ The token is encrypted wherever the protocol defines a way to do it. Each video 
 
 ## OpenID Connect {#oidc}
 
-<video controls preload="metadata" width="100%" src="videos/federation-oidc.mp4"></video>
+{% include video.html file="federation-oidc.mp4" length="6 min 12 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=TLsWbLZQPTM)
 
 | Where | What is configured |
 |---|---|
@@ -96,7 +97,8 @@ Acme encrypts the ID Token to HR Cloud's key, or refuses: it never sends it in t
 
 ## SAML 2.0 {#saml2}
 
-<video controls preload="metadata" width="100%" src="videos/federation-saml2.mp4"></video>
+{% include video.html file="federation-saml2.mp4" length="5 min 46 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=c68Hbp0t2Rg)
 
 | Where | What is configured |
 |---|---|
@@ -135,7 +137,8 @@ In product mode a plaintext assertion is refused at HR Cloud, and Acme will not 
 
 ## SAML 1.1 {#saml11}
 
-<video controls preload="metadata" width="100%" src="videos/federation-saml11.mp4"></video>
+{% include video.html file="federation-saml11.mp4" length="5 min 27 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=kTJ6HC-6xv4)
 
 | Where | What is configured |
 |---|---|
@@ -173,7 +176,8 @@ SAML 1.1 defines no encryption, so the assertion is signed, and verified against
 
 ## WS-Federation {#wsfed}
 
-<video controls preload="metadata" width="100%" src="videos/federation-wsfed.mp4"></video>
+{% include video.html file="federation-wsfed.mp4" length="5 min 48 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=dVVznbay-FU)
 
 | Where | What is configured |
 |---|---|
@@ -210,7 +214,8 @@ SAML 1.1 defines no encryption, so the assertion is signed, and verified against
 
 ## OAuth 2.0 {#oauth2}
 
-<video controls preload="metadata" width="100%" src="videos/federation-oauth2.mp4"></video>
+{% include video.html file="federation-oauth2.mp4" length="5 min 53 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=sruSL9XtEbc)
 
 Plain OAuth 2.0 has no ID Token, so who Alice is comes from the access token itself: a JWT access token, RFC 9068. HR Cloud verifies its signature against Acme's key set, its type `at+jwt`, and its audience, which must be HR Cloud's own API (RFC 9068 section 4).
 

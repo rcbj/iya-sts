@@ -426,5 +426,7 @@
   "thObjectLabel": "Libellé de l’objet",
   "thSupersededAt": "Remplacée",
   "thCertifiedUntil": "Certifiée jusqu’au",
-  "thDestroyAfter": "Détruite à partir du"
+  "thDestroyAfter": "Détruite à partir du",
+  "runQueued": "En attente de son tour. L’opération commence dans quelques secondes et continue si vous quittez cette page.",
+  "runRunning": "En cours. Un algorithme de signature lent peut prendre une minute ou plus ; l’opération continue si vous quittez cette page."
 }

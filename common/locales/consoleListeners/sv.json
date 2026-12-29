@@ -70,6 +70,7 @@
   "rowRequestsPer": "Begäranden per anslutning",
   "noLimit": "ingen gräns",
   "rowMaxConnections": "Öppna anslutningar som mest",
+  "rowMaxHeaders": "Begärans huvuden, högst (byte)",
   "rowHttp2": "HTTP/2 erbjuds",
   "rowHttp2Streams": "Samtidiga HTTP/2-strömmar per anslutning",
   "headInForce": "Gäller på den här lyssnaren",

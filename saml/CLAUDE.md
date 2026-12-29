@@ -1261,6 +1261,9 @@ EntityDescriptor and the SPSSODescriptor — has passed), **stale** (the
 effective cacheDuration, the shortest in the chain, has elapsed since
 consumption; with none, halfway to validUntil), or **fresh**.
 
+* **A `validUntil` that is not a date is refused at consumption**
+  (2026-12-22, `STS-SAML-0068`), and counts as earlier than any other in the
+  chain, so it hides no value that has passed.
 * **Expired refuses, in every mode** (`STS-SAML-0074`): `saml2_sso.ts`'s
   `checkSignature()` asks first, so an AuthnRequest, a LogoutRequest, a
   LogoutResponse and an ArtifactResolve are all refused on a page (or a SOAP

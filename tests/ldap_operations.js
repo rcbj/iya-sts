@@ -846,7 +846,7 @@ function checkTheRemainingShapes(t) {
     return found;
   };
   const hidden = vendorWith('off');
-  t.check(JSON.stringify(hidden) === JSON.stringify(['IYA STS']),
+  t.check(JSON.stringify(hidden) === JSON.stringify(['Iya-STS']),
           'the root DSE names no library where the build is not published',
           JSON.stringify(hidden));
   const shown = vendorWith('on');

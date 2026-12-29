@@ -23,6 +23,20 @@ class CryptoImplProperties {
   static ECDH_CURVE_BITS = 256;
   // common/crypto_impl/jose_jwe.js
   static PBKDF2_EXPORT_ITERATIONS = 600000;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_VALUES = 4096;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_DEPTH = 64;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_CHARACTERS = 1024 * 1024;
+  // oid4vc/vc_bbs.ts and oid4vc/vc_verifier.ts, through bbs2023.js: a BBS
+  // proof's bytes before its hidden messages, those of each one, and the
+  // messages one proof may be about.
+  static BBS_PROOF_FIXED_BYTES = 272;
+  // common/crypto_impl/bbs2023.js
+  static BBS_PROOF_MESSAGE_BYTES = 32;
+  // common/crypto_impl/bbs2023.js
+  static BBS_MAX_MESSAGES = 256;
   // common/crypto_impl/openpgp_engine.js
   static MIN_RSA_BITS = 3072;
   // common/crypto_impl/openpgp_pqc.js

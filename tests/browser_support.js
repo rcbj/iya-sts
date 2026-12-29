@@ -9,7 +9,7 @@
 // EVERY PAGE SAYS WHAT THIS BROWSER LACKS, IN THE READER'S LANGUAGE (#2220,
 // ASVS 5.0.0 3.1.1).
 //
-// `docs/v1.2.x/browser-requirements.md` listed nine gaps; each is closed and
+// `docs/v1.3.x/browser-requirements.md` listed nine gaps; each is closed and
 // each is held here, in process with stand-ins for a browser, and over HTTP
 // in a child with the whole stack:
 //
@@ -335,7 +335,7 @@ function checkShell(t) {
           html.indexOf('<span id="sts-browser-missing"></span>') > 0,
           'C2. the notice is drawn hidden after the opening markup, in the ' +
           'translator\'s language and marked lang="de"', notice && notice[1]);
-  const link = 'href="https://rcbj.github.io/iya-sts/v1.2.x/' +
+  const link = 'href="https://rcbj.github.io/iya-sts/v1.3.x/' +
     'browser-requirements.html#for-people-using-this-service" ' +
     'rel="noopener noreferrer">' + words.requirements + '</a>';
   t.check(/<noscript lang="de"><p>N<\/p><p class="sts-browser-support">/
@@ -632,8 +632,11 @@ function formOf(action) {
   log.debug("Entering formOf().");
   const box = { name: 'notify', type: 'checkbox', value: 'yes',
                 checked: true };
-  const select = { name: 'kind', type: 'select-one', value: 'b' };
-  const text = { name: 'mail', type: 'text', value: 'ann@example.test' };
+  const select = { name: 'kind', type: 'select-one', options: [
+    { value: 'a', selected: false, defaultSelected: true },
+    { value: 'b', selected: true, defaultSelected: false }] };
+  const text = { name: 'mail', type: 'text', value: 'ann@example.test',
+                 defaultValue: '' };
   const out = { box: box, select: select, text: text, elements: [box, select,
     text], getAttribute: function (name) {
     return name === 'action' ? action : null;
@@ -660,28 +663,29 @@ async function checkPageState(t) {
   };
   const before = formOf('/portal/x');
   const envOf = function (form) {
-    return { sessionStorage: storage, now: function () {
-      return 1000;
-    }, document: { querySelectorAll: function () {
+    return { crypto: nodeCrypto.webcrypto, sessionStorage: storage,
+      now: function () {
+        return 1000;
+      }, document: { querySelectorAll: function () {
       return [form];
     } } };
   };
   const facts = { prefix: '', path: '/portal/x', subject: 'sub-ann' };
-  WebPageState.save(envOf(before), 'k', facts);
+  await WebPageState.save(envOf(before), 'k', facts);
   t.check(held.k && held.k.indexOf('ann@example.test') < 0,
           'G1. the choices are kept, and nothing typed', held.k);
   const after = formOf('/portal/x');
   after.box.checked = false;
-  after.select.value = 'a';
+  after.select.options[1].selected = false;
   after.text.value = '';
-  const done = WebPageState.take(envOf(after), 'k', facts);
+  const done = await WebPageState.take(envOf(after), 'k', facts);
   t.check(done.state === 'restored' && after.box.checked === true &&
-          after.select.value === 'b' && after.text.value === '' &&
-          !('k' in held),
+          after.select.options[1].selected === true &&
+          after.text.value === '' && !('k' in held),
           'G2. taken once, the same page and person get the choices back',
           JSON.stringify(done));
-  WebPageState.save(envOf(before), 'k', facts);
-  const other = WebPageState.take(envOf(formOf('/portal/x')), 'k',
+  await WebPageState.save(envOf(before), 'k', facts);
+  const other = await WebPageState.take(envOf(formOf('/portal/x')), 'k',
     Object.assign({}, facts, { subject: 'sub-ben' }));
   t.equal(other.state, 'other', 'G3. another person gets nothing back');
 
@@ -807,7 +811,7 @@ function checkWords(t) {
           'I2. every WebI18n loads them, and catalogData() gives them with ' +
           'the console\'s');
   const WebDocLinks = require('../common/web_doc_links');
-  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.3.x',
     'browser-requirements.md'), 'utf8');
   t.check(/\/browser-requirements\.html#for-people-using-this-service$/
             .test(WebDocLinks.browserSupport()) &&

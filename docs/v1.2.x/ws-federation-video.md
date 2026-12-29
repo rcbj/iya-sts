@@ -11,9 +11,10 @@ A narrated video. iya-sts is the WS-Federation identity provider and [idptools.c
 
 ## The video
 
-* **Video:** [ws-federation-passive-requestor.mp4](videos/ws-federation-passive-requestor.mp4) (4 min 30 s)
+* **Video:** [WS-Federation passive requestor profile, with idptools.com](https://www.youtube.com/watch?v=SNoma4IoAPk) (4 min 30 s)
 
-  <video controls preload="metadata" width="100%" src="videos/ws-federation-passive-requestor.mp4"></video>
+  {% include video.html file="ws-federation-passive-requestor.mp4" length="4 min 30 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=SNoma4IoAPk)
 
 ## The one application
 

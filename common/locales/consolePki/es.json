@@ -426,5 +426,7 @@
   "thObjectLabel": "Etiqueta del objeto",
   "thSupersededAt": "Sustituida",
   "thCertifiedUntil": "Certificada hasta",
-  "thDestroyAfter": "Destruida a partir de"
+  "thDestroyAfter": "Destruida a partir de",
+  "runQueued": "Esperando su turno. Empieza en unos segundos y continúa aunque salga de esta página.",
+  "runRunning": "En curso. Un algoritmo de firma lento puede tardar un minuto o más; continúa aunque salga de esta página."
 }

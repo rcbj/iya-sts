@@ -226,6 +226,11 @@ credential already has a door — `/admin/logout` and `/admin-api/logout` — an
 second way to present it here would be a second answer to who may end somebody
 else's sessions. `tests/session_clocks.js` section 5 pins it.
 
+**Where naming somebody is open, a name spelt like a principal of this
+Kerberos realm is that principal's person (#3215)**, so the page carries an
+account whose own name is spelt that way by its subject (`carriedName()`), in
+its forms and in the link to what is left. `common/CLAUDE.md` 3at has the rule.
+
 ---
 
 ## THE PAGE IS A STATIC SURFACE, AND THE RESULT THAT FANS OUT IS NOT (#577, 2026-10-12)
@@ -446,8 +451,9 @@ they live rather than here:
   the instant is refused **KDC_ERR_TGT_REVOKED (20)**. It is on `authtime` and
   not on the issue time because a RENEWED ticket preserves authtime, and
   checking anything else would let a renewal launder a signed-out ticket. **It
-  does not reach a service ticket already in a cache** — accepting one never
-  contacts the KDC — and an AS-REQ still succeeds, because signing out is not
+  does not reach a service ticket already in a cache at another service** —
+  accepting one never contacts the KDC; this service's own acceptor reads the
+  same instant (`kerberos/CLAUDE.md`) — and an AS-REQ still succeeds, because signing out is not
   being locked out. **It does not clear the instant** (#111, 2026-09-23; it
   did, and re-admitted every older ticket): the new ticket is accepted and
   every ticket from before the sign-out stays refused until the stamp's
@@ -699,7 +705,7 @@ values.
 rows can share one. That is Kerberos rather than an approximation: this KDC can
 stamp a sign-out instant on a principal and nothing finer exists, so ending
 "this TGT" refuses every TGT that principal authenticated before now and still
-reaches no service ticket already in a cache. Every row's `why` says which of
+reaches no service ticket already in a cache but at this service's own door. Every row's `why` says which of
 the three acts its button performs, on rows that CAN be ended as well as on
 rows that cannot — the Kerberos one is the case where the button does MORE than
 the row it is on, and a control that quietly did that would be worse than no

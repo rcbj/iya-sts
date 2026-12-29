@@ -1827,7 +1827,7 @@ class AuthnSurface extends WebSurface {
         return { type: 'public-key', alg: a };
       });
     return {
-      rp: o.rp || { name: 'IYA STS', id: c.rpId },
+      rp: o.rp || { name: 'Iya-STS', id: c.rpId },
       // THE USER HANDLE (#474): random bytes, never the username.
       user: { id: WebWebAuthn.bytes(String(user.id || '')),
               name: String(user.name || ''),

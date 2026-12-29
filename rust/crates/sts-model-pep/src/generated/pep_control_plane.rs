@@ -1097,7 +1097,9 @@ pub mod components {
         /// PEM certificates.
         #[serde(rename = "signingCertificates")]
         pub signing_certificates: Vec<String>,
-        /// PEM, leaf to Root.
+        /// PEM: the certificates that verify the service's TLS listener (its
+        /// issuing chain and Root), the same from every node of a cluster. The
+        /// listener's own certificate is included only when no anchor covers it.
         #[serde(rename = "tlsCaChain")]
         pub tls_ca_chain: String,
         /// By client id: each session route's client.

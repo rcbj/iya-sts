@@ -34,6 +34,9 @@
 //      a thin history, and — enforced — ends everything the person held.
 //   H. THE `risk.rescore` JOB raises a live session whose address has since
 //      become a Tor exit, and never lowers one.
+//   K. A POLICY THAT CANNOT SAY leaves the change owed, and the
+//      `risk.owed-reactions` job answers it once the policy can — once
+//      (`tests/risk_owed_reactions.js` has every other case).
 //   I. WHAT THE PERSON SAID (#62 P6): "this was me" from the flagged session
 //      moves nothing, from another low-risk session lowers the standing;
 //      "this wasn't me" puts it at HIGH and ends every session; a sign-in is
@@ -406,6 +409,76 @@ function childMain() {
          'already sent, and nothing more goes out', sent.length + ' ' +
          JSON.stringify(byClone));
     accountSignals.credentialCompromised = realCompromised;
+
+    // --- K. a policy that cannot say, then can ------------------------------
+    // An attribute nobody supplies, marked must-be-present: every question
+    // about a reaction is Indeterminate{P}. Under a Deny-only policy the
+    // same is Indeterminate{D}, which could not have been a Permit.
+    const cannotSay = function (effect) {
+      return alfa.parse([
+        'namespace k {',
+        '  attribute opinion { category = environmentCat',
+        '    id = "urn:test:nobody-supplies-this"',
+        '    type = string }',
+        '  policy cannotSay {',
+        '    id = "urn:test:cannot-say"',
+        '    apply denyOverrides',
+        '    rule all { ' + effect +
+          ' target clause opinion[mustbepresent] == "given" }',
+        '  }',
+        '}'].join('\n'));
+    };
+    const install = function (policy, enabled) {
+      return xacmlStore.write('risk-response', xacmlXml.writePolicy(policy),
+                              { enabled: enabled });
+    };
+    const crossing = { username: 'rr-nobody', score: 20, signals: [],
+                       level: 'HIGH', previousLevel: 'LOW' };
+    install(cannotSay('deny'), true);
+    const refuses = riskPep.decide(crossing);
+    install(cannotSay('permit'), false);
+    const off = riskPep.decide(crossing);
+    const kept = install(cannotSay('permit'), true);
+    const cannot = riskPep.decide(crossing);
+    note(kept && kept.ok && !cannot.reactions.length &&
+         /risk-end-sessions/.test(cannot.undecided) && !refuses.undecided &&
+         off.why && !off.undecided,
+         'K1. a policy that cannot say is told from one that refuses and ' +
+         'from one that is turned off', JSON.stringify([cannot, refuses, off]));
+    ldap.createUser('rr-finn', { invent: false });
+    const finnSub = helpers.subjectForName('rr-finn');
+    const finn = await signIn('rr-finn', CHROME);
+    const report = await riskEngine.feedback({ realm: 'default',
+      subject: finnSub, username: 'rr-finn',
+      assessmentId: finn.assessment.id, verdict: 'denied',
+      fromSessionId: finn.session.id, fromSessionLevel: 'LOW' });
+    await new Promise(function (r) { setTimeout(r, 200); });
+    const waiting = authn.sessionsOf('rr-finn').length;
+    // A change is its first attempt's for ten seconds.
+    const realNow = Date.now;
+    Date.now = function () {
+      return realNow() + 11000;
+    };
+    const early = await riskEngine.answerAllOwed({});
+    xacmlStore.remove('risk-response');
+    const late = await riskEngine.answerAllOwed({});
+    Date.now = realNow;
+    note(report.moved === 'HIGH' && waiting === 1 && early.owed >= 1 &&
+         late.owed === 0 && late.answered >= 1 &&
+         !authn.sessionsOf('rr-finn').length,
+         'K2. "this wasn\'t me" that such a policy answered nothing to is ' +
+         'answered by the risk.owed-reactions job once the policy can say',
+         JSON.stringify([report, waiting, early, late]));
+    await signIn('rr-finn', CHROME);
+    await new Promise(function (r) { setTimeout(r, 200); });
+    Date.now = function () {
+      return realNow() + 11000;
+    };
+    const spent = await riskEngine.answerAllOwed({});
+    Date.now = realNow;
+    note(spent.answered === 0 && spent.owed === 0 &&
+         authn.sessionsOf('rr-finn').length === 1,
+         'K3. and once only', JSON.stringify(spent));
 
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

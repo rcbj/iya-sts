@@ -209,6 +209,7 @@ function childMain() {
     const realms = require(ROOT_DIR + '/common/realms');
     const stsCrypto = require(ROOT_DIR + '/common/crypto');
     const tlsServer = require(ROOT_DIR + '/tls/tls_server');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
 
     const added = tlsServer.addAnchors(fsx.readFileSync(file('ca.crt'),
                                                         'utf8'),
@@ -847,6 +848,100 @@ function childMain() {
          '(Infinity on the server, where node\'s 0 refuses everything)',
          String(main.maxConnections));
     config.setOverride('listenerMain.maxConnections', '-1');
+    // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235).
+    const sized = function (port, bytes) {
+      return new Promise(function (resolve, reject) {
+        const req = https.request({ host: '127.0.0.1', port: port, path: '/',
+          ca: [own.cert], servername: 'localhost', agent: false,
+          rejectUnauthorized: false,
+          headers: { authorization: 'x'.repeat(bytes) } }, function (res) {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    };
+    let small = await sized(mainPort, 18200);
+    note(main.maxHeaderSize === 65536 && dbg.maxHeaderSize === 65536 &&
+         small !== 431, 'M11. default: 64 KiB on both listeners, so the ' +
+         '18 KB of an ML-DSA-87 token and proof is not a 431',
+         main.maxHeaderSize + ' ' + small);
+    w = config.setOverride('listenerMain.maxHeaderBytes', '8192');
+    await settle();
+    small = await sized(mainPort, 9000);
+    const unmoved = await sized(dbgPort, 9000);
+    note(w.ok && small === 431 && unmoved !== 431, 'M12. ' +
+         'listenerMain.maxHeaderBytes 8192: the main port answers 9 KB of ' +
+         'headers 431 at once and the debugger does not', small + ' / ' +
+         unmoved);
+    config.setOverride('listenerMain.maxHeaderBytes', '-1');
+    note(!config.setOverride('http.maxHeaderBytes', '0').ok &&
+         !config.setOverride('http.maxHeaderBytes', '65537').ok,
+         'M13. 0 and anything over 65536 are refused');
+    await settle();
+    note(main.maxHeaderSize === 65536, 'M14. -1: 64 KiB again',
+         String(main.maxHeaderSize));
+    // NODE_OPTIONS=--max-http-header-size, as node reports it.
+    const nodeHttp = require('http');
+    const nodeSays = Object.getOwnPropertyDescriptor(nodeHttp,
+                                                     'maxHeaderSize');
+    const policyWith = function (bytes) {
+      Object.defineProperty(nodeHttp, 'maxHeaderSize',
+                            { configurable: true, value: bytes });
+      return tlsServer.httpPolicyFor('main');
+    };
+    const above = policyWith(131072);
+    const below = policyWith(4096);
+    config.setOverride('http.maxHeaderBytes', '20000');
+    const chosen = policyWith(131072);
+    // The default's own value, SET: a decision like any other.
+    config.setOverride('http.maxHeaderBytes', '65536');
+    const same = policyWith(8192);
+    config.clearOverride('http.maxHeaderBytes');
+    config.setOverride('listenerMain.maxHeaderBytes', '65536');
+    const ownRow = policyWith(4096);
+    config.setOverride('listenerMain.maxHeaderBytes', '-1');
+    Object.defineProperty(nodeHttp, 'maxHeaderSize', nodeSays);
+    note(above.maxHeaderBytes === 131072 && below.maxHeaderBytes === 4096,
+         'M15. with nothing setting it, a --max-http-header-size ' +
+         'decides, higher or lower', JSON.stringify([above, below]));
+    note(chosen.maxHeaderBytes === 20000 && same.maxHeaderBytes === 65536 &&
+         ownRow.maxHeaderBytes === 65536,
+         'M16. and the setting decides once it is set, to 65536 as to ' +
+         'anything else, for every listener or for one',
+         JSON.stringify([chosen, same, ownRow]));
+    // THE PLAIN-HTTP MAIN PORT (global.https off), registered as `main`.
+    const plain = nodeHttp.createServer(function (req, res) {
+      res.end('ok');
+    });
+    const unregisterPlain = tlsServer.registerHttpListener(plain, 'main');
+    await new Promise(function (r) { plain.listen(0, '127.0.0.1', r); });
+    const askPlain = function (bytes) {
+      return new Promise(function (resolve, reject) {
+        nodeHttp.get({ host: '127.0.0.1', port: plain.address().port,
+          agent: false, headers: { connection: 'keep-alive',
+            authorization: 'x'.repeat(bytes) } }, function (res) {
+          res.resume();
+          resolve({ status: res.statusCode,
+                    keepAlive: String(res.headers['keep-alive']) });
+        }).on('error', reject);
+      });
+    };
+    const plainBig = await askPlain(18200);
+    const plainOver = await askPlain(70000);
+    w = config.setOverride('listenerMain.keepAliveTimeoutS', '17');
+    await settle();
+    const plainOwn = await askPlain(1);
+    note(plainBig.status === HttpStatus.OK && /timeout=60/.test(plainBig.keepAlive) &&
+         plainOver.status === 431 && /timeout=17/.test(plainOwn.keepAlive),
+         'M17. a plain-HTTP main port is held to the same settings: 18 KB ' +
+         'of headers answered, 70 KB a 431, the keep-alive 60 and then ' +
+         'listenerMain\'s own 17', JSON.stringify([plainBig, plainOver,
+                                                   plainOwn]));
+    config.setOverride('listenerMain.keepAliveTimeoutS', '-1');
+    unregisterPlain();
+    plain.close();
     // F left the realm's listener requiring a certificate.
     w = define({ keepAliveTimeoutS: 20 });
     tlsServer.registerHttpListener(realmServer, 'custom', 'lt');

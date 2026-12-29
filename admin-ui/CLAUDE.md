@@ -2402,6 +2402,46 @@ is this file's:
 
 `tests/signing_history.js` pins the store and the model.
 
+### AN ACT ON THE HIERARCHY MAY RUN AFTER ITS ANSWER (#1651)
+
+A branch is about fifty signatures, and with a slow SLH-DSA parameter set that
+is a minute. `build`, `build-scope` and `recertify` sent with `async` are runs
+of the on-demand job `pki.hierarchy-now`; `hierarchyRun()` answers the run, and
+the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
+
+* **`async` is a preference, and its absence is the old answer.** The API has
+  been compatible since 1.0.0, and scripts read the chain off the 200. With the
+  job off the act runs in the request.
+* **The run row keeps the whole answer** (`keepsAnswer`), written with the
+  run's end. The first form read the chain from the asked process's own copy
+  of the hierarchy, which a worker's build reaches late, so the first `done`
+  had none. The answer crosses from a worker in `schedulerRunDone`, whose
+  members `common/request_pool.js` copies BY NAME: only a service with request
+  workers shows one that was left out (`sts_pki_async_build`). **It is kept for
+  less than the row** (`cluster/CLAUDE.md`, *A whole answer goes before its
+  row*); after that `hierarchyRun()` says the act was done and where the
+  hierarchy is.
+* **A run builds once.** Its id is saved in the branch's row by the write that
+  replaces the branch (`builds`), so a second attempt after a node stopped
+  finds it made. `mayCommit()` is asked just before that write, so a run past
+  its time limit, or taken over, changes nothing (STS-PKI-0337). A person whose
+  certificate the first attempt orphaned is not sent the signal by the second,
+  whose snapshot is taken after it.
+* **An approval of a held `build-scope` records a queued run, not a done
+  act**: `outcome.run` names it, and the run's `requestedVia` the approval.
+* **Only this page queues the job** (`askedAt`, `cluster/CLAUDE.md`). Run now
+  takes any parameters, so it would pass by the two-person approval that holds
+  `build-scope` and the rule that a realm's administrator does not edit the
+  service's branches.
+* **The same act asked twice while it waits is one run**, recorded under
+  whoever asked first; the second answer says `alreadyQueued`. **An act
+  without `async` does not join the queue**: it runs at once, and a build
+  already waiting replaces what it made when its turn comes.
+* **`build-root`, `reissue-use-case` and `rekey-ca-into-hsm` stay in the
+  request.** A replaced Root is tied to the listener certificate the front
+  process holds back until the answer has gone; the ticket did not ask for the
+  others.
+
 ### THE TWO KEY-PAIR TABLES ARE PAGED (2026-09-13)
 
 *Applications* and *People* drew every row they had. They page now, separately,
@@ -2860,10 +2900,12 @@ owns the store, and reimplementing any of it here is how the console and an
   not touch refresh tokens' claims. Its `/admin/users` page lists every userid
   presented to this service in an interaction that SUCCEEDED, across all twelve
   families, and drills into one's sessions and the tokens issued on each. Two rules
-  hold it up and both are easy to break by accident: **one row is one local name**
-  (`alice`, `alice@REALM` and her `urn:uuid:<entryUUID>` are one identity — a
-  subject is resolved through the directory's subject resolver rather than
-  parsed, so a rename cannot silently split a user in two, and the retired
+  hold it up and both are easy to break by accident: **one row is one person**
+  (`alice`, her principal in this realm's own Kerberos realm and her
+  `urn:uuid:<entryUUID>` are one identity, and any other name with an `@` is
+  a row of its own, #3215 — a subject is resolved through the directory's
+  subject resolver rather than parsed, so a rename cannot silently split a
+  user in two, and the retired
   `urn:sts:user:alice` is still read), and **a token is placed under a session by
   the optional third argument to `signJwt()`**, never by a claim — no token here
   carries a session identifier and adding one would change what every client receives.
@@ -4637,7 +4679,8 @@ tables, each refused only to a realm authority (`refusalFor()`):
   `/admin/risk` and `/admin/risk-scoring` show a realm administrator their own
   realm, and `risk_admin.ts` leaves off what is the service's (`realmOnly`).
 * **`SERVICE_ACTIONS`** — creating or removing a realm, or naming another realm
-  on `/admin/realms`; `build-root` or a `*` scope on `/admin/pki`; exporting the
+  on `/admin/realms`; `build-root`, a revocation on the Root's list
+  (`ca: root`, #3174) or a `*` scope on `/admin/pki`; exporting the
   `tls-server` key; on `/admin/risk`, accepting a provider's terms, any
   dataset but the operator lists, or another realm's list.
   `REALM_READS` refuses `?realm=<another>` on `/admin/realms`, `/admin/risk`
@@ -4725,7 +4768,7 @@ would cost an afternoon:
   issuer.** `wstrust.issuer` (retired by #523) was never the name of this
   service — it was what ONE of sixteen families put in an `<Issuer>` element — and in the corner of a
   console the other fifteen never mention it read as this service's identity.
-  It is `IYA STS · <realm name>` now, which is true of the whole page and is
+  It is `Iya-STS · <realm name>` now, which is true of the whole page and is
   the fact a reader most needs before they act, since `/admin/config` writes the
   realm it is read in. It is deliberately NOT the switcher said twice: the
   switcher appears only when a realm has been DEFINED, which is exactly the
@@ -4733,7 +4776,7 @@ would cost an afternoon:
 
   **AND ON 2026-08-25 THE ISSUER CAME OFF THE SHELL ENTIRELY**, which is the
   same argument read once more rather than a reversal of it. It had moved from
-  the corner into the line under the heading — `IYA STS admin console — issuer
+  the corner into the line under the heading — `Iya-STS admin console — issuer
   <code>…</code>`, drawn on every page of the console — where it was still a
   name that ONE of sixteen protocol families uses, sitting at the top of the
   seventy-odd pages the other fifteen never mention it on. **Nothing is lost**,
@@ -5898,7 +5941,7 @@ with the setting's short label as the summary; that fold is gone.
 
 What pays for it is that a setting's description has **three other doors** —
 `/admin/config?format=json`, `GET /admin-api/config`, and
-`docs/v1.2.x/configuration.md`'s table — so the text is reachable without a mouse even though this page no longer draws
+`docs/v1.3.x/configuration.md`'s table — so the text is reachable without a mouse even though this page no longer draws
 it. Both were checked rather than assumed. **A field whose prose has NO other
 door does not get this treatment**, which is why the derived tooltips above add
 a title and remove nothing.
@@ -6928,7 +6971,7 @@ generic field rows.
 ## `/admin/error-codes`: THE ERROR CODE TABLE, UNDER MONITORING (2026-09-12)
 
 The table is `common/error_codes.js` (rule 3ac in `common/CLAUDE.md`) and
-`docs/v1.2.x/error-codes.md` is generated from it, so this page is not a third copy of
+`docs/v1.3.x/error-codes.md` is generated from it, so this page is not a third copy of
 the catalogue: it is the table FILTERED and PAGED with the one column a
 document cannot have — how many rows in this realm's held audit log carry each
 code, each count a link to `/admin/audit?code=`. **That column is why it is
@@ -7472,7 +7515,7 @@ the value stored, the value in force and whether it is ignored (a warning box
 lists the ignored ones, which is exactly where a realm was switched to product
 with a development-only value still stored); and NOT_YET. The prose — this
 file's section on the mode, `mode.js`, `global.mode`'s description and
-`docs/v1.2.x/what-is-not-checked.md` — cited this page and `GET /admin-api/mode` for
+`docs/v1.3.x/what-is-not-checked.md` — cited this page and `GET /admin-api/mode` for
 two weeks before either was registered.
 
 Three decisions:
@@ -7585,7 +7628,7 @@ while the API documented `page`. It is the default name now.
 
 Monitoring → Caches, drawn by `caches_admin.ts` from
 `common/cache_registry.js` (`common/CLAUDE.md`, 3ap). It has two tables, in
-`docs/v1.2.x/caches.md`'s order: the caches, then the replay caches and nonces. Each
+`docs/v1.3.x/caches.md`'s order: the caches, then the replay caches and nonces. Each
 store shows:
 - its name, description, lifetime, scope, owner and settings;
 - its current size, valid and expired entries, and maximum size;
@@ -9152,7 +9195,7 @@ names the page. Write controls are drawn when the shell says the reader can
 write (`c.write`); a reader with `admin:read` sees the figures. The lead
 says the figures are this process, and that a token and a secret header are
 sealed and absent afterwards. A test posts `test`. Each tab draws the
-documentation link to `docs/v1.2.x/audit-export.md` (`common/web_doc_links.ts`,
+documentation link to `docs/v1.3.x/audit-export.md` (`common/web_doc_links.ts`,
 `audit-export.html`). A refused add or update is
 drawn again in place (`WebAnswers.redraw()`, `state.auditExportDraft`):
 the add form, or that destination's update form, open, with every posted
@@ -9161,7 +9204,7 @@ stored destination still draws both empty. A success stays a notice.
 Body template, Headers and Secret headers are labels beside their
 textareas, each with its own tooltip. A textarea inside the label took
 the hover, so the name's tooltip never appeared. Those sentences are
-also the management API's field descriptions and `docs/v1.2.x/audit-export.md`.
+also the management API's field descriptions and `docs/v1.3.x/audit-export.md`.
 The delivery, the cursor and the twenty-first outbound exception are
 `common/CLAUDE.md` (3da). The operations are `mgmt-api/CLAUDE.md`.
 

@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "Continuar del aviso de salida"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Qué es la superficie XACML"
@@ -962,6 +958,10 @@
   "endpoints.route./admin-api/truststores/:action.name": {
     "en": "22e0c653af6cd6b9",
     "text": "Cambiar un almacén de confianza con nombre o aquello en que confía un caso de uso"
+  },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "Una acción de jerarquía que se ejecuta después de su respuesta"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -2098,6 +2098,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "Selector de idioma"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Continuar del aviso de salida"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

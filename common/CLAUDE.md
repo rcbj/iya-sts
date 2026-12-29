@@ -10,10 +10,11 @@ more than one family needs it, not because it felt general.
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
 | `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `csv_cell.ts` | **`CsvCell.of()`, EVERY CSV CELL THIS SERVICE WRITES (#2138).** A string whose first character is `=`, `+`, `-`, `@`, tab, CR or NUL gets a single quote in front (OWASP's CSV injection guidance, ASVS 5.0.0 1.2.10), then RFC 4180 quoting. A JavaScript number or bigint is never prefixed, so a negative count stays a number; the string `-5` is prefixed. Used by `report/formats.ts` and `passkey_report.ts`'s export; a new CSV writer uses it too. A static utility class. |
 | `pattern_safety.js` | **`PatternSafety.problem()`, THE BOUND ON A REGULAR EXPRESSION SOMEBODY ELSE WROTE (#2220, ASVS 5.0.0 1.3.12).** Too long (the caller's number), a backreference, or a quantifier on a group that is itself quantified or an alternation (`nestedQuantifier()`, the exponential shape on a backtracking engine) — read on the source text, erring towards refusing; compiling is the caller's question, in its dialect. Federation's `fedSubjectPattern`, XACML's regexp-match (save and evaluation), the two SPIFFE pattern settings (`config.js`'s `csvPatterns` rows) and an RFC 9396 type's schema patterns (`applications.js`'s `accessTypeWriteProblem()`). JavaScript, not TypeScript, because `config.js` reads it on the host. A static utility class with no logger. |
 | `image_metadata.ts` | **`ImageMetadata.stripped()`, A PUBLISHED IMAGE WITHOUT ITS METADATA (#2140).** The JPEG and PNG writers `profile_photo.ts` had (#719), moved here so the sign-in logo (`branding.ts`) uses them too, and a WebP writer for the logo. Each walks the container and keeps the listed segments or chunks; one it cannot walk answers null and the caller refuses. A JPEG ends at its FIRST end marker since #2140 (the last kept an appended MPF image and its EXIF), and an APP2 is kept only as an ICC profile. A library with no route, requiring only `helpers`, so 6a-brand and 6a-photo each require it without moving anything. A static utility class. |
-| `script_integrity.ts` | **A PAGE'S SCRIPTS BY HASH AND NONCE (ASVS 5.0.0 3.4.3, #2402).** `register(path, loader)` (each script route, called once, with the bytes it serves), `of()` (`sha384-` of bytes), `forPath()`, and `scripts()`, one response's `ScriptSet`: its nonce (128 bits), `tag()` (`src`, `defer`, `integrity`, `nonce`, recording the integrity value) and `sources()`, the `script-src` for what it DREW — its nonce and each hash, never `'self'` or `'strict-dynamic'`, and never read off a page, which carries a caller's values. No record of drawn documents is kept: a shell's caller makes the set (`ShellDocument.scripts()`) and hands the same object to `document()` (its spec's `scripts`) and to `policy()` or `serve()`; a policy asked without one admits no script (STS-CORE-0186). `registered()` says whether a path's bytes are registered. `shell_document.ts` draws every shell's tags through it, the four auto-post pages and the fragment page draw their one tag through a set of their own in the sender. A mixed-build deployment behind a balancer that does not keep a browser on one node, or a proxy that rewrites scripts, breaks a page through SRI: `docs/v1.2.x/browser-requirements.md`. A static utility class over `helpers`, `crypto` and `error_codes`. `tests/script_integrity.js`. |
+| `script_integrity.ts` | **A PAGE'S SCRIPTS BY HASH AND NONCE (ASVS 5.0.0 3.4.3, #2402).** `register(path, loader)` (each script route, called once, with the bytes it serves), `of()` (`sha384-` of bytes), `forPath()`, and `scripts()`, one response's `ScriptSet`: its nonce (128 bits), `tag()` (`src`, `defer`, `integrity`, `nonce`, recording the integrity value) and `sources()`, the `script-src` for what it DREW — its nonce and each hash, never `'self'` or `'strict-dynamic'`, and never read off a page, which carries a caller's values. No record of drawn documents is kept: a shell's caller makes the set (`ShellDocument.scripts()`) and hands the same object to `document()` (its spec's `scripts`) and to `policy()` or `serve()`; a policy asked without one admits no script (STS-CORE-0186). `registered()` says whether a path's bytes are registered. `shell_document.ts` draws every shell's tags through it, the four auto-post pages and the fragment page draw their one tag through a set of their own in the sender. A mixed-build deployment behind a balancer that does not keep a browser on one node, or a proxy that rewrites scripts, breaks a page through SRI: `docs/v1.3.x/browser-requirements.md`. A static utility class over `helpers`, `crypto` and `error_codes`. `tests/script_integrity.js`. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
 | `http_status.ts` | **`HttpStatus`, THE HTTP STATUS CODES BY THE NAMES RFC 9110 GIVES THEM.** One static field per code in section 15, plus 429 (RFC 6585), 507 (RFC 4918) and 508 (RFC 5842). Callers use the field: `res.status`, `writeHead`, `sendStatus`, `redirect`'s status argument, a comparison or assignment of `status` or `statusCode`, an object property of those names, an assertion of one, and the argument of a parameter named `status`. A range check that only asks whether a number is a three-digit status (`status < 100`, `status > 999`, `status <= 599`) stays numeric. A leaf with no require and no method, so a `web_*.ts` bundle may import it. `tests/http_status.js` fails when a number returns to one of those places. |
 | `response_handler.ts` | **`ResponseHandler`, THE DOOR EVERY RESPONSE LEAVES THROUGH.** `bind()` wraps `writeHead` from the first line of `enterRealm()` (nothing may sit above that middleware), from the debugger's first middleware, from the plain-HTTP revocation listener and from the inter-cell listener. The security-header flush calls `prepare()` before its own checks. `registerHeader(name, fn)` adds a header for a future feature through `set(name, value)`: a header the security doors own is ignored, a value that would split a line is stripped, and a header already set is left. With none registered the bytes are unchanged, including a parser refusal and a CONNECT. `offer(stage, err, req, res, builtin)` is what the body-parser error middleware (`parser`), `response_models.answerExceptions()` (`route`), the parser-refusal socket and the worker's directory refusal call. `registerErrorHandler(name, fn, { stage, place })` plugs a handler in `before` the built-in (the default) or `after` it. The built-in is the caller's own function, the same audit row and the same JSON shape and the same `next(err)`, and it runs whenever no plug-in returns true. A plug-in that throws is contained and the built-in still answers. `tests/response_handler.js`. |
@@ -27,7 +28,7 @@ more than one family needs it, not because it felt general.
 | `app.js` | The express app and every middleware. Requiring it is how a protocol module gets somewhere to register. |
 | `admin_stats.js` | The counters, the revocation set, and `recordAuthentication()` — the single authentication funnel. |
 | `audit.js` | What happened, when, and to whom, as discrete events. Sits BESIDE `admin_stats.js`, not under it. |
-| `error_codes.js` | **THE ONE TABLE OF EVERY FAILURE CONDITION (2026-09-12)** — `STS-<SUBSYSTEM>-<NNNN>`, by subsystem, with what the client sees beside each. `mark()`, `tag()`, and the generator for `docs/v1.2.x/error-codes.md`. A LEAF that requires nothing. See below. |
+| `error_codes.js` | **THE ONE TABLE OF EVERY FAILURE CONDITION (2026-09-12)** — `STS-<SUBSYSTEM>-<NNNN>`, by subsystem, with what the client sees beside each. `mark()`, `tag()`, and the generator for `docs/v1.3.x/error-codes.md`. A LEAF that requires nothing. See below. |
 | `used_assertions.js` | **EVERY RFC 7523 JWT AND RFC 7522 SAML ASSERTION ACCEPTED, SO NONE IS ACCEPTED TWICE, EVER (2026-09-13).** One history for client authentication and the grant, both profiles, per realm; persisted in every store with one and in BOTH modes; claimed atomically on postgres; spent only when the token request issues tokens. A LIBRARY (rule 3ae) with its own logger, installed by `persistence.js`. |
 | `signing_history.ts` | **EVERY SIGNING KEY A REALM HAS EVER HELD (2026-09-22, #42's follow-up)** — the record that outlives the key. `signing.retire` drops a retired key past its grace and its private half is gone; this keeps the metadata and the CERTIFICATE, so a signature captured months ago can still be read back. Append-only, never swept, and DERIVED from the key set rather than from the rotation events — see below. A LIBRARY over `realms` and `error_codes`, with `helpers` and `pki` reached lazily. |
 | `applications.js` | Every application this service has been asked about, stored in the directory under `ou=applications`. |
@@ -59,6 +60,7 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `registration_policy.ts` | **WHAT A REALM'S SELF-SERVICE SWITCHES ALLOW (#1395).** `decide()` and `admit()` are pure. The load-time `config.addWriteRule` refuses an administrative default. It does not require the directory. `creatableNames()` is `SELF_ASSERTED` (what a person asserts about themselves) within the catalogue, never the whole catalogue: a claim source (`title`, `employeeType`, ...) is an administrator's. `usernameProblem()` holds a username to ASCII and refuses reserved names folded by `usernameSkeleton()`. |
 | `registration_gate.ts` | **WHETHER `stsRegistrationStatus` BLOCKS AUTHENTICATION (#1395).** `blocks()` beside `accountDisabled` and `isDisabled`. It finds `ldap/ldap_server.js` in `require.cache` and never requires it. Absent status is not a block; **a lookup that throws IS** (fails closed). `clearDeletionRequest()` is what `account_state.ts`'s enable calls. |
+| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, its account's state, its registration status and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`). A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
 | `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. |
 | `registration_jobs.ts` | **INCOMPLETE REGISTRATIONS EXPIRE, AND A REQUESTED DELETION WAITS (#1395).** Watcher `registration` on `stsMailVerified` advances `pending` and `pending-verification` when the address is newly verified, and does not start a session. Jobs `registration.expire` and `registration.deletion` delete through `usersAction` with `via: 'job'`, never `ldap.deletePerson`. A service account is skipped. `registrationExpiration` of 0 deletes nobody. The expiry job's interval is FIXED (five minutes) and each realm's setting is read inside the run; each candidate is deleted only under `registration_lock.ts` after `stillDue()` reads it again, and a deletion request on an account enabled again is cleared, not acted on. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
@@ -67,6 +69,7 @@ more than one family needs it, not because it felt general.
 | `redirect_notice.ts` | **A PROTOCOL REDIRECT THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, #2518).** `security.protocolLeavingNotice` (on in product, off in development) stops a browser document navigation to a registered relying party or a federation partner on a page that shows the address, with Continue and Cancel; the artifact is not delivered until Continue. Same-origin hops, and a client that sends no browser navigation headers, leave at once. **A Continue can be remembered (#2982)** while `security.leavingNoticeRemember` is on (default on in both modes): a box beside Continue, or a second button on a partner's form page, posts a ticket MACed under the CSRF key over the realm, the session and the address to `POST /authn/leaving` (registered by `authn.ts`, answered by `answerContinue()`), which keeps the ORIGIN on the sign-on session (`leavingRemembered`, at most 32, a union in `mergeSessionRows()`) and answers 303, or 307 so a partner's form reaches it unchanged; `holds()` then skips that origin for the session. Only a signed-in session is offered it; Cancel is never kept. The argument is the module's header. `tests/redirect_notice.js`. |
 | `web_leaving.ts`, `leaving_notice.ts` | **A LINK THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, 2026-11-30).** `web_leaving.ts` puts one capture-phase click and auxclick listener on the document of the portal, the console, the reports application and the front page (`WebSurface`'s `leavingNotice` option; never wholly on the sign-in surfaces, whose wallet and partner links are a protocol's hand-off — there `WebSurface.start()` installs `installMarked()`, which holds only a link carrying `data-sts-leaving="ask"`: a client's `policy_uri` and `tos_uri` on the sign-in, step and consent screens (`authn/web_client_display.ts`) and the realm logo's `branding.logoLinkUrl` (`brandHeader()`), and asks for every outside site, the trusted hosts never read, so nothing is published there): a press on an http(s) link whose origin is not the page's, not in `data-sts-own-origins` and whose host is not in `data-sts-trusted-hosts` is held and a `<dialog>` shows the whole address as text, Cancel focused, Continue going where the link would (a new tab without an opener for `_blank`, a modified or middle click; a named target's window; an SVG link's `xlink:href` too). An Alt-click (save the link) and another scheme are left to the browser. No server route, so nothing on this origin redirects to a destination a request names. `leaving_notice.ts` draws the two attributes onto a shell whose spec says `leavingNotice: true` (the four surfaces above; never a sign-in screen, which would publish the trusted hosts to anonymous visitors for nothing), each only where it has a value: this service's other origins (`listener_map`, `global.publicBaseUrl`, `debugger.publicBaseUrl`), and THE OUTBOUND GATE'S LIST, `security.outboundAllowedHosts` (the one `federation_http.ts`'s `vetHost()` and `revocation_status.js`'s `hostAllowed()` hold), only while the realm's `security.leavingNoticeTrustsOutboundHosts` is on (off by default, so every outside site asks). **A Continue can be remembered (#2982)**: with `data-sts-leaving-remember="on"` (`security.leavingNoticeRemember`) the dialog has an unticked box that keeps the destination's ORIGIN in the tab's `sessionStorage`, one entry per realm, under the subject the runtime hands `install()` (anonymous where it knows nobody), at most 32, forgotten by the sign-out surface; a kept origin's link is left to the browser. Cancel is never kept, and only origins are stored. `tests/leaving_notice.js`. |
 | `sensitive_values.ts`, `web_mask.ts` | **SENSITIVE VALUES MASKED IN A USER INTERFACE UNTIL SOMEBODY ASKS (ASVS 5.0.0 14.2.6, 2026-11-30).** One mark, one carrier, one renderer, so no page masks by hand. **The mark** is on the data: `models/directory/names.tsp`'s `masked` list (beside `secret`; telephone numbers, `homePostalAddress`, the date and place of birth, `stsIdaVerification`), read through `ModelTables.names().masked`, plus a realm's custom attribute whose definition says `masked` (`attribute_policy.ts`, `stsAttributeMasked`). Names, usernames and addresses never. **The carrier** is `SensitiveValues.policy()`, answered as `masking` by `GET /admin-api/me` and `GET /account-api/me`; no page's answer changed and every API still carries the whole value. **The renderer** is `web_mask.ts`: `setPolicy()` once from `/me`, then `cell(name, values, drawn, { entry, t })` hides what the renderer drew behind a fixed-length mask (`•••• ••21`; a date or a short value wholly) and a Show button, and `install()` answers the button. The console's Show is asked first (`POST /admin-api/console/directory/reveal-value`, a form helper declared `writesNothing` and `readsOnly`, so reached with Admin Read and counted by the write budget in a bucket of its own, `SensitiveValues.reveal()`), which writes `directory.value-revealed` (who, entry, attribute, never the value) unless the entry is the caller's own; a refusal keeps it off the screen. **Masking keeps a value off the screen and does not withhold it from the browser**: the page, the APIs, the exports and the reports carry it, so the row records a Show pressed, not access to the data. The portal shows at once. `security.maskSensitiveValues` (per realm, on) turns it off. Exports are never masked. **A new renderer that draws a directory value by attribute name goes through `WebMask.cell()`** (or `WebKit.maskedValues()`, `fieldGridCell()`, `GroupsPage.attributeTable()`, which already do). `tests/sensitive_values.js`. |
+| `log_interval.ts` | **A FAULT THAT REPEATS WITH EVERY REQUEST IS LOGGED ONCE A MINUTE (#3301)**, with the count of the others, per error code: `LogInterval.due(code)` is null when this one is only counted. The refusal is still marked with its code, so every audit row names it. A leaf, no timer; `issuance_gate.js` (`STS-XACML-0363`) and the policy point ask it. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
@@ -3621,6 +3624,20 @@ long before that family, and a process that never loaded it (an in-process
 test, the parent project's Kerberos jobs) is told so in the answer rather than
 handed nine modules it did not ask for.
 
+**A DOOR MAY READ A NAME TWO WAYS; CODE THAT ACTS HOLDS ONE ENTRY (#3215).**
+An account may be named `alice@EXAMPLE.COM` where `krb5.realm` is
+`EXAMPLE.COM`, and that is also how Kerberos writes the account `alice`. A door
+holds text from outside and cannot say which is meant, so `isDisabled()` asks
+about both and either one refuses. Nothing else may: `disabledState()` is one
+entry's own lock, and `setDisabled()`, `heldBy()`, `endEverything()` and every
+automatic path (a partner's signal, a risk response, the idle sweep, a deletion
+request, the clean-up) read and write that one entry, named by its subject or
+its own whole name. An administrator may type a principal at `/admin/logout`
+and at disable and enable; the operation resolves it first, and a page that
+holds an entry sends the subject instead (`admin-ui/web_users.ts`'s
+`exactName()`, `logout/logout.ts`'s `carriedName()`).
+`tests/person_name_resolution.js` sections E and G hold both halves.
+
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 
@@ -4681,7 +4698,7 @@ copy of it — and it would have changed the path the parent project's
 lives in `common/config.js`, which no supported customisation replaces, and it
 is not the "constant buried in a module" the refusal was written against: it is
 the same value `/admin/config`, `GET /admin-api/config`, the OpenAPI `default`
-property and `docs/v1.2.x/configuration.md`'s table already publish as the default, and
+property and `docs/v1.3.x/configuration.md`'s table already publish as the default, and
 a value taken from it says so (`source: 'default'`). So:
 
 * **a setting an older `env/defaults.js` lacks takes the `dflt`**, and the start
@@ -4725,7 +4742,7 @@ carries `logLevel` and nothing else of ours).
 env/generate_defaults.js` writes it from the `dflt` column. Two copies of a
 default is one copy that will be wrong, and wrong in the quietest way — the
 service running on one value while the console, the OpenAPI document's
-`default` property and `docs/v1.2.x/configuration.md`'s table all report the other.
+`default` property and `docs/v1.3.x/configuration.md`'s table all report the other.
 That generator
 neutralises `process.exit` for the length of its own `require` of this module,
 because a row being added may be half-written when it runs; the bypass is in the
@@ -4824,7 +4841,7 @@ with `CONFIG_FILE` pointing at the TEST suite's config.
 `app.js` or `spnego.js` needs it; missing, the failure is `Cannot find module
 './config'` before any test has run. **IT NEEDS `env/` AS A WHOLE DIRECTORY
 TOO**, and that line is in place over there since the 2026-08-28 repair (see
-`docs/v1.2.x/parent-project-migration.md`): this module requires `env/defaults.js` by
+`docs/v1.3.x/parent-project-migration.md`): this module requires `env/defaults.js` by
 absolute path off the package root whatever `CONFIG_FILE` says, so narrowing the
 copy to the one file a job names puts every in-process job back to dying at load
 with `Cannot find module` naming a file the operator never mentioned.
@@ -5149,7 +5166,7 @@ with `Cannot find module` naming a file the operator never mentioned.
    LDAP result code, a KRB-ERROR, a gRPC status, a SOAP fault, a failed outbound
    request, a store that cannot be written, a startup refusal — has a code
    `STS-<SUBSYSTEM>-<NNNN>` in the ONE table in `common/error_codes.js`,
-   organised by protocol subsystem or major component. `docs/v1.2.x/error-codes.md` is
+   organised by protocol subsystem or major component. `docs/v1.3.x/error-codes.md` is
    generated from it. It goes on the audit row (`errorCode`, filterable at
    `/admin/audit?code=` and `GET /admin-api/audit?code=`) and at the front of a
    log line. It is never in a response body, header or redirect, and **it
@@ -5378,7 +5395,7 @@ with `Cannot find module` naming a file the operator never mentioned.
    **TWO INVERSIONS, and each fails rule 3e's test in a different direction.**
    `admin_stats.js` offers `setGroupResolver()` and this module fills it (a
    require the other way closes a cycle, since this module requires that one for
-   `identityKeyOf()`, the set ids and the reserved names); and this module offers
+   `personKeyOf()`, the set ids and the reserved names); and this module offers
    `setDirectory()`, which `ldap_server.js` fills with `groupsOfUser()` — a
    require reaching THAT module would drag every `/ldap` route to the front of
    the router. What it buys is the thing every inversion here buys: NO ISSUANCE
@@ -5991,9 +6008,10 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    It requires `helpers.js`, `config.js`, `realms.js`, `error_codes.js`,
    `persistence/persistence_replication.js` and `admin_stats.js` — that last one
-   for `identityKeyOf()`'s normalisation only, so that `alice`, `alice@REALM`
-   and her `urn:uuid:<entryUUID>` (or the retired `urn:sts:user:alice`) are
-   one person on a chain rather than three.
+   for `identityKeyOf()`'s normalisation only, so that `alice`, her principal
+   in this realm's own Kerberos realm and her `urn:uuid:<entryUUID>` (or the
+   retired `urn:sts:user:alice`) are one person on a chain rather than three.
+   That is a picture's key and decides nothing (#3215).
    `admin_stats.js` requires nothing here, so there is no cycle and none of
    rule 3e's slots is needed. Keep it that way: it is called from the KDC, from
    WS-Trust and from the token endpoint, and anything it required all three
@@ -7137,7 +7155,7 @@ on its own and silently disagreed with an `ldapsearch`. It also means an
 URI.
 
 It requires `helpers.js`, `config.js`, `applications.js`, `error_codes.js` and
-`admin_stats.js` (for `identityKeyOf()`, so that `alice`, `alice@EXAMPLE.COM` and her
+`admin_stats.js` (for `personKeyOf()`, so that `alice` and her
 `urn:uuid:<entryUUID>` — or the retired `urn:sts:user:alice` — are one person
 here exactly as they are one entry in the directory, and for `revokeWhere()`),
 and nothing requires it back. **`oauth-oidc/oauth2_bcp.js` is reached LAZILY**
@@ -7829,8 +7847,10 @@ is duplicated.
   service principal that is not the identifier names the same choice.
 * **`roles.dynamicSelection`**, with `appDynamicRoleSelection` overriding it,
   turns the box, the offer, the requirement and the carrying off together
-  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks it per
-  application).
+  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks
+  `carriesFor()` per application). **A switch that cannot be read is answered
+  by who asks (#3301)**: in product a required role is still asked for, and in
+  neither mode is a stored choice carried.
 
 ## `setId` IS THE THIRD THING THE TOKEN REGISTRY IS TOLD OUT OF BAND (2026-09-05)
 
@@ -8710,7 +8730,7 @@ KEYS* block; what a caller needs:
   week. **A DEK of this process's own scope that will not unwrap at START is
   fatal** (`STS-KEYS-0091`), for the signing key's reason.
 
-`docs/v1.2.x/encryption-at-rest.md` is the operator-facing half.
+`docs/v1.3.x/encryption-at-rest.md` is the operator-facing half.
 
 ### A START'S UNWRAPS GO TOGETHER, OVER KEPT CONNECTIONS (#639, 2026-10-15)
 
@@ -8879,6 +8899,13 @@ argument; what a maintainer needs:
 * **AES-SIV keys and the digest key are not bound** (`usageBounded()`).
 
 `tests/data_key_usage.js` holds it.
+
+**A caller that can wait asks first (#3293).** `holdsEncryptions()` says whether
+this process may seal so many values now, and `reserveEncryptions()` waits for
+the store. `used_assertions.js` does both before it seals a claim: a process
+that did not make the realm's key has only its advance at first, and a burst of
+claims passed it and was refused. **Nothing may be awaited between the question
+and the seal**, or everybody who asked counts the same encryptions as theirs.
 
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
@@ -9073,7 +9100,7 @@ realm's keys are made. An ML-DSA key is generated and used in the token only
 when the module offers `CKM_ML_DSA` and `CKM_ML_DSA_KEY_PAIR_GEN` (PKCS#11
 3.2). SoftHSM 2 and the YubiHSM 2 do not, so that signature stays in software,
 and the realm's published post-quantum set is made in software either way.
-SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
+SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
 
 * **THE KEK IS A HANDLE, LIKE TRANSIT'S.** `wrap()` / `unwrap()` in the HSM,
   stored as `$dekkms$1$pkcs11$<b64url token=…;object=…>$<tag>.<…>`. The TAG
@@ -9242,7 +9269,7 @@ SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
   covers C_Decrypt and C_DeriveKey as well as C_Sign: off, a blocking call
   — a synchronous door, or a module with no asynchronous call — refuses
   `STS-KEYS-0209`; no service door takes that road with a realm key. The
-  doors are listed in the PR of the follow-up and in `docs/v1.2.x/hsm.md`.
+  doors are listed in the PR of the follow-up and in `docs/v1.3.x/hsm.md`.
   **AND THE CALLS PKCS11JS HAS NO ASYNCHRONOUS FORM FOR ARE A THREAD'S**
   (`crypto_impl/pkcs11_thread.js`, one per loaded module per thread that
   loaded it): C_OpenSession and C_Login, C_FindObjects*, C_GetAttributeValue,
@@ -9324,8 +9351,8 @@ SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
 * **Measured on SoftHSM2** (2 CPUs): RS256 ~0.7–0.95 ms per signature in
   place (0.47 ms in software), ES256 ~0.05 ms in place or 200 at once off the
   loop, a SAML signature ~1.2 ms, an XML OAEP decryption ~0.2 ms; off the
-  loop, `docs/v1.2.x/hsm.md` gives the figures `tests/pkcs11_signing.js` H3
-  measures. `docs/v1.2.x/hsm.md` gives the YubiHSM's cost and the EC-key
+  loop, `docs/v1.3.x/hsm.md` gives the figures `tests/pkcs11_signing.js` H3
+  measures. `docs/v1.3.x/hsm.md` gives the YubiHSM's cost and the EC-key
   advice. `tests/pkcs11_kek.js` and `tests/pkcs11_signing.js` hold both
   features to a fake module and to SoftHSM2 — K holds every door to a fake
   whose asynchronous calls settle late and whose blocking ones throw; no
@@ -9721,7 +9748,7 @@ them.
   soft-fails accepts them all, a revoked one included. Keeping the replaced
   authorities' keys to go on signing their lists is the fix, and it is not
   built: the Root is replaced so that the old one is no longer trusted, and
-  `docs/v1.2.x/pki.md` tells the operator to remove it.
+  `docs/v1.3.x/pki.md` tells the operator to remove it.
 
 **What is still re-certified whatever was revoked: the realm's own LIVE
 signing keys.** `certifyKeySet()` (a build, a rotation, a start) and
@@ -9874,6 +9901,24 @@ Retry-After (`isBusyRefusal()`). And `buildScope()` asks `scopeBuildChecks()` �
 the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
+
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
 
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
@@ -10375,7 +10420,7 @@ Five decisions are in the code and worth knowing before changing it:
   a tier or row from before the field existed, reads the setting.
 
 The size is the cost: about 7 KB per CA certificate and 4.6 KB per leaf with
-ML-DSA-87. `docs/v1.2.x/pki.md` says what that does to a TLS handshake and to an
+ML-DSA-87. `docs/v1.3.x/pki.md` says what that does to a TLS handshake and to an
 `x5c` header. CRLs and OCSP responses stay classical, rcbj's decision on
 #68 (2026-09-26): no published profile defines an alternative signature on
 either, so nothing could verify one. `tests/pki_hybrid.js` holds all of it,
@@ -10894,7 +10939,7 @@ hand-over still holds; what changed is the storage and the lifecycle.
   `cell_rehome.ts` re-seals it like any other. **NO VERSION WRITES THEM SINCE
   #3036 (2026-12-19; ASVS 5.0.0 11.1.1)**: a person's generated private half
   is handed over once and NOT stored, which is what
-  `docs/v1.2.x/key-management.md`'s *Who may hold a key* always said —
+  `docs/v1.3.x/key-management.md`'s *Who may hold a key* always said —
   nothing read the kept copy back for use. A value an earlier version stored STAYS until
   its key pair is revoked, replaced or expires (rcbj's decision on #3036:
   nothing deletes key material on upgrade), so `write()` and `revoke()` still
@@ -11196,11 +11241,20 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
-**The chain guards' verdict rides on the same row, in a field of its own
-(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
-and in product a resumed session with none here waits for it the same way
-outside paranoid mode too. It is not `held`, so it can never stand in for the
-path rules' verdict; `tls/CLAUDE.md` argues it.
+**The chain guards' and the path rules' verdicts are NOT on that row (#3082,
+#3105; rcbj's design of 2026-12-21, "record only the tickets of handshakes
+that verified").** A full handshake whose chain passed every check its
+listener asked records its session TICKETS in `tls.verifiedTickets`, a
+per-realm `realms.map()` keyed by a digest of the listener and of the
+ticket's own digest (the TLS 1.3 ticket's session id, the TLS 1.2 session's
+master secret; neither is held), written once with the kinds it passed and
+an expiry one listener session lifetime away, and never for a refusal. A
+resumed session is verified only by its own ticket's row; a missing row is
+a read barrier away on a listener sharing the cluster's ticket key, and
+otherwise demotes, which is all a lost row can do. Paranoid mode's `held` is
+never read in its place. The store and its concurrency argument are above
+`recordVerifiedTicket()` in `revocation_status.js`; `tls/CLAUDE.md` argues
+the rest.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS
@@ -11208,7 +11262,7 @@ and the debugger another realm's `pki.paranoid` and `pki.paranoidTlsClient` deci
 nothing, in either direction (`tls_server.js`'s `holdToPathRules()` and
 `holdConnectionsOn()`). The cell channel asks `cell-peer` with no realm. SPIFFE's
 sockets have no such hold (the next paragraph): the realm's row decides only whether
-the SPIRE Server API may bind plain. `docs/v1.2.x/tls.md` says all of this.
+the SPIRE Server API may bind plain. `docs/v1.3.x/tls.md` says all of this.
 
 **SPIFFE's gRPC socket is `spiffe-svid`'s (Phase 5)**: it turns `rejectUnauthorized`
 off and `spiffe_auth.ts` verifies what arrived itself, so there is no OpenSSL verdict
@@ -13452,7 +13506,7 @@ main since 2026-11-11 already was.
 **A RELEASE IS PREPARED, MERGED AND APPROVED ONCE (#2806, rcbj 2026-12-17:
 the only human act per release is approving the environment `release`).**
 `tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*, is the end-to-end recipe and
-the failure table; `docs/v1.2.x/branching.md` the contributor's. In short:
+the failure table; `docs/v1.3.x/branching.md` the contributor's. In short:
 
 * **`tests/tools/prepare-release.sh LINE`** (`main` or `M.N.x`) opens a pull
   request into LINE that sets `VERSION` (a maintenance line's next patch;
@@ -13469,8 +13523,14 @@ the failure table; `docs/v1.2.x/branching.md` the contributor's. In short:
   checks only. *Work out the release* then requires the release to be
   `VERSION` as written (`release-number.js` must agree: no taken tag above
   it, and on main `--main`, its rule 5, the same floor), a maintenance
-  line's M.N to be its branch's and below main's, and the `## M.N.O`
-  section to be text with entries. **Nothing works a release
+  line's M.N to be its branch's and below main's, or main's own while
+  develop's `VERSION` is on a higher line (rule 6 of
+  `tests/tools/release-floats.js`, #3119), on main that origin has no
+  maintenance branch of VERSION's line (rule 6's main-side half, the
+  reviews of #3122/#3123: without it a main hotfix to 1.2.1 beside 1.2.x
+  preparing 1.2.1 would pass both runs and build two images for one
+  M.N.O; `--main-release`, which asks `git ls-remote` and refuses when it
+  cannot), and the `## M.N.O` section to be text with entries. **Nothing works a release
   number out any more**: "every build of main is the next patch" (below) is
   history, and `STS_VERSION_RELEASE` is passed by no workflow.
 * **One job in the environment publishes all of it**, in order: the images
@@ -13650,7 +13710,7 @@ project's own `--sync-manifests` carries `sts` in its manifest list and rewrites
 `sts/package.json` to the PARENT's version. That checkout is this repository, so
 after a parent sync the two say different things — which is correct: they answer
 *which release of the debugger is this submodule pinned into* and *which release
-of IYA STS is this*, and those are different questions. `--check-manifests`
+of Iya-STS is this*, and those are different questions. `--check-manifests`
 here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
 
 ### The rest of the root file's *Versioning*
@@ -13658,8 +13718,9 @@ here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
 **Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time.
 
 
-**`VERSION` at the repo root holds the release, `M.N.O` — `1.2.0` since
-PR #1966 on 2026-11-21 (it was `1.1.1` from 2026-11-20, when 1.1.0 shipped,
+**`VERSION` at the repo root holds the release, `M.N.O` — `1.3.0` since
+develop moved on once 1.2.0 shipped (PR #3107; it was `1.2.0` from PR #1966
+on 2026-11-21, `1.1.1` from 2026-11-20, when 1.1.0 shipped,
 `1.1.0` from 2026-11-13 and `1.0.0` from 2026-11-04, #1298)** — and
 `package.json` carries the same string. **A release that needs an upgrade
 script is never a patch release** (rcbj, 2026-11-13: a user must not have to
@@ -14221,7 +14282,7 @@ is exactly what it was. The headers of the three files argue them in full.
   method; `tests/protocol/sts_cert_sign_in_profiles.js` every stored method
   over a real handshake (G), each with the account disabled, renewal (H)
   and an expired leaf (I), the values worked out by openssl as
-  `docs/v1.2.x/configure-tls.md` says, and (#2089) revocation end to end
+  `docs/v1.3.x/configure-tls.md` says, and (#2089) revocation end to end
   in development (J) and in a product-mode realm (K), a listed leaf and an
   unfetchable CRL; `tests/protocol/sts_cert_handoff.js` the handoff over
   two real listeners, and the main port asking for no certificate beside
@@ -14822,6 +14883,20 @@ One record per physical token (a YubiKey, a smart card) per realm, keyed by
 as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
+* **One person per device, in product (#3168)**: `sharedRefusal()` judges by
+  the credentials their holders still have (`stillHeld()`), never by the
+  record's `holder`. **Only a removed passkey leaves the record by itself**,
+  so each kind's retirer answers `holds(credential, username)`, and a new kind
+  owes one: without it a device of that kind can never be handed on. What
+  cannot be read counts as held, **and most readers answer a failed read as
+  "none"** (`keysOf()`, `enrolledOf()`), so `stillHeld()` first asks that the
+  holder can be found by name. A device handed on keeps the former keys as
+  `formerKeys`, which a loss report blocks. **A new
+  door that records a credential calls it through `underDevice()`**, which
+  holds the serial's claim until the write has committed, takes back what it
+  wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
+  first where it issues something. `recordAttested()` asks again, so a door
+  that forgets is refused on one node and only the race is open.
 * **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
   its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
   the sign-in snapshot, the SSH PIV match) answers only for the
@@ -14860,6 +14935,55 @@ this directory has to know beside it:
   import answers its inventory key, which is the OATH credential's `ref`,
   so the `c:` index finds the token. The register's key is asked first. A
   refusal names the key the caller gave, never the token it resolved to.
+* **A LOST OR STOLEN DEVICE IS REFUSED IN ITS REALM (#3147, rcbj
+  2026-12-22).** `common/device_blocks.ts` holds the devices and the keys, a
+  GLOBAL store that names no person, because the register is cell tier and
+  goes with the entry. `refusalFor()` is asked by every door that registers a
+  credential (`addKey()`, `cert_enrollment.issue()`, the SSH CA, OpenPGP, the
+  two seed imports and their assignments, `recordAttested()`) and by the
+  sign-ins, for a credential the report could not retire. **A new credential
+  kind owes both questions and its key's identity.** The block is written
+  BEFORE the credentials are read, and a registration asks again after its
+  write and takes the credential back for either code
+  (`DeviceBlocks.isRefusal()`). **Within one process one of the two always
+  sees the other. Between two nodes neither may**, while each write is still
+  uncommitted: there the two writes of the token's record are merged, and the
+  entries job retires what the loss has not dealt with, so the credential
+  lasts until that job's next run. **A register that cannot be read refuses
+  (STS-HWTOKEN-0019), which needs the store to be `strict`** (`realms.map()`'s
+  `onDemand.strict`): an ordinary on-demand store answers a failed read as
+  absent, and until #3161's review this one did, so a database stall let
+  every blocked device in (`tests/device_blocks_store.js`). **It is also
+  key-resident, so "not blocked", nearly every answer at a sign-in, reads
+  nothing**: a new question asked of it must be by key, never by an index.
+  Another node's report is known once its change is applied (the nudge, or one
+  poll), and a process that has heard nothing for a minute, or whose pull is
+  switched off, answers 0019 and says so on the hardware tokens page, **in
+  product mode only** (`mode.refusesWhileDeviceReportsUnheard()`, rcbj
+  2026-12-23); a register that cannot be read refuses in both. **The devices
+  reported lost before the block register are blocked by one paged pass**
+  (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
+  moves only once a page's blocks are committed, since they are in the global
+  tier and it in the cell's, and each block carries its loss's own instant, so
+  a pass made again changes nothing an administrator has done since. **The
+  same job then lists the devices several people held, in a second pass with a
+  cursor of its own (`shared`, #3168)**: a build between #3161 and #3168 had
+  finished the first pass knowing no shared devices, so hanging the index on
+  that one would have left them out for good. A
+  person's reports block at most twenty passkeys with no serial a year
+  (`mayBlockSerialless()`), since anybody can make those in software; past
+  that the passkey is only removed.
+  Two nodes' writes of one device merge by
+  the instant of the loss (`at`), so a release ends that loss and no later
+  one. A report retires EVERY holder's
+  credentials and names only the reporter's (0010 is no longer raised).
+  **`unblock()` is an administrator's, with a reason**, and releases the
+  device, never its keys: they stay refused and new ones are made. A HOTP,
+  TOTP or Yubico OTP secret has no key row, since a factory seed cannot be
+  changed and the token would stay useless; its counter carries on. A device
+  that gave no serial is reported by its passkey (`markPasskeyLost()`), and a
+  new passkey on it cannot be recognized. `tests/device_blocks.js` runs the
+  cycle for each application.
 * **X4**: the authentication event records the credential's token
   (`authn.ts`'s `hardwareTokenOf()`), which is the authentication policy's
   `attested-hardware` mechanism (`authn_mechanisms.ts`) and the issuance
@@ -14869,6 +14993,79 @@ this directory has to know beside it:
 * **X3**: `evidenceFor()` and `certificateAmr()` answer what recorded
   evidence says of a credential's key; PKINIT keeps its old inference while
   `hardwareTokens.hardwareClaims` is `inference` (the default).
+* **One device, one record, whoever made it (#3146, 2026-12-22).** The
+  maker of a FIDO attestation is its certificate's O= (`deviceVendor`,
+  `pki.attestationVendorName()`), recorded with the serial. Until then
+  nothing set it, so every maker's key but Yubico's was filed as
+  `aaguid:<aaguid>/<serial>` and its seed file's record was a second one,
+  which the lost act on the first left live. `sameDevice()` finds a record
+  of the same serial by `oneDevice()`: the same maker (`makerOf()`), or one
+  AAGUID and makers that do not contradict each other. **`makerOf()` drops
+  a legal form and nothing else** (the #3152 review): dropping
+  "Technologies" too made "Token Co" and "Token Technologies AG" one maker,
+  and one person's passkey joined another's token, where either could
+  report the other's lost. It only compares: a record keeps its key,
+  because keys are stored, answered and named in access policies.
+* **One device on two records (#3195; rcbj, 2026-12-24).** A serial is compared
+  through `serialKey()`, without its case and with its leading zeros, here, in
+  `device_blocks.ts` and in `oath_tokens.ts`; ask for a serial's rows through
+  `rowsOfSerial()`, never `register.lookup*('s:' + …)`, because a row an
+  earlier release wrote is indexed as written until the `serials` pass has
+  read it. `unknown` is the maker of an import that named none and joins
+  nothing: `mayBeOne()` says it may be another record's device, which lists it
+  (`twins`) and never merges it, and refuses either to a new person while the
+  other is held or lost (`unnamedRefusal()`, both ways round; `nameMaker()` is
+  the way out, on the inventory's row or the device's record). **`twins` is
+  settled by the entries job, not at the write**: two nodes writing at once
+  would each see no other. **It carries a count, because every flush merges
+  with the stored row**: a mark that only said `check` came back from the store
+  after every answer, and the list stayed empty on postgres while the
+  in-memory tests passed. Anything a merge must let go of needs the same.
+  `merge()` takes the device's lock and **a loss report does not, since it must
+  never wait**, so a merge reads both records again after its commit,
+  and a report looks for a merge after its own: one of the two sees the
+  other. **That holds only while a read sees every other node's commit**: a
+  read sent to a replica that lags would break it. The merge keeps `mergedKeys`, so a session or a certificate naming the old key still
+  finds the record (`byKey()`), and `mergedVendors`, which a block and an
+  unblock cover too. Both are on the entry's value, or a rebuild would lose
+  them.
+* **The same serial under another maker (#3182)** is named by a loss report
+  and never blocked: `sameSerialAs()` answers the records in use that
+  `oneDevice()` does not join, on the answer, on each blocked row `list()`
+  draws and on the audit row. Pass `onlyHolder` for a person's own door, or
+  it tells them somebody else holds one: it then reads their records and never
+  the serial's. It reads at most `SAME_SERIAL_READ` records and says when there
+  are more, because a maker may ship one number on every unit; **`siblingsOf()`
+  has no such cap, since what it leaves out would stay live**. An unblocked
+  record keeps `status: 'lost'`, so ask `isBlocked()` whether one is in use.
+* **Two nodes and one token (#3146).** The writer is synchronous up through
+  `credentials.addKey()`, so it takes no claim. Two records of one device
+  are a normal state: `markLost()` acts on every record `siblingsOf()`
+  finds. Two writes of ONE record meet in the store's `mergeRow`
+  (`mergeRecord()`): credentials are a union less `removed`, which
+  `advance()` keeps on every write, so **a write that bypasses `advance()`
+  has its removals undone by the merge**. What neither writer projected is
+  marked `entrySync: pending` for the entries job.
+* **A lost record may carry a live credential (#3146, the #3152 review).**
+  One added at another node as the loss was reported is in the union and no
+  retirer ran on it; so is everything on it when a report stops half way.
+  `unsettled()` names them: on a lost record, with no row in `lost.retired`.
+  The entries job finishes such a loss after `LOSS_SETTLE_MS`, in the
+  report's own scope (`lost.reportedFor`); a second report retires them at
+  once, and tries again what failed. `STS-HWTOKEN-0006` is the answer only
+  when nothing is left to do. `mergeRecord()` unites `lost.retired` of one
+  report, or two nodes' outcomes would undo each other.
+* **A device registered again keeps what its loss did not retire, as evidence
+  of nothing (#3146).** `sinceLoss` on a credential names the loss the record
+  had come back from when it was added, and `owed()` is one that names
+  another. NEVER DECIDE THIS BY COMPARING TIMES: they are two nodes' clocks,
+  and a legitimate new key from the slower one would be retired. The job
+  retires an owed credential with no outcome; one that failed waits for the
+  next report. **The job never reports a loss**: it reads the row again and
+  acts only on the loss it saw (`how.finishing`, its instant). The first
+  version re-read a row registered again in between, took it for one not yet
+  reported, and retired the new holder's credentials. In the merge the later
+  life goes before `rev`, which counts within one life only.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across
@@ -15075,11 +15272,25 @@ The file's header is the argument; what a maintainer needs beside it:
   expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
-* **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
-  on a token record here: the server cannot see an OpenPGP card. The
-  `openpgp` retirer IS installed (`hardware_tokens.registerRetirer()`, from
-  this module's wire step), so a later phase that records an attested card
-  key gets the lost-key removal for free.
+* **A key is hardware-bound only by a device's attestation of it** (#3148,
+  `common/openpgp_attestation.ts`, whose header lists what is checked and
+  why). `register()` takes one beside the proof and `attest()` takes one for
+  the key registered already; the use case is `openpgp-attestation`, the
+  shipped roots `common/pki_openpgp_anchors.json`. **Compared as public keys**
+  (`crypto.openpgpPublicKeys()`), never by the fingerprint, name or date in
+  the statement, which the admin PIN can overwrite. **The key that signed the
+  challenge must be among those attested** (STS-OPENPGP-0053): a foreign
+  public encryption key can be bound as anybody's subkey, and its statement
+  would otherwise put them on its holder's device. **At registration the
+  entry is written before the device's record, and put back when the record
+  is refused** (`openpgp_keys.ts`'s header argues the order), the former key
+  only when the block register says it is not blocked: nothing asks again
+  when a key is encrypted to or published, as a sign-in does of a code token
+  or a passkey. A removed or
+  replaced key STAYS on the record, because the same OpenPGP key can be
+  registered again and a later loss must block it. No post-quantum OpenPGP
+  key can be attested, so `post_login_mail.ts` offers no OpenPGP key while
+  `openpgp.requireAttestation` is on.
 * **The key is on the entry** (`stsOpenPgpKey`, `-Fingerprint`, `-KeyInfo`,
   `stsMailEncryption`; OIDs 920–923, a jump clear of P2/P4/P7's numbers) and
   written through `setDirectory()`'s narrow writer, filled by
@@ -15387,7 +15598,7 @@ each argued there:
 Registration that works in every browser. The mechanisms above need a key a
 browser will not give a web page. **A remembered browser is weaker, and every
 surface says so.** It is a device whose only credential is a BEARER cookie. The
-design, and the user-facing account, are in `docs/v1.2.x/devices.md` under
+design, and the user-facing account, are in `docs/v1.3.x/devices.md` under
 *Remembered browsers*. rcbj's decisions:
 * an HttpOnly cookie;
 * an opt-in "Remember this browser" checkbox;
@@ -15776,7 +15987,7 @@ a descriptor. The page asks the registry when it is drawn. A store added
 tomorrow therefore appears the day it registers, and nothing has to remember
 to add a row.
 
-What `docs/v1.2.x/caches.md` lists is what is registered, in its two kinds:
+What `docs/v1.3.x/caches.md` lists is what is registered, in its two kinds:
 - **`cache`**: something that could be rebuilt (a fetch, a parse, the
   directory, the key store).
 - **`replay`**: a store that makes a one-time value work once.
@@ -15853,7 +16064,7 @@ Five decisions:
     (`acme.maxSpentNonces`, 10,000)**: each store is whole in every process
     of every node, per realm (#339). The three replay stores REFUSE at the
     bound, so the lower number costs throughput (about 16 or 33 requests a
-    second, `docs/v1.2.x/caches.md`) and never the replay window; the register
+    second, `docs/v1.3.x/caches.md`) and never the replay window; the register
     fails closed, so it costs a wallet its sign-in. VC status entries
     (131,072) were left alone: that bound is the status list's size.
   - **The Kerberos long-term keys are bounded by PRINCIPALS**: at most 4,096
@@ -15936,7 +16147,7 @@ cache registry when handed one, a row carrying the key as `rowOf` shows it and
 never the value. A leaf (rule 3): the registry arrives through the
 constructor. **Nothing in the service builds one yet** — the directory window
 is #349's next phase, behind its own setting — so it has no row in
-`docs/v1.2.x/caches.md` until something does. `tests/bounded_lru.js`.
+`docs/v1.3.x/caches.md` until something does. `tests/bounded_lru.js`.
 
 
 ### `sync_query.ts` and `sync_query_thread.ts`: A SYNCHRONOUS QUESTION TO THE STORE (#349 phase 3, 2026-09-29)
@@ -16091,7 +16302,7 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   administrator's reset link, because a request anybody can make must not be
   able to lock somebody out. It mails only a VERIFIED address by default
   (`mail.resetRequiresVerifiedAddress` — most secure by default, with the
-  weaker setting warned about in docs/v1.2.x/mail.md). **Since #64 it asks for
+  weaker setting warned about in docs/v1.3.x/mail.md). **Since #64 it asks for
   THREE things by default** (`mail.resetRequiresBackupCode`, rcbj's D4): the
   username, the verified address on the account, and one of the person's
   recovery codes, which is SPENT when all three are right — so one code cannot
@@ -16327,7 +16538,7 @@ Codes `STS-RETAIN-0001..0009`. `tests/ida_evidence_retention.js` and
 
 `tests/mail.js` holds all of it in process, including SMTP against a real
 `smtp-server` with STARTTLS and DKIM. `tests/protocol/sts_mail.js` drives it
-over HTTP into the Mailpit the compose stack runs. docs/v1.2.x/mail.md is the
+over HTTP into the Mailpit the compose stack runs. docs/v1.3.x/mail.md is the
 operator's guide.
 
 ## 3bd. `authn_policy.ts` and `admin-core/policy_kinds.ts`: THE AUTHENTICATION POLICY, AND ONE POLICIES PAGE FOR EVERY KIND (#64, 2026-09-23)
@@ -16522,7 +16733,7 @@ holds all of it; `tests/piv_attestation.js` 4j-4m the card-auth row.
 by a THIRD policy kind on Directory → Policies, per realm and inherited from
 the default realm; browser sign-in is refused unless the realm allows it; and
 its password may ROTATE, pushed to a secrets manager first and committed only
-after, with the previous password kept for an overlap. `docs/v1.2.x/service-accounts.md`
+after, with the previous password kept for an overlap. `docs/v1.3.x/service-accounts.md`
 is the operator's page; each file's header argues its part.
 
 * **FOR GOOD (rcbj, 2026-11-15): "Once a user is established as a service
@@ -18171,7 +18382,7 @@ specification's endpoint is never converted**.
 | `web_webauthn.ts` (`WebWebAuthn`) | Base64url and a WebAuthn credential's JSON form (#571), shared by the portal's ceremonies (`portal/web_portal_webauthn.ts`) and the sign-in surface's — the screen's passkey and, since #572, the passkey step (`authn/web_authn.ts`). Since #2220 `missing(navigator, window, call?)` and `missingText(t)` (`browser.noPasskeys`), asked before the portal's ceremonies and the console's passkey upgrade. |
 | `web_browser_check.ts` (`BrowserCheck`) | **The first script every shell runs (#2220), and the one `web_` module in ECMAScript 5**: `var` and functions, no class (ES5 has no class syntax and esbuild lowers none to it), bundled by `build-typescript.sh` with `--target=es5` into `common/browser-check.js` and served by `public_assets.ts` at `/web/browser-check.js`. `missing(w)` names `fetch`, `Promise`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `history.pushState` and ECMAScript 2022 (`Object.hasOwn`, `Array.prototype.at` stand in, since `eval` is refused); `run()` shows the shell's notice, names what is missing, and marks `<html data-sts-unsupported="1">`, which every entry asks through `WebPage.browserFellShort(document)` before it starts — and listens until `DOMContentLoaded` for a `SyntaxError`, a bundle this browser cannot parse. It draws no words: the server drew them. `tests/browser_support.js` A, B. |
 | `web_clipboard.ts` (`WebClipboard`) | A Copy button's one copy (#2220): `copy()` through `navigator.clipboard`, falling back to a selected hidden text area and `execCommand('copy')` (the console's since its start), and `copyFrom()`, which says on the button in the page's language whether it copied (`browser.copied`, `browser.copyFailed`, and `copyFailed.hint` as the title). The console's and the portal's buttons. |
-| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508's three functions, moved from the console by #2220): `keepsField()` (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), `formSnapshot()`, `restoreForms()`, and `save(env, key, facts)` / `take(env, key, facts)` around them, `take()` answering `none`, `other` (another person) or `restored`. The console keeps its own statics as delegates; the portal and the reports application save in `leaveForStepUp()` and put back after their callback. |
+| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508, shared with the portal and the reports application since #2220): `save(env, key, facts)` before the page leaves and `take(env, key, facts)` after the callback, both asynchronous. `keepsField()` decides what may be kept (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), and only what the person CHANGED is. **A choice goes back only into the form it was made in**: until 2026-12-24 a form was found by its place and address, and a choice could appear in another form. `identityOf()` is a salted SHA-256 of the address, the marks and every field as drawn, hidden ids among them and `csrf_token` left out; the values are not stored, a form drawn with a secret has none, and one of two forms that are the same is not guessed at, also where only one of them is left. `take()` answers `none`, `other` (another person), `restored` or `unplaced` (some choice was not put back, which the page says with the count). `tests/form_choices.js`. |
 | `web_limits_form.ts` (`WebLimitsForm`) | A right's limits as controls a person may lower (#576): the markup `limits_form.ts`'s `controls()` drew for GNAP's approval page, the portal's absent-owner approvals and the consent screen, moved here so the consent screen's renderer draws it in the browser from the rows its view carries. `LimitsForm.controls()` hands its work to it with `AccessLimits.rows()`; `lowered()`, which reads the controls back, stays on the server. English, as it always was. |
 | `web_outcome.ts` (`WebOutcome`) | The one renderer of an error or outcome page (#580): a heading, what was refused (`.bad`), why (a paragraph, or the steps' `.err` box), notes (`.meta`, markup the caller built) and the ways on, the ids the caller's. Words are the caller's — a refusal's English (#539's decision 6), escaped here. The federation pages' refusals and 404s draw through it, and the emailed factor's `end` page (#573) does to the bytes it drew before. |
 | `web_description.ts` (`WebDescription`), `web_description_pages.ts`, `web_description_surface.ts`, `description_pages.ts` (server) | The protocol families' description pages (#584): `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe`, each a path no specification defines. The kit draws what the six share — a table, a list, a note, a link, and `rich()`/`linked()`, a catalog message whose sentence holds a link or a run of `<code>` (a raw slot between `\uE010`/`\uE011`, which no catalog may carry) — and each family's renderer is beside its server module (`saml/web_saml_description.ts`, `xacml/`, `ssf/`, `scim/`, `spiffe/`), words from a namespace of its own (`describeSaml2` … `describeSpiffe`), the description document's values English. `DescriptionPages` answers the JSON form (`asksForJson()`: the family's `?format=` where the query names one, else an `Accept` preferring JSON — the four documents to the byte as before, SAML's view new), the shell carrying the view, and the script. **ONE bundle, SIX paths**: the renderers are the small part of a runtime the six share, so one surface and one bundle (#570's decision 2), served at `<family>/description.js` because each family is a hosted application a realm may put on its own listener (#472); `/xacml`'s copy is behind the XACML gate, as the page is. |
@@ -18416,8 +18627,8 @@ owning to holding this service's permissions are closed as a FACT:
 * a role that is built in or native, or that authorizes a permission no owner
   may come to hold — this service's protected scopes, the native roles' and
   the owner roles' — since its owner could otherwise add themselves;
-* a group this service grants through by its NAME (the console rosters,
-  `roles.remotePepGroup`, `roles.xacmlUserGroup`), or a member of such a role;
+* a group this service grants through by its NAME (`roles.js`'s
+  `GROUP_SETTINGS`), or a member of such a role;
 * one of this service's own applications (`applications.isInternalIdentifier()`
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
@@ -18681,6 +18892,33 @@ not refused, and the default stays.
   passkey registered at the step sends `credential-change` (create) where it
   is written, so the portal's Security activity shows both.
 * Codes `STS-AUTHN-0380` to `0383`. `tests/recovery_assurance.js` holds it.
+* **A PIV CARD IS COVERED AS A PASSKEY IS (#3149, 2026-12-22).** Until then
+  "covered" was `holdsPasskey()` alone, and a person whose strong sign-in was
+  a card recovered with a mailed link. The question every caller asks is now
+  `credentials.recoveryCovered()`: `holdsPasskey()` or `holdsSmartCard()` (a
+  valid certificate `PivAttestation.isSignInCard()` takes, or
+  `stsPivCardUuid` where `piv.externalIssuers` is set; unreadable
+  certificates count as held). **That rule must stay as wide as the TLS
+  door's `smartCardOf()`** (the #3154 review): `piv-auth` alone missed a card
+  attested under `smartcard-logon`, a default profile.
+  **`smartCardAnswersRecovery()` says which card completes one**, and the
+  trap it closes is that a recovered password can enrol a certificate over
+  EST, and `piv-auth` proves nothing about where the key is: the certificate
+  must be valid, and older than the recovery, issued by another person who is
+  an administrator, or attested hardware. One this realm did not enrol counts
+  only as `pivCard`, mapped by its card UUID: a `certSignIn.profiles` profile
+  may bind by a mail address, which the recovery itself proved. So **a pending recovery keeps its
+  FIRST instant**, or a second recovery would make a certificate enrolled
+  after the first look old. An activation link covers an enrolled card, not
+  an outside one, whose binding carries no date.
+* **A CARD BEFORE A SECOND FACTOR WAS FORGOTTEN (#3149).** Every finisher
+  names the factor that answered last, so `startSessionHere()` was told of a
+  one-time code and never of the card before it, which in product mode is
+  every card sign-in. The step carries `firstCredential` and
+  `answeredAfter()` puts it on the credential as `first`;
+  `certificateOf()` reads either. `pivCertificateUsed()` (#2009) had the same
+  fault: a re-issued card's predecessor was not revoked at first use. **A new
+  finisher of a step owes `answeredAfter()`.**
 * **A LOST SECURITY KEY (#1955 P1)** is the eighth source of a pending
   recovery, `lost-key`: the lost-key act writes it before it removes the
   person's last passkeys, `holdsPasskey()` keeps such a person covered while
@@ -19264,7 +19502,7 @@ file's header is the argument; what a maintainer must not undo:
   first tick that visits it.
 * **A GAP IS A MISSING BOOKMARK, AND `seq` ARITHMETIC IS THE WRONG TEST.**
   `seq` is leased in blocks. A numeric gap is unused space in another
-  worker's block (`docs/v1.2.x/admin-console.md`). The cursor keeps `nextSeq`, the
+  worker's block (`docs/v1.3.x/admin-console.md`). The cursor keeps `nextSeq`, the
   event this process meant to send next. On a later tick, already primed,
   when that event is gone and `cursor.seq` is still below it, the bookmark
   was trimmed. One episode increments `droppedGap` and writes one
@@ -19531,7 +19769,7 @@ shape, in either mode (the credential check below has one).
 
 ## ASVS 5.0.0 Level 1 (#1438-#1460)
 
-Three modules exist for it. `docs/v1.2.x/product-security.md` is the user's account.
+Three modules exist for it. `docs/v1.3.x/product-security.md` is the user's account.
 
 **`cookie_wire.ts` runs in the main thread**, right after `enterRealm` and
 before the request pool routes on a cookie's name: a worker is behind a unix
@@ -19849,8 +20087,16 @@ The table is `sts_transactions`, one writer for the service
 (`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
 jobs — `transactions.expire`, `transactions.purge-body`,
 `transactions.retire-pending` and `transactions.purge-tombstone` — and
-they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
-still treats an expired row as expired.
+they are in `tiers.js`'s `GLOBAL_JOBS`. Without a database they sweep the
+in-process map, which nothing else empties; a read still treats an expired
+row as expired.
+
+**The realm an identifier acts in is part of its `operation`**
+(`operationHere()`, 2026-12-23): `<operation>@<realm>` where that is not the
+realm of the caller's token, because a service administrator's one token acts
+in every realm. `realm` stays the token's, which the live cap, the status and
+the revoke are counted by. **A cookie caller's status and revoke are its
+session's**: before sign-in every browser has the one arrival subject.
 
 **What #2482 changed, and why.** A 1.1.x store gets the table from the
 1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
@@ -19935,3 +20181,47 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`strangerInSignature()`,
+`STS-KEYS-0267`): the names listed in `SIGNATURE_PART_NAMES`. A new KeyInfo
+form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.

@@ -37,17 +37,16 @@
 //
 //   4. **A BOUND ON WHAT IS SENT** (#2247, ASVS 5.0.0 4.2.5): a request
 //      whose request-target is over `MAX_REQUEST_TARGET_BYTES` (8 KiB), or
-//      whose header fields come to more than `MAX_HEADER_BYTES` (16 KiB), is
+//      whose header fields come to more than `MAX_HEADER_BYTES` (64 KiB), is
 //      destroyed before it is sent, with an error the caller's own `error`
 //      path reports (STS-HTTP-0035, STS-HTTP-0036). RFC 9110 section 4.1
-//      asks a server to accept at least 8000 octets of request-target, and
-//      16 KiB is Node.js's own default bound on a request's headers, so a
-//      partner running on Node.js would answer 431 to anything larger; most
-//      other servers stop at 8 KiB. A refusal here costs no connection and
-//      names the cause, where the partner's 414 or 431 would name neither.
-//      CONSTANTS rather than settings: no call this service makes comes
-//      near them (the longest is a front-channel logout URL or a SCIM
-//      filter, a few hundred bytes), and the bound exists so that a value a
+//      asks a server to accept at least 8000 octets of request-target. The
+//      headers were held to 16 KiB until #3235, on the ground that no call
+//      came near it; one does. A partner's ML-DSA-87 access token with a
+//      DPoP proof beside it (`fedDpopAlg`) is about 18 KB, and 64 KiB is
+//      what this service accepts itself (`http.maxHeaderBytes`). Many
+//      servers stop lower, and answer 431 themselves.
+//      CONSTANTS rather than settings: the bound exists so that a value a
 //      partner or a caller supplied cannot make one arbitrarily large.
 //
 // TWO DIALERS JOINED LATE (#2321, ASVS 5.0.0 13.2.6): a registered RFC 9101
@@ -162,7 +161,8 @@ const IDLE_SOCKET_MS = CommonProperties.IDLE_SOCKET_MS;
 const MAX_REQUEST_TARGET_BYTES = CommonProperties.MAX_REQUEST_TARGET_BYTES;
 
 // The most the header fields of one request may take, in bytes, counted as
-// `name: value` plus the CRLF: Node.js's default `maxHeaderSize` (#2247).
+// `name: value` plus the CRLF (#2247): what this service's own listeners
+// accept at most (#3235).
 const MAX_HEADER_BYTES = CommonProperties.MAX_HEADER_BYTES;
 
 // Whether the warning that requests are waiting for a socket stands.

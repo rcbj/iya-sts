@@ -642,6 +642,7 @@ declare namespace IyaDomain {
     tlsClientCertificateThumbprint?: string;
     confidential?: string;
     accessTokenTtlS?: string;
+    accessTokenFormat?: string;
     idTokenTtlS?: string;
     refreshTokenTtlS?: string;
     refreshIdleSeconds?: string;
@@ -713,6 +714,7 @@ declare namespace IyaDomain {
     deviceBoundRequired?: string;
     credProtect?: string;
     enforceCredProtect?: string;
+    allowSharedDevices?: string;
     precedence?: number;
     description?: string[];
     stsRecoveryPending?: string;

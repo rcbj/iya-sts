@@ -6132,6 +6132,31 @@ async function reserveEncryptions(label, tier, options) {
 }
 
 /**
+ * Whether this process may seal `count` more values now, from its block and
+ * its advance, under the current data key of a class: what a caller that can
+ * wait asks before it seals, so that it waits (`reserveEncryptions()`) where
+ * `seal()` would refuse it (#3293). True without a key, or where nothing is
+ * reserved in a store: `seal()` answers for those.
+ *
+ * @param label - the data class
+ * @param tier - the tier
+ * @param options - `{ realm, count }`: the ambient realm and one by default
+ * @returns true when it may
+ */
+function holdsEncryptions(label, tier, options) {
+  log.debug("Entering holdsEncryptions().");
+  const realm = options && options.realm !== undefined
+    ? options.realm : realms.currentId();
+  const want = Math.max(1, Math.floor(Number(options && options.count) || 1));
+  const rec = activeDek(dekScopeFor(tier), dekRealm(realm), dekClass(label));
+  const held = !rec || !usageBounded(rec) || !!rec.derived ||
+    (Number(rec.lease) || 0) +
+      Math.max(0, advanceSize() - (Number(rec.advanced) || 0)) >= want;
+  log.debug("Leaving holdsEncryptions(). " + held);
+  return held;
+}
+
+/**
  * Reserves a block under the current key of each slot named, for a pass
  * about to re-seal into them, and waits for the rows.
  *
@@ -6279,7 +6304,7 @@ function isRemote(wk) {
 // other verb for a string. A KMS or HSM key is a handle and is returned as
 // it is. **The KEK is still resident** — it has to be, or nothing opens —
 // unless it is in a KMS or an HSM (`keys.kekProvider`), which rcbj kept
-// opt-in; `docs/v1.2.x/key-management.md` says so.
+// opt-in; `docs/v1.3.x/key-management.md` says so.
 // ---------------------------------------------------------------------------
 function heldKek(read) {
   log.debug("Entering heldKek().");
@@ -9255,7 +9280,8 @@ let listenerRootObserver = null;
 /**
  * Installs the function told, in the request's context, that the act it is
  * answering replaced the service Root and rebuilt the process branch under
- * it (`true`), or that a rollback undid the service row (`false`).
+ * it (`true`), or that a rollback undid the service row (`false`); with
+ * the first, the fingerprint of the Root the act replaced, or ''.
  *
  * @param fn - the observer; anything but a function clears it
  */
@@ -9267,14 +9293,14 @@ function onListenerRootSaved(fn) {
 
 // Tells the observer, if there is one; its throw never reaches the caller,
 // and the answer then goes unmarked and is forwarded at once.
-function tellListenerRoot(replaced) {
+function tellListenerRoot(replaced, replacedRoot) {
   log.debug("Entering tellListenerRoot(). " + replaced);
   if (!listenerRootObserver) {
     log.debug("Leaving tellListenerRoot(). No observer.");
     return;
   }
   try {
-    listenerRootObserver(replaced);
+    listenerRootObserver(replaced, replacedRoot || '');
   } catch (e) {
     log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
   }
@@ -9284,10 +9310,12 @@ function tellListenerRoot(replaced) {
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it in the same act.
+ *
+ * @param replacedRoot - the fingerprint of the Root the act replaced, or ''
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug("Entering listenerRootReplaced().");
-  tellListenerRoot(true);
+  tellListenerRoot(true, replacedRoot || '');
   log.debug("Leaving listenerRootReplaced().");
 }
 
@@ -10419,7 +10447,11 @@ function applyStoredChange(rowKey, round) {
   }
   if (isPki ? !mergesPkiRows() : !arbitrates()) {
     log.debug("Leaving applyStoredChange(). The store does not arbitrate.");
-    return Promise.resolve({ kind: kind, realm: id, adopted: false });
+    // `read: false`: nothing was read, so what this process holds is not
+    // known to be the store's (the re-review of #3139; `request_pool.js`'s
+    // listener hold never ends a wait as superseded on such an answer).
+    return Promise.resolve({ kind: kind, realm: id, adopted: false,
+                             read: false });
   }
   // A write of ours in flight: wait for it to land, then look again.
   const afterOurWrite = function () {
@@ -10453,7 +10485,11 @@ function applyStoredChange(rowKey, round) {
       return afterOurWrite();
     }
     try {
-      return isPki ? adoptPkiRow(id, cipher) : adoptKeyRow(id, cipher);
+      // `read: true`: the row was read from the store and what this process
+      // holds is now what the store holds (the re-review of #3139).
+      return Object.assign(
+        isPki ? adoptPkiRow(id, cipher) : adoptKeyRow(id, cipher),
+        { read: true });
     } catch (e) {
       log.error(errorCodes.tag('STS-KEYS-0058') + 'keystore: the "' + key +
                 '" row another process wrote could not be opened: ' +
@@ -10713,6 +10749,7 @@ module.exports = {
   dataKeys: dataKeys,
   // Encryptions per data key (ASVS 5.0.0 11.3.4).
   reserveEncryptions: reserveEncryptions,
+  holdsEncryptions: holdsEncryptions,
   sealWasRefused: sealWasRefused,
   reservationOutage: reservationOutageOf,
   encryptionsArriving: encryptionsArriving,

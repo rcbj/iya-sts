@@ -1019,6 +1019,10 @@
     "en": "a97604c8265b331c",
     "text": "GAANO KATAGAL ANG BUHAY NG ACCESS TOKEN NA NA-ISSUE SA CLIENT NA ITO, sa segundo, na nangingibabaw sa oauth2.accessTokenTtlS para dito lang. Ito ang nagiging `exp` ng token, kaya itinatatak ito sa oras ng pag-sign at walang anuman dito ang makapagpapaikli ng token na na-issue na. Itakda ito sa 30 sa isang client para panoorin ang client na iyon na mag-refresh habang nagpapatuloy ang bawat ibang client."
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "Kung ang access token para sa application na ito ay isang RFC 9068 JWT (`jwt`) o isang opaque na handle (`opaque`), na nangingibabaw sa oauth2.accessTokenFormat. Binabasa ito sa resource server na pinaglalaanan ng token, na hinahanap sa audience nito, at pagkatapos ay sa client; kapag walang nakatakda sa dalawa, ang setting ng realm ang nagpapasya. Kapag ang token ay para sa ilang resource server na hindi nagkakasundo, opaque ito. Binabasa ng resource server ang opaque na token sa introspection endpoint. Pinagpapasyahan ito sa pag-issue, kaya pinananatili ng mga na-issue nang token ang kanilang format."
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "Pareho para sa OIDC ID Token, na nangingibabaw sa oauth2.idTokenTtlS. Hiwalay sa sa access token dahil magkaibang mambabasa ang pinupuntahan ng dalawa: kinokonsumo ang ID Token nang isang beses sa sign-in at ipinapakita ang access token hangga't tumatagal ito."

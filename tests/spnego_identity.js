@@ -103,7 +103,8 @@ function aMultiComponentNameSurvivesWhole(t) {
     'service under "HTTP"');
 
   // A UPN-shaped account name is ordinary in a Windows realm, which is why
-  // admin_stats.js's identityOf() splits on the LAST '@' and why this does too.
+  // helpers.js's principalNameOf() splits on the LAST '@' and why this does
+  // too.
   t.equal(door.usernameFor('alice@corp.example@' + REALM), 'alice@corp.example',
     'the LAST @ separates the realm: a principal name may itself contain one ' +
     'and a realm never does');

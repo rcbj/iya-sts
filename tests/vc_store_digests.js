@@ -260,10 +260,35 @@ function childMain() {
          '5b. and the row carries no access token, and the token is ' +
          'nowhere in the store',
          JSON.stringify(txRow && Object.keys(txRow.value)));
-    const collected = transactionId ? await w.request('POST',
-      '/oid4vci/deferred_credential', {
-        headers: { authorization: 'Bearer ' + token },
-        json: { transaction_id: transactionId } }) : { status: 0, text: '' };
+    const collectWith = function (bearer) {
+      return w.request('POST', '/oid4vci/deferred_credential', {
+        headers: { authorization: 'Bearer ' + bearer },
+        json: { transaction_id: transactionId } });
+    };
+    // SOMEBODY ELSE'S TOKEN (2026-12-22), then the holder's twice at once.
+    await w.inRealm(function () {
+      m.ldap.createUser('dg-bob', { invent: false });
+    });
+    const bobs = await w.issue('dg-bob', w.holderKey());
+    const stolen = await collectWith(bobs.accessToken);
+    note(!!bobs.credential && stolen.status === HttpStatus.BAD_REQUEST &&
+         stolen.code === 'STS-VC-0202' &&
+         stolen.json.error === 'invalid_transaction_id',
+         '5b-ii. another person\'s access token does not collect it, ' +
+         'STS-VC-0202', stolen.status + ' ' + stolen.code);
+    const pair = transactionId ? await Promise.all([collectWith(token),
+                                                    collectWith(token)])
+                               : [{ status: 0, text: '' }];
+    const collected = pair.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    })[0] || pair[0];
+    note(pair.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    }).length === 1,
+         '5b-iii. and of two collections at once one is answered',
+         pair.map(function (one) {
+           return one.status + ' ' + one.text.slice(0, 90);
+         }).join(' | '));
     note(collected.status === HttpStatus.OK && collected.json &&
          Array.isArray(collected.json.credentials),
          '5c. and the credential is collected by the transaction_id the ' +
@@ -272,6 +297,24 @@ function childMain() {
     await w.inRealm(function () {
       m.config.clearOverride('oid4vci.deferredReadyMs');
     });
+
+    // A PROOF OF POSSESSION WHOSE iat IS NO TIME, AND ONE WHOSE HEADER
+    // PUBLISHES ITS PRIVATE KEY (2026-12-22).
+    const undated = await w.issue('dg-alice', w.holderKey(),
+                                  { proofClaims: { iat: 'x' } });
+    note(!undated.credential && undated.response &&
+         /iat/.test(undated.response.text),
+         '5d. a proof whose iat is not a number is refused', undated.error);
+    const pair5 = require('crypto').generateKeyPairSync('ec',
+      { namedCurve: 'P-256' });
+    const leaky = w.holderKey();
+    const leakyJwk = pair5.privateKey.export({ format: 'jwk' });
+    const spilled = await w.issue('dg-alice', Object.assign({}, leaky,
+      { jwk: Object.assign({}, leaky.jwk, { d: leakyJwk.d }) }));
+    note(!spilled.credential && spilled.response &&
+         spilled.response.code === 'STS-VC-0201',
+         '5e. and one whose jwk carries a private member, STS-VC-0201',
+         spilled.error);
 
     // ==================================================================
     // 6. AN OPENID4VP VERDICT

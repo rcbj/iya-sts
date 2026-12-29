@@ -8,7 +8,7 @@
 // ===========================================================================
 // THE SUPPORTED-ALGORITHMS PAGE IS WHAT THE REGISTRY SAYS (#2684).
 //
-// `docs/v1.2.x/supported-algorithms.md` is generated from
+// `docs/v1.3.x/supported-algorithms.md` is generated from
 // `common/crypto_impl/algorithm_registry.js` by `algorithm_docs.js --docs`.
 // Three claims:
 //
@@ -36,7 +36,7 @@ const registry = require('../common/crypto_impl/algorithm_registry.js');
 // to the generated page.
 function sectionPages() {
   log.debug("Entering sectionPages().");
-  const dir = path.join(ROOT, 'docs', 'v1.2.x');
+  const dir = path.join(ROOT, 'docs', 'v1.3.x');
   const out = fs.readdirSync(dir).filter(function (name) {
     return /\.md$/.test(name) &&
       fs.readFileSync(path.join(dir, name), 'utf8')
@@ -50,7 +50,7 @@ function pageCheck(t) {
   log.debug("Entering pageCheck().");
   const page = fs.readFileSync(docsGen.DOC_FILE, 'utf8');
   t.check(docsGen.pageWith(page) === page,
-          'A: docs/v1.2.x/supported-algorithms.md is what the registry ' +
+          'A: docs/v1.3.x/supported-algorithms.md is what the registry ' +
           'writes (node common/crypto_impl/algorithm_docs.js --docs)', '');
   log.debug("Leaving pageCheck().");
 }
@@ -70,7 +70,7 @@ function anchorCheck(t) {
           'support section', String(pages.length));
   const bad = [];
   pages.forEach(function (name) {
-    const text = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x', name),
+    const text = fs.readFileSync(path.join(ROOT, 'docs', 'v1.3.x', name),
                                  'utf8');
     const section = text.split('\n## Post-quantum support\n')[1]
       .split('\n## ')[0];

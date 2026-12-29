@@ -53,9 +53,9 @@
 //     protected scopes (#110) — otherwise its owner adds themselves as a
 //     member and is issued the scope;
 //   * a GROUP that grants something by being named — the console rosters
-//     (`admin.readGroup`, `admin.writeGroup`), `roles.remotePepGroup`,
-//     `roles.xacmlUserGroup`, `roles.authzenPepGroup` (#563) — or that is a
-//     member of a protected role;
+//     and the groups the built-in roles are held through, each named by a
+//     setting of `common/roles.js`'s `GROUP_SETTINGS` — or that is a member
+//     of a protected role;
 //   * an APPLICATION that is one of this service's own (the console's, the
 //     portal's, the management API's and the debugger's clients), that is a
 //     member of a protected role, or that declares a protected scope — its
@@ -144,13 +144,18 @@ interface OwnershipDeps {
 class Ownership {
   /**
    * The settings that name a group which grants something by being held:
-   * the console rosters and the three group-derived roles. One list, read here
-   * and by `ldap/ldap_server.js`'s federated-group guard (#358), so the two
-   * cannot disagree about which groups are authority.
+   * the console rosters and the group-derived roles. The one list is
+   * `common/roles.js`'s (#3274), read here and by `ldap/ldap_server.js`'s
+   * federated-group guard (#358), so they cannot disagree about which groups
+   * are authority. Read when it is asked for, as every register here is.
+   *
+   * @returns the configuration keys
    */
-  static readonly GRANTING_GROUP_SETTINGS: readonly string[] = [
-    'admin.readGroup', 'admin.writeGroup', 'roles.remotePepGroup',
-    'roles.xacmlUserGroup', 'roles.authzenPepGroup'];
+  static get GRANTING_GROUP_SETTINGS(): readonly string[] {
+    log.debug("Entering Ownership.GRANTING_GROUP_SETTINGS().");
+    log.debug("Leaving Ownership.GRANTING_GROUP_SETTINGS().");
+    return require('./roles').GROUP_SETTINGS;
+  }
 
   /**
    * Builds the module over its dependencies.
@@ -753,7 +758,11 @@ slot.buildNowUnlessDeferred();
 export = {
   Ownership: Ownership,
   KINDS: KINDS,
-  GRANTING_GROUP_SETTINGS: Ownership.GRANTING_GROUP_SETTINGS,
+  get GRANTING_GROUP_SETTINGS(): readonly string[] {
+    log.debug("Entering GRANTING_GROUP_SETTINGS().");
+    log.debug("Leaving GRANTING_GROUP_SETTINGS().");
+    return Ownership.GRANTING_GROUP_SETTINGS;
+  },
   dnKey: Ownership.dnKey,
   isKind: Ownership.isKind,
   /**

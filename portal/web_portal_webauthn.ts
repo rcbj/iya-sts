@@ -83,7 +83,7 @@ class PortalWebAuthn {
       });
     if (d.getAttribute('data-mode') === 'create') {
       return navigator.credentials.create({ publicKey: {
-        rp: o.rp || { name: 'IYA STS', id: rpId },
+        rp: o.rp || { name: 'Iya-STS', id: rpId },
         // THE USER HANDLE (#474): random bytes the page names, never the
         // username — WebAuthn Level 3 section 5.4.3.
         user: { id: PortalWebAuthn.bytes(d.getAttribute('data-userid') || ''),

@@ -3,7 +3,7 @@
 //
 // File: admin_api.js
 //
-// IYA STS's MANAGEMENT API at /admin-api — the /admin console's whole
+// Iya-STS's MANAGEMENT API at /admin-api — the /admin console's whole
 // surface over JSON — and the OpenAPI document that describes it.
 //
 // The API is built so that most of it cannot go wrong on its own: every
@@ -1785,7 +1785,7 @@ async function test() {
 const program = new Command();
 program
   .name("admin_api")
-  .description("Verify IYA STS management API at /admin-api: its " +
+  .description("Verify Iya-STS management API at /admin-api: its " +
       "OpenAPI document, its parity with the /admin console, and that its " +
       "revocation is the same one /oauth2/revoke performs.")
   // Accepted and ignored: the parent project's runner passes --url to every

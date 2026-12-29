@@ -104,7 +104,8 @@ const log = bunyan.createLogger({ name: 'run',
 // the software YubiKey that attests its PIV keys for `piv_attestation.js`.
 const NOT_A_TEST = ['run.js', 'harness.js', 'wallet_kit.js',
                     'scheduler_kit.js', 'webauthn_attestation_kit.js',
-                    'sync_query_kit.js', 'piv_attestation_kit.js'];
+                    'sync_query_kit.js', 'piv_attestation_kit.js',
+                    'openpgp_attestation_kit.js'];
 
 // `patterns` is the `--only` filter: a file is kept when its name contains any
 // one of them. Empty means every file, which is what `npm test` asks for.

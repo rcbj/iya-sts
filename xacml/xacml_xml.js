@@ -59,6 +59,7 @@ const { log, xmlEscape } = require('../common/helpers');
 const ownMembers = require('../common/own_members');
 const model = require('./xacml_model');
 const validate = require('./xacml_validate');
+const XacmlProperties = require('./properties');
 
 // ---------------------------------------------------------------------------
 // SMALL DOM HELPERS. All of them match on LOCAL NAME — see the header.
@@ -701,6 +702,34 @@ function readPolicySet(node) {
 // ---------------------------------------------------------------------------
 // THE ENTRY POINTS.
 // ---------------------------------------------------------------------------
+// Every reader below calls itself for a child, so how deep a document may
+// nest is a bound. Counted by walking, not by recursion.
+function refuseTooDeep(root) {
+  log.debug('Entering refuseTooDeep().');
+  let node = root;
+  let depth = 1;
+  while (node) {
+    let next = node.firstChild;
+    if (next) {
+      depth += 1;
+    } else {
+      while (node && node !== root && !node.nextSibling) {
+        node = node.parentNode;
+        depth -= 1;
+      }
+      next = !node || node === root ? null : node.nextSibling;
+    }
+    if (next && next.nodeType === 1 &&
+        depth > XacmlProperties.MAX_XML_DEPTH) {
+      log.debug('Leaving refuseTooDeep(). Refused.');
+      throw model.syntaxError('The document nests elements more than ' +
+                              XacmlProperties.MAX_XML_DEPTH + ' deep.');
+    }
+    node = next;
+  }
+  log.debug('Leaving refuseTooDeep().');
+}
+
 /**
  * Parses XML text into a DOM document, refusing a malformed one rather than
  * returning a partial tree.
@@ -749,6 +778,7 @@ function parseDocument(xml) {
     log.debug('Leaving parseDocument(). No document element.');
     throw model.syntaxError('The document has no root element.');
   }
+  refuseTooDeep(document.documentElement);
   log.debug('Leaving parseDocument(). Root is ' +
             localName(document.documentElement) + '.');
   return document;

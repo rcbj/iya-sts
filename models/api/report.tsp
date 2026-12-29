@@ -67,7 +67,7 @@ using IyaSts.Api.Common;
   `x-iya-every-operation`:#[#{`name`:"DPoP",`in`:"header",`required`:false,`schema`:#{`type`:"string"},`description`:"RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP <token> requires."},#{`name`:"X-Requested-With",`in`:"header",`required`:false,`schema`:#{`type`:"string"},`description`:"Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it."}],
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS reports",
+    `title`:"Iya-STS reports",
     `version`:"1",
     `description`:"The reports API. Every operation takes an access token for this realm's /report-api carrying report:use or report:admin — or, for a read (GET), report:read, which the reports application signs in with and which reads with the report role its subject holds (#2168) — the public client sts-report's, DPoP-bound and sent as Authorization: DPoP, or an application's own (client_credentials) where the application is a member of REPORT_USE or REPORT_ADMIN and declares the scope. The scopes are the permissions of those two roles; the access-control policy decides every definition and job: an owner their own, a report administrator every one, a shared group's member reading and running one shared with them, an application only what it defined. A job id is not an authorization: retrieving a result takes the same token. Paths are after the realm prefix; the default realm has none. The catalog is the field reference. A query names one source. An offset, a second source and a SQL statement are invalid_query. Errors are English. The body never carries an STS-REPORT code."
   },

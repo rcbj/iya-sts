@@ -426,5 +426,7 @@
   "thObjectLabel": "对象标签",
   "thSupersededAt": "被取代于",
   "thCertifiedUntil": "认证至",
-  "thDestroyAfter": "销毁时间不早于"
+  "thDestroyAfter": "销毁时间不早于",
+  "runQueued": "正在等待执行。几秒钟内开始；离开此页面后仍会继续。",
+  "runRunning": "正在运行。较慢的签名算法可能需要一分钟或更长时间；离开此页面后仍会继续。"
 }

@@ -46,7 +46,7 @@ using IyaSts.ApiLib;
 @apiDocument(#{
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS remote PEP AuthZEN edge PDP",
+    `title`:"Iya-STS remote PEP AuthZEN edge PDP",
     `version`:"1",
     `description`:"AuthZEN Authorization API 1.0's access evaluation, evaluations and metadata, answered by a remote PEP from the policy and attribute catalogue it pulled from its realm, so that a PEP nearby can ask a PDP nearby. A caller is admitted by a client certificate (mutual TLS) on the HTTPS listener it connected to, which must ask for one and verify it (PEP_AUTHZEN_CLIENT_CA or its trust anchors, and its tuning asking), verified against PEP_AUTHZEN_CLIENT_CA and named on the caller list the PEP pulls from the service (GET /xacml/pep/authzen-callers), optionally narrowed by PEP_AUTHZEN_CALLERS. The metadata admits anybody. The Search APIs and the Access Request profile are 403 without admission: the service holds the directory and the approval store. A switched-off API is 403 too, and the metadata names only the endpoints that answer: AuthZEN 1.0 prescribes no status for an API a PDP does not serve or has switched off (its section 10.1.2 defines 400, 401, 403 and 500), only that an endpoint absent from the metadata is one the PDP is not capable of (section 9.1.1). Every answer is application/json with Cache-Control: no-store; a POST's answer echoes a valid X-Request-ID. EVERY PEP FAILURE IS A 403, never a 5xx: nothing pulled yet, an engine fault, a binding tuple the edge cannot decide, a forward the service did not answer or answered with anything but a decision, 400 or 413. Error codes are recorded in the PEP's log and never sent. Paths not listed are 404 with the PEP's NotFound body."
   },

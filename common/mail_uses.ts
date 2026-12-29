@@ -372,20 +372,21 @@ class MailUses {
   }
 
   // The recovery question for the forgot-password door (#724): the code of
-  // its refusal, or ''. A person holding no passkey is not covered, and a
+  // its refusal, or ''. A person holding neither a passkey nor
+  // a PIV card (#3149) is not covered, and a
   // process with no passkey policy (a test's deps) asks nothing.
   private recoveryRefused(creds: Json, username: string): string {
     const { log } = this.deps;
     log.debug("Entering MailUses.recoveryRefused().");
     const policy = this.deps.passkeyPolicy ? this.deps.passkeyPolicy() : null;
-    if (!policy || typeof creds.holdsPasskey !== 'function') {
+    if (!policy || typeof creds.recoveryCovered !== 'function') {
       log.debug("Leaving MailUses.recoveryRefused(). Not asked.");
       return '';
     }
     policy.select(username, '');
     const refused = policy.recoveryRefusal({ username: username,
       door: 'forgot-password', at: 'door',
-      covered: creds.holdsPasskey(username) });
+      covered: creds.recoveryCovered(username) });
     log.debug("Leaving MailUses.recoveryRefused(). " +
               (refused ? refused.code : 'allowed'));
     return refused ? refused.code : '';
@@ -439,8 +440,11 @@ class MailUses {
           typeof dir.personByMail === 'function') {
         username = String(dir.personByMail(asked) || '');
       }
-      if (!username && dir.personEntry(asked)) {
-        username = asked;
+      if (!username) {
+        // The name as the sign-in screen reads one (#3215); the message goes
+        // to that account's own address whatever was typed.
+        const named = helpers.signInNameOf(asked);
+        username = dir.personEntry(named) ? named : '';
       }
     }
     if (!username) {
@@ -2063,6 +2067,7 @@ export = {
   SIGN_IN_ALERT_KINDS: SIGN_IN_ALERT_KINDS,
   addressChanged: slot.forward('addressChanged'),
   accessRequested: slot.forward('accessRequested'),
+  umaApprovalRequested: slot.forward('umaApprovalRequested'),
   authzenAccessRequested: slot.forward('authzenAccessRequested'),
   authzenAccessRevoked: slot.forward('authzenAccessRevoked'),
   postLoginReminder: slot.forward('postLoginReminder'),

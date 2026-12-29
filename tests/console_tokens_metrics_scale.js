@@ -64,6 +64,14 @@ function child() {
     const newest = queries.build('minted.newest',
                                  ['admin_stats.tokens', 'r', 5, 50000]);
     const count = queries.build('minted.count', ['admin_stats.tokens', 'r', 5]);
+    const limitOf = function (limit) {
+      return queries.build('minted.byIndex', ['h', 'r', 'i'].concat(limit))
+        .values[4];
+    };
+    note(limitOf([]) === queries.BY_INDEX_LIMIT && limitOf([21]) === 21 &&
+         limitOf([1e9]) === queries.BY_INDEX_LIMIT,
+         'Q0. an index lookup takes a smaller limit, and never a larger one ' +
+         '(#3182)', [limitOf([]), limitOf([21]), limitOf([1e9])].join(' '));
     const rows = queries.answerOf('minted.newest',
       [{ key: 'k1', key_sealed: null, body: 'b1' }]);
     // By the store's sort value through `sts_minted_index_sort` since

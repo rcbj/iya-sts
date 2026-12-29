@@ -162,7 +162,7 @@ function childMain() {
       return jti;
     };
     const keyOf = function (name) {
-      return stats.identityKeyOf(name);
+      return stats.personKeyOf(name);
     };
 
     // --- A. the inventory ---------------------------------------------------

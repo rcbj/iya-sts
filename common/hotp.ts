@@ -398,7 +398,7 @@ class Hotp {
     const { log } = this.deps;
     log.debug("Entering Hotp.otpauthUri().");
     const o = spec || {};
-    const issuer = String(o.issuer || 'IYA STS');
+    const issuer = String(o.issuer || 'Iya-STS');
     const label = encodeURIComponent(issuer) + ':' +
       encodeURIComponent(String(o.account || 'user'));
     const params = [

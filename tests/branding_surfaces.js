@@ -309,7 +309,7 @@ function childMain() {
                     targetFragment: function () {} };
     PortalRuntime.prototype.put.call(plain, 'Your account',
                                      '<div class="wrap">page</div>');
-    note(plain.env.document.title === 'Your account — IYA STS' &&
+    note(plain.env.document.title === 'Your account — Iya-STS' &&
          plain.env.document.body.innerHTML === '<div class="wrap">page</div>',
          '4b. and draws neither where the shell carries no brand',
          plain.env.document.body.innerHTML);

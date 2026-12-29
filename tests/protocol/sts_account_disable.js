@@ -67,6 +67,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -283,12 +284,20 @@ function basic() {
   return "Basic " + Buffer.from(APP + ":" + SECRET).toString("base64");
 }
 
+// Temporary, then the person's own (#2160, `own_password.js`): product asks
+// for a new password at the first sign-in after an administrator typed one.
 async function person(rb, name) {
   log.debug("Entering person(). " + name);
+  const temporary = ownPassword.temporaryFor(PW);
   await ok(rb + "/admin-api/users/create", { username: name, invent: false,
     attributes: { cn: "Adis " + name, sn: name, givenName: ["Adis"],
                   mail: [name + "@example.test"] },
-    credential: "password", password: PW }, "created " + name);
+    credential: "password", password: temporary }, "created " + name);
+  await ownPassword.chooseOwn(rb, name, temporary, PW,
+    function (who, value) {
+      return ok(rb + "/admin-api/users/set-password",
+                { username: who, password: value }, "set the password");
+    });
   log.debug("Leaving person().");
 }
 
@@ -378,6 +387,19 @@ async function auditRows(rb, query) {
   const r = await send(rb + "/admin-api/audit?per=500&" + query);
   log.debug("Leaving auditRows().");
   return (r.body && (r.body.rows || r.body.entries || r.body.events)) || [];
+}
+
+// A passkey step declined at the browser: `{ step, done }`, each null where
+// the sign-in asked for none.
+async function declinedPasskey(answer) {
+  log.debug("Entering declinedPasskey().");
+  const step = answer.next === "mfa" && answer.location
+    ? await authnSignin.step(answer.location, { cookie: answer.cookie }) : null;
+  const done = step ? await authnSignin.passkeyStep(step, function () {
+    return { error: "NotAllowedError", message: "not allowed" };
+  }, {}) : null;
+  log.debug("Leaving declinedPasskey().");
+  return { step: step, done: done };
 }
 
 async function doors(rb, mode, view, tenantId) {
@@ -499,17 +521,26 @@ async function doors(rb, mode, view, tenantId) {
   const passwordless = await authnSignin.submit(rb, pending.location,
     { action: "login", username: alice, password: "", webauthn_only: "1" },
     {});
-  check(tag + "C4. a passwordless security-key sign-in is refused BEFORE " +
-        "the ceremony", function () {
-    assert.strictEqual(passwordless.next, "refused", passwordless.text);
-    // Development answers the wrong-password sentence; product asks first
-    // whether the account holds a passkey at all (it does not: no door
-    // here enrols one before a sign-in), and says so (see K).
-    assert.ok(P ? /no passkey registered/.test(passwordless.errors.join(" "))
-                : /Authentication failed/.test(passwordless.errors.join(" ")),
-              passwordless.text);
-    assert.ok(!(passwordless.json && passwordless.json.step === "webauthn"));
-  });
+  if (P) {
+    // Product asks everybody for a passkey, and refuses the answer (see K).
+    const decoy = await declinedPasskey(passwordless);
+    check(tag + "C4. a passwordless security-key sign-in is asked for a " +
+          "passkey, as anybody is, and refused when it is answered",
+          function () {
+      assert.strictEqual(passwordless.next, "mfa", passwordless.text);
+      assert.ok(decoy.done && decoy.done.next === "refused",
+                JSON.stringify(decoy.done || {}).slice(0, 300));
+      assert.ok(codeFree(passwordless.text));
+    });
+  } else {
+    check(tag + "C4. a passwordless security-key sign-in is refused BEFORE " +
+          "the ceremony", function () {
+      assert.strictEqual(passwordless.next, "refused", passwordless.text);
+      assert.ok(/Authentication failed/.test(passwordless.errors.join(" ")),
+                passwordless.text);
+      assert.ok(!(passwordless.json && passwordless.json.step === "webauthn"));
+    });
+  }
 
   log.info("=== " + tag + "E. the token endpoint ===");
   const grantAfter = await form(rb, { grant_type: "password",
@@ -715,11 +746,7 @@ async function passwordlessWithoutKey(rb) {
   // A DECOY ASSERTION CEREMONY SINCE ASVS 5.0.0 6.3.8 (2026-11-30): the
   // browser is not told the person holds no passkey; its declined answer
   // is refused and STS-AUTHN-0206 recorded.
-  const step = r.next === "mfa" && r.location
-    ? await authnSignin.step(r.location, { cookie: r.cookie }) : null;
-  const done = step ? await authnSignin.passkeyStep(step, function () {
-    return { error: "NotAllowedError", message: "not allowed" };
-  }, {}) : null;
+  const { step, done } = await declinedPasskey(r);
   const after = await codesSettle(rb, "STS-AUTHN-0206", before + 1);
   check("[product] K1. a passwordless sign-in for somebody holding no " +
         "passkey is a decoy assertion, refused when answered, " +

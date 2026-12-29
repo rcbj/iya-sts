@@ -37,6 +37,7 @@
 // An address compared by parsing it, not searched for as text
 // (`url_match.js`).
 const urls = require("./url_match.js");
+const ownPassword = require("./own_password.js");
 const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
@@ -291,10 +292,15 @@ async function realm(id, mode, settings) {
   const api = base + "/realm/" + id + "/admin-api";
   for (const who of [ALICE, BOB]) {
     await ok(api + "/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password", password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: who, givenName: who.split("-")[0], sn: "Consent",
                     mail: who + "@consent.example.test" } },
       "created " + who + " in " + id);
+    await ownPassword.ownPassword(base + "/realm/" + id, who, PASSWORD,
+      function (one, value) {
+        return ok(api + "/users/set-password", { user: one, password: value },
+                  "set the password of " + one);
+      });
   }
   log.debug("Leaving realm().");
   return api;

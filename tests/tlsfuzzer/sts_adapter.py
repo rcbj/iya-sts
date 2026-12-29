@@ -361,29 +361,40 @@ def main():
         # A request a script splits over several records ("GET", KeyUpdate,
         # " / HTTP/1.0\r\n\r\n") is gathered as its generators are built —
         # the conversation is a graph built before anything is sent — and
-        # the bind is sliced back into the same fragment sizes once the
-        # request is complete. A request never completed (an "incomplete
-        # GET" probe) is left as the script wrote it.
+        # the bind is sliced back into the same fragment sizes. Until the
+        # request is complete, and if it never is ("GET /", then the record
+        # under test), its pieces are the beginning of a longer bind: the
+        # directory closes a connection whose first octet begins no LDAP
+        # message (#3128), and waits for the rest of one that does (#3210).
         pending = []
+        # What the script wrote so far: the payloads are rewritten at once.
+        asked = []
 
         def adg_init(self, payload, *args, **kwargs):
             original_adg(self, payload, *args, **kwargs)
             data = bytes(payload)
-            if data.startswith(b'GET '):
+            begins = data.startswith(b'GET ') or \
+                (data and b'GET '.startswith(data))
+            if begins:
                 del pending[:]
-            if not pending and not data.startswith(b'GET '):
+                del asked[:]
+            if not pending and not begins:
                 return
             pending.append(self)
-            whole = b''.join(bytes(one.payload) for one in pending)
-            if whole.endswith(b'\n\n') or whole.endswith(b'\r\n\r\n'):
-                bind = ldap_bind(len(whole))
-                if bind is not None:
-                    at = 0
-                    for one in pending:
-                        size = len(one.payload)
-                        one.payload = bytearray(bind[at:at + size])
-                        at += size
+            whole = b''.join(asked + [data])
+            del asked[:]
+            complete = whole.endswith((b'\n\n', b'\r\n\r\n'))
+            bind = ldap_bind(len(whole) + (0 if complete else 64))
+            if bind is not None:
+                at = 0
+                for one in pending:
+                    size = len(one.payload)
+                    one.payload = bytearray(bind[at:at + size])
+                    at += size
+            if complete:
                 del pending[:]
+            else:
+                asked.append(whole)
         adg.__init__ = adg_init
 
     sys.argv = argv

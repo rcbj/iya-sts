@@ -75,7 +75,7 @@ resource objects). The machine caller is `sts-api-client`, seeded a member
 of REPORT_USE (`common/roles.js`) and declaring `report:use`; as an
 application it reaches only what it defined (`ownerKind`, below), and its
 `client_credentials` token is unbound, so it arrives as `Bearer`.
-`docs/v1.2.x/reporting.md`'s *From another program* is the operator's half.
+`docs/v1.3.x/reporting.md`'s *From another program* is the operator's half.
 With `authn.multipleAccounts` on, the account control is the console's
 menu: the summary is the account this tab is, and the panel lists the
 browser's other signed-in accounts as switch buttons, plus a sign-in as
@@ -86,8 +86,8 @@ tab leaves stays signed in. Off, the control is not drawn.
 The shell's policy is `script-src 'self'`, `style-src 'self'`, and
 `connect-src` the origins of the authorization server and the sign-in
 screen, through `app.contentSecurityPolicy()`. The front door links to it
-(`home/home.ts`). `docs/v1.2.x/reporting.md` is the operator's page. The caps are the Reporting group in `common/config.js`
-and `docs/v1.2.x/configuration.md`.
+(`home/home.ts`). `docs/v1.3.x/reporting.md` is the operator's page. The caps are the Reporting group in `common/config.js`
+and `docs/v1.3.x/configuration.md`.
 
 | File | What it is |
 |---|---|
@@ -555,7 +555,7 @@ under 100 ms. Six things were wrong, and each is fixed where it lives:
   `mechanism` alone, filtered on nothing but mechanisms
   (`reportOnlyMechanisms()`), takes the password's row from
   `holderCountAsync()`'s counter through `Rows.takeCounted()` and reads the
-  other mechanisms as before. `docs/v1.2.x/reporting.md` had promised it since
+  other mechanisms as before. `docs/v1.3.x/reporting.md` had promised it since
   #1019 and nothing did it.
 * **A first page answers a read that wants any rows.** A lookup at
   `CANDIDATE_CAP` hands back its first page when the plan has no order and
@@ -1339,9 +1339,9 @@ boolean field drew no rows before).
 three searches (`authzen/CLAUDE.md`, *Search*), read through
 `authzen.runSearch()`. **rcbj's decisions (2026-10-29):** "reports should run
 with the permissions of the person logged into the report", and the person is
-the CALLER. So `reportRunOne()` puts `reportActor(job)` and `job.ownerRealm`
-on `control`, and `reportReadAuthzen()` asks with that name as
-`urn:sts:xacml:authzen:caller` and `sts-report` as the application, with
+the CALLER. So `reportRunOne()` puts `reportActor(job)`, `job.ownerRealm`
+and `job.ownerKind` on `control`, and `reportReadAuthzen()` asks with that
+name as `urn:sts:xacml:authzen:caller` and `sts-report` as the application, with
 `checkScope: false`, because the person is not a PEP and the report rights
 have already admitted them. A scheduled run therefore asks as the owner AT
 RUN TIME, never with what they held when they saved the definition.
@@ -1357,11 +1357,16 @@ RUN TIME, never with what they held when they saved the definition.
 * **An owner from another realm (#1038) is refused** (`STS-REPORT-0055`,
   `forbidden`). The caller is a NAME, and in the realm the report runs in
   that name is somebody else, or nobody. So is a run with the search APIs off
-  (`unavailable`).
+  (`unavailable`). **So is an owner that is not recorded as a person** (#3203),
+  an application or a row with no `ownerKind`: `reportSubmit()` and
+  `reportSave()` record '' for a kind nobody gave, and nothing on the way
+  reads that as `user`. A SYNCHRONOUS read passes no owner, so it is refused
+  for everybody.
 * A search's own refusal (an unknown action, an undeclared property) fails
   the job under the search's `STS-AUTHZEN-*` code.
 * Tests: `tests/authzen_evaluation.js` R1–R10, against that file's realm and
-  policy (rule `reportOwnerAudits`).
+  policy (rule `reportOwnerAudits`), and over HTTP section G of
+  `tests/protocol/sts_report_access_policy.js`.
 
 ## What the tests hold
 
@@ -1403,7 +1408,7 @@ the register. It does not run SQL and it does not read the remote table.
 Connection details and secrets are not fields. `serviceMetrics` is one level of
 numeric leaves from `admin_stats.snapshot({ withoutUsers: true })`. It is not a
 time series, and it is not the per-route or per-kind tables. `/admin/metrics`
-and `/admin-api/metrics` stay. `docs/v1.2.x/reporting.md` is the migration note.
+and `/admin-api/metrics` stay. `docs/v1.3.x/reporting.md` is the migration note.
 
 ## Transaction replay protection (#2447)
 

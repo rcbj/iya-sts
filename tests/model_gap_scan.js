@@ -217,7 +217,7 @@ function line(level, msg) {
 }
 
 const CLEAN = [
-  line(30, 'IYA STS listening on 8081'),
+  line(30, 'Iya-STS listening on 8081'),
   // A code that is not a gap, tagged.
   line(50, '[STS-OAUTH-1007] dynamic registration refused grant_types'),
   line(50, '[STS-API-0139] An answer is not its model\'s'),
@@ -227,7 +227,7 @@ const CLEAN = [
 ].join('\n') + '\n';
 
 const DIRTY = [
-  line(30, 'IYA STS listening on 8081'),
+  line(30, 'Iya-STS listening on 8081'),
   line(50, '[STS-GNAP-0910] the approval answer is not its model\'s ' +
            '(gnap-api-view): preferredLanguage is not a string'),
   line(50, '[STS-SAML-0121] saml2: the Response does not match its model'),

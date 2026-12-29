@@ -76,13 +76,16 @@ const RESPONSE_ONLY_FLAGS: string[] =
 const START_MODES: string[] = GnapModel.registry('start-modes');
 const FINISH_METHODS: string[] = GnapModel.registry('finish-methods');
 const ASSERTION_FORMATS: string[] = GnapModel.registry('assertion-formats');
-const SUB_ID_FORMATS: Record<string, string[]> =
-  GnapModel.registry('sub-id-formats');
+// NO PROTOTYPE, this and HASH_METHODS below: both are read by a name the
+// caller wrote, and `constructor` is a member of every plain object.
+const SUB_ID_FORMATS: Record<string, string[]> = Object.assign(
+  Object.create(null), GnapModel.registry('sub-id-formats'));
 
 // The IANA "Named Information Hash Algorithm Registry" names node can compute,
 // for section 2.5.2's `hash_method`. The truncated SHA-256 rows are the
 // registry's too; a truncation is a prefix of the full digest (RFC 6920).
-const HASH_METHODS = {
+const HASH_METHODS: Record<string, { node: string; bits: number }> =
+  Object.assign(Object.create(null), {
   'sha-256': { node: 'sha256', bits: 256 },
   'sha-256-128': { node: 'sha256', bits: 128 },
   'sha-256-120': { node: 'sha256', bits: 120 },
@@ -97,7 +100,7 @@ const HASH_METHODS = {
   'sha3-512': { node: 'sha3-512', bits: 512 },
   'blake2s-256': { node: 'blake2s256', bits: 256 },
   'blake2b-512': { node: 'blake2b512', bits: 512 }
-};
+});
 
 interface GnapRequestDeps {
   log: typeof helpers.log;

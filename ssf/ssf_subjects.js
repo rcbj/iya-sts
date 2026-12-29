@@ -118,7 +118,9 @@ const FORMATS = SsfModel.formats().map(function (row) {
     cite: row.cite };
 });
 
-const FORMAT_BY_NAME = {};
+// No prototype: it is read by a `format` a caller wrote, and `constructor` is
+// a member of every plain object.
+const FORMAT_BY_NAME = Object.create(null);
 FORMATS.forEach(function (row) {
   FORMAT_BY_NAME[row.format] = row;
 });

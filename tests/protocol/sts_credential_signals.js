@@ -457,6 +457,15 @@ async function test() {
                 totp.diagnostic.indexOf("/portal/mfa") >= 0,
                 JSON.stringify(totp));
     });
+  // #3189: an OpenPGP key goes in only once it has signed a challenge.
+  const pgp = await modify(client, dns[ALICE], "replace", "stsOpenPgpKey",
+                           ["x"]);
+  check("a modify of stsOpenPgpKey is refused the same way, naming " +
+        "/portal/tokens-and-keys", function () {
+    assert.strictEqual(pgp.code, 53, JSON.stringify(pgp));
+    assert.ok(pgp.diagnostic.indexOf("/portal/tokens-and-keys") >= 0,
+              JSON.stringify(pgp));
+  });
   const usersDn = dns[ALICE].split(",").slice(1).join(",");
   const addDn = "uid=c231-new-" + STAMP.toLowerCase() + "," + usersDn;
   const added = await settle(function (done) {

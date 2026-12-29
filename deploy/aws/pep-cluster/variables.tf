@@ -86,7 +86,7 @@ variable "waf_rate_limit" {
 
 variable "credential_mode" {
   description = <<-EOT
-    docs/v1.2.x/remote-pep.md, *One certificate per instance, or one shared*:
+    docs/v1.3.x/remote-pep.md, *One certificate per instance, or one shared*:
       per-instance  one entry and one assertion key per member, a fixed count
                     (`instance_count` ECS services of one task each). Every
                     member is its own row on the console.
@@ -217,7 +217,7 @@ variable "poll_interval_ms" {
 }
 
 variable "extra_environment" {
-  description = "More PEP_* settings for every member (docs/v1.2.x/remote-pep.md, *Configuration*). Not secrets."
+  description = "More PEP_* settings for every member (docs/v1.3.x/remote-pep.md, *Configuration*). Not secrets."
   type        = map(string)
   default     = {}
 }

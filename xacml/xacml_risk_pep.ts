@@ -65,6 +65,8 @@ interface LoadedPolicy {
   name?: string;
   builtIn?: boolean;
   why?: string;
+  // Turned off by an administrator, which is an answer: no reaction.
+  disabled?: boolean;
 }
 
 interface XacmlRiskPepDeps {
@@ -136,8 +138,8 @@ class XacmlRiskPep {
    * built-in template when there is none.
    *
    * A disabled entry does not fall back to the built-in one.
-   * @returns `{ policy, name, builtIn }`, or `{ why }` when no policy can
-   * decide
+   * @returns `{ policy, name, builtIn }`, or `{ why, disabled }` when no
+   * policy can decide
    */
   responsePolicy(): LoadedPolicy {
     const { log, store, templates } = this.deps;
@@ -156,7 +158,7 @@ class XacmlRiskPep {
       return { why: 'the policy "' + name + '" is DISABLED, so no reaction ' +
                     'to a change of risk is taken — and it does not fall ' +
                     'back to the built-in one, because disabling it is a ' +
-                    'deliberate act' };
+                    'deliberate act', disabled: true };
     }
     try {
       const policy = store.parseDocument(row.document);
@@ -211,8 +213,9 @@ class XacmlRiskPep {
    * It never throws: with no policy nothing is permitted and the reason is
    * logged, and an evaluation that throws permits nothing.
    * @param change - the change of risk, as the risk engine states it
-   * @returns `{ reactions, policy, builtIn, why }`, `reactions` the permitted
-   * `RESPONSE` values in `RESPONSE`'s order
+   * @returns `{ reactions, policy, builtIn, why, undecided }`, `reactions`
+   * the permitted `RESPONSE` values in `RESPONSE`'s order, `undecided` why
+   * some reaction could be neither permitted nor refused, '' when each was
    */
   decide(change: RiskChange): Json {
     const { log, pdp, pip, store, model, errorCodes } = this.deps;
@@ -224,32 +227,42 @@ class XacmlRiskPep {
                (change.previousLevel || 'none') + ' to ' + change.level +
                ') could be decided: ' + loaded.why + '.');
       log.debug("Leaving XacmlRiskPep.decide(). No policy.");
-      return { reactions: [], policy: this.policyName(), why: loaded.why };
+      return { reactions: [], policy: this.policyName(), why: loaded.why,
+               undecided: loaded.disabled ? '' : loaded.why };
     }
     const reactions: string[] = [];
+    const undecided: string[] = [];
     Object.keys(RESPONSE).forEach(function (key: string): void {
       const action = RESPONSE[key];
       const request = this.buildRequest(change, action);
       let answer: Json = null;
       try {
         answer = pdp.evaluate(loaded.policy, request, {
-          repository: store.repository(),
+          repository: store.repository(), extended: true,
           resolver: pip.resolverFor(request) });
       } catch (e) {
         log.debug("Caught in XacmlRiskPep.decide(): " +
                   ((e && e.message) || e));
         // An evaluation that threw decides nothing: the reaction is not
-        // taken, which is what an Indeterminate under deny-unless-permit
-        // would have said anyway.
+        // taken now, and is still owed.
         answer = null;
       }
       if (answer && answer.decision === model.DECISION.PERMIT) {
         reactions.push(action);
+        return;
+      }
+      // An Indeterminate{D} could not have been a Permit, so it refuses as
+      // a Deny does. Any other Indeterminate is no answer.
+      if (!answer || (answer.decision === model.DECISION.INDETERMINATE &&
+          answer.extendedDecision !== model.DECISION.INDETERMINATE_D)) {
+        undecided.push(action);
       }
     }, this);
     log.debug("Leaving XacmlRiskPep.decide(). " + reactions.join(', '));
     return { reactions: reactions, policy: loaded.name || this.policyName(),
-             builtIn: !!loaded.builtIn, why: '' };
+             builtIn: !!loaded.builtIn, why: '',
+             undecided: undecided.length ? 'the policy could not be ' +
+               'evaluated for ' + undecided.join(', ') : '' };
   }
 }
 

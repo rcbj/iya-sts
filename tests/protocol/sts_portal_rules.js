@@ -189,7 +189,9 @@ async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: ownPassword.temporaryFor(PASSWORD),
+    // The product realm's person chooses PASSWORD themselves (#2160).
+    password: realm === R_ATTR ? ownPassword.temporaryFor(PASSWORD)
+                               : PASSWORD,
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
@@ -399,6 +401,13 @@ async function partAttributes() {
 
   const who = "prat-ada-" + STAMP;
   await person(R_ATTR, who, { badgeColour: "blue" });
+  // Their own: one an administrator typed is temporary in product (#2160).
+  await ownPassword.ownPassword(rb(R_ATTR), who, PASSWORD,
+    function (one, value) {
+      return ok(api + "/users/set-password", { user: one, password: value },
+                "set " + one + "'s password");
+    });
+  await portal.registerCallback(rb(R_ATTR));
   const ada = await portal.signInToThePortal(rb(R_ATTR), who, log,
                                              { password: PASSWORD });
   const overview = viewOf(await ada.api("GET", "/account-api/overview"));
@@ -522,7 +531,8 @@ function ldapAdd(url, bindDn, dn, entry) {
   return new Promise(function (resolve) {
     const client = ldapjs.createClient({ url: url, reconnect: false,
       timeout: 15000, connectTimeout: 10000,
-      tlsOptions: { rejectUnauthorized: true, servername: "localhost" } });
+      tlsOptions: { rejectUnauthorized: true,
+                    servername: new URL(url).hostname } });
     client.on("error", function (e) {
       // ldapjs emits on the client as well as calling back; the operation in
       // flight reports it.
@@ -723,8 +733,8 @@ async function partDelegate() {
   const bobAttrs = await valuesOf(R_DELEG, BOB, "stsProvisionedBy");
   assert.deepStrictEqual(bobAttrs, []);
   const usersDn = String(aliceMade.dn).replace(/^[^,]+,/, "");
-  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://localhost:" +
-    (process.env.STS_LDAPS_PORT || 636));
+  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://" +
+    new URL(base).hostname + ":" + (process.env.STS_LDAPS_PORT || 636));
   const defaultCount = async function () {
     log.debug("Entering defaultCount().");
     const r = await send("GET", base + "/admin-api/audit?per=500&code=" +
@@ -747,6 +757,7 @@ async function partDelegate() {
       await sleep(150);
     }
   }
+  log.info("B10's answer: " + JSON.stringify(added));
   check("B10. an LDAP add naming stsProvisionedBy is refused " +
         "(STS-LDAP-0076), and no entry is made", function () {
     assert.strictEqual(added.ok, false, JSON.stringify(added));

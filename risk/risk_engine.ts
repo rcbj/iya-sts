@@ -332,6 +332,9 @@ const RAISING_LISTS = ['tor-exit', 'reputation', 'operator-deny'];
 const NEVER_SPECIAL_PURPOSE_LISTS = ['reputation'];
 import RiskProperties = require('./properties');
 const HOUR_MS = RiskProperties.HOUR_MS;
+const OWED_EVERY_MS = RiskProperties.OWED_EVERY_MS;
+const OWED_PAGE = RiskProperties.OWED_PAGE;
+const OWED_FIRST_ATTEMPT_MS = RiskProperties.OWED_FIRST_ATTEMPT_MS;
 
 // The population's subject in `sts_risk_feature_counts`.
 const POPULATION = '*';
@@ -449,6 +452,8 @@ interface RiskEngineDeps {
 
 // The scheduler job that re-checks live sessions (#62 P4).
 const RESCORE_JOB = 'risk.rescore';
+const OWED_JOB = 'risk.owed-reactions';
+const OWED_STEP = riskStore.OWED_STEP;
 
 // A level's rank, for "did it go up".
 const RANK: Record<string, number> = { UNSCORED: 0, LOW: 1, MEDIUM: 2,
@@ -1730,7 +1735,7 @@ class RiskEngine {
     }
     const changed = level !== String(assessment.level || '') ||
       JSON.stringify(amended.signals) !== JSON.stringify(was);
-    this.recordAmendment(amended, String(assessment.level || ''), fact, own,
+    this.recordAmendment(amended, fact, own,
                          String(held.fingerprint || ''), changed, name);
     log.info('risk: ' + amended.subject + '\'s sign-in at ' + amended.door +
              (changed ? ' was amended with its device: ' +
@@ -1745,8 +1750,8 @@ class RiskEngine {
   // history, then — on a change — the row, the standing and the reactions;
   // the person's own device takes the level. Never rejects: the sign-in is
   // decided on the answer, and a lost write loses only its record.
-  private recordAmendment(amended: Json, previous: string, fact: Json,
-                          own: boolean, fingerprint: string, changed: boolean,
+  private recordAmendment(amended: Json, fact: Json, own: boolean,
+                          fingerprint: string, changed: boolean,
                           username: string): void {
     const { log, store, now } = this.deps;
     log.debug("Entering RiskEngine.recordAmendment().");
@@ -1766,17 +1771,16 @@ class RiskEngine {
           signals: amended.signals, score: amended.score,
           level: amended.level, tlsOnly: amended.tlsOnly === true },
           sealing);
-        await store.upsertSubject({ realm: realm, subject: subject,
+        await self.moveStanding({ realm: realm, subject: subject,
           score: amended.score, level: amended.level,
           reason: amended.signals.filter(function (s: Json): boolean {
             return s.signal !== 'model';
           }).map(function (s: Json): string {
             return s.signal;
           }).join(', ') || 'the model',
-          lastAssessment: amended.id, updatedAt: at }, sealing);
-        self.holdStanding(realm, subject, username, RiskEngine.riskOf(amended));
-        self.noteChange(realm, subject, username, previous, amended,
-                        String(amended.id) + ':device');
+          lastAssessment: amended.id, updatedAt: at }, username,
+          RiskEngine.riskOf(amended), amended,
+          String(amended.id) + ':device');
       }
       if (own) {
         self.setDeviceLevel(fact, amended);
@@ -2552,14 +2556,6 @@ class RiskEngine {
       await store.incrementCounts(realm, moves, at, sealing);
     }
     // THE STANDING BEFORE, so a CHANGE of level is seen (#62 P4).
-    const before = await store.subjectOf(realm, subject, sealing);
-    await store.upsertSubject({ realm: realm, subject: subject,
-      score: score, level: level,
-      reason: signals.map(function (s: Json): string {
-        return s.signal;
-      }).join(', ') || (modelled.score === null ? String(modelled.why)
-                                                : 'the model'),
-      lastAssessment: assessment.id, updatedAt: at }, sealing);
     // THE SESSION'S CONTEXT, for continuous evaluation (P4). Since P3 an
     // assessment is made BEFORE the session exists, so the context rides on
     // the answer and `settle()` writes it once the session has an id; an
@@ -2575,10 +2571,15 @@ class RiskEngine {
     }
     Object.defineProperty(assessment, 'sessionContext',
                           { value: sessionContext, enumerable: false });
-    this.holdStanding(realm, subject, String(input.username || ''),
-                      RiskEngine.riskOf(assessment));
-    this.noteChange(realm, subject, String(input.username || ''),
-                    before ? String(before.level || '') : '', assessment);
+    await this.moveStanding({ realm: realm, subject: subject,
+      score: score, level: level,
+      reason: signals.map(function (s: Json): string {
+        return s.signal;
+      }).join(', ') || (modelled.score === null ? String(modelled.why)
+                                                : 'the model'),
+      lastAssessment: assessment.id, updatedAt: at },
+      String(input.username || ''), RiskEngine.riskOf(assessment),
+      assessment);
     if (own && counting && !awaiting) {
       this.setDeviceLevel(registered, assessment);
     }
@@ -2618,10 +2619,23 @@ class RiskEngine {
   }
 
   // -------------------------------------------------------------------------
-  // A CHANGE OF A PERSON'S LEVEL (#62 P4). Not awaited: the reactions run
-  // after the assessment is answered, and a failure in one is logged
-  // (STS-RISK-0021) and never reaches the sign-in. UNSCORED is no level to
-  // react to, and a first standing has no level before it.
+  // A PERSON'S STANDING WRITTEN, HELD, AND ANSWERED (#62 P4).
+  //
+  // A LEVEL THAT MOVED IS OWED ITS REACTIONS, and is written down with the
+  // standing, in the same transaction (`persistence/risk_owed.js`): the
+  // level it moved from is the row's own, read under its lock, so two
+  // sign-ins at once see one change between them. They are answered in the
+  // background straight after, never awaited, so that a slow or failing
+  // reaction never reaches the sign-in. A change that could not be answered
+  // stays owed, and is answered again here, at the person's next standing,
+  // or by the `risk.owed-reactions` job.
+  //
+  // UNSCORED is no level to react to, and a first standing has no level
+  // before it. A CHANGE ABOUT SOMEBODY NOBODY NAMED is recorded on the
+  // standing and owes nothing: every reaction is about a person by name —
+  // their sessions, their account, the subject of an event. Every door names
+  // them; an assessment made without a name (a test of the model) does not
+  // reach out to the rest of the service.
   //
   // `claimKey` (#259) is what each reaction is claimed once for: the
   // assessment's id, or — for the level an `amend()` moved it to — a key of
@@ -2629,65 +2643,168 @@ class RiskEngine {
   // under the id and the second level's would otherwise all be refused as
   // already taken.
   // -------------------------------------------------------------------------
-  private noteChange(realm: string, subject: string, username: string,
-                     previous: string, assessment: Json,
-                     claimKey?: string): void {
+  private async moveStanding(row: Json, username: string, risk: Json,
+                             assessment: Json,
+                             claimKey?: string): Promise<void> {
+    const { log, store } = this.deps;
+    log.debug("Entering RiskEngine.moveStanding().");
+    const found = RiskEngine.riskOf(assessment);
+    const stood = await store.upsertSubject(Object.assign({}, row, {
+      owe: {
+        claim: String(claimKey || assessment.id || ''), username: username,
+        score: found ? found.score : null,
+        signals: found ? found.signals : [],
+        // A sign-in's reaction ends what was held before it (#226); a
+        // session re-assessment (`phase` session or rescore) has no new
+        // session to spare and ends all.
+        earlierOnly: assessment.phase === 'user',
+        // The detector already sent RISC credential-compromise about this
+        // very evidence (#294; see respond()).
+        compromiseAnnounced: assessment.compromiseAnnounced === true,
+        assessment: String(assessment.id || '')
+      } }), this.sealing());
+    this.holdStanding(row.realm, row.subject, username, risk);
+    this.answerStanding(row.realm, row.subject, stood);
+    log.debug("Leaving RiskEngine.moveStanding().");
+  }
+
+  // What a standing owes, answered in the background: the changes left from
+  // earlier first, then its own.
+  private answerStanding(realm: string, subject: string, stood: Json): void {
     const { log } = this.deps;
-    log.debug("Entering RiskEngine.noteChange().");
-    const level = String(assessment.level || '');
-    const was = previous === 'UNSCORED' ? '' : previous;
-    if (!level || level === 'UNSCORED' || level === was) {
-      log.debug("Leaving RiskEngine.noteChange(). No change.");
+    log.debug("Entering RiskEngine.answerStanding().");
+    const own = stood.owed;
+    const self = this;
+    // One of its own level is part of it now (`risk_owed.js`).
+    const earlier = stood.earlier.filter(function (one: Json): boolean {
+      return (!own || one.level !== own.level) && !self.beingAnswered(one);
+    });
+    if (!own && !earlier.length) {
+      log.debug("Leaving RiskEngine.answerStanding(). Nothing is owed.");
       return;
     }
-    // A CHANGE ABOUT SOMEBODY NOBODY NAMED is recorded on the standing and
-    // answered by nothing: every reaction is about a person by name — their
-    // sessions, their account, the subject of an event. Every door names
-    // them; an assessment made without a name (a test of the model) does
-    // not reach out to the rest of the service.
-    if (!username) {
-      log.debug("Leaving RiskEngine.noteChange(). Nobody named.");
-      return;
-    }
-    const risk = RiskEngine.riskOf(assessment);
     // WHAT THE PERSON HELD BEFORE THIS SIGN-IN (#226), taken NOW — in the
     // same tick as the assessment, before the door that asked for it starts
     // a session. The reactions run afterwards, and ending "everything" then
     // ended the session this sign-in had just been PERMITTED, by the
     // issuance policy, on this very risk: the console's alarm-permitted
-    // sign-in was thrown out 150 ms after it was let in. A sign-in's
-    // reaction ends what was held before it; a session re-assessment
-    // (`phase` session or rescore) has no new session to spare and ends all.
+    // sign-in was thrown out 150 ms after it was let in. It is not written
+    // down with the change: a session's handle is its bearer's secret. A
+    // later attempt goes by when a session began instead.
     let heldBefore: string[] | null = null;
-    if (assessment.phase === 'user') {
+    if (own && own.earlierOnly) {
       try {
         heldBefore = this.deps.lazy('../common/account_state')
-          .heldBy(username);
+          .heldBy(own.username);
       } catch (e) {
-        log.debug("Caught in RiskEngine.noteChange(): " +
+        log.debug("Caught in RiskEngine.answerStanding(): " +
                   ((e && e.message) || e));
-        // Cannot say what was held: the reaction ends everything, as it did.
+        // respond() asks again, and leaves the change owed if it still
+        // cannot be said.
         heldBefore = null;
       }
     }
-    this.respond({ realm: realm, subject: subject, username: username,
-                   level: level, previousLevel: was,
-                   score: risk ? risk.score : null,
-                   signals: risk ? risk.signals : [],
-                   heldBefore: heldBefore,
-                   // The detector already sent RISC credential-compromise
-                   // about this very evidence (#294; see take()).
-                   compromiseAnnounced: assessment.compromiseAnnounced ===
-                                        true,
-                   assessmentId: String(assessment.id || ''),
-                   claimKey: String(claimKey || assessment.id || '') })
-      .catch(function (e: Json): void {
-        log.debug("Caught in RiskEngine.noteChange(): " +
-                  ((e && e.message) || e));
-        // respond() handles its own failures; this is its belt and braces.
-      });
-    log.debug("Leaving RiskEngine.noteChange(). " + (was || 'none') +
-              " to " + level + ".");
+    (async function (): Promise<void> {
+      for (const one of earlier) {
+        await self.answerOwed(realm, subject, one, null, true);
+      }
+      if (own) {
+        await self.answerOwed(realm, subject, own, heldBefore, false);
+      }
+    })().catch(function (e: Json): void {
+      log.debug("Caught in RiskEngine.answerStanding(): " +
+                ((e && e.message) || e));
+      // respond() handles its own failures; this is its belt and braces.
+    });
+    log.debug("Leaving RiskEngine.answerStanding(). " + (own
+      ? (own.previous || 'none') + ' to ' + own.level : 'Earlier ones') +
+      ".");
+  }
+
+  // A CHANGE THIS YOUNG IS ITS FIRST ATTEMPT'S. That one alone has the ids of
+  // what was held before the sign-in; another claiming from it in the same
+  // moment — the same sign-in amended with its device, a run of the job —
+  // goes by the second things began in, and would end the session this
+  // sign-in was just permitted.
+  private beingAnswered(one: Json): boolean {
+    const { log, now } = this.deps;
+    log.debug("Entering RiskEngine.beingAnswered().");
+    const young = now() - one.at < OWED_FIRST_ATTEMPT_MS;
+    log.debug("Leaving RiskEngine.beingAnswered(). " + young);
+    return young;
+  }
+
+  // One change that is owed, answered: true when nothing is owed for it any
+  // more. `later` is an attempt after the first, which may be on another
+  // node.
+  private async answerOwed(realm: string, subject: string, one: Json,
+                           heldBefore: string[] | null,
+                           later: boolean): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering RiskEngine.answerOwed(). " + one.level);
+    const done = await this.respond({ realm: realm, subject: subject,
+      username: one.username, level: one.level, previousLevel: one.previous,
+      score: one.score, signals: one.signals, heldBefore: heldBefore,
+      compromiseAnnounced: one.compromiseAnnounced,
+      assessmentId: one.assessment, claimKey: one.claim,
+      owed: one, later: later });
+    log.debug("Leaving RiskEngine.answerOwed(). " +
+              (done.owed ? 'Still owed.' : 'Answered.'));
+    return !done.owed;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE `risk.owed-reactions` JOB (#62 P4): every change still owed its
+  // reactions, in every realm. A person's next standing answers their own;
+  // this is for the person who does nothing more. The one caller of
+  // `owedAfter()`, which reads the whole table.
+  // -------------------------------------------------------------------------
+  /**
+   * Answers every change of level still owed its reactions, for the
+   * `risk.owed-reactions` job.
+   *
+   * @param ctx - the scheduler's run, `stillOwner()` asked between people
+   * @returns how many changes were answered and how many are still owed
+   */
+  async answerAllOwed(ctx?: Json): Promise<Json> {
+    const { log, store, lazy } = this.deps;
+    log.debug("Entering RiskEngine.answerAllOwed().");
+    const realms = lazy('../common/realms');
+    const sealing = this.sealing();
+    const out = { answered: 0, owed: 0 };
+    const self = this;
+    let after: Json = null;
+    let more = true;
+    while (more) {
+      const page: Json[] = await store.owedAfter(after, OWED_PAGE, sealing);
+      for (const who of page) {
+        if (ctx && typeof ctx.stillOwner === 'function' &&
+            !ctx.stillOwner()) {
+          log.debug("Leaving RiskEngine.answerAllOwed(). No longer ours.");
+          return out;
+        }
+        // A realm that has gone has nobody to answer for; its rows go with
+        // it.
+        const realm = realms.get(who.realm);
+        for (const one of realm ? who.changes : []) {
+          if (self.beingAnswered(one)) {
+            continue;
+          }
+          const answered = await realms.run(realm, function () {
+            return self.answerOwed(who.realm, who.subject, one, null, true);
+          });
+          out[answered ? 'answered' : 'owed']++;
+        }
+      }
+      after = page[page.length - 1];
+      more = page.length === OWED_PAGE;
+    }
+    if (out.answered || out.owed) {
+      log.info('risk: ' + out.answered + ' change(s) of risk answered, ' +
+               out.owed + ' still owed their reactions.');
+    }
+    log.debug("Leaving RiskEngine.answerAllOwed().");
+    return out;
   }
 
   // -------------------------------------------------------------------------
@@ -2698,6 +2815,13 @@ class RiskEngine {
   // disabling only where risk decisions are ENFORCED (product, or
   // `risk.enforceInDevelopment`), and recorded as observed otherwise. One
   // audit row says what was decided and what was done. Never rejects.
+  //
+  // `change.owed` is the change as the standing's row keeps it. Each step
+  // is then made on that row, by one caller of every node; what the policy,
+  // the store or conditional access could not answer leaves the change owed
+  // (`owed` in the answer), and what was already claimed is not claimed
+  // again. A reaction that was claimed and FAILED is not tried again: it is
+  // recorded under STS-RISK-0021, and trying twice could take it twice.
   // -------------------------------------------------------------------------
   /**
    * Takes the reactions the `risk-response` policy names for a change of
@@ -2706,24 +2830,37 @@ class RiskEngine {
    * CAEP is announced in every mode; ending sessions, RISC and disabling
    * happen only where risk decisions are enforced. Never rejects.
    * @param change - the person, the new and previous level, the score and
-   *   the signals
-   * @returns what was decided and done
+   *   the signals; `owed`, the change as the standing keeps it; and `later`,
+   *   true for an attempt after the first
+   * @returns what was decided and done, and `owed` when some of it was not
    */
   async respond(change: Json): Promise<Json> {
-    const { log, store, lazy } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering RiskEngine.respond(). " + change.username);
     const sealing = this.sealing();
+    const owed = change.owed || null;
+    const who = { realm: change.realm, subject: change.subject,
+                  level: change.level, claim: change.claimKey };
+    // Why some of it is still owed, one reason each.
+    const undecided: string[] = [];
     let decided: Json = { reactions: [], policy: '', why: '' };
-    try {
-      decided = lazy('../xacml/xacml_risk_pep').decide({
-        username: change.username, level: change.level,
-        previousLevel: change.previousLevel, score: change.score,
-        signals: change.signals });
-    } catch (e) {
-      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
-      // No XACML family in this process: nothing is decided, so nothing is
-      // done — the change itself is recorded on the standing.
-      decided = { reactions: [], policy: '', why: 'no risk-response PEP' };
+    let heldBefore = change.heldBefore;
+    if (owed && owed.reacted) {
+      log.debug("RiskEngine.respond(): only conditional access is to look.");
+    } else {
+      decided = this.decideReactions(change, undecided);
+    }
+    if (owed && owed.earlierOnly && !Array.isArray(heldBefore) &&
+        decided.reactions.indexOf('risk-end-sessions') >= 0) {
+      // Before the claim: a claim made and not taken is a reaction lost.
+      heldBefore = this.heldEarlier(change.username, owed.at);
+      if (!heldBefore) {
+        undecided.push('what they held before it could not be read');
+        decided.reactions = decided.reactions.filter(
+          function (one: string): boolean {
+            return one !== 'risk-end-sessions';
+          });
+      }
     }
     const enforced = this.enforced();
     const taken: string[] = [];
@@ -2733,16 +2870,18 @@ class RiskEngine {
     for (const reaction of decided.reactions) {
       let claimed = false;
       try {
-        claimed = await store.claimAction(change.realm, change.subject,
-                                          reaction,
-                                          change.claimKey ||
-                                            change.assessmentId,
-                                          sealing);
+        claimed = owed
+          ? await store.owedStep(who, OWED_STEP.CLAIM, reaction, sealing)
+          : await store.claimAction(change.realm, change.subject, reaction,
+                                    change.claimKey || change.assessmentId,
+                                    sealing);
       } catch (e) {
         log.debug("Caught in RiskEngine.respond(): " +
                   ((e && e.message) || e));
         // A claim that could not be made is a reaction not taken: taking it
-        // unclaimed could take it twice.
+        // unclaimed could take it twice. It stays owed.
+        undecided.push(reaction + ' could not be claimed (' +
+                       ((e && e.message) || e) + ')');
         claimed = false;
       }
       if (!claimed) {
@@ -2770,7 +2909,8 @@ class RiskEngine {
         continue;
       }
       try {
-        await this.take(reaction, change);
+        await this.take(reaction, Object.assign({}, change,
+                                                { heldBefore: heldBefore }));
         taken.push(reaction);
         bump(tally.reactions.taken, reaction);
       } catch (e) {
@@ -2781,6 +2921,133 @@ class RiskEngine {
         failed.push(reaction);
       }
     }
+    // THE REACTIONS ARE DONE WITH, said on the row by one caller, who writes
+    // the audit row; so does a caller that took any of them.
+    let first = !owed;
+    if (owed && !owed.reacted && !undecided.length) {
+      first = await this.owedStep(who, OWED_STEP.REACTED, undecided);
+    }
+    if (first || taken.length || observed.length || failed.length ||
+        alreadySent.length) {
+      this.auditResponse(change, { decided: decided, taken: taken,
+        observed: observed, failed: failed, alreadySent: alreadySent });
+    }
+    // ONGOING EVALUATION (#1396). A risk change asks conditional access
+    // again, whatever the reactions above came to.
+    const looked = await this.askConditionalAccess(change);
+    if (owed && looked && !undecided.length) {
+      await this.owedStep(who, OWED_STEP.SETTLE, undecided);
+    }
+    if (owed && undecided.length) {
+      log.warn(errorCodes.tag('STS-RISK-0020') + 'risk: ' + change.username +
+               '\'s change of risk (' + (change.previousLevel || 'none') +
+               ' to ' + change.level + ') is still owed its reactions: ' +
+               undecided.join('; ') + '.');
+    }
+    log.debug("Leaving RiskEngine.respond().");
+    return { reactions: decided.reactions, taken: taken, observed: observed,
+             failed: failed, alreadySent: alreadySent,
+             owed: !!owed && (!looked || !!undecided.length) };
+  }
+
+  // The `risk-response` policy asked, and why it could not say in
+  // `undecided`.
+  private decideReactions(change: Json, undecided: string[]): Json {
+    const { log, lazy } = this.deps;
+    log.debug("Entering RiskEngine.decideReactions().");
+    let decided: Json = null;
+    try {
+      decided = lazy('../xacml/xacml_risk_pep').decide({
+        username: change.username, level: change.level,
+        previousLevel: change.previousLevel, score: change.score,
+        signals: change.signals });
+      if (decided.undecided) {
+        undecided.push(decided.undecided);
+      }
+    } catch (e) {
+      log.debug("Caught in RiskEngine.decideReactions(): " +
+                ((e && e.message) || e));
+      // The policy store could not be read, or there is no XACML family in
+      // this process: nothing is decided, so nothing is done, and the
+      // change stays owed.
+      decided = { reactions: [], policy: '', why: 'no risk-response PEP' };
+      undecided.push('the risk-response policy could not be asked (' +
+                     ((e && e.message) || e) + ')');
+    }
+    log.debug("Leaving RiskEngine.decideReactions().");
+    return decided;
+  }
+
+  // What a person holds that began before `at`, or null where it cannot be
+  // said.
+  private heldEarlier(username: string, at: number): string[] | null {
+    const { log, lazy } = this.deps;
+    log.debug("Entering RiskEngine.heldEarlier().");
+    let held: string[] | null = null;
+    try {
+      held = lazy('../common/account_state').heldBy(username, at);
+    } catch (e) {
+      log.debug("Caught in RiskEngine.heldEarlier(): " +
+                ((e && e.message) || e));
+      // Null: the caller leaves the reaction owed.
+      held = null;
+    }
+    log.debug("Leaving RiskEngine.heldEarlier().");
+    return held;
+  }
+
+  // One step of an owed change on its row: true for the one caller that
+  // made it. A step that could not be written is a reason in `undecided`.
+  private async owedStep(who: Json, step: string,
+                         undecided: string[]): Promise<boolean> {
+    const { log, store } = this.deps;
+    log.debug("Entering RiskEngine.owedStep(). " + step);
+    let made = false;
+    try {
+      made = await store.owedStep(who, step, '', this.sealing());
+    } catch (e) {
+      log.debug("Caught in RiskEngine.owedStep(): " + ((e && e.message) || e));
+      undecided.push('that it was answered could not be written (' +
+                     ((e && e.message) || e) + ')');
+    }
+    log.debug("Leaving RiskEngine.owedStep(). " + made);
+    return made;
+  }
+
+  // Conditional access asked about the person again: false when it could
+  // not say. A LATER ATTEMPT reads the standing first, because the process
+  // making it may hold none, or an old one, and conditional access decides
+  // on the one this process holds.
+  private async askConditionalAccess(change: Json): Promise<boolean> {
+    const { log, lazy } = this.deps;
+    log.debug("Entering RiskEngine.askConditionalAccess().");
+    let looked = false;
+    try {
+      if (change.later && !await this.loadStanding(change.realm,
+        change.username, change.subject)) {
+        throw new Error('their standing could not be read');
+      }
+      const answer = lazy('../conditional-access/ca_service').reevaluate(
+        change.username, (change.signals || []).join(','));
+      looked = !(answer && answer.undecided);
+    } catch (e) {
+      log.debug("Caught in RiskEngine.askConditionalAccess(): " +
+                ((e && e.message) || e));
+      // This class's logger has warn, not error. The code stays on the line.
+      log.warn(errorCodes.tag('STS-CA-0002') +
+        'risk: conditional access could not be reevaluated for ' +
+        change.username + ': ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving RiskEngine.askConditionalAccess(). " + looked);
+    return looked;
+  }
+
+  // One audit row and one log line: what was decided about a change of risk
+  // and what was done.
+  private auditResponse(change: Json, done: Json): void {
+    const { log, lazy } = this.deps;
+    log.debug("Entering RiskEngine.auditResponse().");
+    const { decided, taken, observed, failed, alreadySent } = done;
     try {
       lazy('../common/audit').audit({
         action: 'risk.response', actor: 'risk scoring',
@@ -2804,7 +3071,8 @@ class RiskEngine {
                   alreadySent: alreadySent.join(', ') }
       });
     } catch (e) {
-      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
+      log.debug("Caught in RiskEngine.auditResponse(): " +
+                ((e && e.message) || e));
       // The audit log is not loaded in this process; the log line below is
       // the record.
     }
@@ -2814,22 +3082,7 @@ class RiskEngine {
              (decided.reactions.join(', ') || 'nothing') +
              (observed.length ? ' (observed only: ' + observed.join(', ') +
                                 ')' : '') + '.');
-    // ONGOING EVALUATION (#1396). A risk change asks conditional access
-    // again. A throw here must not reject respond(): the reactions above
-    // already ran.
-    try {
-      lazy('../conditional-access/ca_service').reevaluate(change.username,
-        (change.signals || []).join(','));
-    } catch (e) {
-      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
-      // This class's logger has warn, not error. The code stays on the line.
-      log.warn(errorCodes.tag('STS-CA-0002') +
-        'risk: conditional access could not be reevaluated for ' +
-        change.username + ': ' + ((e && e.message) || e));
-    }
-    log.debug("Leaving RiskEngine.respond().");
-    return { reactions: decided.reactions, taken: taken, observed: observed,
-             failed: failed, alreadySent: alreadySent };
+    log.debug("Leaving RiskEngine.auditResponse().");
   }
 
   // One reaction, taken. Throws on failure, which respond() records.
@@ -2845,7 +3098,7 @@ class RiskEngine {
         break;
       case 'risk-end-sessions': {
         // A sign-in's reaction ends only what was held BEFORE it (#226; see
-        // noteChange()), and nothing when nothing was — an empty selection
+        // answerStanding()), and nothing when nothing was — an empty selection
         // is a GLOBAL logout to `terminate()`, which would end exactly the
         // session this is sparing.
         const before = Array.isArray(change.heldBefore)
@@ -3045,15 +3298,12 @@ class RiskEngine {
     // onto the standing the session then carries.
     assessment.tlsOnly = this.tlsOnlyElevation(score, assessment.signals);
     await store.recordAssessment(assessment, sealing);
-    const before = await store.subjectOf(realm, subject, sealing);
-    await store.upsertSubject({ realm: realm, subject: subject,
-      score: score, level: level, reason: held.concat(fresh).join(', '),
-      lastAssessment: assessment.id, updatedAt: at }, sealing);
     const username = String(session.user.username || '');
     const next = RiskEngine.riskOf(assessment);
-    this.holdStanding(realm, subject, username, next);
-    this.noteChange(realm, subject, username,
-                    before ? String(before.level || '') : '', assessment);
+    await this.moveStanding({ realm: realm, subject: subject,
+      score: score, level: level, reason: held.concat(fresh).join(', '),
+      lastAssessment: assessment.id, updatedAt: at }, username, next,
+      assessment);
     log.info('risk: session ' + session.id + ' of ' + username +
              ' re-checked at ' + level + ' (' +
              (fresh.length ? fresh.join(', ')
@@ -3143,6 +3393,25 @@ class RiskEngine {
         return self.rescoreLiveSessions();
       }
     });
+    // NOT OFF WITH `risk.assessSignIns`: what is owed was owed before it was
+    // turned off, and a person's "this wasn't me" does not ask that setting.
+    s.register({
+      id: OWED_JOB,
+      title: 'Reactions to a risk that are still owed',
+      describe: 'Decides again about every change of a person\'s risk that ' +
+                'the risk-response policy or conditional access could not ' +
+                'answer when it happened, and takes each reaction once. A ' +
+                'person\'s own next sign-in does so sooner.',
+      owner: 'risk/risk_engine.ts',
+      kind: 'cluster',
+      everyMs: function (): number {
+        return OWED_EVERY_MS;
+      },
+      manual: true,
+      run: function (ctx: Json): Promise<Json> {
+        return self.answerAllOwed(ctx);
+      }
+    });
     log.debug("Leaving RiskEngine.registerJobs().");
     return true;
   }
@@ -3208,14 +3477,11 @@ class RiskEngine {
       const high = Number(this.deps.config.value('risk.highScorePercent')) /
                    100;
       const score = Math.max(high, before ? Number(before.score) || 0 : 0);
-      await store.upsertSubject({ realm: realm, subject: subject,
+      await this.moveStanding({ realm: realm, subject: subject,
         score: score, level: 'HIGH', reason: 'reported-not-me',
-        lastAssessment: row.id, updatedAt: at }, sealing);
-      this.holdStanding(realm, subject, String(input.username || ''),
+        lastAssessment: row.id, updatedAt: at }, String(input.username || ''),
         { level: 'HIGH', score: score, signals: ['reported-not-me'],
-          assessmentId: row.id, at: at });
-      this.noteChange(realm, subject, String(input.username || ''),
-        before ? String(before.level || '') : '',
+          assessmentId: row.id, at: at },
         { id: 'feedback:' + row.id, level: 'HIGH', score: score,
           signals: [{ signal: 'reported-not-me' }], at: at });
       moved = 'HIGH';
@@ -3223,16 +3489,14 @@ class RiskEngine {
                '') && ['LOW', 'UNSCORED', ''].indexOf(
                  String(input.fromSessionLevel || '')) >= 0 && before &&
                (before.level === 'MEDIUM' || before.level === 'HIGH')) {
-      await store.upsertSubject({ realm: realm, subject: subject,
+      await this.moveStanding({ realm: realm, subject: subject,
         score: Math.min(Number(before.score) || 0, 0.5), level: 'LOW',
         reason: 'confirmed by the person', lastAssessment: row.id,
-        updatedAt: at }, sealing);
-      this.holdStanding(realm, subject, String(input.username || ''),
+        updatedAt: at }, String(input.username || ''),
         { level: 'LOW', score: 0.5, signals: [], assessmentId: row.id,
+          at: at },
+        { id: 'feedback:' + row.id, level: 'LOW', score: 0.5, signals: [],
           at: at });
-      this.noteChange(realm, subject, String(input.username || ''),
-        String(before.level), { id: 'feedback:' + row.id, level: 'LOW',
-                                score: 0.5, signals: [], at: at });
       moved = 'LOW';
     }
     try {
@@ -3297,14 +3561,11 @@ class RiskEngine {
       const score = Math.max(high, before ? Number(before.score) || 0 : 0);
       const id = 'authenticator:' + at.toString(36) + ':' +
                  stsCrypto.randomBytes(6).toString('hex');
-      await store.upsertSubject({ realm: realm, subject: subject,
+      await this.moveStanding({ realm: realm, subject: subject,
         score: score, level: 'HIGH', reason: 'authenticator-compromised',
-        lastAssessment: id, updatedAt: at }, sealing);
-      this.holdStanding(realm, subject, username,
+        lastAssessment: id, updatedAt: at }, username,
         { level: 'HIGH', score: score,
-          signals: ['authenticator-compromised'], assessmentId: id, at: at });
-      this.noteChange(realm, subject, username,
-        before ? String(before.level || '') : '',
+          signals: ['authenticator-compromised'], assessmentId: id, at: at },
         { id: id, level: 'HIGH', score: score,
           signals: [{ signal: 'authenticator-compromised',
                       evidence: String(input.evidence || '') }], at: at,
@@ -3771,6 +4032,7 @@ export = {
   standingFor: slot.forward('standingFor'),
   rescoreSession: slot.forward('rescoreSession'),
   rescoreLiveSessions: slot.forward('rescoreLiveSessions'),
+  answerAllOwed: slot.forward('answerAllOwed'),
   enforced: slot.forward('enforced'),
   view: slot.forward('view'),
   purge: slot.forward('purge')

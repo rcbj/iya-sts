@@ -272,8 +272,8 @@
     "text": "partial：回應程式應盡的部分。純 HTTP（第 5 節）——回應程式除了 TLS 主連接埠外也在 `pki.httpPort` 上回應，且憑證指名的是純 HTTP 那一個；附加 base64 請求的 GET；任何 GeneralizedTime 中都沒有小數秒（第 2.2.4 節）；依金鑰雜湊的回應程式 ID（第 2.2.2 節）；對其無權威之請求回應 `unauthorized`（第 2.2.3 節）；以及第 6.2 節的快取標頭——max-age 不晚於 nextUpdate、Last-Modified、Expires 與強 ETag，權威回應絕不使用 no-cache 或 no-store。「未完成」：回應是依請求簽署，而不是「預先產生」（第 2.2.1 節建議在高流量時預先產生），且對攜帶 nonce 之請求的回應會被標記為 private，而不是從快取提供。"
   },
   "stsmetadata.specs.ws-trust.coverage": {
-    "en": "34e462a3c1215584",
-    "text": "partial：透過 SOAP 1.1 與 1.2 的 Issue、Renew、Validate 與 Cancel。GET /sts/metadata 是 WSDL 1.1，每個 trust 版本一個 port type，認證資料寫成 WS-SecurityPolicy；認證資料/權杖類型配對是位於 /sts/metadata/capabilities 的 IYA-STS 擴充；WS-MetadataExchange 在 /sts/mex 回應。涵蓋 Body 與 Timestamp 的 WS-Security 簽章是一種認證資料（#521），並在產品模式下加以驗證。OnBehalfOf 與 ActAs 由簽發原則決定（#186，權杖交換與 Kerberos S4U 共用的規則）——OnBehalfOf 要求的是模擬身分，ActAs 要求的是委派，項目的委派語意必須允許，AppliesTo 必須是委派關係所允許的已註冊應用程式，而個人請求者需要 delegation.actorRole——在產品模式下以 wst:RequestFailed 錯誤（第 11 節）拒絕；兩個元素同時出現為 wst:InvalidRequest；開發模式則記錄原本會被拒絕的內容。在「產品」模式下（2026-09-12），每項操作都需要認證資料——依目錄驗證的 UsernameToken、此 STS 簽發的 SAML 2.0 或 SAML 1.1 斷言或 JWT、WS-Security 簽章，或針對本服務自身 SPN 的 Kerberos 權杖——而 OnBehalfOf/ActAs 需要請求者自己的認證資料，且其中要有此 STS 簽發的權杖；開發模式則一如以往什麼都不要求。在兩種模式下，所要求的 wst:Lifetime 都會被限制（wstrust.maxTokenLifetimeMin），且所簽發斷言的 AuthnContext 會指名實際的認證資料，而不是密碼。若請求者的 wsse:Security 未攜帶任何認證資料，則在兩種模式下皆以連線上的 TLS 用戶端憑證驗證請求者，前提是該憑證由本領域核發給某個人或某個應用程式（#1046），或者來自外部憑證授權單位並儲存在其恰好一個項目的 userCertificate 中（#1061）。"
+    "en": "5be45ce02923df77",
+    "text": "partial：透過 SOAP 1.1 與 1.2 的 Issue、Renew、Validate 與 Cancel。GET /sts/metadata 是 WSDL 1.1，每個 trust 版本一個 port type，認證資料寫成 WS-SecurityPolicy；認證資料/權杖類型配對是位於 /sts/metadata/capabilities 的 Iya-STS 擴充；WS-MetadataExchange 在 /sts/mex 回應。涵蓋 Body 與 Timestamp 的 WS-Security 簽章是一種認證資料（#521），並在產品模式下加以驗證。OnBehalfOf 與 ActAs 由簽發原則決定（#186，權杖交換與 Kerberos S4U 共用的規則）——OnBehalfOf 要求的是模擬身分，ActAs 要求的是委派，項目的委派語意必須允許，AppliesTo 必須是委派關係所允許的已註冊應用程式，而個人請求者需要 delegation.actorRole——在產品模式下以 wst:RequestFailed 錯誤（第 11 節）拒絕；兩個元素同時出現為 wst:InvalidRequest；開發模式則記錄原本會被拒絕的內容。在「產品」模式下（2026-09-12），每項操作都需要認證資料——依目錄驗證的 UsernameToken、此 STS 簽發的 SAML 2.0 或 SAML 1.1 斷言或 JWT、WS-Security 簽章，或針對本服務自身 SPN 的 Kerberos 權杖——而 OnBehalfOf/ActAs 需要請求者自己的認證資料，且其中要有此 STS 簽發的權杖；開發模式則一如以往什麼都不要求。在兩種模式下，所要求的 wst:Lifetime 都會被限制（wstrust.maxTokenLifetimeMin），且所簽發斷言的 AuthnContext 會指名實際的認證資料，而不是密碼。若請求者的 wsse:Security 未攜帶任何認證資料，則在兩種模式下皆以連線上的 TLS 用戶端憑證驗證請求者，前提是該憑證由本領域核發給某個人或某個應用程式（#1046），或者來自外部憑證授權單位並儲存在其恰好一個項目的 userCertificate 中（#1061）。"
   },
   "stsmetadata.specs.ws-mex.coverage": {
     "en": "252983aa08edd8d9",
@@ -512,12 +512,12 @@
     "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=1-advanced（依領域設定，或具名授權伺服器的 fapi 成員），即 Baseline 再加上更多（#139）：以值或以參照傳遞的 JWS 簽署請求物件（第 1 項），exp 與 nbf 在 60 分鐘內，aud 為簽發者（第 13、15、17 項）；response_type 為 code id_token，或 code 搭配 JARM（第 2 項）；ID Token 作為帶有 s_hash 的分離式簽章（5.2.2.1）；僅限受發送者約束的存取權杖——mTLS，或 DPoP（除非 oauth2.fapiRequireMtls）——並發布 mtls_endpoint_aliases（第 5、6 項）；tls_client_auth、self_signed_tls_client_auth 或 private_key_jwt，且沒有公開用戶端（第 14、16 項）；推送的請求使用 PKCE S256（第 18 項，並依該節所述放寬 Baseline 第 7 項）；雙向的每個簽章都使用 PS256 或 ES256，絕不使用 RSA1_5（8.6），此伺服器預設以 PS256 簽署。主控台、入口網站與偵錯工具皆符合：推送至 PAR 的已簽署請求物件、JARM，以及已繫結的權杖。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/v1.2.x/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
+    "en": "98ca5637d978eda5",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/v1.3.x/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/v1.2.x/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
+    "en": "cabc993f609ab5ac",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/v1.3.x/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -1879,6 +1879,10 @@
     "en": "dc9effe7fa9246a8",
     "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的「信任庫」和「使用情境」分頁上的控制項（#2118）。show 接受一個 `name`（及 `withPem`），不寫入任何內容；create 接受一個 `name` 和一個 `description`；只要有使用情境信任該信任庫，delete 就會被拒絕；add 接受 `certificates`，每個都經過准入規則，每次拒絕都會指明；remove 接受一個 `fingerprint`；assign 接受一個 `useCase` 及其有序的 `truststores`，unassign 將使用情境恢復為預設值。適用於整個服務的使用情境只能從預設領域指派。需要 admin:write。寫入 ou=truststores，因此變更在重新啟動後依然存在。"
   },
+  "stsmetadata.endpoints./admin-api/pki/run.what": {
+    "en": "db71b3b8693993a7",
+    "text": "非規範內容。帶 `async` 傳送的 `build`、`build-scope` 或 `recertify` 回應 201 與一個 `runId`；此處回應該次執行的狀態：queued、running、done 或 failed，結束後還會回應該動作的答案。僅限本領域的執行。"
+  },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",
     "text": "非規格端點。兩個主控台頁面背後的「十二個」動作——/admin/pki 上的 build、clear、issue、revoke，以及 憑證工作台上的 apply-profile、generate-keys、generate-alt-keys、issue-certificate、use-key、remove-object、clear-store、export——透過那些頁面所呼叫的同一個 pkiAction()。**它以解析而非直接傳回的方式回應**：簽發從頭到尾都是 Web Crypto，因此這是此 API 中兩個需要 await 的動作處理常式之一（另一個是 /admin-api/ssf）。`issue` 會「交出私密金鑰一次」，本服務不保留第二份複本；`export` 以 base64 傳回金鑰資料，與 /admin-api/keys/export 相同，理由也相同。**對應用程式而言，`revoke` 不撤銷任何東西**：它將金鑰組從應用程式上移除，使本服務不再「接受」該金鑰所簽署的內容，而憑證仍持續鏈結——回覆中就是這麼說的。`issue` 與 `revoke` 接收 `target`，值為 application（預設）或 person——個人在其 ou=users 項目上以 stsAssertion* 持有多組金鑰組，每組都只能針對本人進行斷言；帶 `handle` 的 `revoke` 會將其中一組列入其簽發機構的 CRL（#1290）。對應 POST /admin/pki、POST /admin/pki/certificate 與 POST /admin/pki/person。"
@@ -2544,8 +2548,8 @@
     "text": "規格行為之上的非規格介面。以 JSON 提供的已使用斷言歷史：此領域接受過且尚未到期的每個 RFC 7523 與 RFC 7522 斷言，附歷史保存位置（持久、跨程序不可分割）、相對於 oauth2.assertionReplayCacheSize 的即時計數，可依文字、格式、用途與狀態篩選，並以 ?page= 與 ?per= 分頁。任何資料列中都不含斷言與認證資訊。唯讀。對應 GET /admin/used-assertions。"
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/v1.2.x/error-codes.md。"
+    "en": "0cc641fe766a5ee0",
+    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/v1.3.x/error-codes.md。"
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -2932,8 +2936,8 @@
     "text": "內嵌 WS-SecurityPolicy 的 WSDL 1.1。每個 trust 版本（2004 年 5 月、2005 年 2 月、1.3 與 1.4）都有自己的 port type，包含該版本定義的操作，每個輸入與輸出都指名其 wsa:Action，並在 /sts 上有一個 SOAP 1.1 連接埠與一個 SOAP 1.2 連接埠。認證資料為 UsernameToken、SAML 2.0 或 SAML 1.1 斷言、JWT、X.509 簽章、wstrust.acceptKerberos 開啟時的 Kerberos 權杖，以及 wstrust.acceptClientCertificate 開啟時的 TLS 用戶端憑證。以 Cache-Control: no-store 提供。"
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.what": {
-    "en": "58631087b8e5323a",
-    "text": "IYA-STS 擴充（urn:iya-sts:metadata:token-capabilities:1）：/sts 接受的每種認證資料、它簽發的每種權杖類型，以及每一組配對為支援、有條件支援或不支援及其條件，依目前執行中的設定產生。以 Cache-Control: no-store 提供。"
+    "en": "1fa51ec667c5e803",
+    "text": "Iya-STS 擴充（urn:iya-sts:metadata:token-capabilities:1）：/sts 接受的每種認證資料、它簽發的每種權杖類型，以及每一組配對為支援、有條件支援或不支援及其條件，依目前執行中的設定產生。以 Cache-Control: no-store 提供。"
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.xsd.what": {
     "en": "c38652777c26f595",

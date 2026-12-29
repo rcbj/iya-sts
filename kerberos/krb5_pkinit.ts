@@ -173,10 +173,12 @@ interface Krb5PkinitDeps {
   // cannot be asked.
   // Since the #1955 review: by the certificate itself (its thumbprint and
   // serial) and the person it would sign in, who must be its holder; and
-  // `cardAuth`, the PIV rule's refusal of a key that needs no PIN, or ''.
+  // `cardAuth`, the PIV rule's refusal of a key that needs no PIN, or of one
+  // on a device reported lost or stolen (#3147), or ''; `cardAuthCode`, its
+  // code.
   hardwareEvidence: (leaf: Buffer, username: string) => {
     hardware: boolean; smartCard: boolean; inferenceAllowed: boolean;
-    cardAuth: string };
+    cardAuth: string; cardAuthCode?: string };
 }
 
 // The KDC's key and certificate in this process, per trust realm.
@@ -288,16 +290,21 @@ class Krb5Pkinit {
       },
       hardwareEvidence: function (leaf: Buffer, username: string) {
         let cardAuth = '';
+        let cardAuthCode = '';
         try {
           const refusal = require('../common/piv_attestation').signInRefusal(
             pki.certificateSerialHex(leaf),
-            cryptoLib.digest('sha256', leaf, 'hex'));
+            cryptoLib.digest('sha256', leaf, 'hex'), leaf);
           cardAuth = refusal ? String(refusal.why || 'card-auth') : '';
+          cardAuthCode = refusal ? errorCodes.codeOf(refusal) : '';
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +
                             ((e && e.message) || e));
-          // Not enrolled here, or no register to ask: not this rule's.
-          cardAuth = '';
+          // Not asked is not "allowed": the same question holds a card
+          // reported lost or stolen (#3147), so a check that failed refuses.
+          cardAuth = 'whether this certificate may sign in could not be ' +
+                     'checked';
+          cardAuthCode = 'STS-HWTOKEN-0019';
         }
         try {
           const tokens = require('../common/hardware_tokens');
@@ -305,13 +312,14 @@ class Krb5Pkinit {
             serial: pki.certificateSerialHex(leaf), username: username });
           return { hardware: !!ev.hardware, smartCard: !!ev.smartCard,
                    inferenceAllowed: tokens.inferenceAllowed(),
-                   cardAuth: cardAuth };
+                   cardAuth: cardAuth, cardAuthCode: cardAuthCode };
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +
                             ((e && e.message) || e));
           // No register to ask: no evidence, and the inference as before.
           return { hardware: false, smartCard: false,
-                   inferenceAllowed: true, cardAuth: cardAuth };
+                   inferenceAllowed: true, cardAuth: cardAuth,
+                   cardAuthCode: cardAuthCode };
         }
       },
       nodeName: function () {
@@ -650,9 +658,10 @@ class Krb5Pkinit {
       Promise<Json> {
     const { log, cryptoLib, pki, realms, codec } = this.deps;
     log.debug('Entering Krb5Pkinit.checkCertificate().');
+    // Certificates and no signature: nothing says which of them signed.
     const signer = signed.signerInfos[0];
     const leaf = signed.certificates.filter(function (one: Buffer) {
-      return cryptoLib.pkinitSignerIdentifies(signer.sid, one);
+      return !!signer && cryptoLib.pkinitSignerIdentifies(signer.sid, one);
     })[0];
     const realmId = String(realms.currentId() || '');
     // What `pkinit` is assigned (#2118): this service's Root by default,
@@ -825,7 +834,8 @@ class Krb5Pkinit {
     // `pkinit-smartcard` claims, and the TLS door already refuses it.
     if (evidence.cardAuth) {
       log.debug('Leaving Krb5Pkinit.checkCertificate(). A card-auth key.');
-      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED, 'STS-PIV-0013',
+      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED,
+                         evidence.cardAuthCode || 'STS-PIV-0013',
                          evidence.cardAuth);
     }
     const inferred = facts.ekus.indexOf(SMARTCARD_LOGON_EKU) >= 0 &&
@@ -847,24 +857,28 @@ class Krb5Pkinit {
     log.debug('Entering Krb5Pkinit.binding().');
     const names = (cname && cname.name) || [];
     const asked = names.join('/') + '@' + realm;
+    // COMPARED COMPONENT BY COMPONENT (2026-12-22): joined, the two
+    // components `a`, `b` and the one component `a/b` read the same.
+    const exactly = JSON.stringify([names, realm]);
+    let foreignSan = false;
     const sans: string[] = [];
     for (const der of facts.pkinitSans) {
       try {
         const one = codec.readKrb5PrincipalName(new Uint8Array(der));
         sans.push(one.name.name.join('/') + '@' + one.realm);
+        foreignSan = foreignSan ||
+          JSON.stringify([one.name.name, one.realm]) !== exactly;
       } catch (e) {
         log.debug('Caught in Krb5Pkinit.binding(): ' + ((e && e.message) || e));
         sans.push('(an id-pkinit-san that does not decode)');
+        foreignSan = true;
       }
     }
-    const foreign = sans.filter(function (one) {
-      return one !== asked;
-    });
-    if (foreign.length) {
+    if (foreignSan) {
       log.debug('Leaving Krb5Pkinit.binding(). The SAN names another.');
       return this.refuse(codec.ERROR.CLIENT_NAME_MISMATCH, 'STS-KRB-0188',
                          'the client certificate\'s id-pkinit-san names ' +
-                         foreign.join(', ') + ', not ' + asked);
+                         sans.join(', ') + ', not ' + asked);
     }
     if (names.length !== 1) {
       log.debug('Leaving Krb5Pkinit.binding(). Not a person\'s name.');
@@ -893,8 +907,14 @@ class Krb5Pkinit {
           ? String(found.record.keySource || '') : '';
       }
     } catch (e) {
+      // WHOSE IT IS COULD NOT BE ASKED (2026-12-22). An id-pkinit-san may
+      // bind a certificate the directory knows nothing of, never one it
+      // could not be asked about: the answer may have been another person.
       log.debug('Caught in Krb5Pkinit.binding(): ' + ((e && e.message) || e));
-      held = false;
+      log.debug('Leaving Krb5Pkinit.binding(). The lookup failed.');
+      return this.refuse(codec.ERROR.CLIENT_NAME_MISMATCH, 'STS-KRB-0278',
+                         'whose the client certificate is could not be ' +
+                         'looked up just now');
     }
     if (held) {
       log.debug('Leaving Krb5Pkinit.binding(). On the entry.');

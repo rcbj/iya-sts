@@ -135,6 +135,7 @@ const DEFAULT_ID = 'default';
 // it sooner; this is the backstop.
 const CommonProperties = require('./properties');
 const ABSENT_MS = CommonProperties.ABSENT_MS;
+const UNREAD_MS = CommonProperties.UNREAD_MS;
 
 /**
  * The default realm's record: built in, never stored, and never removed or
@@ -1297,6 +1298,7 @@ function realmTextErrors(spec) {
 function restorableOverrides(id, overrides) {
   log.debug("Entering restorableOverrides(). id=" + id);
   const kept = {};
+  const refused = [];
   Object.keys(overrides || {}).forEach(function (key) {
     // `true`: what the value IS, not what is beside it (run #300) — see
     // config.js's checkStoredOverride().
@@ -1305,10 +1307,13 @@ function restorableOverrides(id, overrides) {
       log.warn(errorCodes.tag('STS-CORE-0008') + 'realms: the saved ' +
                'override "' + key + '" of the realm "' + id + '" was not ' +
                'applied: ' + problem + ' It is left in the store.');
+      refused.push(key);
       return;
     }
     kept[key] = overrides[key];
   });
+  // So that no flush deletes it, and a clear can (#3127).
+  config.noteRefusedStored(id, refused);
   log.debug("Leaving restorableOverrides().");
   return kept;
 }
@@ -1387,10 +1392,11 @@ function rememberRealmField(realm, field) {
   }
   const had = Object.prototype.hasOwnProperty.call(realm.overrides || {},
                                                     key);
+  const refused = config.isRefusedStored(realm.id, key);
   writeScope.remember('r', realm.id + '\u0000' + key, had
     ? { field: key, present: true,
-        value: snapValue(realm.overrides[key]) }
-    : { field: key, present: false });
+        value: snapValue(realm.overrides[key]), refused: refused }
+    : { field: key, present: false, refused: refused });
 }
 
 // Before update() replaces anything. Only a field this call will change,
@@ -1468,10 +1474,13 @@ function restorePersistedField(realmId, field, image) {
     realm.description = image.value;
   } else if (which === 'retiring') {
     realm.retiringSince = image.value;
-  } else if (image.present) {
-    realm.overrides[which] = image.value;
   } else {
-    delete realm.overrides[which];
+    if (image.present) {
+      realm.overrides[which] = image.value;
+    } else {
+      delete realm.overrides[which];
+    }
+    config.markRefusedStored(realm.id, which, !!image.refused);
   }
   log.debug("Leaving restorePersistedField().");
 }
@@ -1919,6 +1928,7 @@ function setOverride(id, key, raw) {
   }
   rememberRealmField(realm, key);
   realm.overrides[key] = raw;
+  config.markRefusedStored(realm.id, key, false);
   log.info('realms: "' + realm.id + '" sets ' + key + '.');
   changed(realm.id, 'set-override', { fields: [key] });
   log.debug("Leaving setOverride().");
@@ -1943,7 +1953,9 @@ function clearOverride(id, key) {
         'is defined.'] },
                            'STS-CORE-0013');
   }
-  if (!Object.prototype.hasOwnProperty.call(realm.overrides, key)) {
+  // A stored value this process refused is cleared too (#3127).
+  if (!Object.prototype.hasOwnProperty.call(realm.overrides, key) &&
+      !config.isRefusedStored(realm.id, key)) {
     log.debug("Leaving clearOverride(). Nothing was set.");
     return errorCodes.mark({ ok: false, errors: ['"' + key + '" is not set ' +
         'on realm "' +
@@ -1965,6 +1977,7 @@ function clearOverride(id, key) {
   }
   rememberRealmField(realm, key);
   delete realm.overrides[key];
+  config.markRefusedStored(realm.id, key, false);
   log.info('realms: "' + realm.id + '" no longer sets ' + key + '.');
   changed(realm.id, 'clear-override', { fields: [key] });
   log.debug("Leaving clearOverride().");
@@ -3007,6 +3020,7 @@ function remove(id, options) {
                            'STS-CORE-0013');
   }
   realms.delete(realm.id);
+  config.noteRefusedStored(realm.id, []);
   // Before the purges, so a replicated row arriving while they run is refused
   // rather than rebuilding a partition they just emptied. See acceptsRows().
   retired.add(realm.id);
@@ -3859,7 +3873,8 @@ class IndexedMap extends Map {
  *   pageFrom: (after: string) =>
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
- *   lookupEntriesAsync: (indexKey: string) =>
+ *   getOrThrow: (k: any) => any,
+ *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
@@ -3954,6 +3969,7 @@ function map(options) {
       log.debug("Entering forgetAbsent().");
       if (absentPer) {
         absentPer.of(partitionId(realmId)).delete(k);
+        unreadPer.of(partitionId(realmId)).delete(k);
       }
       warming.forEach(function (touched) {
         touched.add(partitionId(realmId) + '\u0000' + k);
@@ -4123,6 +4139,18 @@ function map(options) {
   // is not walked for what it holds, and `lookup()` asks the index.
   // -------------------------------------------------------------------------
   const onDemand = !!(options && options.onDemand);
+  // -------------------------------------------------------------------------
+  // STRICT (#3147): `onDemand: { strict: true }`, for a store whose row is a
+  // REFUSAL, where "not there" lets something in. Every other on-demand
+  // store refuses what it does not find, so a read that fails answers
+  // absent; here it THROWS out of `get()`, and the caller says what not
+  // knowing means. An index question (`lookup()`) is not strict: such a
+  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
+  // key-resident: until `loadResidentKeys()` has run, every key is absent.
+  // `server.js` restores before it binds a listener, and a request worker
+  // before it takes a request.
+  // -------------------------------------------------------------------------
+  const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
     ? Math.floor(Number(options.onDemand.maxEntries)) : 20000;
   function demandOn() {
@@ -4141,6 +4169,40 @@ function map(options) {
   const absentPer = onDemand ? keyed(function () {
     return new Map();
   }) : null;
+  // -------------------------------------------------------------------------
+  // WHAT COULD NOT BE READ (#3219), apart from what is absent: a read that
+  // failed, or a row that will not open, is remembered for `UNREAD_MS`, at
+  // most `demandBound` of them, and not asked for again until then. Each ask
+  // holds the event loop for the bridge's round trip, and a row that will
+  // not open stays so. Meanwhile a strict question throws and a plain one
+  // answers absent, as the read itself did; a key-resident digest is kept.
+  // Whatever forgets a remembered absence forgets this, and a delete does.
+  // -------------------------------------------------------------------------
+  const unreadPer = onDemand ? keyed(function () {
+    return new Map();
+  }) : null;
+  // Hot path: every on-demand miss. No Entering/Leaving pair.
+  function unreadKnown(k) {
+    const unread = unreadPer();
+    const until = unread.get(k);
+    if (until === undefined) {
+      return false;
+    }
+    if (until > Date.now()) {
+      return true;
+    }
+    unread.delete(k);
+    return false;
+  }
+  // Hot path: every read that failed. No Entering/Leaving pair.
+  function unreadNote(k) {
+    const unread = unreadPer();
+    unread.delete(k);
+    unread.set(k, Date.now() + UNREAD_MS);
+    if (unread.size > demandBound) {
+      unread.delete(unread.keys().next().value);
+    }
+  }
   // -------------------------------------------------------------------------
   // KEY-RESIDENT (#820 part 2): `onDemand: { keysResident: true }`. The
   // process holds the KEY COLUMN of every live row — the keyed digest the
@@ -4209,7 +4271,8 @@ function map(options) {
     }
   }
   // Hot path: every on-demand read. No Entering/Leaving pair.
-  function demandGet(k) {
+  // `must` asks as a strict store is asked, for the one question.
+  function demandGet(k, must) {
     const target = per();
     if (target.has(k) || !demandOn()) {
       return target.get(k);
@@ -4227,15 +4290,30 @@ function map(options) {
     } else if (absentKnown(k)) {
       return undefined;
     }
-    const found = onDemandReader.read(handleName, realmId, k);
+    const hard = strict || !!must;
+    if (unreadKnown(k)) {
+      if (hard) {
+        throw new Error('the on-demand store "' + handleName + '" could not ' +
+                        'be read a moment ago');
+      }
+      return undefined;
+    }
+    let found = null;
+    try {
+      found = onDemandReader.read(handleName, realmId, k, hard);
+    } catch (e) {
+      log.debug("Caught in demandGet(): " + ((e && e.message) || e));
+      unreadNote(k);
+      throw e;
+    }
     if (!found || !found.present) {
-      // A FAILED read is not remembered: only the store's own "absent".
-      if (found && found.present === false) {
-        if (digest) {
-          residentPer().delete(digest);
-        } else {
-          absentNote(k);
-        }
+      // Only the store's own "absent" is remembered as that.
+      if (!found || found.present !== false) {
+        unreadNote(k);
+      } else if (digest) {
+        residentPer().delete(digest);
+      } else {
+        absentNote(k);
       }
       return undefined;
     }
@@ -4411,6 +4489,9 @@ function map(options) {
             onDemandReader.journalled(handleName, realmId, k)) {
           return false;
         }
+        if (unreadKnown(k)) {
+          return false;
+        }
         if (keysResident) {
           const digest = digestOf(realmId, k);
           return !digest || residentPer().has(digest);
@@ -4424,8 +4505,10 @@ function map(options) {
       const touched = new Set();
       warming.add(touched);
       let found = null;
+      const unread = [];
       try {
-        found = await onDemandReader.readMany(handleName, realmId, wanted);
+        found = await onDemandReader.readMany(handleName, realmId, wanted,
+                                              unread);
       } catch (e) {
         log.debug("Caught in warm(): " + ((e && e.message) || e));
         found = null;
@@ -4443,6 +4526,9 @@ function map(options) {
         }
         if (found.has(k)) {
           target.set(k, found.get(k));
+        } else if (unread.indexOf(k) >= 0) {
+          // There, and it will not open: not remembered as absent.
+          unreadNote(k);
         } else if (keysResident) {
           const digest = digestOf(realmId, k);
           if (digest) {
@@ -4616,10 +4702,12 @@ function map(options) {
     // whole, they answer from the Map: the store and the Map are one.
     // -----------------------------------------------------------------------
     // The ambient realm's records filed under one index key, as
-    // `[{ key, value }]`. A store that cannot be asked rejects.
-    lookupEntriesAsync: async function (indexKey) {
+    // `[{ key, value }]`, at most `limit` of them where one is given. A
+    // store that cannot be asked rejects.
+    lookupEntriesAsync: async function (indexKey, limit) {
       log.debug("Entering lookupEntriesAsync().");
       const target = per();
+      const most = limit > 0 ? limit : Infinity;
       const out = new Map();
       if (typeof target.lookup === 'function') {
         target.lookup(indexKey).forEach(function (key) {
@@ -4644,11 +4732,11 @@ function map(options) {
         log.debug("Leaving lookupEntriesAsync(). Held.");
         return Array.from(out, function (e) {
           return { key: e[0], value: e[1] };
-        });
+        }).slice(0, most);
       }
       const realmId = partitionId(currentId());
       const rows = await onDemandReader.byIndexAsync(handleName, realmId,
-                                                     indexKey);
+                                                     indexKey, limit);
       // ANOTHER PROCESS'S ROWS of a `merge: 'own'` store (#1001) are handed
       // over as they are, each with its origin, beside this process's; a
       // held row is the fresher only for THIS process's own row.
@@ -4669,7 +4757,7 @@ function map(options) {
                 foreign.length) + " row(s).");
       return Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
-      }).concat(foreign);
+      }).concat(foreign).slice(0, most);
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row
@@ -4772,6 +4860,14 @@ function map(options) {
       log.debug("Leaving get().");
       return onDemand ? demandGet(k) : per().get(k);
     },
+    // THE SAME, FOR A CALLER WHO MUST KNOW: a row the store could not read
+    // THROWS here instead of answering absent, as a `strict` store's does.
+    // For the one reader of a store to whom absent lets something in.
+    getOrThrow: function (k) {
+      log.debug("Entering getOrThrow().");
+      log.debug("Leaving getOrThrow().");
+      return onDemand ? demandGet(k, true) : per().get(k);
+    },
     // WHAT THIS PROCESS HOLDS FOR A KEY, AND NEVER A READ OF THE STORE
     // (2026-10-22, #820): for a writer on a hot path that must not block on
     // a miss — `admin_stats.js`'s `noteTokenHolder()`, once per JWT — and
@@ -4793,6 +4889,7 @@ function map(options) {
       noteWrite(handle, k);
       if (absentPer) {
         absentPer().delete(k);
+        unreadPer().delete(k);
       }
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
@@ -4826,6 +4923,9 @@ function map(options) {
       const target = per();
       holdBefore(partitionId(currentId()), target, k);
       let gone = target.delete(k);
+      if (unreadPer) {
+        unreadPer().delete(k);
+      }
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
         gone = (!!digest && residentPer().delete(digest)) || gone;

@@ -83,7 +83,7 @@
 //      is not an HTTP response, or `errorCodes.tag('STS-…')` at the front of a
 //      log message for a failure no audit row can hold;
 //   3. `node common/error_codes.js --docs`, which regenerates
-//      `docs/v1.2.x/error-codes.md`.
+//      `docs/v1.3.x/error-codes.md`.
 //
 // `tests/error_codes.js` fails on a code used and not registered, a code
 // registered and used nowhere, a documentation page that is stale, and a
@@ -92,7 +92,7 @@
 // property of the build rather than of anybody remembering.
 //
 // Run directly:
-//   node common/error_codes.js --docs     regenerate docs/v1.2.x/error-codes.md
+//   node common/error_codes.js --docs     regenerate docs/v1.3.x/error-codes.md
 //   node common/error_codes.js --check    non-zero if the page is stale
 //   node common/error_codes.js --json     the table
 // ===========================================================================
@@ -787,8 +787,8 @@ const CODES = [
     spec: 'the caller\'s own refusal for a failed request' },
   { code: 'STS-HTTP-0036',
     summary: 'An outbound request was not sent: its header fields come to ' +
-      'more than 16 KiB, Node.js\'s own default bound on a request\'s ' +
-      'headers. It was destroyed before it was sent, and the caller\'s own ' +
+      'more than 64 KiB, what this service\'s own listeners accept at ' +
+      'most. It was destroyed before it was sent, and the caller\'s own ' +
       'failure path ran (#2247, ASVS 5.0.0 4.2.5).',
     spec: 'the caller\'s own refusal for a failed request' },
   { code: 'STS-HTTP-0037',
@@ -2287,13 +2287,17 @@ const CODES = [
   { code: 'STS-STORE-0084',
     summary: 'An on-demand minted store (#820) could not read a row or an ' +
       'index from the store through its bridge — a timeout, a refused ' +
-      'connection, a thread that failed. The row is answered as absent, ' +
-      'which every reader of these stores refuses: a refresh token not ' +
-      'found is not honoured.',
+      'connection, a thread that failed. The row is answered as absent ' +
+      'for that read, which the readers of these stores refuse: a refresh ' +
+      'token not found is not honoured. A reader to whom absent would let ' +
+      'something in is told the read failed, and refuses: a management, ' +
+      'report or account API request is answered 503 (STS-API-0154, ' +
+      'STS-REPORT-0064, STS-ACCOUNT-0102).',
     spec: 'none' },
   { code: 'STS-STORE-0085',
     summary: 'An on-demand minted store (#820) read a row whose sealed body ' +
-      'will not open under this process\'s keys. It is answered as absent.',
+      'will not open under this process\'s keys. It is answered as absent, ' +
+      'or, as for STS-STORE-0084, the reader is told it could not be read.',
     spec: 'none' },
   { code: 'STS-STORE-0086',
     summary: 'The front process could not complete the index of an indexed ' +
@@ -3460,7 +3464,8 @@ const CODES = [
     summary: 'A manual run was refused: no job by that id is registered.',
     spec: '' },
   { code: 'STS-SCHED-0005',
-    summary: 'A manual run was refused: the job runs on its schedule only.',
+    summary: 'A manual run was refused: the job runs on its schedule only, ' +
+      'or is asked for through its owner\'s own act, which the refusal names.',
     spec: '' },
   { code: 'STS-SCHED-0006',
     summary: 'A manual run was refused: the job is off (its setting, ' +
@@ -3551,6 +3556,10 @@ const CODES = [
       'scheduled run until it ends or its slot does, after which the next ' +
       'slot is due.',
     spec: '' },
+  { code: 'STS-SCHED-0025',
+    summary: 'A run asked for by hand was refused: as many runs of the job ' +
+      'as it allows are already waiting in the realm (#1651).',
+    spec: '/admin-api HTTP 503 with Retry-After and {ok:false, errors}' },
   { code: 'STS-KEYS-0001',
     summary: 'The artifact logger handed to an XML encryption threw and was ' +
       'ignored.',
@@ -3754,10 +3763,11 @@ const CODES = [
       'field.',
     spec: '' },
   { code: 'STS-KEYS-0049',
-    summary: 'The database password\'s location is shared with the ' +
-      'key-encryption key and holds something that is not a JSON ' +
-      'object, so it was refused rather than handing the key to a ' +
-      'database.',
+    summary: 'A password\'s location is shared with the key-encryption key ' +
+      '(or, for an attribute source, with any secret of this service\'s ' +
+      'own) and holds something that is not a JSON object, or the source ' +
+      'names no field of its own there, so it was refused rather than ' +
+      'handing that secret to a database.',
     spec: '' },
   { code: 'STS-KEYS-0050',
     summary: 'A secret\'s provider setting names a provider that does not ' +
@@ -4839,8 +4849,9 @@ const CODES = [
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0267',
     summary: 'An XML signature was not checked: its ds:Signature carries ' +
-      'more than one SignedInfo or SignatureValue, or one of them outside ' +
-      'the XML Signature namespace.',
+      'more than one SignedInfo or SignatureValue, one of them outside ' +
+      'the XML Signature namespace, or an element that is no part of a ' +
+      'signature or a key.',
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0269',
     summary: 'A request object was encrypted with a PBES2 algorithm by a ' +
@@ -6816,6 +6827,43 @@ const CODES = [
       'make under the approach, or says it can make none.',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-PKI-0336',
+    summary: 'The truststores assigned to an outbound use case whose own ' +
+      'CA replaces every other (the kubelet, the Kubernetes API server, ' +
+      'the external AuthZEN PDP) hold no certificate, so the connection ' +
+      'was refused rather than made over other anchors.',
+    spec: 'an internal reason; the attestation or the decision asked for ' +
+      'is refused under its own code' },
+  { code: 'STS-PKI-0337',
+    summary: 'A scheduled run of a certificate authority build was stopped ' +
+      'before the new branch was kept, because it had timed out or another ' +
+      'node had taken it over (#1651); nothing was changed.',
+    spec: '' },
+  { code: 'STS-PKI-0338',
+    summary: 'Revocations of certificates the Root issued were found on the ' +
+      'row of a realm, where an earlier release kept one asked for without ' +
+      'the service scope. No published list carries them. Each is named; a ' +
+      'service administrator revokes it again on the Root\'s list if it ' +
+      'should be revoked (#3228).',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0339',
+    summary: 'Revocations of certificates the Root issued, which an earlier ' +
+      'release kept on the default realm\'s row or the process branch\'s, ' +
+      'were put on the Root\'s list at start, each with its own date and ' +
+      'reason and an audit row (#3228). Not a failure.',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0340',
+    summary: 'Putting the revocations an earlier release kept off the ' +
+      'Root\'s list on it did not finish: the claims table or the store did ' +
+      'not answer, or the write was not committed. The message says whether ' +
+      'the list was changed; a write that failed is retried, and the next ' +
+      'start looks again (#3228).',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0343',
+    summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
+      'an unknown id, another realm\'s run or another job\'s, or one the ' +
+      'run history has since removed (#1651).',
+    spec: '/admin-api HTTP 404 with {ok:false, errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -7838,7 +7886,9 @@ const CODES = [
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0068',
     summary: 'Writing a security key to the credential store threw, or the ' +
-      'store refused to record a verified key.',
+      'store refused to record a verified key; or a passkey being upgraded ' +
+      'could not be put back after its replacement was refused, so its ' +
+      'holder has neither and registers one again.',
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0069',
     summary: 'Removing a security key named a credential id that is not ' +
@@ -9132,17 +9182,19 @@ const CODES = [
     summary: 'A self-service account recovery — the forgot-password form, ' +
       'a reset link the person asked for, a recovery code or an emailed ' +
       'code or link at sign-in — was refused for a person who holds a ' +
-      'passkey: the passkey policy\'s recoveryAssurance is operator-only ' +
-      '(#724), decided by the issuance policy (recover-account).',
+      'passkey or a PIV card (#3149): the passkey policy\'s ' +
+      'recoveryAssurance is operator-only (#724), decided by the ' +
+      'issuance policy (recover-account).',
     spec: 'none — the forgot-password form answers its one sentence; the ' +
       'reset link and the sign-in screen say why' },
   { code: 'STS-AUTHN-0381',
-    summary: 'A session for a person who holds a passkey, after an account ' +
-      'recovery (one pending on their entry, or a recovery code or an ' +
-      'emailed code or link at this sign-in), was not started because no ' +
-      'passkey answered: the passkey policy\'s recoveryAssurance is ' +
-      'not-weaker or operator-only (#724). At the sign-in screen the person ' +
-      'is asked to register a passkey instead.',
+    summary: 'A session for a person who holds a passkey or a PIV card ' +
+      '(#3149), after an account recovery (one pending on their entry, or ' +
+      'a recovery code or an emailed code or link at this sign-in), was ' +
+      'not started because no passkey or PIV card answered: the passkey ' +
+      'policy\'s recoveryAssurance is not-weaker or operator-only ' +
+      '(#724). At the sign-in screen the person is asked to register ' +
+      'a passkey instead.',
     spec: 'none — no session; the set-up step, or the refusal' },
   { code: 'STS-AUTHN-0382',
     summary: 'A pending account recovery (stsRecoveryPending) could not be ' +
@@ -15060,6 +15112,13 @@ const CODES = [
       'the request (#1917).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -15286,6 +15345,11 @@ const CODES = [
       'the application entry would not take what it registers ' +
       '(#2993).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0043',
+    summary: 'A WS-Federation sign-out named a wreply that is not an http(s) ' +
+      'address registered for its relying party, so the page offered no link ' +
+      'back.',
+    spec: 'none (logged)' },
   { code: 'STS-FED-0001',
     summary: 'A federation endpoint (login or assertion consumer service) ' +
       'was reached while federation.enabled is off.',
@@ -15981,10 +16045,10 @@ const CODES = [
   { code: 'STS-FED-0164',
     summary: 'A group name in a partner\'s assertion was refused because ' +
       'the group grants something by being held: a group a setting names ' +
-      '(admin.readGroup, admin.writeGroup, roles.remotePepGroup, ' +
-      'roles.xacmlUserGroup), a group a role, an owner value, an ' +
-      'application\'s delegation subject group or a relationship\'s ' +
-      'fedSubjectGroup names, or a group an XACML policy names. ' +
+      'as the group of a built-in or a console role, a group a role, an ' +
+      'owner value, an application\'s delegation subject group or a ' +
+      'relationship\'s fedSubjectGroup names, or a group an XACML policy ' +
+      'names. ' +
       'Provisioning never creates such a group and never adds anybody to ' +
       'one; the sign-in stands (#358).',
     spec: 'none (audited; the sign-in proceeds)' },
@@ -16481,6 +16545,11 @@ const CODES = [
       'the field once fedJwks or fedJwksUri is set; this is the sign-in ' +
       'that began before it was cleared.',
     spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0275',
+    summary: 'An address a relationship would send a person\'s browser to ' +
+      '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
+      'an absolute http or https URL. It is not written, and not followed.',
+    spec: 'refused; HTTP 502 at a sign-in' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18092,10 +18161,26 @@ const CODES = [
       'that partner realm (#2705).',
     spec: 'RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the ' +
       'referred realm' },
+  { code: 'STS-KRB-0277',
+    summary: 'An S4U2Proxy request was refused: its evidence ticket has ' +
+      'expired, is not yet valid or is flagged INVALID.',
+    spec: 'KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33)' },
+  { code: 'STS-KRB-0278',
+    summary: 'A PKINIT client certificate was refused because whose it is ' +
+      'could not be looked up.',
+    spec: 'KDC_ERR_CLIENT_NAME_MISMATCH (75)' },
   { code: 'STS-KRB-0279',
     summary: 'A Kerberos ticket was presented before its start time, or ' +
       'carries the INVALID flag.',
     spec: 'RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33)' },
+  { code: 'STS-KRB-0280',
+    summary: 'A Kerberos service ticket was refused because its client ' +
+      'signed out after it was issued.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
+  { code: 'STS-KRB-0281',
+    summary: 'An S4U2Proxy request was refused: the user its evidence ' +
+      'ticket names signed out after that ticket was issued.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -18470,10 +18555,10 @@ const CODES = [
       'security key, an authenticator app, recovery codes, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
-      'credential or a device secret). Credentials are written only ' +
-      'through the doors that check them and send CAEP credential-change ' +
-      '(#237), in every mode and for every bind, administrator included; ' +
-      'the refusal names the door.',
+      'credential, a device secret or an OpenPGP key). Credentials are ' +
+      'written only through the doors that check them ' +
+      '(#237, #3189), in every mode and for every bind, administrator ' +
+      'included; the refusal names the door.',
     spec: 'RFC 4511 section 4.1.9 unwillingToPerform (53)' },
   { code: 'STS-LDAP-0112',
     summary: 'The node-ldapjs in use does not support the ' +
@@ -19051,8 +19136,9 @@ const CODES = [
     summary: 'An LDAP connection was closed before its next message was ' +
       'read: the length the message\'s BER header declared was over ' +
       'ldap.maxMessageBytes (or, before a bind, ' +
-      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
-      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'ldap.maxMessageBytesBeforeBind), it used the indefinite length ' +
+      'LDAP does not allow, or it was not an LDAP message. None of the ' +
+      'message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-LDAP-0228',
@@ -19439,6 +19525,13 @@ const CODES = [
       'the delivery is retried, the service provider is not paused, and a ' +
       'cell asked for its share of such a group refuses to answer.',
     spec: 'none — nothing is sent' },
+  { code: 'STS-SCIMC-0039',
+    summary: 'A process could not catch up with the store before a sweep ' +
+      'of the outbound SCIM deliveries, so due deliveries that hold only ' +
+      'another process\'s change were left for a later sweep. At most one ' +
+      'line per scimClient.summaryS in a process; they are sent once it ' +
+      'catches up.',
+    spec: 'none (a log line)' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -19825,6 +19918,22 @@ const CODES = [
       'realm\'s ADMIN_WRITE role; an unauthenticated caller never does. ' +
       'Nothing was written.',
     spec: 'SCIM HTTP 403' },
+  { code: 'STS-SCIM-0094',
+    summary: 'A SCIM filter was refused: its grouped conditions cannot be ' +
+      'evaluated exactly (an unclosed group, "not" before a value filter, ' +
+      'too many conditions once written without the groups, or a group in ' +
+      'the value filter of a PATCH path).',
+    spec: '400 invalidFilter (RFC 7644 section 3.12)' },
+  { code: 'STS-SCIM-0095',
+    summary: 'A SCIM BulkRequest was refused: an operation refers to its ' +
+      'own bulkId, which cannot be resolved.',
+    spec: '400 invalidValue (RFC 7644 section 3.12)' },
+  { code: 'STS-SCIM-0096',
+    summary: 'A SCIM credential was accepted, and the account it belongs to ' +
+      'is disabled, has a registration status that blocks sign-in, or could ' +
+      'not be read.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
+
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -19970,7 +20079,7 @@ const CODES = [
     spec: 'gRPC INVALID_ARGUMENT' },
   { code: 'STS-SPIFFE-0037',
     summary: 'A JWT-SVID did not verify: its signature, expiry or audience ' +
-      'was wrong.',
+      'was wrong, it carries no exp, or its typ is neither JWT nor JOSE.',
     spec: 'gRPC INVALID_ARGUMENT' },
   { code: 'STS-SPIFFE-0038',
     summary: 'A verified JWT-SVID\'s subject differs from the one presented; ' +
@@ -20583,6 +20692,13 @@ const CODES = [
       'Development mode accepts it, and tls.acceptSha224ClientCertificates ' +
       'admits it (STS-TLS-0105).',
     spec: 'gRPC PERMISSION_DENIED' },
+  { code: 'STS-SPIFFE-0161',
+    summary: 'A realm\'s SPIRE Server API or Broker API listener could not ' +
+      'take a new certificate though the one it presents is past half its ' +
+      'life. It keeps the old one and the job spiffe.listener-certificate ' +
+      'tries again at its next run; once the old one expires every caller ' +
+      'refuses the listener.',
+    spec: 'an error log line' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -20895,11 +21011,13 @@ const CODES = [
     summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
       'paranoid PKI mode its full handshake was refused, or no record of it ' +
       'reached this process within tls.resumedChainWaitMs (#1360); in any ' +
-      'mode, its full handshake was demoted by a chain guard, for a ' +
-      'signature over a 224-bit hash (STS-TLS-0104) or a key outside the ' +
-      'NIST curves (STS-TLS-0035); in product mode, no record of the chain ' +
-      'guards\' verdict on its full handshake reached this process within ' +
-      'tls.resumedChainWaitMs (#3082). The next full handshake settles it.',
+      'mode, the ticket it resumes is not in tls.verifiedTickets with every ' +
+      'check its listener asks now (#3082, #3105): its full handshake was ' +
+      'demoted by a chain guard, for a signature over a 224-bit hash ' +
+      '(STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035), or ' +
+      'broke a path rule (#201), or was not asked a check the listener ' +
+      'asks now, or the ticket\'s row was lost or had not reached this ' +
+      'process after a read barrier. The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +
@@ -21226,6 +21344,39 @@ const CODES = [
       'certificate and process, naming its SHA-256 fingerprint: turn the ' +
       'setting off once the issuing CA signs with SHA-256 or better.',
     spec: 'none (logged): the certificate is accepted' },
+  { code: 'STS-TLS-0106',
+    summary: 'The record of client-certificate handshakes that resumed ' +
+      'sessions were held to (tls.handshakeVerdicts, #3105) was at its ' +
+      'bound and held nothing but refusals. Retired 2026-12-21 before any ' +
+      'release: that record was replaced by tls.verifiedTickets, which ' +
+      'holds no refusal to keep',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0107',
+    summary: 'What the chain guards or the path rules said of a client ' +
+      'certificate on a full TLS handshake could not be recorded, and ' +
+      'every resumption that found no record was refused. Retired ' +
+      '2026-12-21 before any release: under tls.verifiedTickets a lost ' +
+      'row only demotes the sessions of its own ticket (STS-TLS-0108)',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0108',
+    summary: 'A session ticket issued by a full TLS handshake whose client ' +
+      'certificate chain passed the chain guards and the path rules could ' +
+      'not be recorded in tls.verifiedTickets (#3105): the write failed, ' +
+      'or the store was full with every row it could forget still waiting ' +
+      'to be written to the persistence store (said once until there is ' +
+      'room again). The connection is ' +
+      'answered as judged; a session resumed from that ticket is treated ' +
+      'as unverified (STS-TLS-0058) until the client makes a full ' +
+      'handshake again.',
+    spec: 'none (logged): the ticket is sent unrecorded' },
+  { code: 'STS-TLS-0109',
+    summary: 'A verified TLS 1.3 session ticket on a listener sharing the ' +
+      'cluster\'s ticket key was sent before its row in ' +
+      'tls.verifiedTickets had been committed, because the store did not ' +
+      'answer in time (#3105). A session resumed from it on another node ' +
+      'before the row arrives there is treated as unverified ' +
+      '(STS-TLS-0058); look at the persistence store\'s health.',
+    spec: 'none (logged): the ticket is sent' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -21486,8 +21637,8 @@ const CODES = [
       'belongs to a different pending authentication.',
     spec: 'HTTP 400 refusal at /authn-api/wallet' },
   { code: 'STS-VC-0057',
-    summary: 'A second OpenID4VP response arrived for a sign-in\'s ' +
-      'transaction, which is answered once.',
+    summary: 'A second OpenID4VP response arrived for a transaction that ' +
+      'is answered once: a sign-in\'s, or one already accepted.',
     spec: 'invalid_request (HTTP 400)' },
   { code: 'STS-VC-0058',
     summary: 'A presentation verified and signed nobody in: the credential ' +
@@ -22209,6 +22360,35 @@ const CODES = [
       'for both until the revoked one expires. It happens when cells or ' +
       'builds allocated indexes apart; revoke and issue the other again.',
     spec: 'none (logged)' },
+  { code: 'STS-VC-0200',
+    summary: 'The cluster claim store could not be asked whether an OpenID4VP ' +
+      'transaction was already answered, so the answer was refused.',
+    spec: 'server_error (HTTP 503)' },
+  { code: 'STS-VC-0201',
+    summary: 'A proof of possession carried private key material in its ' +
+      'header\'s jwk.',
+    spec: 'invalid_proof (HTTP 400)' },
+  { code: 'STS-VC-0202',
+    summary: 'A Deferred Credential Request named a transaction that belongs ' +
+      'to another access token\'s person or client.',
+    spec: 'invalid_transaction_id (HTTP 400)' },
+  { code: 'STS-VC-0203',
+    summary: 'The cluster claim store could not be asked whether a deferred ' +
+      'credential was already collected, so it was not issued.',
+    spec: 'server_error (HTTP 503)' },
+  { code: 'STS-VC-0204',
+    summary: 'A JSON-LD document had more values, nesting, text or proofs than ' +
+      'this service processes, so it was refused before it was read.',
+    spec: 'the caller\'s own refusal of a document or proof' },
+  { code: 'STS-VC-0205',
+    summary: 'A member of a JSON-LD document refers to nothing under its ' +
+      'context. A signature would not have covered it, so the document was ' +
+      'neither signed nor accepted.',
+    spec: 'the caller\'s own refusal of a document or proof' },
+  { code: 'STS-VC-0206',
+    summary: 'A BBS proof was about more messages than any credential issued ' +
+      'here has, so it was refused before any of it was computed.',
+    spec: 'the presentation is refused' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -22680,8 +22860,10 @@ const CODES = [
     spec: 'none — a warning in the log' },
   { code: 'STS-SSF-0110',
     summary: 'No reaction to a signal this service\'s own console or portal ' +
-      'received could be decided: the signal-response policy is disabled, ' +
-      'missing or does not load. The event is recorded and nothing is ended.',
+      'or a federation partner sent could be decided. Where the ' +
+      'signal-response policy is disabled, nothing is done. Where it does ' +
+      'not load or could not be evaluated, the event is kept and decided ' +
+      'again by the ssf.owed-signals job.',
     spec: '' },
   { code: 'STS-SSF-0111',
     summary: 'A reaction the signal-response policy permitted to a received ' +
@@ -22943,6 +23125,44 @@ const CODES = [
       'and nothing else: the event is a hint, the task\'s status endpoint ' +
       'is the record the PEP enforces from.',
     spec: 'none (a log line)' },
+  { code: 'STS-SSF-0170',
+    summary: 'A verified Security Event Token from a federation partner was ' +
+      'not acted on yet: another copy of it is being acted on, or the ' +
+      'cluster\'s claim store could not be asked whether it was acted on ' +
+      'before. The partner is asked to send it again. Also logged when a ' +
+      'SET was acted on and the store could not remember it.',
+    spec: 'HTTP 503 with Retry-After; a poll neither acknowledges nor ' +
+      'refuses it' },
+  { code: 'STS-SSF-0171',
+    summary: 'A verified Security Event Token from a federation partner was ' +
+      'issued longer ago than this service remembers the ones it acted on, ' +
+      'so it cannot be told from a replay. It is acknowledged and recorded, ' +
+      'and nothing acts on it.',
+    spec: 'none (logged); HTTP 202, or acknowledged on the next poll' },
+  { code: 'STS-SSF-0172',
+    summary: 'An event was not sent on a stream whose owning client is told ' +
+      'pairwise or ephemeral subjects, because the subject for that client ' +
+      'could not be worked out (usually a pairwise client with no sector, ' +
+      'OpenID Connect Core 8.1). It is not sent with the public subject.',
+    spec: 'none (recorded); the event is not delivered to that stream' },
+  { code: 'STS-SSF-0173',
+    summary: 'Signals this service received are still to be decided on: the ' +
+      'signal-response policy, what the person holds or the cluster\'s ' +
+      'claim store could not be read. They are kept in the order they ' +
+      'arrived, and the ssf.owed-signals job asks again every minute.',
+    spec: 'none (logged)' },
+  { code: 'STS-SSF-0174',
+    summary: 'A received signal nobody could decide on was not accepted, ' +
+      'because as many as are kept for one receiver are waiting already. ' +
+      'The transmitter is asked to send it again, or keeps it for the next ' +
+      'poll. Put the signal-response policy right.',
+    spec: 'HTTP 503 with Retry-After; a poll neither acknowledges nor ' +
+      'refuses it' },
+  { code: 'STS-SSF-0175',
+    summary: 'A received signal waited longer to be decided on than this ' +
+      'service remembers the reactions it took, and was given up. Nothing ' +
+      'more is done about it.',
+    spec: 'none (logged)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23044,9 +23264,12 @@ const CODES = [
       'turns enforcement on.',
     spec: '' },
   { code: 'STS-RISK-0020',
-    summary: 'A person\'s risk level changed and no reaction could be ' +
-      'decided: the risk-response policy is disabled or does not load. The ' +
-      'change is recorded; nothing is announced, ended or disabled.',
+    summary: 'A person\'s risk level changed and a reaction to it was not ' +
+      'decided or taken. Where the risk-response policy is disabled, nothing ' +
+      'is announced, ended or disabled. Where it does not load or could not ' +
+      'be evaluated, or the store or what the person holds could not be ' +
+      'read, the change stays owed: it is answered at their next sign-in or ' +
+      'by the risk.owed-reactions job.',
     spec: '' },
   { code: 'STS-RISK-0021',
     summary: 'A reaction the risk-response policy permitted (announce, end ' +
@@ -25463,6 +25686,11 @@ const CODES = [
       'answer did not say what was shown. Nothing was recorded, and the page ' +
       'asks again.',
     spec: 'HTTP 409 on the approval page, 400 on the portal' },
+  { code: 'STS-GNAP-0913',
+    summary: 'A conditional access policy caps a GNAP application to a list ' +
+      'of scopes that names none of the rights its access token was approved ' +
+      'for; the token was left out of the response.',
+    spec: '' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -25764,6 +25992,21 @@ const CODES = [
       'uncompromised device (#2179).',
     spec: 'the token endpoint\'s access_denied, whose description says ' +
       'the admin console requires a compliant registered device' },
+  { code: 'STS-DEVICE-0055',
+    summary: 'A device or a device key was not registered because another ' +
+      'registration of the same key, on the same device or for the same ' +
+      'owner was still being made, on this node or another, for longer than ' +
+      'this one waited. Nothing was written.',
+    spec: 'action result with the reason (HTTP 409)' },
+  { code: 'STS-DEVICE-0056',
+    summary: 'A device or a device key was not registered because the lock ' +
+      'that keeps two registrations of one key apart could not be taken in ' +
+      'the shared store. Nothing was written. The reason is on the log line.',
+    spec: 'action result with the reason (HTTP 503)' },
+  { code: 'STS-DEVICE-0057',
+    summary: 'The writes of a device registration did not commit. Its lock ' +
+      'was given back, and the next registration reads what the store holds.',
+    spec: 'none — a log line; the request is answered by the write barrier' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -25786,7 +26029,9 @@ const CODES = [
   { code: 'STS-HWTOKEN-0005',
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
-      '(#1955).',
+      '(#1955); or a report or an unblock named a passkey or a token ' +
+      'nobody there holds (#3147), or a merge or the naming of a maker one ' +
+      'that is not there (#3195).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -25811,8 +26056,9 @@ const CODES = [
   { code: 'STS-HWTOKEN-0010',
     summary: 'At the portal\'s lost-key act a credential on the token was ' +
       'registered by another person, so it was left for an ' +
-      'administrator to retire (#1955).',
-    spec: '' },
+      'administrator to retire (#1955). Retired by #3147: a report ' +
+      'retires every credential on the device.',
+    spec: '', retired: true },
   { code: 'STS-HWTOKEN-0011',
     summary: 'A passkey was written and the hardware token register ' +
       'could not record the token its attestation named; the key ' +
@@ -25824,9 +26070,9 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list or the lost-key act failed with ' +
-      'an unexpected error at /admin-api; the log line has the stack ' +
-      '(#1955).',
+    summary: 'The hardware token list, a report, an unblock, a merge or ' +
+      'the naming of a maker failed with an unexpected error at ' +
+      '/admin-api; the log line has the stack (#1955, #3195).',
     spec: 'HTTP 500' },
   { code: 'STS-HWTOKEN-0014',
     summary: 'The directory offered the token entries library no ' +
@@ -25853,6 +26099,105 @@ const CODES = [
       'taken off, and audited with the writer: a serial is recorded only ' +
       'from attestation and a token assigned only by its inventory (#2051).',
     spec: 'none — audited' },
+  { code: 'STS-HWTOKEN-0018',
+    summary: 'A credential was refused, at a registration or a sign-in, ' +
+      'because the device it is on, or the key itself, was reported lost ' +
+      'or stolen in this realm. An administrator can unblock a recovered ' +
+      'device; the keys that were on it stay refused (#3147).',
+    spec: 'HTTP 403 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0019',
+    summary: 'Whether a device or key was reported lost or stolen could ' +
+      'not be read from the store, so the credential was refused rather ' +
+      'than taken unchecked, or the unblock not made (#3147). Also: this ' +
+      'process has heard nothing of other processes\' reports for a ' +
+      'minute, or its change-log pull is switched off; the check at a ' +
+      'TLS or PKINIT certificate sign-in failed ' +
+      'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
+      'not revoked yet.',
+    spec: 'HTTP 503 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0020',
+    summary: 'A report of a lost device gave a reason that is neither ' +
+      '`lost` nor `stolen` (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0021',
+    summary: 'An administrator asked to unblock a device and gave no ' +
+      'reason (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0022',
+    summary: 'An administrator asked to unblock a device that is not ' +
+      'blocked (#3147).',
+    spec: 'HTTP 409' },
+  { code: 'STS-HWTOKEN-0023',
+    summary: 'A certificate was issued on a device that was reported lost ' +
+      'or stolen meanwhile, or for which that could no longer be checked. ' +
+      'The request was refused, and the certificate could not be revoked, ' +
+      'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
+      'and where the device could not be checked, revoking it lifts that, ' +
+      'as its expiry does (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0024',
+    summary: 'A certificate was revoked, and the block on its key, made ' +
+      'only because its device could not be checked, could not be read or ' +
+      'lifted. The key stays refused until the certificate would have ' +
+      'expired; revoke the certificate again to retry (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0025',
+    summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0029',
+    summary: 'A device was not given to a person, because it or another ' +
+      'with its serial number was imported by a file that named no maker, ' +
+      'and the other one was reported lost, or is somebody else\'s in a ' +
+      'realm where a device has one holder. Name the maker of the one that ' +
+      'has none (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0030',
+    summary: 'Two hardware token records were not merged: their serial ' +
+      'numbers or makers are different, one record was named twice, the ' +
+      'record to keep names no maker and the other does, or they have more ' +
+      'credentials between them than one record holds (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0031',
+    summary: 'Two hardware token records were not merged, or not to the ' +
+      'end: another change to the device was under way, or the store or a ' +
+      'holder\'s directory entry could not be written. Merging them again ' +
+      'finishes it (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0032',
+    summary: 'A maker\'s name given for a hardware token has no letter or ' +
+      'digit in it, or is "unknown"; nothing was changed (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0033',
+    summary: 'The maker of a hardware token was not named: the token has ' +
+      'one, that maker\'s device with the same serial number is on record ' +
+      'already (merge the two), or another change to it was under way ' +
+      '(#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0034',
+    summary: 'A hardware token was reported lost, and whether another node ' +
+      'had just merged its record into another one could not be told, ' +
+      'because the store could not be written or read. What the report ' +
+      'named is blocked and retired; report the device again (#3195).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -25903,7 +26248,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-OATH-0011',
     summary: 'The credential store threw or refused while an HOTP ' +
-      'credential was read or written (#1955).',
+      'credential was read or written (#1955), or while an HOTP or TOTP ' +
+      'token refused after it was installed was taken back (#3147).',
     spec: '' },
   { code: 'STS-OATH-0012',
     summary: 'No credential store is installed, so an HOTP credential ' +
@@ -26023,6 +26369,16 @@ const CODES = [
       'presented was already spent by another request, so it proves ' +
       'nothing about who holds the token (#1955).',
     spec: 'HTTP 400 (the portal or the Account API)' },
+  { code: 'STS-OATH-0052',
+    summary: 'A maker\'s name given for an imported OATH token has no ' +
+      'letter or digit in it, or is "unknown"; nothing was imported or ' +
+      'changed (#3195).',
+    spec: '' },
+  { code: 'STS-OATH-0053',
+    summary: 'The maker of an imported OATH token was not named: the token ' +
+      'has one, or the inventory already has a token of that maker, serial ' +
+      'number and key id (#3195).',
+    spec: '' },
   // ===== YUBIOTP ===========================================================
   { code: 'STS-YUBIOTP-0001',
     summary: 'A YubiKey OTP was not 32 to 48 even modhex characters, or ' +
@@ -26634,6 +26990,77 @@ const CODES = [
       'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
       'sentence.',
     spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0042',
+    summary: 'The attestation sent with an OpenPGP key (#3148) is not one ' +
+      'to three YubiKey attestation statements with the device\'s ' +
+      'attestation certificate, as PEM. The key was not registered.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0043',
+    summary: 'An attestation statement is of a public key that is not in ' +
+      'the OpenPGP key it was sent with (#3148): the two public keys were ' +
+      'compared, never the fingerprint in the statement, which its owner ' +
+      'can change.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0044',
+    summary: 'An OpenPGP attestation statement does not chain to an OpenPGP ' +
+      'attestation anchor of the realm (openpgp.attestationAnchors, or the ' +
+      'truststores of the use case openpgp-attestation; #3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0045',
+    summary: 'An OpenPGP attestation statement does not say that the key ' +
+      'was generated on the device (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0046',
+    summary: 'An OpenPGP attestation statement names no serial number, or ' +
+      'the statements sent together name two (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0047',
+    summary: 'The realm requires a device attestation of every OpenPGP key ' +
+      'that signs or is encrypted to (openpgp.requireAttestation), and none ' +
+      'was sent or one of them is not attested (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0048',
+    summary: 'A shipped OpenPGP attestation certificate ' +
+      '(common/pki_openpgp_anchors.json) did not match its pinned SHA-256 ' +
+      'and is not used (#3148).',
+    spec: '' },
+  { code: 'STS-OPENPGP-0049',
+    summary: 'Refused under paranoid PKI mode for openpgp-attestation: a ' +
+      'YubiKey OpenPGP key attestation chain; nothing established what the ' +
+      'use case needs, or the use case itself refused (a self-signed leaf, ' +
+      'an anchor out of reach).',
+    spec: 'the use case\'s refusal (#1360, #3148)' },
+  { code: 'STS-OPENPGP-0050',
+    summary: 'An OpenPGP key was written to a person\'s entry, the device ' +
+      'that attested it could not be recorded, and the key could not be ' +
+      'taken back (#3148). The registration was refused; remove the key ' +
+      'under Directory → OpenPGP keys.',
+    spec: '' },
+  { code: 'STS-OPENPGP-0051',
+    summary: 'The OpenPGP key on the entry was replaced or removed while an ' +
+      'attestation of it was being verified (#3148). Nothing was changed.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0052',
+    summary: 'A request to attest a registered OpenPGP key carried no ' +
+      'attestation (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0053',
+    summary: 'An OpenPGP attestation does not cover the key that signed the ' +
+      'challenge (#3148). Anybody can bind another person\'s public ' +
+      'encryption key to their own key, so its statement alone does not ' +
+      'show that they have the device.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0054',
+    summary: 'A registered OpenPGP key cannot be attested because which of ' +
+      'its keys signed the challenge is not known: it was registered before ' +
+      'that was kept and had several signing keys (#3148). Register it again.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0055',
+    summary: 'A refused OpenPGP registration did not put back the key the ' +
+      'person had before (#3148): its device was reported lost or stolen, ' +
+      'or whether it was could not be read. They have to register a key ' +
+      'again.',
+    spec: '' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +
@@ -28322,6 +28749,49 @@ const CODES = [
     summary: 'A remote PEP reverse-proxy configuration was refused because ' +
       'its JSON text is longer than 1 MiB, before it was parsed (#2403).',
     spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-XACML-0356',
+    summary: 'A change to a realm\'s XACML policies was refused because ' +
+      'another change to them was still being made, on this node or ' +
+      'another, for longer than the change waited. Nothing was written; ' +
+      'send it again.',
+    spec: 'action result with the reason (HTTP 409)' },
+  { code: 'STS-XACML-0357',
+    summary: 'A change to a realm\'s XACML policies was refused because the ' +
+      'lock that keeps two changes apart could not be taken in the shared ' +
+      'store. Nothing was written. The reason is on the log line.',
+    spec: 'action result with the reason (HTTP 503)' },
+  { code: 'STS-XACML-0358',
+    summary: 'The writes of a change to a realm\'s XACML policies did not ' +
+      'commit. The lock was given back, and the next change reads what the ' +
+      'store holds.',
+    spec: 'none — a log line; the request is answered by the write barrier' },
+  { code: 'STS-XACML-0359',
+    summary: 'The access policy refused a XACML request or a remote PEP ' +
+      'request: the client certificate verified, and the account it belongs ' +
+      'to is disabled, has a registration status that blocks sign-in, or ' +
+      'could not be read.',
+    spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0360',
+    summary: 'The access policy refused a XACML request or a remote PEP ' +
+      'request: this service issued the client certificate, and its holder ' +
+      'has no entry in the realm or no longer lists the certificate.',
+    spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device, the application\'s protocols or the registration status.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
+  { code: 'STS-XACML-0365',
+    summary: 'Whether dynamic roles are on for an application could not be ' +
+      'read. Product still asks for a required role and development does ' +
+      'not; neither carries a stored choice into a token.',
+    spec: '' },
+
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -30053,6 +30523,12 @@ const CODES = [
       'every page and answer that lists the catalogue, and a code is ' +
       'recorded rather than sent (#3020).',
     spec: 'the write is refused; the sentence does not quote the value' },
+  { code: 'STS-AUTHZEN-0173',
+    summary: 'An AuthZEN caller\'s client certificate verified, and the ' +
+      'account it belongs to is disabled, has a registration status that ' +
+      'blocks sign-in, or could not be read.',
+    spec: 'HTTP 401, an error message' },
+
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -30298,6 +30774,25 @@ const CODES = [
       'permission tickets, PCTs, RPT records and pending approvals; a read ' +
       'still applies every deadline itself (#1168).',
     spec: 'none — the run is recorded as failed' },
+  { code: 'STS-UMA-0005',
+    summary: 'A resource owner\'s UMA document, resources or waiting ' +
+      'requests were not changed: another change to them was still being ' +
+      'made, on this node or another.',
+    spec: 'HTTP 409 on the account API, 400 on the management API, ' +
+      'temporarily_unavailable (HTTP 503) at the protection API and the ' +
+      'token endpoint; nothing is changed' },
+  { code: 'STS-UMA-0006',
+    summary: 'A resource owner\'s UMA document, resources or waiting ' +
+      'requests were not changed: the shared store could not be asked ' +
+      'whether another node was changing them.',
+    spec: 'HTTP 503 on the account API, 400 on the management API, ' +
+      'temporarily_unavailable (HTTP 503) at the protection API and the ' +
+      'token endpoint; nothing is changed' },
+  { code: 'STS-UMA-0007',
+    summary: 'A change to a resource owner\'s UMA document, resources or ' +
+      'waiting requests did not commit to the shared store; the owner\'s ' +
+      'lock is given back and the next change reads what the store holds.',
+    spec: 'none — logged' },
   // The protection API (Federated Authorization for UMA 2.0, sections 2–4).
   { code: 'STS-UMA-0100',
     summary: 'A UMA protection API request carried no protection API ' +
@@ -32271,6 +32766,19 @@ const CODES = [
       'could not be asked. Nothing was changed (#3072).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
+  { code: 'STS-ADMIN-1137',
+    summary: 'A token revoke or restore was given a JWT of another realm, or ' +
+      'one this service did not issue: no key of this realm signed it and ' +
+      'its jti is not recorded here. Nothing was changed. A token is revoked ' +
+      'in the realm that issued it, which the answer names where the ' +
+      'token\'s issuer does (#3219).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1138',
+    summary: 'A change of a realm\'s two-person approval settings was sent ' +
+      'in one request with a setting of the whole service. Different ' +
+      'administrators decide the two, so nothing was changed; send them ' +
+      'apart (#3174).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -32813,6 +33321,15 @@ const CODES = [
       '(including an unknown action) and the action layer attached no ' +
       'more specific code (#2993).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-API-0154',
+    summary: 'A management API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read, or because the realm that issued the ' +
+      'token is gone. Nothing was changed. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-API-0122), and a ' +
+      'session that cannot be read as an ended one (STS-API-0126).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -33549,6 +34066,12 @@ const CODES = [
     summary: 'A person\'s own localized-claims write was refused by the ' +
       'directory (#1328).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ACCOUNT-0102',
+    summary: 'An /account-api request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read (#3219). The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085.',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -34682,6 +35205,18 @@ const CODES = [
       'groups claim carries the groups that list them and nothing else. ' +
       'Said once per process; remove the setting.',
     spec: 'none — a logged warning' },
+  { code: 'STS-REG-0382',
+    summary: 'A create or an edit of an application put a private key on an ' +
+      'attribute others read, usually pasted together with its ' +
+      'certificate. Nothing was written. Replace the key if it was ever ' +
+      'stored that way.',
+    spec: 'HTTP 400' },
+  { code: 'STS-REG-0383',
+    summary: 'More than one application declares a WS-Federation wtrealm in ' +
+      'wsfedRealm, so none of them is taken for it: its certificate, ' +
+      'addresses and settings are not used. Remove the realm from all but ' +
+      'one.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
@@ -34902,8 +35437,8 @@ const CODES = [
       'completed.',
     spec: 'recorded' },
   { code: 'STS-REPORT-0028',
-    summary: 'A scheduled report\'s owner may no longer run it, so this ' +
-      'occurrence did not run.',
+    summary: 'The owner of a scheduled report, or of a queued job, may no ' +
+      'longer run it, so it was not run.',
     spec: 'recorded' },
   { code: 'STS-REPORT-0029',
     summary: 'The report job completed but its stored bytes are gone.',
@@ -35103,6 +35638,14 @@ const CODES = [
       '(report.artifactRetentionS).',
     spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
       'quota_exceeded otherwise' },
+  { code: 'STS-REPORT-0064',
+    summary: 'A report API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-REPORT-0012), and a ' +
+      'session that cannot be read as an ended one (STS-REPORT-0013).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +
@@ -35997,7 +36540,7 @@ function escapeCell(text) {
 }
 
 /**
- * Generates `docs/v1.2.x/error-codes.md` from the table.
+ * Generates `docs/v1.3.x/error-codes.md` from the table.
  *
  * @returns the page's Markdown
  */
@@ -36132,7 +36675,7 @@ function markdown() {
 
 /**
  * Returns the path of the generated documentation page,
- * `docs/v1.2.x/error-codes.md`.
+ * `docs/v1.3.x/error-codes.md`.
  *
  * @returns the absolute path
  */
@@ -36142,7 +36685,7 @@ function docsPath() {
   log.debug("Leaving docsPath().");
   // The latest documentation version's folder; the frozen releases beside
   // it are never regenerated (docs/CLAUDE.md, *The versioned site*).
-  return path.join(__dirname, '..', 'docs', 'v1.2.x', 'error-codes.md');
+  return path.join(__dirname, '..', 'docs', 'v1.3.x', 'error-codes.md');
 }
 
 /**
@@ -36189,11 +36732,11 @@ if (require.main === module) {
       current = '';
     }
     if (current !== markdown()) {
-      console.error('[error_codes] docs/v1.2.x/error-codes.md is stale. Run: ' +
+      console.error('[error_codes] docs/v1.3.x/error-codes.md is stale. Run: ' +
                     'node common/error_codes.js --docs');
       process.exit(1);
     }
-    console.log('docs/v1.2.x/error-codes.md matches the table (' +
+    console.log('docs/v1.3.x/error-codes.md matches the table (' +
         CODES.length + ' codes)');
   } else {
     console.log(JSON.stringify({ subsystems: SUBSYSTEMS, codes: CODES }, null,

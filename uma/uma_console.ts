@@ -656,19 +656,47 @@ class UmaConsole {
    *
    * @param body - the form or the request body, `action` among it
    * @param context - `{ actor, via }`
-   * @returns `{ ok: true, ... }`, or `{ ok: false, errorCode, errors }`
+   * @returns `{ ok: true, ... }`, or `{ ok: false, errorCode, errors }`; a
+   *   promise of it for an owner's act where the store is shared
    */
   act(body: Json, context?: ActionContext): Json {
     const self = this;
-    const { log, applications, store } = this.deps;
+    const { log, store } = this.deps;
     const given = body || {};
+    log.debug("Entering UmaConsole.act().");
+    // AN OWNER'S ACT READS THEIR ROWS AND WRITES THEM BACK, so one is made
+    // at a time on every node. Where the store is shared this is a promise.
+    if (OWNER_ACTIONS.indexOf(String(given.action || '')) >= 0) {
+      const owner = String(given.application || given.owner || '').trim();
+      const done = store.aloneFor(owner, function (): Json {
+        return self.actNow(given, context);
+      });
+      const read = function (result: Json): Json {
+        log.debug("Entering read().");
+        log.debug("Leaving read().");
+        return result && !result.ok && result.why && !result.errors
+          // error-code: none — aloneFor()'s, STS-UMA-0005 or STS-UMA-0006.
+          ? self.refused(String(result.code), String(result.why)) : result;
+      };
+      log.debug("Leaving UmaConsole.act(). An owner's act.");
+      return done && typeof done.then === 'function' ? done.then(read)
+                                                     : read(done);
+    }
+    log.debug("Leaving UmaConsole.act().");
+    return self.actNow(given, context);
+  }
+
+  // The act itself, once nothing else is changing what it reads.
+  private actNow(given: Json, context?: ActionContext): Json {
+    const self = this;
+    const { log, applications, store } = this.deps;
     const action = String(given.action || '');
-    log.debug("Entering UmaConsole.act(). " + action);
+    log.debug("Entering UmaConsole.actNow(). " + action);
     // Who acts is the context's, never a member of the body (#1579).
     const actor = String((context && context.actor) || '');
     const via = String((context && context.via) || 'console');
     if (ACTIONS.indexOf(action) < 0) {
-      log.debug("Leaving UmaConsole.act(). Unknown.");
+      log.debug("Leaving UmaConsole.actNow(). Unknown.");
       // THE SENTENCE EVERY ACTION HANDLER HERE WRITES, naming the actions,
       // which `tests/protocol/sts_admin_api_operations.js` reads to hold
       // the document's actions to the handler's.
@@ -680,7 +708,7 @@ class UmaConsole {
       const id = String(given.resource || '');
       const row = id ? store.resource(id) : null;
       if (!row) {
-        log.debug("Leaving UmaConsole.act(). No such resource.");
+        log.debug("Leaving UmaConsole.actNow(). No such resource.");
         return self.refused('STS-UMA-0504', 'There is no registered ' +
                             'resource "' + id + '".');
       }
@@ -690,27 +718,27 @@ class UmaConsole {
       self.record('uma.resource.delete', actor, id, 'A UMA resource ' +
                   'deleted on the console; ' + revoked + ' RPT(s) revoked.',
                   via);
-      log.debug("Leaving UmaConsole.act(). Deleted.");
+      log.debug("Leaving UmaConsole.actNow(). Deleted.");
       return { ok: true, resource: id, revoked: revoked };
     }
     if (action === 'revoke-rpt') {
       const jti = String(given.rpt || '');
       const row = jti ? store.rpt(jti) : null;
       if (!row) {
-        log.debug("Leaving UmaConsole.act(). No such RPT.");
+        log.debug("Leaving UmaConsole.actNow(). No such RPT.");
         return self.refused('STS-UMA-0505', 'There is no live RPT "' +
                             jti + '".');
       }
       const revoked = store.revokeRpts([row], 'revoked on the console');
       self.record('uma.rpt.revoke', actor, jti, 'A UMA RPT revoked on the ' +
                   'console.', via);
-      log.debug("Leaving UmaConsole.act(). Revoked.");
+      log.debug("Leaving UmaConsole.actNow(). Revoked.");
       return { ok: true, rpt: jti, revoked: revoked };
     }
     const identifier = String(given.application || given.owner || '').trim();
     const app = identifier ? applications.get(identifier) : null;
     if (!app) {
-      log.debug("Leaving UmaConsole.act(). No such application.");
+      log.debug("Leaving UmaConsole.actNow(). No such application.");
       return self.refused('STS-UMA-0502', 'There is no application "' +
                           identifier + '" in this realm.');
     }
@@ -723,7 +751,7 @@ class UmaConsole {
         ? self.toggle(id, 'oauthDelegatedPermission', PROTECTION, on)
         : first;
       if (!first.ok || !second.ok) {
-        log.debug("Leaving UmaConsole.act(). The write was refused.");
+        log.debug("Leaving UmaConsole.actNow(). The write was refused.");
         return self.refused('STS-UMA-0503', 'The application could not be ' +
           'changed: ' + [].concat((second.errors || []), second.error || [],
                                   second.message || []).join(' '));
@@ -742,7 +770,7 @@ class UmaConsole {
                   on ? 'An application made a UMA resource server.'
                      : 'An application is no longer a UMA resource server; ' +
                        revoked + ' RPT(s) revoked.', via);
-      log.debug("Leaving UmaConsole.act(). " + action);
+      log.debug("Leaving UmaConsole.actNow(). " + action);
       return { ok: true, application: id, changed: first.changed ||
                second.changed, revoked: revoked };
     }
@@ -752,18 +780,18 @@ class UmaConsole {
         { mode: 'set', attribute: 'umaOwnsResources',
           value: on ? 'TRUE' : '' });
       if (!result || !result.ok) {
-        log.debug("Leaving UmaConsole.act(). The write was refused.");
+        log.debug("Leaving UmaConsole.actNow(). The write was refused.");
         return self.refused('STS-UMA-0503', 'The application could not be ' +
           'changed.');
       }
       self.record('uma.owns-resources.set', actor, id, 'umaOwnsResources ' +
                   (on ? 'set' : 'cleared') + ' on the console.', via);
-      log.debug("Leaving UmaConsole.act(). set-owns-resources");
+      log.debug("Leaving UmaConsole.actNow(). set-owns-resources");
       return { ok: true, application: id, ownsResources: on };
     }
     // THE OWNER'S ACTS, on an application's own document only.
     if (OWNER_ACTIONS.indexOf(action) >= 0 && !self.ownsResources(app)) {
-      log.debug("Leaving UmaConsole.act(). Not an owner.");
+      log.debug("Leaving UmaConsole.actNow(). Not an owner.");
       return self.refused('STS-UMA-0506', 'The application "' + id +
         '" does not carry umaOwnsResources TRUE, so it has no document of ' +
         'its own. A person\'s is theirs, on /portal/shared.');
@@ -783,7 +811,7 @@ class UmaConsole {
                                              action === 'owner-approve');
     }
     if (!result || !result.ok) {
-      log.debug("Leaving UmaConsole.act(). The owner act was refused.");
+      log.debug("Leaving UmaConsole.actNow(). The owner act was refused.");
       // error-code: none — the owner policy's own code, carried through
       return self.refused(String((result && result.code) || 'STS-UMA-0507'),
                           String((result && result.why) ||
@@ -795,7 +823,7 @@ class UmaConsole {
                                     : 'uma.approval.answer');
     self.record(kind, actor, id, 'An application\'s UMA document changed ' +
                 'on the console (' + action + ').', via);
-    log.debug("Leaving UmaConsole.act(). " + action);
+    log.debug("Leaving UmaConsole.actNow(). " + action);
     return Object.assign({ ok: true, owner: id }, result);
   }
 }

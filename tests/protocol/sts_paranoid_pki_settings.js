@@ -19,7 +19,7 @@
 //
 // **WHAT A PROTOCOL REQUEST CAN PROVE GROWS PER PHASE**, by `phase` in the table:
 // a setting governs nothing until its sites are wired, which
-// `docs/v1.2.x/pki-use-cases.md` says of each. Phase 0 wires
+// `docs/v1.3.x/pki-use-cases.md` says of each. Phase 0 wires
 // `anchor-admission` at the client-certificate truststore, whose mode is asked
 // in the DEFAULT realm because a handshake has no realm. So that section writes
 // to the default realm, which is why this job is `exclusive`, and puts it back
@@ -126,10 +126,11 @@ async function theRowsAnswerTheirSwitch() {
   const before = await viewOf(REALM);
   // Twenty-four since #1713 added `policy-signer` (pki.paranoidPolicySigner),
   // twenty-six since #1955 P2 added `piv-attestation` and `piv-card`
-  // (pki.paranoidPivAttestation, pki.paranoidPivCard);
+  // (pki.paranoidPivAttestation, pki.paranoidPivCard), twenty-seven since
+  // #3148's `openpgp-attestation` (pki.paranoidOpenpgpAttestation);
   // tests/paranoid_settings.js holds the table to config.js both ways.
-  check("twenty-six use cases, each with its setting", function () {
-    assert.strictEqual(before.rows.length, 26);
+  check("twenty-seven use cases, each with its setting", function () {
+    assert.strictEqual(before.rows.length, 27);
     before.rows.forEach(function (row) {
       assert.ok(/^pki\.paranoid[A-Z]/.test(row.setting), row.setting);
       assert.strictEqual(row.on, true, row.setting + " defaults on");

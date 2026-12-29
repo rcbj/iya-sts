@@ -800,10 +800,13 @@ function discoverFile(rel, source, packageNames) {
       answer = null;
     } else if (expr.type === 'MemberExpression') {
       const prop = propertyName(expr);
-      if (prop === 'crypto' && expr.object.type === 'MemberExpression' &&
-          propertyName(expr.object) === 'env') {
+      const holder = expr.object.type === 'MemberExpression' ?
+        propertyName(expr.object) :
+        (expr.object.type === 'Identifier' ? expr.object.name : null);
+      if (prop === 'crypto' && holder === 'env') {
         // A static surface's runtime reaches the browser through the
-        // environment it was handed (`this.env.crypto`, #570).
+        // environment it was handed (`this.env.crypto`, #570), and a static
+        // function through its parameter (`env.crypto`, #3240).
         answer = 'web';
       } else if (prop === 'require' && expr.object.type === 'Identifier' &&
                  expr.object.name === 'module') {
@@ -839,6 +842,12 @@ function discoverFile(rel, source, packageNames) {
         // `argon2Api()`), as the first pass found it.
         answer = lookup(callee.name).returns;
       }
+    } else if (expr.type === 'LogicalExpression' &&
+               expr.operator === '&&') {
+      // `a && a.crypto && a.crypto.subtle` is its last part, or nothing to
+      // call. The first one answered for it until #3240, and a digest of it
+      // was not found.
+      answer = kindOf(expr.right);
     } else if (expr.type === 'LogicalExpression' ||
                expr.type === 'ConditionalExpression') {
       answer = kindOf(expr.consequent || expr.left) ||

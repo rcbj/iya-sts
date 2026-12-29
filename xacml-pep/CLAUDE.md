@@ -247,7 +247,7 @@ shim) are in git history.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). Since #2220 the build stage also writes a pinned `cargo cyclonedx` SBOM of the package, which the image carries at `/usr/src/pep/sbom.cdx.json`: its `openssl-src` component is how the built-in OpenSSL's version is visible to a scan, and `tests/xacml_pep.js` holds `docs/v1.2.x/risky-components.md` to it. `Cargo.lock`'s advisories are the daily workflow's `cargo audit` (`.github/workflows/dependency-windows.yml`, not the merge-gating `rust` job, so a new advisory blocks no merge), with reviewed exceptions in `rust/.cargo/audit.toml`; the same workflow builds and scans this image. **Since #2854 the crates and both cargo tools come from `-fetch` stages** (`cargo-fetch`, `audit-fetch`, published as `mirror/fetch/xacml-pep-cargo` and `xacml-pep-audit`), and `build` compiles `--offline`; `tests/CLAUDE.md`, *THE fetch STAGES*, argues it. **A run of build-container.yml that can publish never takes the prebuilt crates** (only a push to develop does): the comment above its `pep-fetch` step argues it, `tests/release_gate.js` holds it. |
+| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). Since #2220 the build stage also writes a pinned `cargo cyclonedx` SBOM of the package, which the image carries at `/usr/src/pep/sbom.cdx.json`: its `openssl-src` component is how the built-in OpenSSL's version is visible to a scan, and `tests/xacml_pep.js` holds `docs/v1.3.x/risky-components.md` to it. `Cargo.lock`'s advisories are the daily workflow's `cargo audit` (`.github/workflows/dependency-windows.yml`, not the merge-gating `rust` job, so a new advisory blocks no merge), with reviewed exceptions in `rust/.cargo/audit.toml`; the same workflow builds and scans this image. **Since #2854 the crates and both cargo tools come from `-fetch` stages** (`cargo-fetch`, `audit-fetch`, published as `mirror/fetch/xacml-pep-cargo` and `xacml-pep-audit`), and `build` compiles `--offline`; `tests/CLAUDE.md`, *THE fetch STAGES*, argues it. **A run of build-container.yml that can publish never takes the prebuilt crates** (only a push to develop does): the comment above its `pep-fetch` step argues it, `tests/release_gate.js` holds it. |
 | `enforcement_cases.json` | **Section 7.2 as a table**, the seven cases BOTH enforcement points are held to — see *The enforcement rule*. |
 | `authzen_cases.json` | **The AuthZEN mapping contract as a table** (#1179): the catalogue values and requests the service's `authzen/` and this container's port are BOTH held to — see *The AuthZEN edge PDP*. |
 | `certs/` | The compose files' default certificate mount; empty and gitignored. |
@@ -855,7 +855,7 @@ What scaling DOES involve is the credential choice, and it is the PDP's
 register that makes it a choice: one certificate is one row, and a heartbeat
 replaces the row's notify URL and counters, so instances sharing a
 certificate show as one row that flips between them and are nudged one at a
-time. `docs/v1.2.x/remote-pep.md`, *Running more than one*, is where that is told to
+time. `docs/v1.3.x/remote-pep.md`, *Running more than one*, is where that is told to
 an operator; it is not repeated here.
 
 ---
@@ -1246,7 +1246,7 @@ not applying.
   (types, action, caller, application, request id, never a value) saying it
   was forwarded, with the code when it failed. `GET /`'s
   `catalogue.fgaApplications` is a COUNT — `GET /` answers anybody.
-* **WHAT THE OPERATOR OWES**, in `docs/v1.2.x/remote-pep.md`: the PEP's own entry
+* **WHAT THE OPERATOR OWES**, in `docs/v1.3.x/remote-pep.md`: the PEP's own entry
   (the one its certificate is stored on, already holding REMOTE_PEPS) holds
   AUTHZEN_PEPS and has every enforcing application its callers ask about in
   its scope; and the realm's door admits a certificate. **Since #1210 the
@@ -2029,8 +2029,9 @@ draft are gone; `jwt.rs` stays for the `oauth2` mechanism.
 `metadataUrl` (`<issuer>/.well-known/openid-configuration`), the
 `clientId`, `clientSecret`, `tokenEndpointAuthMethod`, `redirectUri` and
 `scopes` (with `openid` first) of `realm.clients`, `tlsCa` = the pulled
-`realm.tlsCaChain` inline (the service's listener chain; the library adds
-every certificate in it as an anchor and checks the host name), `signals`,
+`realm.tlsCaChain` inline (the listener's issuing chain and Root, never a
+node's own leaf since #1904; the library adds every certificate in it as an
+anchor and checks the host name), `signals`,
 and `allowInsecure` from `PEP_PROXY_RP_ALLOW_INSECURE` (an `http` issuer, a
 development provider only — it never relaxes the redirect URI, which the
 library holds to https or loopback). An entry is keyed by a digest of all of
@@ -2295,7 +2296,7 @@ on a timer.
   endpoints' real answers (the shapes here are D4's and D11's); the
   library against the service itself — discovery under the realm's issuer
   reachable from the PEP's network (the issuer's host name must resolve
-  there and match the pulled `tlsCaChain`'s leaf), the real ID Token
+  there and match the listener's certificate), the real ID Token
   (`typ`, `at_hash`, `sid`), the client-credentials token with
   `ssf.manage`, the SSF poll stream and a real `session-revoked`; the
   service's real JWKS and signed SAML assertion through the local path (the

@@ -14,7 +14,7 @@
 # group (rcbj, 2026-11-23: "Make the remote pep-cluster a separate
 # environment. don't chain it to the iya-sts cluster's environment").
 # deploy/aws/CLAUDE.md, *A remote PEP cluster*, carries the reasoning; the
-# user's half is docs/v1.2.x/aws-cluster.md.
+# user's half is docs/v1.3.x/aws-cluster.md.
 #
 #   browser ──443──▶ WAF ▶ ALB (ACM cert) ─HTTPS, sticky cookie─▶ member 9543
 #   app     ──9443─▶ WAF ▶ ALB             ─HTTPS, round robin──▶ member 9443

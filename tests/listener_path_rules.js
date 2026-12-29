@@ -216,6 +216,24 @@ async function child() {
                                   eku: ['clientAuth'],
                                   crls: [crls.base + '/g.crl'] });
   crls.routes['/g.crl'] = await kit.crlOf(root, []);
+  // THE TICKETS' ROWS SURVIVE THE RESETS BELOW (#3105): a resumed session
+  // is verified only by its own ticket's row (`tls.verifiedTickets`), and
+  // what G withholds is paranoid PKI mode's hold and the chain, so each
+  // reset puts back the ticket rows this listener wrote.
+  const realRecord = revocationG.recordVerifiedTicket;
+  const ticketRows = [];
+  revocationG.recordVerifiedTicket = function () {
+    ticketRows.push(Array.prototype.slice.call(arguments));
+    return realRecord.apply(revocationG, arguments);
+  };
+  const resetKeepingTickets = function () {
+    log.debug("Entering resetKeepingTickets().");
+    revocationG.resetCache();
+    ticketRows.forEach(function (args) {
+      realRecord.apply(revocationG, args);
+    });
+    log.debug("Leaving resetKeepingTickets().");
+  };
   const fullG = await askMain(listed);
   results.gFull = fullG.answer;
   results.gResumed = [];
@@ -224,7 +242,7 @@ async function child() {
   }
   results.gRemembered = revocationG.rememberedHold(rawOf(listed));
   // The row arrives from elsewhere while the resumed connection waits for it.
-  revocationG.resetCache();
+  resetKeepingTickets();
   const startedG = Date.now();
   const waiting = askMain(listed, fullG.session);
   setTimeout(function () {
@@ -233,11 +251,11 @@ async function child() {
   results.gArrived = (await waiting).answer;
   results.gWaitedMs = Date.now() - startedG;
   // A refusal arriving is a refusal, and nothing at all is a refusal.
-  revocationG.resetCache();
+  resetKeepingTickets();
   revocationG.rememberHold(rawOf(listed), false);
   results.gArrivedRefused = (await askMain(listed, fullG.session)).answer;
   config.setOverride('tls.resumedChainWaitMs', 300);
-  revocationG.resetCache();
+  resetKeepingTickets();
   results.gNothing = (await askMain(listed, fullG.session)).answer;
   // The row, driven directly: a chain written later keeps the verdict, and a
   // row the hold wrote with no chain yet does not count as a chain held.
@@ -269,7 +287,7 @@ async function child() {
   // before #1360, and the request's own check refuses it.
   const revokedSince = await askMain(listed);
   crls.routes['/g.crl'] = await kit.crlOf(root, [listed.serialHex]);
-  revocationG.resetCache();
+  resetKeepingTickets();
   await askMain(listed);
   results.gRevokedSince = (await askMain(listed, revokedSince.session)).answer;
   // Expired since: the leaf's own window is asked on every connection.
@@ -296,6 +314,7 @@ async function child() {
   const settledBy = await askMain(beforeOn);
   results.gNextFull = settledBy.answer;
   results.gNextResumed = (await askMain(beforeOn, settledBy.session)).answer;
+  revocationG.recordVerifiedTicket = realRecord;
   // H. A CLIENT CHAIN ENDING IN A CROSS-SIGNED ROOT, over a real handshake: the
   // leaf and a copy of the listener's anchor another root signed, whose issuer
   // is not sent. Under hard-fail the walk refused it for having no issuer.

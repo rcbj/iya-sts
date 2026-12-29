@@ -249,7 +249,7 @@ class WebShell {
     }
     const html =
         '<aside class="side">' +
-        '<p class="brand">IYA STS admin</p>' +
+        '<p class="brand">Iya-STS admin</p>' +
         // WHAT THIS SERVICE IS AND WHICH REALM YOU ARE IN, rather than the
         // WS-Trust issuer identifier that used to be here.
         //
@@ -294,7 +294,7 @@ class WebShell {
             name: shell.realm.name, id: shell.realm.id,
             issuer: shell.wsTrustIssuer }) + '<Issuer>' +
             t.text('console.shell.brandTip.after')) +
-          '">IYA STS &middot; ' + kit.esc(shell.realm.name) + '</p>' +
+          '">Iya-STS &middot; ' + kit.esc(shell.realm.name) + '</p>' +
         WebShell.navBar(shell, page, t) +
         '</aside>';
     return html;

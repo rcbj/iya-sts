@@ -83,7 +83,7 @@ interface FooterFacts {
  */
 const LINKS = [
   { key: 'documentation', english: 'Documentation',
-    href: 'https://rcbj.github.io/iya-sts/v1.2.x/' },
+    href: 'https://rcbj.github.io/iya-sts/v1.3.x/' },
   { key: 'contact', english: 'Contact',
     href: 'https://github.com/rcbj/iya-sts/issues' },
   { key: 'about', english: 'About',

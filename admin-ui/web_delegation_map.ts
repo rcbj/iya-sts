@@ -1168,7 +1168,7 @@ class DelegationDrawing {
   // ---------------------------------------------------------------------------
   private defaultResolve(node) {
     if (node.kind === 'sts') {
-      return { shape: 'sts', label: 'IYA STS', sublabel: '', dashed: false };
+      return { shape: 'sts', label: 'Iya-STS', sublabel: '', dashed: false };
     }
     const person = node.chiefRole === 'initial';
     return {

@@ -3479,6 +3479,72 @@ async function drainWithoutPool(t) {
   log.debug("Leaving drainWithoutPool().");
 }
 
+// WHAT BECOMES OF A JOB WHOSE NODE, RUN OR OWNER'S RIGHT IS GONE: a job
+// left running by a node that left the cluster is failed, and one of a node
+// that lives, or that nobody has read the membership of, is not; a drain
+// whose run is no longer this node's leaves what is queued for the next; and
+// a queued job whose owner may no longer run reports fails as forbidden.
+async function jobsLeftBehind(t) {
+  log.debug("Entering jobsLeftBehind().");
+  const cluster = require('../cluster/cluster');
+  const jobs = require('../report/jobs');
+  const rights = require('../report/rights');
+  const stores = require('../report/stores');
+  const realAlive = cluster.runnerAlive;
+  const job = function (id, status, runner) {
+    log.debug("Entering job().");
+    log.debug("Leaving job().");
+    return { id: id, status: status, runner: runner, owner: 'app',
+      ownerKind: 'application', ownerRealm: '', submittedAt: Date.now(),
+      startedAt: Date.now(), parameters: null,
+      document: { source: 'users', select: ['username'], limit: 5,
+                  mode: 'async', format: 'csv' } };
+  };
+  const statusOf = function (id) {
+    log.debug("Entering statusOf().");
+    const row = stores.getJob(id) || {};
+    log.debug("Leaving statusOf().");
+    return row.status + (row.error ? ' ' + row.error : '');
+  };
+  let may = { ok: true, username: 'app' };
+  rights.installOwnerCheck(function () {
+    return may;
+  });
+  stores.resetForTests();
+  try {
+    const known = { 'node-gone:1': false, 'node-live:1': true,
+                    'node-unread:1': null };
+    cluster.runnerAlive = function (runner) {
+      return known[runner.start];
+    };
+    Object.keys(known).forEach(function (runner) {
+      stores.putJob(job(runner, 'running', runner));
+    });
+    await jobs.retainNow();
+    t.equal(statusOf('node-gone:1'), 'failed unavailable',
+      'J1. a job left running by a node that is gone is failed');
+    t.equal(statusOf('node-live:1') + ', ' + statusOf('node-unread:1'),
+      'running, running',
+      'J2. one of a live node, or before the membership was read, is not');
+    stores.resetForTests();
+    stores.putJob(job('waits', 'queued', null));
+    await jobs.drainNow({ stillOwner: function () {
+      return false;
+    } });
+    t.equal(statusOf('waits'), 'queued',
+      'J3. a run that is no longer this node\'s leaves a queued job queued');
+    may = { ok: false, code: 'STS-REPORT-0028' };
+    await jobs.drainNow();
+    t.equal(statusOf('waits'), 'failed forbidden',
+      'J4. a queued job whose owner may no longer run reports is not run');
+  } finally {
+    cluster.runnerAlive = realAlive;
+    rights.installOwnerCheck(null);
+    stores.resetForTests();
+  }
+  log.debug("Leaving jobsLeftBehind().");
+}
+
 // THE SOURCES FOR REPORT ADMINISTRATORS (#2126, ASVS 5.0.0 8.2.3): the
 // catalog marks auditEvents, authActivity and credentialHolders, the API
 // publishes the mark and whether the caller may use each source, a
@@ -3606,6 +3672,7 @@ async function adminSources(t) {
 async function run(t) {
   log.debug("Entering run().");
   await drainWithoutPool(t);
+  await jobsLeftBehind(t);
   documents(t);
   formats(t);
   await artifacts(t);

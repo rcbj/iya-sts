@@ -1336,8 +1336,8 @@
     "text": "持有通行密钥者的账户恢复"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。"
+    "en": "71d3ab34e55087d9",
+    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1378,6 +1378,14 @@
   "passkey.FIELDS.enforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "默认关闭。开启后，会请求浏览器强制执行上一行（enforceCredentialProtectionPolicy），身份验证器报告的级别低于上一行所要求级别的注册会被拒绝；不报告任何内容的密钥处于级别 1。需要将上一行设为 none 以外的级别。保存时省略此项，则保留内置默认值。"
+  },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "允许多人共用一个硬件设备"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "默认关闭。在产品模式下，已保存某人凭据（通行密钥、证书、SSH 或 OpenPGP 密钥、验证码令牌）的安全密钥或智能卡，会拒绝此 realm 中的其他任何人。开启后，多人可在同一设备上注册凭据；其中一人报告设备丢失或被盗时，所有人的凭据都会被移除。只有当设备的证明给出序列号时才能识别该设备。已由多人共用的设备可继续使用，但在此项关闭期间不接受新的持有人。开发模式不拒绝任何人。仅在默认配置文件中设置，适用于整个 realm。保存时如省略，则保留已存储的值。"
   },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
@@ -1472,8 +1480,8 @@
     "text": "默认开启：一个“使用通行密钥”步骤，其请求列出此人的所有通行密钥，浏览器提供当前可用的那一个。关闭时，拥有多个通行密钥的人会看到按名称列出的每个通行密钥的选项，请求只指明所选的那一个。"
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。"
+    "en": "71d3ab34e55087d9",
+    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1495,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "默认关闭。开启后，会请求浏览器强制执行上一行（enforceCredentialProtectionPolicy），身份验证器报告的级别低于上一行所要求级别的注册会被拒绝；不报告任何内容的密钥处于级别 1。需要将上一行设为 none 以外的级别。保存时省略此项，则保留内置默认值。"
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "默认关闭。在产品模式下，已保存某人凭据（通行密钥、证书、SSH 或 OpenPGP 密钥、验证码令牌）的安全密钥或智能卡，会拒绝此 realm 中的其他任何人。开启后，多人可在同一设备上注册凭据；其中一人报告设备丢失或被盗时，所有人的凭据都会被移除。只有当设备的证明给出序列号时才能识别该设备。已由多人共用的设备可继续使用，但在此项关闭期间不接受新的持有人。开发模式不拒绝任何人。仅在默认配置文件中设置，适用于整个 realm。保存时如省略，则保留已存储的值。"
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "多个命名通行密钥策略匹配时哪一个生效：最低者，取值 1 到 1000。"
@@ -1504,8 +1516,8 @@
     "text": "此配置文件的用途，留给下一个人看。"
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "一次恢复为这个持有通行密钥的人恢复了访问权限，此后还没有通行密钥让其登录：方式和时间，格式为 `<door> <ISO 8601 instant>`。只要通行密钥策略的 recoveryAssurance 为 not-weaker 或 operator-only，不是通过通行密钥的登录就不能访问任何应用。由本服务维护。"
+    "en": "390cdf5bfe62d4b1",
+    "text": "一次恢复为这个持有通行密钥的人恢复了访问权限，此后还没有通行密钥让其登录：方式和时间，格式为 `<door> <ISO 8601 instant>`。只要通行密钥策略的 recoveryAssurance 为 not-weaker 或 operator-only，不是通过通行密钥的登录就不能访问任何应用。由本服务维护。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1640,12 @@
     "text": "无论此人持有何种通行密钥，账户恢复都会立即恢复访问权限"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "账户恢复之后，持有通行密钥的人在符合此策略的通行密钥让其登录之前不能访问任何应用"
+    "en": "8fd46912799a95d3",
+    "text": "账户恢复之后，持有通行密钥的人在符合此策略的通行密钥让其登录之前不能访问任何应用（PIV 卡与通行密钥同等对待）"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "持有通行密钥的人只能通过管理员恢复账户，之后在符合此策略的通行密钥让其登录之前不能访问任何应用"
+    "en": "bdc2253d91ed2897",
+    "text": "持有通行密钥的人只能通过管理员恢复账户，之后在符合此策略的通行密钥让其登录之前不能访问任何应用（PIV 卡与通行密钥同等对待）"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "管理员可以在自己的浏览器中为某人注册通行密钥，并像该人自己的通行密钥一样加以验证"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "一个硬件设备可以保存多人的凭据"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

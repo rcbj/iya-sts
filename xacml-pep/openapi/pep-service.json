@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "IYA STS remote PEP",
+    "title": "Iya-STS remote PEP",
     "version": "1",
     "description": "The remote XACML policy enforcement point's own API: its status overview, its liveness, the demonstration decision at /protected, the PDP's policy nudge and its own credential's CRLs. Served on the plain listener (PEP_PORT, 9090, only with PEP_HTTP=true), the HTTPS listener (PEP_HTTPS_PORT, 9443) and any listener of purpose api the service defines. With PEP_HTTP off and a CRL directory present, 9090 is a CRL-only listener that answers GET /crl/{name} and nothing else (404 STS-XPEP-0114). A method or path not listed here is 404 with the NotFound body (STS-XPEP-0009); nothing answers 405. HEAD is answered as GET without the body for every GET listed here but /protected, whose GET is a decision; HEAD /protected is that 404. Error codes are recorded in the PEP's log and never sent."
   },

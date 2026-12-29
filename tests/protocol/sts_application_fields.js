@@ -792,12 +792,17 @@ async function fieldSearch() {
     const grid = await act("update-fields", { application: ID,
       present: attribute, ["field." + attribute + ".0"]: others[0],
       ["field." + attribute + ".1"]: ID });
+    const unheld = values((await detail(ID)).fields[attribute]);
+    const alone = await act("update-fields", { application: ID,
+      present: attribute, ["field." + attribute + ".0"]: others[0] });
     const held = values((await detail(ID)).fields[attribute]);
-    check("1e. the grid's Save of " + attribute + " refuses the value " +
-          "naming itself and writes the other application", function () {
+    check("1e. the grid's Save of " + attribute + " is refused whole over " +
+          "the value naming itself, and writes the other application on its " +
+          "own", function () {
       assert.ok(refusedWith(grid, SELF), grid.raw.slice(0, 300));
-      assert.ok(held.indexOf(ID) < 0 && held.indexOf(others[0]) >= 0,
-                JSON.stringify(held));
+      assert.deepStrictEqual(unheld, [], grid.raw.slice(0, 600));
+      assert.ok(alone.status === HttpStatus.OK, alone.raw.slice(0, 300));
+      assert.deepStrictEqual(held, [others[0]]);
     });
   }
 

@@ -198,9 +198,12 @@ class PostLoginMail {
         .filter(function (name: string): boolean {
           return crypto.openpgpIsPq(name);
         });
-      out = !listed.length || kem.some(function (name: string): boolean {
-        return listed.indexOf(name) >= 0;
-      });
+      // A realm that takes only keys a device attested (#3148) can take no
+      // post-quantum one: no device makes them yet.
+      out = this.deps.config.value('openpgp.requireAttestation') !== true &&
+        (!listed.length || kem.some(function (name: string): boolean {
+          return listed.indexOf(name) >= 0;
+        }));
     } catch (e) {
       // A setting that cannot be read offers nothing.
       log.debug("Caught in PostLoginMail.canOpenpgp(): " +

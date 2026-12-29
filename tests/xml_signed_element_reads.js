@@ -23,7 +23,17 @@
 //   B. WS-Trust's `checkedAssertion()` — the unsigned root around a signed
 //      one;
 //   C. the shared verifier's own answer, and the element verifier federation
-//      now uses for the assertion it reads.
+//      now uses for the assertion it reads;
+//   D. (2026-12-22) what a ds:Signature carries BESIDE its SignedInfo. The
+//      enveloped-signature transform leaves the Signature out of the digest,
+//      so nobody signed what is in it, and it stands ahead of the Subject:
+//      a NameID put there verified and was the first one a reader found. A
+//      Signature carrying anything but what XML Signature defines for it is
+//      refused, whoever the caller is;
+//   E. (2026-12-22) what WS-Trust reads of a DELEGATED assertion: its
+//      audiences and its delegates come from the assertion that verified,
+//      never from elements beside it in the OnBehalfOf; and the trust
+//      namespace an answer is written in is one this service speaks.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -172,6 +182,99 @@ async function run(t) {
           'verified as itself, is refused', first.why);
   t.check(second.ok, 'C4. the signed second one, verified as itself, ' +
           'verifies', second.why);
+
+  // -------------------------------------------------------------------------
+  t.log.info('D. nothing is read out of the signature itself');
+  // -------------------------------------------------------------------------
+  const FederationSp = require('../federation/federation_sp').FederationSp;
+  const fedSp = /** @type {any} */ (new FederationSp(
+    FederationSp.defaultDeps()));
+  // The relationship holds the certificate as bare base64.
+  const record = { fedSigningCertificate: STS.xml.certPem
+    .split('-----')[2].replace(/\s+/g, '') };
+  const named = '<saml:Subject xmlns:saml="' + NS_SAML + '"><saml:NameID>' +
+    'mallory</saml:NameID></saml:Subject><saml:Audience xmlns:saml="' +
+    NS_SAML + '">https://other.test</saml:Audience>';
+  const close = /<\/((?:\w+:)?)Signature>/.exec(alice);
+  const closeInfo = /<\/((?:\w+:)?)KeyInfo>/.exec(alice);
+  t.check(!!close && !!closeInfo &&
+          alice.indexOf(close[0]) < alice.indexOf('<saml:Subject>'),
+          'D0. (the signature stands ahead of the Subject, with a KeyInfo)');
+  const ds = close[1];
+  const dsNs = 'http://www.w3.org/2000/09/xmldsig#';
+  const planted = [
+    ['a ds:Object', alice.replace(close[0], '<' + ds + 'Object>' + named +
+      '</' + ds + 'Object>' + close[0])],
+    ['an element of its own', alice.replace(close[0], named + close[0])],
+    ['its KeyInfo', alice.replace(closeInfo[0], named + closeInfo[0])],
+    ['its KeyInfo, in the XML Signature namespace',
+      alice.replace(closeInfo[0], '<x:NameID xmlns:x="' + dsNs +
+        '">mallory</x:NameID>' + closeInfo[0])],
+    ['a second KeyInfo', alice.replace(close[0], '<x:KeyInfo xmlns:x="' +
+      dsNs + '">' + named + '</x:KeyInfo>' + close[0])]
+  ];
+  planted.forEach(function (row, i) {
+    const n = 'D' + (i + 1);
+    const el = parse(row[1]);
+    const trust = wstrust.checkedAssertion(el, 'test token');
+    t.check(!trust.ok, n + '. WS-Trust refuses a signed assertion with ' +
+            'a name in ' + row[0], JSON.stringify(trust));
+    const said = gnapSays(row[1]);
+    t.check(!said.ok, n + '. and so does GNAP', JSON.stringify(said));
+    const verdict = fedSp.verifyXmlSignature(el, record, 'Assertion');
+    t.check(!verdict.ok, n + '. and so does a federation partner\'s door',
+            'read as ' + fedSp.assertionContents(el).subject);
+    t.check(!stsCrypto.verifyXmlSignature(row[1], { element: 'Assertion',
+      certPem: STS.xml.certPem }).ok, n + '. and the shared verifier');
+  });
+  const genuine = fedSp.verifyXmlSignature(parse(alice), record, 'Assertion');
+  t.check(genuine.ok, 'D6. the genuine assertion, with its X509Data, still ' +
+          'verifies', genuine.why);
+
+  // -------------------------------------------------------------------------
+  t.log.info('E. WS-Trust reads a delegation out of the verified assertion');
+  // -------------------------------------------------------------------------
+  const WsTrust = wstrust.WsTrust;
+  const deps = /** @type {any} */ (WsTrust.defaultDeps());
+  const product = /** @type {any} */ (new WsTrust(Object.assign({}, deps, {
+    mode: Object.assign({}, deps.mode, {
+      verifiesCredentials: function () {
+        log.debug("Entering verifiesCredentials().");
+        log.debug("Leaving verifiesCredentials().");
+        return true;
+      } }) })));
+  const WST = 'http://docs.oasis-open.org/ws-sx/ws-trust/200512';
+  const beside = '<saml:Audience xmlns:saml="' + NS_SAML + '">' +
+    'https://other.test</saml:Audience><del:Delegate xmlns:del="urn:oasis:' +
+    'names:tc:SAML:2.0:conditions:delegation"><saml:NameID xmlns:saml="' +
+    NS_SAML + '">mallory</saml:NameID></del:Delegate>';
+  ['OnBehalfOf', 'ActAs'].forEach(function (name, i) {
+    [beside + alice, alice + beside].forEach(function (inner, j) {
+      const doc = new xmldom.DOMParser().parseFromString(
+        '<wst:RequestSecurityToken xmlns:wst="' + WST + '"><wst:' + name +
+        '>' + inner + '</wst:' + name + '></wst:RequestSecurityToken>',
+        'text/xml');
+      const read = product.delegatedSubject(doc);
+      t.check(read.subject === 'alice' && read.tokenId === '_a' &&
+              JSON.stringify(read.audiences) === JSON.stringify([AUD]) &&
+              read.delegates.length === 0,
+              'E' + (i * 2 + j + 1) + '. an Audience and a Delegate beside ' +
+              'the assertion in ' + name + ' are not read',
+              JSON.stringify(read));
+    });
+  });
+  const nsOf = function (ns) {
+    log.debug("Entering nsOf().");
+    log.debug("Leaving nsOf().");
+    return product.trustNsOf(new xmldom.DOMParser().parseFromString(
+      '<w:RequestSecurityToken xmlns:w="' + ns + '"/>', 'text/xml'));
+  };
+  t.check(nsOf('urn:x&quot;&gt;&lt;evil/&gt;') === WST,
+          'E5. a trust namespace this service does not speak is answered in ' +
+          "1.3's", nsOf('urn:x&quot;&gt;&lt;evil/&gt;'));
+  t.check(nsOf('http://schemas.xmlsoap.org/ws/2005/02/trust') ===
+          'http://schemas.xmlsoap.org/ws/2005/02/trust',
+          'E6. and one it does speak is echoed');
   log.debug("Leaving run().");
 }
 

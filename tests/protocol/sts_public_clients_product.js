@@ -336,6 +336,9 @@ const PASSWORD = "Pcp-Passw0rd!-" + String(Date.now()).slice(-6);
 const SECRET = "pcp-secret-" + nodeCrypto.randomBytes(12).toString("hex");
 const ALICE = names.usernameFor("pcp-alice");
 const BARE = names.usernameFor("pcp-bare");
+// Declared by each client: product issues one that declares none `openid`
+// alone (#1589).
+const SCOPES = ["openid", "profile", "email"];
 
 async function codeFlow(clientId, who, extra) {
   log.debug("Entering codeFlow(). " + clientId);
@@ -464,18 +467,21 @@ async function test() {
                   mail: BARE + "@pcp.example" } }, "created " + BARE);
   await ok(API + "/applications/create", { identifier: "pcp-public",
     protocols: ["oauth2", "oidc"],
-    fields: { oauthClientId: "pcp-public", oauthRedirectUri: [REDIRECT] } },
+    fields: { oauthClientId: "pcp-public", oauthRedirectUri: [REDIRECT],
+              oauthAllowedScope: SCOPES } },
     "created a public client by hand");
   await ok(API + "/applications/create", { identifier: "pcp-confidential",
     protocols: ["oauth2", "oidc"],
     fields: { oauthClientId: "pcp-confidential", oauthClientSecret: SECRET,
               oauthTokenEndpointAuthMethod: "client_secret_post",
-              oauthRedirectUri: [REDIRECT] } },
+              oauthRedirectUri: [REDIRECT],
+              oauthAllowedScope: SCOPES } },
     "created a confidential client");
   await ok(API + "/applications/create", { identifier: "pcp-secret",
     protocols: ["oauth2", "oidc"],
     fields: { oauthClientId: "pcp-secret", oauthClientSecret: SECRET,
-              oauthRedirectUri: [REDIRECT] } },
+              oauthRedirectUri: [REDIRECT],
+              oauthAllowedScope: SCOPES } },
     "created a client with a secret and no method");
 
   await ok(API + "/users/create", { username: LDAP_ADMIN, invent: false,
@@ -486,7 +492,8 @@ async function test() {
   await ok(API + "/applications/create", { identifier: "pcp-undeclared",
     protocols: ["oauth2", "oidc"],
     fields: { oauthClientId: "pcp-undeclared",
-              oauthRedirectUri: [REDIRECT] } },
+              oauthRedirectUri: [REDIRECT],
+              oauthAllowedScope: SCOPES } },
     "created another public client");
   await ldapModifyApplication("pcp-undeclared", { operation: "delete",
     modification: { type: "oauthTokenEndpointAuthMethod", values: [] } });

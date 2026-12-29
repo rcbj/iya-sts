@@ -65,6 +65,14 @@ class XacmlProperties {
   static readonly URL_MAX = 2048;
   // xacml/xacml_store.ts
   static readonly MAX_PARSED_POLICIES = 1024;
+  // xacml/xacml_admin.ts: the lock of one realm's policy repository
+  static readonly CHANGE_LOCK_MS = 30000;
+  static readonly CHANGE_LOCK_SAFETY_MS = 5000;
+  static readonly CHANGE_WAIT_MS = 5000;
+  // xacml/xacml_alfa.ts
+  static readonly MAX_ALFA_DEPTH = 100;
+  // xacml/xacml_xml.js
+  static readonly MAX_XML_DEPTH = 100;
   // xacml/xacml_store.ts
   static readonly REVISION_CLAIM_MS = 30000;
   // xacml/xacml_store.ts

@@ -66,6 +66,7 @@ class PemFile {
   /** The labels each kind of box takes. */
   static readonly LABELS: { [kind: string]: string[] } = {
     certificate: ['CERTIFICATE'],
+    certificates: ['CERTIFICATE'],
     request: ['CERTIFICATE REQUEST', 'NEW CERTIFICATE REQUEST']
   };
 
@@ -73,8 +74,8 @@ class PemFile {
    * Checks a file's text as the PEM a box of `kind` takes.
    *
    * @param text - the file's text
-   * @param kind - `certificate`, `request`, `openssh-public`,
-   *   `openpgp-public`, `openpgp-signed` or `public-key`
+   * @param kind - `certificate`, `certificates`, `request`,
+   *   `openssh-public`, `openpgp-public`, `openpgp-signed` or `public-key`
    * @returns the block to put in the box, or why it is refused
    */
   static check(text: string, kind: string): PemCheck {
@@ -121,6 +122,9 @@ class PemFile {
         return one.label;
       }).join(', ') + ', not ' + labels[0]);
     }
+    if (kind === 'certificates') {
+      return PemFile.everyCertificate(wanted);
+    }
     if (blocks.length > 1) {
       return PemFile.refused('it holds ' + blocks.length + ' PEM blocks; ' +
                              'choose a file holding one ' + labels[0]);
@@ -136,6 +140,28 @@ class PemFile {
     }
     return { ok: true, why: '',
              pem: PemFile.pem(wanted[0].label, wanted[0].base64) };
+  }
+
+  /**
+   * A file of several certificates (#3148): each is checked, and every one
+   * goes in the box.
+   *
+   * @param blocks - the certificate blocks
+   * @returns the blocks to put in the box, or why one is refused
+   */
+  static everyCertificate(blocks: { label: string;
+                                    base64: string }[]): PemCheck {
+    for (const one of blocks) {
+      const der = PemFile.base64Bytes(one.base64);
+      const problem = der ? PemFile.certificateProblem(der)
+                          : 'its base64 is not valid';
+      if (problem) {
+        return PemFile.refused(problem);
+      }
+    }
+    return { ok: true, why: '', pem: blocks.map(function (one) {
+      return PemFile.pem(one.label, one.base64).trim();
+    }).join('\n') + '\n' };
   }
 
   /**
@@ -933,7 +959,9 @@ class PemFile {
     return Promise.resolve(file.text()).then(function (text: string) {
       const checked = PemFile.check(text, kind);
       if (checked.ok) {
-        box.value = checked.pem;
+        // Each of a set's files is added to the ones before it (#3148).
+        box.value = (kind === 'certificates' && box.value.trim()
+          ? box.value.trim() + '\n' : '') + checked.pem;
         // An OpenSSH line and a clearsign are not PEM. The note for those
         // does not call them one.
         const readKey = kind === 'openssh-public' || kind === 'openpgp-signed'

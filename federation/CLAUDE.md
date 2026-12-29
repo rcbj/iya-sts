@@ -971,7 +971,7 @@ answer. Each of these destinations was configured by an administrator and
 usually lives on a private network — a Kubernetes API server, a relay, a
 directory — so since #2587 the list's internal half judges them too, and the
 product default `private,loopback` is what keeps them diallable. The list,
-the product metadata refusal and the pin are what is new. `docs/v1.2.x/communications.md`,
+the product metadata refusal and the pin are what is new. `docs/v1.3.x/communications.md`,
 *Every outbound call asks the list*, is the user's copy of both tables.
 
 | Dialer | Where it is vetted | Code |
@@ -1421,6 +1421,25 @@ so in the log rather than dropping it silently: that binding signs the QUERY
 STRING with a `Signature` parameter rather than carrying an enveloped
 `ds:Signature`, which is a different construction this service does not build.
 
+**WHAT IS READ OF A SAML 2.0 ANSWER IS READ FROM THE SIGNED ASSERTION
+(2026-12-23).** A partner may sign the assertion alone, and then the
+`<Response>` around it is anybody's to write: its `Issuer` was compared instead
+of the assertion's, and its `InResponseTo` stood in for one the assertion did
+not carry. `confirmationCheck()` asks the assertion's own bearer confirmation
+for `Recipient`, `NotOnOrAfter` and `InResponseTo` (saml-profiles-2.0-os
+section 4.1.4), in every mode, and the Response's `Issuer` and `Destination`
+are checked IN ADDITION, where it has them.
+
+**`refusedFlow()` IS THE ONE PLACE A FLOW IS HELD TO ITS BROWSER AND ITS
+RELATIONSHIP**, for all five protocols: WS-Federation had neither check and SAML
+lacked the second. `takeContext(handle, kind)` answers and spends only a
+context of the kind asked for, so a handle of one step is nothing at another's
+door. **`claimAssertionOnce()` passes `keepBelow: 400`**, because a sign-in that
+resumes what the person was doing ends in a 303 and a claim by itself is kept
+only by a 2xx, and it remembers for exactly as long as `conditionsCheck()`
+accepts (`assertionEndsAt()`, the skew included). A sign-out's claim is bound to
+its answer the same way, so a partner told 503 may send the token again.
+
 **SAML 1.1 has no request message at all**, so there is nothing for a response
 to be `InResponseTo`. The browser goes to an inter-site transfer service
 carrying a `TARGET`, the handle rides on that, and `fedAllowUnsolicited` is
@@ -1783,7 +1802,8 @@ still the parent's to write):
   fail, and it is the one a naive implementation passes;
 * an assertion **outside its validity window** at both ends, and one with no
   `<Conditions>` at all, which must be ACCEPTED for SAML 1.1 and WS-Federation
-  in development (refused in product since #1542) and
+  in development (refused in product since #1542) while its `IssueInstant` is
+  within `federation.requestTtlMin`, and
   is REFUSED for SAML 2.0 since 2026-09-12, because it then carries no audience
   restriction and that profile requires one;
 * a `RelayState`/`wctx`/`state` that this service never minted, one that
@@ -2195,13 +2215,11 @@ keeps creating. The created uid is `FederationLinks.provisionedName()` —
 `<relationship>~<subject>`, with a `urn:uuid:` subject becoming
 `sub-<uuid>` — and `fedUsernameSource` is only the confirm-link and
 `any-existing` name, so two partners' `alice@a.example` and
-`alice@b.example` no longer collapse through `identityKeyOf()`.
-The authentication funnel keeps that name whole:
-`recordAuthentication()` files a namespaced federated uid that still
-contains `@` under the name as presented, and `subjectForName()` looks
-that name up before it folds, so the session and the directory name the
-same entry. `identityKeyOf()` itself is unchanged, so a confirm-link and
-a Kerberos principal still fold.
+`alice@b.example` are two people.
+Every reader keeps that name whole, as it does any other (#3215,
+`ldap/CLAUDE.md`). The confirm-link and `any-existing` name is the one that
+may be cut, by `FederationMap.lookupName()` and only where no entry here
+holds the whole value: a value somebody here is called is that person.
 `federation.usernamePrefix` is not part of that name. A subject that cannot
 be a DN (empty, or `/[,=+<>#;"\\]/`) is refused `STS-FED-0090` rule
 `namespace` rather than escaped. Nothing else
@@ -2254,7 +2272,7 @@ maps them to** — `fedUsernameSource` (a `preferred_username` or an `email`), o
 subject. That mapped name is the confirm-link lookup and the `any-existing` name.
 **An entry a sign-in CREATES is `<relationship>~<subject>`**
 (`FederationLinks.provisionedName()`), and `fedUsernameSource` does not choose it:
-`identityKeyOf()` strips everything after the last `@`, so two partners' subjects
+the confirm-link name may be cut at the last `@`, so two partners' subjects
 that share a local-part used to become one `rel~alice` (`STS-FED-0098`).
 **A partner's `urn:uuid:` subject becomes `sub-<uuid>`** on both names and is never
 looked up as a raw URN: it names an entry in the PARTNER's namespace, and resolving
@@ -2270,10 +2288,9 @@ here — had it created, marked and joined. `admin-ui/CLAUDE.md` holds that a gr
 nothing by being a group; the exceptions are exactly what `ldap_server.js`'s
 `federatedGroupAuthority()` asks about, before the existing-or-create split:
 
-* a group a SETTING names — `admin.readGroup`, `admin.writeGroup` (in a realm, its own
-  roster), `roles.remotePepGroup`, `roles.xacmlUserGroup` — from
-  `common/ownership.ts`'s `GRANTING_GROUP_SETTINGS`, the one list ownership's own
-  protection reads;
+* a group a SETTING names — a console roster (in a realm, its own) or the group of a
+  built-in role held through one — from `common/roles.js`'s `GROUP_SETTINGS` (#3274),
+  the one list ownership's own protection reads;
 * a group an entry names, by cn or DN, in `roleMemberGroup`, `owner`, `appOwner`,
   `stsServiceAccountOwner`, `appDelegationSubjectGroup` or `fedSubjectGroup` — a dangling
   value included, since re-creating a deleted group would restore what it named;
@@ -2492,7 +2509,7 @@ partner. Unchanged with the setting off. Federation's own Single Logout and
 
 ## WHAT ASVS 5.0.0 LEVEL 2 ADDED TO THE SERVICE-PROVIDER HALF (#1497-#1499, #1523, #1541, #1542, #1554)
 
-`docs/v1.2.x/federation.md` says what each refuses; this is why each is shaped so.
+`docs/v1.3.x/federation.md` says what each refuses; this is why each is shaped so.
 
 * **The browser that started the flow (#1497, product only,
   `bindsSignInSteps()`).** The context was found by its handle alone, so a flow
@@ -2694,7 +2711,7 @@ The adapters (what a source and a path cannot say) are a CLOSED set named in
 the profile. `github-verified-email` is the first. Apple's client-secret JWT
 and `user` field, the Microsoft tenant issuer and TikTok's `client_key` are
 the next. Which platforms can be supported is
-`../docs/v1.2.x/federation-consumer-providers.md`.
+`../docs/v1.3.x/federation-consumer-providers.md`.
 
 ### Steam is the one provider that is not OAuth (#746, 2026-11-05)
 
@@ -2861,7 +2878,7 @@ dial a URL a caller supplies.
 **The OpenID Foundation's suite plays the OpenID Provider, and this service
 is its relying party through an inbound OpenID Connect relationship** — the
 one way this service is somebody's relying party (`common/oidc_rp.ts`, the
-embedded debugger's client, is not the target). `docs/v1.2.x/conformance.md` said
+embedded debugger's client, is not the target). `docs/v1.3.x/conformance.md` said
 the relying-party plans were not run because "this service is no one's
 relying party but its own"; federation made that untrue, and
 `tests/protocol/sts_oidcc_rp_conformance.js` runs eleven of them
@@ -3397,3 +3414,12 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A sign-out asks after its signer too (2026-12-23)
+
+`federation_slo.ts`'s `signerRefusal()` asks the revocation verdict of the key a
+LogoutRequest, a LogoutResponse or a Logout Token verified against, as
+`federation_sp.ts` asks it of a sign-in (`STS-PKI-0129`), and before the message
+is spent, so a refusal does not use it up. An absent issuer and an unreadable
+`NotOnOrAfter` are refused. `tests/federation_signout.js` 2i-ii, 5g-ii, 5g-iii
+and 5h-ii.

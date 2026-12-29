@@ -331,6 +331,7 @@ class CertificateHandoff {
       amr: Array.isArray(kept.amr) ? kept.amr.map(String) : ['swk'],
       // A smart card or not (#2031), as the listener's door found it.
       smartCard: kept.smartCard === true,
+      pivCard: kept.pivCard === true,
       cardAuth: kept.cardAuth === true,
       revocationSaid: String(kept.revocationSaid || ''),
       recordVerification: function recordVerification(): void {
@@ -609,6 +610,7 @@ class CertificateHandoff {
           serial: String(holder.serial || ''),
           amr: Array.isArray(holder.amr) ? holder.amr.map(String) : ['swk'],
           smartCard: holder.smartCard === true,
+          pivCard: holder.pivCard === true,
           cardAuth: holder.cardAuth === true,
           revocationSaid: String(holder.revocationSaid || ''),
           facts: holder.verificationFacts || {} }
@@ -749,6 +751,7 @@ class CertificateHandoff {
       serial: String(holder.serial || ''),
       amr: Array.isArray(holder.amr) ? holder.amr.map(String) : ['swk'],
       smartCard: holder.smartCard === true,
+      pivCard: holder.pivCard === true,
       cardAuth: holder.cardAuth === true,
       revocationSaid: String(holder.revocationSaid || ''),
       facts: holder.verificationFacts || {} };

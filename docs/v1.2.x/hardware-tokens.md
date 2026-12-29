@@ -95,6 +95,39 @@ extension. The service must also trust the attestation, and the registration
 must have asked for enterprise attestation. When all of that holds, the
 service records a token at the moment it writes the passkey.
 
+**One device is one record, whoever made it.** The maker comes from the
+attestation certificate's organization name, or from a seed file's
+`Manufacturer`. Two names are the same maker when they differ only in an
+`iana.` prefix or in the company's legal form, such as "Inc." or "Co., Ltd.".
+A one-word name shorter than six letters is compared as it is written. A
+credential from the same maker with the same serial joins the record that
+exists, which keeps its key. So does one that names the same model (AAGUID),
+unless the two makers' names disagree. A `Manufacturer` that is an `oath.`
+prefix code is matched only with itself.
+
+**Give a seed file the maker's registered name.** A file that says "Example"
+for a device whose certificate says "Example Technologies Co., Ltd." makes a
+second record of the same device.
+
+**A loss report covers every record of the device** that names the same maker
+or model. A record an earlier release filed under a model alone, and one from
+a seed file, share neither: report each of them lost.
+So do records whose makers' names differ by more than a legal form, such as
+"Example" in a seed file and "Example Technologies Co., Ltd." in the device's
+certificate. Search the hardware token list for the serial number to see every
+record that has it.
+
+**A credential added at the moment of the report** at another server is
+retired by the `token.entries` job a few minutes later. Reporting the token a
+second time retires it at once, and tries again anything the first report could
+not retire.
+
+**The vendor of a key that is not Yubico's is its maker's name**
+(`example-keys`), in the token's key and in the
+`urn:sts:xacml:hardware-token-vendor` attribute. Before this release it was
+`aaguid:<aaguid>`, and tokens recorded then keep that value. An access policy
+that names such a vendor needs both values.
+
 A key registered without enterprise attestation still works as a passkey. It
 does not appear among the person's hardware tokens.
 

@@ -137,6 +137,13 @@ interface TokenRegister {
   isRevoked(jti: string): boolean;
 }
 
+// What this module asks the application registry (#3236).
+interface ApplicationRegistry {
+  accessTokenFormatFor(clientId: unknown, audiences: unknown,
+                       config: Json): string;
+  anyOpaqueFormat(): boolean;
+}
+
 const log = helpers.log;
 
 // Hot path: every set. No Entering/Leaving pair — two lines per stored
@@ -267,6 +274,15 @@ class OpaqueAccessToken {
     return register;
   }
 
+  // The application registry, required here for the register's reason.
+  private registry(): ApplicationRegistry {
+    const { log } = this.deps;
+    log.debug("Entering OpaqueAccessToken.registry().");
+    const applications = require('../common/applications');
+    log.debug("Leaving OpaqueAccessToken.registry().");
+    return applications;
+  }
+
   private counts(): { hit(): void; miss(): void; refused(): void } {
     const { log } = this.deps;
     log.debug("Entering OpaqueAccessToken.counts().");
@@ -369,16 +385,38 @@ class OpaqueAccessToken {
   }
 
   /**
-   * Whether the ambient realm mints opaque access tokens. Read on each
-   * call: the setting is runtime and per realm.
+   * Whether the ambient realm may mint opaque access tokens for anybody:
+   * its own setting, or one application's (#3236). What a door that is
+   * offered an unknown handle asks; `issuesOpaqueTo()` is what the mint
+   * asks. Read on each call: the setting is runtime and per realm.
    *
-   * @returns true when `oauth2.accessTokenFormat` is `opaque`
+   * @returns true when `oauth2.accessTokenFormat` is `opaque`, or an
+   *   application's `oauthAccessTokenFormat` is
    */
   issuesOpaque(): boolean {
     const { log, config } = this.deps;
     log.debug("Entering OpaqueAccessToken.issuesOpaque().");
-    const on = config.value('oauth2.accessTokenFormat') === 'opaque';
+    const on = config.value('oauth2.accessTokenFormat') === 'opaque' ||
+      this.registry().anyOpaqueFormat();
     log.debug("Leaving OpaqueAccessToken.issuesOpaque(). " + on);
+    return on;
+  }
+
+  /**
+   * Whether an access token for these audiences, issued to this client, is
+   * opaque: the resource server's choice, then the client's, then the
+   * realm's (`applications.accessTokenFormatFor()`).
+   *
+   * @param clientId - the client the token is issued to
+   * @param audiences - the token's `aud`
+   * @returns true when the token is to be an opaque handle
+   */
+  issuesOpaqueTo(clientId: unknown, audiences: unknown): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering OpaqueAccessToken.issuesOpaqueTo().");
+    const on = this.registry().accessTokenFormatFor(clientId, audiences,
+      config) === 'opaque';
+    log.debug("Leaving OpaqueAccessToken.issuesOpaqueTo(). " + on);
     return on;
   }
 
@@ -714,6 +752,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   issuesOpaque: slot.forward('issuesOpaque'),
+  issuesOpaqueTo: slot.forward('issuesOpaqueTo'),
   lookup: slot.forward('lookup'),
   resolve: slot.forward('resolve'),
   noteMiss: slot.forward('noteMiss'),

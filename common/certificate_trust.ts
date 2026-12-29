@@ -128,7 +128,7 @@ function leaf(keyUsage: string[], oids?: string[], required?: boolean): Json {
            mayBeCa: false };
 }
 
-// THE PURPOSE TABLE. One row per use case; `docs/v1.2.x/pki-use-cases.md` is
+// THE PURPOSE TABLE. One row per use case; `docs/v1.3.x/pki-use-cases.md` is
 // written from it, and `tests/paranoid_settings.js` holds it to
 // `common/config.js`.
 const PURPOSES: Purpose[] = [
@@ -397,6 +397,20 @@ const PURPOSES: Purpose[] = [
     leaf: leaf([]),
     selfSigned: 'refuse', validity: 'now', revocation: 'required',
     exemptions: [], baseline: 'caller-path', code: 'STS-PIV-0002',
+    phase: 5 },
+  // #3148. The leaf certifies a card's key and signs nothing, as above.
+  { id: 'openpgp-attestation', setting: 'pki.paranoidOpenpgpAttestation',
+    title: 'A YubiKey OpenPGP key attestation chain',
+    covers: 'The attestation statements and the device\'s attestation ' +
+      'certificate sent with an OpenPGP key.',
+    adds: 'The validity window at now; the path to the realm\'s OpenPGP ' +
+      'attestation anchors (Yubico\'s roots by default) through the ' +
+      'shipped intermediates; revocation where the chain names a list.',
+    sites: ['common/openpgp_attestation.ts verify'],
+    anchors: ['caller'],
+    leaf: leaf([]),
+    selfSigned: 'refuse', validity: 'now', revocation: 'required',
+    exemptions: [], baseline: 'caller-path', code: 'STS-OPENPGP-0049',
     phase: 5 },
   // #1955 P2, D8: an outside PIV or CAC card's certificate, held to the
   // issuing CAs a realm listed for mapping by its FIPS 201 card UUID.
@@ -1986,7 +2000,8 @@ class CertificateTrust {
     }
     const resolved = truststores.resolve(row.id, {
       realmId: opts.realmId || realms.currentId(), expandSystem: true,
-      context: Object.assign({ purpose: id }, opts.trustContext || {})
+      context: Object.assign({ purpose: id, variant: opts.variant || '' },
+                             opts.trustContext || {})
     });
     const anchors = resolved.anchors.map(function (pem: string) {
       return pki.certificateFromDer(pki.pemToDer(pem));
@@ -2787,7 +2802,7 @@ class CertificateTrust {
    * The published table of use cases, generated from the purpose table so the
    * documentation and the code cannot disagree.
    *
-   * @returns the whole of `docs/v1.2.x/pki-use-cases.md`
+   * @returns the whole of `docs/v1.3.x/pki-use-cases.md`
    */
   static docsPage(): string {
     helpers.log.debug("Entering CertificateTrust.docsPage().");
@@ -2851,7 +2866,7 @@ class CertificateTrust {
     helpers.log.debug("Leaving CertificateTrust.docsPath().");
     // The latest documentation version's folder; the frozen releases
     // beside it are never regenerated (docs/CLAUDE.md).
-    return path.join(__dirname, '..', 'docs', 'v1.2.x', 'pki-use-cases.md');
+    return path.join(__dirname, '..', 'docs', 'v1.3.x', 'pki-use-cases.md');
   }
 }
 

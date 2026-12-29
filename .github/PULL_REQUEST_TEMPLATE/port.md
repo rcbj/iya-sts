@@ -1,5 +1,5 @@
 <!--
-A PORT into a maintenance branch (1.1.x, ...): docs/v1.2.x/branching.md,
+A PORT into a maintenance branch (1.2.x, 1.1.x, ...): docs/v1.3.x/branching.md,
 *Security fixes and older releases*. Use it with ?template=port.md on the
 compare URL. Two lines are read by tests/tools/prepare-release.sh:
 

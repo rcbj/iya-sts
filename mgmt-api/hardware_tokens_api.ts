@@ -61,6 +61,7 @@ interface HardwareTokensApiDeps {
   adminViews: typeof adminViews;
   // The register, lazily: it is only asked inside a handler.
   loadTokens(): Json;
+  loadPersistence(): Json;
   // #1955 P4: the imported OATH token inventory, the same way.
   loadOath(): Json;
   // #1955 P5: the YubiKey OTP inventory and the YK-VAL clients.
@@ -78,8 +79,8 @@ interface HardwareTokensApiDeps {
 }
 
 // The acts, in the order the unknown-action sentence names them.
-const ACTIONS = ['lost', 'enrol-piv', 'recover-key', 'revoke-ssh',
-                 'issue-ssh'];
+const ACTIONS = ['lost', 'unblock', 'merge', 'name-maker', 'enrol-piv',
+                 'recover-key', 'revoke-ssh', 'issue-ssh'];
 
 const BASE = '/admin-api';
 
@@ -110,6 +111,9 @@ class HardwareTokensApi {
     return {
       log: helpers.log, parseBody: helpers.parseBody,
       errorCodes: errorCodes, adminViews: adminViews,
+      loadPersistence: function (): Json {
+        return require('../persistence/persistence');
+      },
       loadTokens: function (): Json {
         return require('../common/hardware_tokens');
       },
@@ -165,7 +169,7 @@ class HardwareTokensApi {
 
   // RFC 9470's answer, as the management API's `refuseStaleSignIn()` sends
   // it, so the console signs in again in its popup and resends.
-  private refuseStaleSignIn(req: Json, res: Json): void {
+  private refuseStaleSignIn(req: Json, res: Json, action: string): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering HardwareTokensApi.refuseStaleSignIn().");
     const limit = Number(require('../common/config')
@@ -177,7 +181,11 @@ class HardwareTokensApi {
     codes.mark(res, 'STS-API-0145');
     this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
-      errors: ['Sign in again to recover an escrowed key.'] });
+      errors: [action === 'unblock'
+        ? 'Sign in again to unblock a hardware token.'
+        : (action === 'recover-key'
+          ? 'Sign in again to recover an escrowed key.'
+          : 'Sign in again to name the maker of a token.')] });
     log.debug("Leaving HardwareTokensApi.refuseStaleSignIn().");
   }
 
@@ -242,7 +250,13 @@ class HardwareTokensApi {
                 'read: ' + ((e && e.message) || e));
       ssh = [];
     }
-    return { piv: this.pivRules(),
+    const heard = this.deps.loadPersistence().globalChangesHeard();
+    // Product mode refuses for it, and development does not.
+    const refusing = heard.behind &&
+      require('../common/mode').refusesWhileDeviceReportsUnheard();
+    return { blockCheck: { refusing: refusing, why: heard.why,
+                           lastHeardAt: heard.lastHeardAt },
+             piv: this.pivRules(),
              escrowed: q ? this.deps.loadPivEnrolment().escrowedOf(q) : [],
              sshCertificates: ssh,
              tokens: page.tokens,
@@ -340,13 +354,151 @@ class HardwareTokensApi {
   }
 
   /** The OATH inventory's acts on `/hardware-tokens/:action` (#1955 P4). */
+  // The acts that ask a person for a recent sign-in, and what for.
+  static readonly RECENT_SIGN_IN = ['recover-key', 'unblock', 'name-maker',
+                                    'name-oath-maker'];
   static readonly OATH_ACTIONS = ['import-pskc', 'assign-oath',
-                                  'remove-oath'];
+                                  'name-oath-maker', 'remove-oath'];
 
   /** The YubiKey OTP acts on the same route (#1955 P5). */
   static readonly YUBI_ACTIONS = ['import-yubiotp', 'assign-yubiotp',
                                   'remove-yubiotp', 'ykval-client-add',
                                   'ykval-client-remove'];
+
+  // The status a refused report or unblock is answered with.
+  private static lossStatus(result: Json): number {
+    helpers.log.debug("Entering HardwareTokensApi.lossStatus().");
+    const code = errorCodes.codeOf(result);
+    helpers.log.debug("Leaving HardwareTokensApi.lossStatus().");
+    return ['STS-HWTOKEN-0006', 'STS-HWTOKEN-0022',
+            'STS-HWTOKEN-0031', 'STS-HWTOKEN-0033'].indexOf(code) >= 0
+      ? HttpStatus.CONFLICT
+      : (['STS-HWTOKEN-0020', 'STS-HWTOKEN-0021', 'STS-HWTOKEN-0030',
+          'STS-HWTOKEN-0032'].indexOf(code) >= 0 ? HttpStatus.BAD_REQUEST
+                                                 : HttpStatus.NOT_FOUND);
+  }
+
+  /**
+   * Answers `unblock` (#3147): a device reported lost or stolen that was
+   * recovered may be registered again.
+   *
+   * @param res - the response
+   * @param actor - the token's subject
+   * @param body - the parsed body, `{ key, reason }`
+   */
+  unblock(res: Json, actor: string, body: Json): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering HardwareTokensApi.unblock().");
+    const self = this;
+    this.deps.loadTokens().unblock({ key: String(body.key || ''),
+      reason: body.reason, actor: actor, via: 'api'
+    }).then(function (result: Json): void {
+      if (!result.ok) {
+        // error-code: none — the act's own code, read off the result
+        codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
+        self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+          ok: false, errors: result.errors || [String(result.error || '')] });
+        return;
+      }
+      self.sendJson(res, 200, { ok: true,
+        message: 'Hardware token ' + result.token.key + ' is unblocked. ' +
+          'Its old credentials stay revoked; new ones may be registered ' +
+          'on it.', token: result.token });
+    }, function (e: any): void {
+      log.error(codes.tag('STS-HWTOKEN-0013') + 'the unblock act failed: ' +
+                ((e && e.message) || e));
+      codes.mark(res, 'STS-HWTOKEN-0013');
+      self.sendJson(res, 500, { ok: false, errors: [
+        'The hardware token could not be unblocked.'] });
+    });
+    log.debug("Leaving HardwareTokensApi.unblock().");
+  }
+
+  /**
+   * Answers `merge` (#3195): two records of one device made one.
+   *
+   * @param res - the response
+   * @param actor - the token's subject
+   * @param body - the parsed body, `{ key, duplicate }`
+   */
+  merge(res: Json, actor: string, body: Json): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering HardwareTokensApi.merge().");
+    const self = this;
+    this.deps.loadTokens().merge({ key: String(body.key || ''),
+      duplicate: String(body.duplicate || ''), actor: actor, via: 'api'
+    }).then(function (result: Json): void {
+      if (!result.ok) {
+        // error-code: none — the act's own code, read off the result
+        codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
+        self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+          ok: false, errors: result.errors || [String(result.error || '')] });
+        return;
+      }
+      const ended = result.retired.length + result.notRetired.length;
+      self.sendJson(res, HttpStatus.OK, { ok: true,
+        message: 'Hardware token ' + result.merged + ' is merged into ' +
+          result.token.key + '.' + (ended
+            ? ' The device was reported lost, so ' + result.retired.length +
+              ' credential(s) of the other record were retired, ' +
+              result.notRetired.length + ' not.' : ''),
+        token: result.token,
+        retired: HardwareTokensApi.withoutCodes(result.retired),
+        notRetired: HardwareTokensApi.withoutCodes(result.notRetired) });
+    }, function (e: any): void {
+      log.error(codes.tag('STS-HWTOKEN-0013') + 'the merge failed: ' +
+                ((e && e.message) || e));
+      codes.mark(res, 'STS-HWTOKEN-0013');
+      self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { ok: false,
+        errors: ['The two hardware tokens could not be merged.'] });
+    });
+    log.debug("Leaving HardwareTokensApi.merge().");
+  }
+
+  // What an answer adds where naming a maker lets a token go (#3195).
+  private static ofOthers(others: string[]): string {
+    helpers.log.debug("Entering HardwareTokensApi.ofOthers().");
+    helpers.log.debug("Leaving HardwareTokensApi.ofOthers().");
+    return others.length ? ' Its serial number is also on ' +
+      others.join(', ') + ', which is now taken for another maker\'s device. ' +
+      'If it is the same device, report this one too.' : '';
+  }
+
+  /**
+   * Answers `name-maker` (#3195): the maker of a record that names none.
+   *
+   * @param res - the response
+   * @param actor - the token's subject
+   * @param body - the parsed body, `{ key, manufacturer }`
+   */
+  nameMaker(res: Json, actor: string, body: Json): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering HardwareTokensApi.nameMaker().");
+    const self = this;
+    this.deps.loadTokens().nameMaker({ key: String(body.key || ''),
+      manufacturer: String(body.manufacturer || ''), actor: actor, via: 'api'
+    }).then(function (result: Json): void {
+      if (!result.ok) {
+        // error-code: none — the act's own code, read off the result
+        codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
+        self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+          ok: false, errors: result.errors || [String(result.error || '')] });
+        return;
+      }
+      self.sendJson(res, HttpStatus.OK, { ok: true,
+        message: 'The maker of hardware token ' + result.token.key + ' is ' +
+          result.token.vendor + '.' +
+          HardwareTokensApi.ofOthers(result.others),
+        token: result.token });
+    }, function (e: any): void {
+      log.error(codes.tag('STS-HWTOKEN-0013') + 'the naming of a maker ' +
+                'failed: ' + ((e && e.message) || e));
+      codes.mark(res, 'STS-HWTOKEN-0013');
+      self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { ok: false,
+        errors: ['The maker could not be named.'] });
+    });
+    log.debug("Leaving HardwareTokensApi.nameMaker().");
+  }
 
   // A TOKEN AN ADMINISTRATOR GAVE A PERSON IS A CREDENTIAL ADDED (#2163),
   // told as CAEP credential-change and mailed to the person, as the portal's
@@ -400,7 +552,13 @@ class HardwareTokensApi {
         return oath.importPskc({ pskc: String(body.pskc || ''),
                                  preSharedKey: body.preSharedKey,
                                  password: body.password,
+                                 manufacturer: body.manufacturer,
                                  actor: actor, via: 'api' });
+      }
+      if (action === 'name-oath-maker') {
+        return oath.nameMaker({ key: String(body.key || ''),
+                                manufacturer: String(body.manufacturer || ''),
+                                actor: actor, via: 'api' });
       }
       if (action === 'assign-oath') {
         return oath.assign({ key: String(body.key || ''),
@@ -415,8 +573,9 @@ class HardwareTokensApi {
         const code = codes.codeOf(result) || 'STS-OATH-0040';
         codes.mark(res, code);
         self.sendJson(res, code === 'STS-OATH-0040' ? 404
-          : (code === 'STS-OATH-0041' || code === 'STS-OATH-0049' ? 409
-                                                                   : 400),
+          : (['STS-OATH-0041', 'STS-OATH-0049', 'STS-OATH-0053',
+              'STS-HWTOKEN-0029'].indexOf(code) >= 0 ? HttpStatus.CONFLICT
+                                                     : 400),
           { ok: false, errors: result.errors ||
                                [String(result.error || '')] });
         log.debug("Leaving HardwareTokensApi.oathAction(). Refused.");
@@ -427,7 +586,14 @@ class HardwareTokensApi {
         // skipped says why in English; its code is on the audit row.
         self.sendJson(res, 200, { ok: true,
           message: result.imported.length + ' token(s) imported, ' +
-                   result.skipped.length + ' skipped.',
+                   result.skipped.length + ' skipped.' +
+                   (result.noMaker.length
+                     ? ' WARNING: the file does not name the maker of ' +
+                       result.noMaker.length + ' of them, so nothing can ' +
+                       'tell whether one is a device already recorded here. ' +
+                       'Name the maker of each before you hand it out.'
+                     : ''),
+          noMaker: result.noMaker,
           protection: String(result.protection || ''),
           imported: result.imported,
           skipped: (result.skipped || []).map(function (r: Json): Json {
@@ -444,6 +610,12 @@ class HardwareTokensApi {
         self.sendJson(res, 200, { ok: true,
           message: 'Token ' + result.token.key + ' is assigned to ' +
                    result.token.holder + '.', token: result.token });
+      } else if (action === 'name-oath-maker') {
+        self.sendJson(res, HttpStatus.OK, { ok: true,
+          message: 'The maker of token ' + result.token.key + ' is ' +
+                   result.token.vendor + '.' +
+                   HardwareTokensApi.ofOthers(result.others),
+          token: result.token });
       } else {
         self.sendJson(res, 200, { ok: true,
           message: 'Token ' + result.key + ' is removed from the ' +
@@ -793,8 +965,11 @@ class HardwareTokensApi {
             description: 'A serial, matched exactly, or a username for ' +
                          'that person\'s tokens; empty for every token.' },
           { name: 'status', in: 'query', required: false,
-            schema: { type: 'string', enum: ['', 'active', 'lost'] },
-            description: '`active` or `lost`; empty for both.' },
+            schema: { type: 'string', enum: ['', 'active', 'lost',
+                                             'shared', 'duplicate'] },
+            description: '`active` or `lost`, or `shared` for the devices ' +
+                         'more than one person has a credential on (#3168); ' +
+                         'empty for every token.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page; a page past the end answers the ' +
@@ -876,6 +1051,21 @@ class HardwareTokensApi {
           // the body's (#1579).
           const caller = res.locals && res.locals.apiCaller;
           const actor = String((caller && caller.name) || '');
+          // A RECOVERY OF SOMEBODY'S ESCROWED KEY OWES A RECENT SIGN-IN
+          // (the #1955 review), as the holder's own door does
+          // (`/account-api`'s `recentAuth`) and as every act that changes
+          // how somebody signs in does here (#1538): it hands out a key
+          // that reads the person's mail. A program has no person to ask.
+          // Unblocking a lost or stolen device (#3147) is held to it too, and
+          // so is naming a maker (#3195): it says that a token is not the
+          // lost device it could not be told from, which lets it be used.
+          if (HardwareTokensApi.RECENT_SIGN_IN.indexOf(action) >= 0 &&
+              HardwareTokensApi.signInIsStale(caller)) {
+            self.refuseStaleSignIn(req, res, action);
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. Sign in again.");
+            return;
+          }
           if (HardwareTokensApi.OATH_ACTIONS.indexOf(action) >= 0) {
             self.oathAction(req, res, action, body, actor);
             log.debug("Leaving the management API hardware tokens " +
@@ -899,18 +1089,6 @@ class HardwareTokensApi {
                       "action. Unknown.");
             return;
           }
-          // A RECOVERY OF SOMEBODY'S ESCROWED KEY OWES A RECENT SIGN-IN
-          // (the #1955 review), as the holder's own door does
-          // (`/account-api`'s `recentAuth`) and as every act that changes
-          // how somebody signs in does here (#1538): it hands out a key
-          // that reads the person's mail. A program has no person to ask.
-          if (action === 'recover-key' &&
-              HardwareTokensApi.signInIsStale(caller)) {
-            self.refuseStaleSignIn(req, res);
-            log.debug("Leaving the management API hardware tokens " +
-                      "action. Sign in again.");
-            return;
-          }
           if (action === 'issue-ssh') {
             self.issueSsh(res, actor, body);
             log.debug("Leaving the management API hardware tokens " +
@@ -923,6 +1101,19 @@ class HardwareTokensApi {
                       "action. An SSH revocation.");
             return;
           }
+          if (action === 'unblock') {
+            self.unblock(res, actor, body);
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. An unblock.");
+            return;
+          }
+          if (action === 'merge' || action === 'name-maker') {
+            self[action === 'merge' ? 'merge' : 'nameMaker'](res, actor,
+                                                             body);
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. A record's.");
+            return;
+          }
           if (action !== 'lost') {
             self.pivAct(res, action, actor, body,
                         (caller && Array.isArray(caller.roles))
@@ -932,30 +1123,54 @@ class HardwareTokensApi {
             return;
           }
           Promise.resolve().then(function (): Json {
-            return self.deps.loadTokens().markLost({
-              key: String(body.key || ''), actor: actor, via: 'api',
-              initiatingEntity: 'admin' });
+            const report = { key: String(body.key || ''), actor: actor,
+              via: 'api', initiatingEntity: 'admin',
+              reason: String(body.reason || 'lost'),
+              username: String(body.username || ''),
+              credentialId: String(body.credentialId || '') };
+            // A PASSKEY ON A DEVICE THAT GAVE NO SERIAL (#3147) is named
+            // by its holder and credential id.
+            return report.credentialId && !report.key
+              ? self.deps.loadTokens().markPasskeyLost(report)
+              : self.deps.loadTokens().markLost(report);
           }).then(function (result: Json): void {
             if (!result.ok) {
               // error-code: none — the act's own code, read off the result
               codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
-              self.sendJson(res, codes.codeOf(result) === 'STS-HWTOKEN-0006'
-                ? 409 : 404, { ok: false, errors: result.errors ||
-                               [String(result.error || '')] });
+              self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+                ok: false,
+                errors: result.errors || [String(result.error || '')] });
               log.debug("Leaving the management API hardware tokens " +
                         "action. Refused.");
               return;
             }
             self.sendJson(res, 200, {
               ok: true,
-              message: 'Hardware token ' + result.token.key + ' is ' +
-                'reported lost: ' + result.retired.length + ' ' +
+              message: (result.token.key
+                ? 'Hardware token ' + result.token.key
+                : 'The passkey\'s device') + ' is reported ' +
+                String(body.reason || 'lost') + (result.token.blocked
+                  ? ' and blocked in this realm: '
+                  : '. Its key is not blocked, because too many were ' +
+                    'reported for this person in a year: ') +
+                result.retired.length + ' ' +
                 'credential(s) retired, ' + result.notRetired.length +
                 ' not.' + ((result.recoveryNoted || []).length
                   ? ' A recovery is now pending for ' +
                     result.recoveryNoted.join(', ') + ': their next ' +
                     'sign-in a passkey does not answer is held to the ' +
-                    'passkey policy\'s recoveryAssurance.' : ''),
+                    'passkey policy\'s recoveryAssurance.' : '') +
+                ((result.token.sameSerial || []).length
+                  ? ' The same serial number is also recorded, in use, ' +
+                    'under another maker: ' +
+                    result.token.sameSerial.join(', ') + '. If it is the ' +
+                    'same device, report that one too.' : '') +
+                (result.token.sameSerialCheck === 'more'
+                  ? ' That number is on more records than were read: ' +
+                    'search the list for it.' : '') +
+                (result.token.sameSerialCheck === 'unchecked'
+                  ? ' Whether another maker\'s device with that serial ' +
+                    'number is in use could not be checked just now.' : ''),
               token: result.token,
               // NO ERROR CODE IN THE ANSWER (the root CLAUDE.md's rule): a
               // credential not retired says why in English; its code is on
@@ -977,9 +1192,15 @@ class HardwareTokensApi {
         },
         actions: [
           { action: 'lost', operationId: 'reportHardwareTokenLost' },
+          // #3147: a recovered device may be registered again.
+          { action: 'unblock', operationId: 'unblockHardwareToken' },
+          // #3195: two records of one device.
+          { action: 'merge', operationId: 'mergeHardwareTokens' },
+          { action: 'name-maker', operationId: 'nameHardwareTokenMaker' },
           // #1955 P4: the imported OATH token inventory.
           { action: 'import-pskc', operationId: 'importPskcSeedFile' },
           { action: 'assign-oath', operationId: 'assignOathToken' },
+          { action: 'name-oath-maker', operationId: 'nameOathTokenMaker' },
           { action: 'remove-oath', operationId: 'removeOathToken' },
           { action: 'import-yubiotp', operationId: 'importYubiOtpCsv' },
           { action: 'assign-yubiotp', operationId: 'assignYubiOtp' },

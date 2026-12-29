@@ -1432,18 +1432,18 @@ function verifyCleartext(signedText, key, at) {
     return { ok: false, reason: judged.reason, why: judged.why };
   }
   const current = judged.key;
-  const verified = verifyDetached(text.slice(sigAt), message + '\n',
-                                  current);
-  if (!verified.ok && verified.eddsa !== true) {
+  // With the final line end, then without it. The second reading stands
+  // where the first proved nothing; whichever stands, BOTH halves of a
+  // composite signature have to verify, below. A standalone algorithm has
+  // no EdDSA half to tell the readings apart by, so it is always read twice.
+  let verified = verifyDetached(text.slice(sigAt), message + '\n', current);
+  const standalone = !!(current.primary && current.primary.spec &&
+                        current.primary.spec.standalone);
+  if (!verified.ok && (verified.eddsa !== true || standalone)) {
     const again = verifyDetached(text.slice(sigAt), message, current);
-    if (!again.ok && again.eddsa !== true) {
-      log.debug("Leaving verifyCleartext(). " + verified.why);
-      return { ok: false,
-               reason: verified.reason || 'bad-signature',
-               why: verified.why || 'the signature does not verify' };
+    if (again.ok || again.eddsa === true) {
+      verified = again;
     }
-    log.debug("Leaving verifyCleartext(). Verified without a final LF.");
-    return signedWhileValid(current, message, again);
   }
   if (!verified.ok) {
     log.debug("Leaving verifyCleartext(). " + verified.why);

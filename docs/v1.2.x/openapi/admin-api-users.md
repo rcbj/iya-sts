@@ -677,6 +677,7 @@ Scope: `admin:read`.
 | `(shape 2).factors.keys[].attestation.conveyance` | string |  |  |
 | `(shape 2).factors.keys[].attestation.deviceSerial` | string |  |  |
 | `(shape 2).factors.keys[].attestation.deviceSerialSource` | string |  |  |
+| `(shape 2).factors.keys[].attestation.deviceVendor` | string |  |  |
 | `(shape 2).factors.keys[].attestation.enterpriseDowngraded` | boolean |  |  |
 | `(shape 2).factors.keys[].attestation.evidence` | object |  |  |
 | `(shape 2).factors.keys[].attestation.evidence.createdAt` | string, or number, or null |  |  |
@@ -1236,6 +1237,7 @@ Scope: `admin:read`.
 | `(shape 2).page.mfa.mech.keys[].attestation.conveyance` | string |  |  |
 | `(shape 2).page.mfa.mech.keys[].attestation.deviceSerial` | string |  |  |
 | `(shape 2).page.mfa.mech.keys[].attestation.deviceSerialSource` | string |  |  |
+| `(shape 2).page.mfa.mech.keys[].attestation.deviceVendor` | string |  |  |
 | `(shape 2).page.mfa.mech.keys[].attestation.enterpriseDowngraded` | boolean |  |  |
 | `(shape 2).page.mfa.mech.keys[].attestation.evidence` | object |  |  |
 | `(shape 2).page.mfa.mech.keys[].attestation.evidence.createdAt` | object |  | Nested deeper than this page draws. |

@@ -212,8 +212,8 @@
     "text": "Une connexion après une récupération de compte a été limitée à l’enregistrement d’une clé d’accès"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "Une clé d’accès a connecté quelqu’un après une récupération de compte"
+    "en": "f7e16a37fd478142",
+    "text": "Une clé d’accès ou une carte PIV a connecté quelqu’un après une récupération de compte"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",
@@ -595,6 +595,18 @@
     "en": "f7fb5461e2325e1e",
     "text": "Un jeton matériel a été déclaré perdu et ses identifiants retirés"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "Un jeton matériel perdu ou volé a été débloqué par un administrateur"
+  },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Deux enregistrements de jeton matériel d’un même appareil ont été fusionnés par un administrateur"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Le fabricant d’un jeton matériel a été indiqué par un administrateur"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Un jeton matériel a été retiré de l’entrée d’une personne, et ses identifiants sur ce jeton ont quitté le registre"
@@ -610,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "Un jeton OATH importé a été attribué à une personne, ou réclamé par elle"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Le fabricant d’un jeton OATH importé a été indiqué par un administrateur"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",
@@ -670,6 +686,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "Une clé OpenPGP n'a pas été enregistrée"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "L'attestation d'une clé OpenPGP par un appareil a été enregistrée"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

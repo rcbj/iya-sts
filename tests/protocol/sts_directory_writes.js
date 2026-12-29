@@ -72,6 +72,7 @@ const tls = require("tls");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const facts = require("./service_facts.js");
 const serviceTrust = require("../tools/service_trust.js");
 const HttpStatus = require('../../common/http_status');
@@ -261,6 +262,18 @@ async function realm(id, mode, extra) {
            groupsDn: String(where.json.groupsDn) };
 }
 
+// `username`'s password made their OWN: one an administrator typed is
+// temporary in product, and no LDAP bind takes it (#2160).
+function ownTheirs(r, username, password) {
+  log.debug("Entering ownTheirs(). " + username);
+  log.debug("Leaving ownTheirs().");
+  return ownPassword.ownPassword(realmBase(r.id), username, password,
+    function (one, value) {
+      return call("POST", realmBase(r.id) + "/admin-api/users/set-password",
+                  { user: one, password: value });
+    });
+}
+
 async function person(r, username, password) {
   log.debug("Entering person(). " + username);
   const body = { username: username, invent: false,
@@ -268,10 +281,13 @@ async function person(r, username, password) {
                   mail: username + "@dw.test" } };
   if (password) {
     body.credential = "password";
-    body.password = password;
+    body.password = ownPassword.temporaryFor(password);
   }
   const made = await ok(realmBase(r.id) + "/admin-api/users/create", body,
                         "created " + username + " in " + r.id);
+  if (password) {
+    await ownTheirs(r, username, password);
+  }
   log.debug("Leaving person().");
   return String(made.dn);
 }
@@ -993,7 +1009,8 @@ async function productDirectory(prod, dev) {
   log.info("=== C2. nothing invented, a bind audited truthfully ===");
   const probe = "dw-probe-" + STAMP;
   const made = await ok(realmBase(prod.id) + "/admin-api/users/create",
-    { username: probe, credential: "password", password: PASSWORD,
+    { username: probe, credential: "password",
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { givenName: "Probe", sn: "Person",
                     mail: probe + "@dw.test" } },
     "created a person with invent defaulted");
@@ -1035,6 +1052,7 @@ async function productDirectory(prod, dev) {
              row.outcome === "success";
     });
   };
+  await ownTheirs(prod, probe, PASSWORD);
   await ldapOnce(String(made.dn), PASSWORD, async function () {
     return true;
   });

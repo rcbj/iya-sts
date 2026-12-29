@@ -754,6 +754,27 @@ async function evidenceSection(t) {
   t.check(refusedAs0240(r) && /carries no PAC/.test(errorOf(r).eText),
           'E5. evidence from across a trust with NO PAC is refused ' +
           '(STS-KRB-0240)', show(r));
+  // E7, E8: evidence outside its own times. Asked before anything else
+  // about the ticket, so a resealed one shows it.
+  const ended = await reseal(BETA, ALPHA, p.first.ticket,
+    async function (part) {
+      return Object.assign({}, part, {
+        endtime: new Date(Date.now() - 1000) });
+    });
+  r = await proxy(p.own, ended, spn('rbcd', BETA), BETA, true);
+  t.check(!!errorOf(r) && errorOf(r).code === 32 &&
+          /evidence ticket expired/.test(errorOf(r).eText),
+          'E7. EXPIRED evidence is refused KRB_AP_ERR_TKT_EXPIRED ' +
+          '(STS-KRB-0277)', show(r));
+  const early = await reseal(BETA, ALPHA, p.first.ticket,
+    async function (part) {
+      return Object.assign({}, part, {
+        starttime: new Date(Date.now() + 3600 * 1000) });
+    });
+  r = await proxy(p.own, early, spn('rbcd', BETA), BETA, true);
+  t.check(!!errorOf(r) && errorOf(r).code === 33,
+          'E8. evidence that is not valid yet is refused KRB_AP_ERR_TKT_NYV ' +
+          '(STS-KRB-0277)', show(r));
   // E6: and the genuine one, presented again, still passes.
   r = await proxy(p.own, p.first.ticket, spn('rbcd', BETA), BETA, true);
   t.check(r.ok, 'E6. the GENUINE evidence, presented again, is accepted',
@@ -987,6 +1008,16 @@ async function craftPac(spec) {
                  bytes: new Uint8Array([1, 0, 0, 0, 0, 0, 0, 0]) }]);
     bytes = kpac.assemblePac(entries).bytes;
   }
+  if (s.noLogon || s.badLogon) {
+    // `noLogon`: as MIT's KDC writes one. `badLogon`: bytes nobody decodes.
+    bytes = kpac.assemblePac(kpac.parsePac(bytes).buffers.filter(
+      function (b) {
+        return !s.noLogon || b.type !== kpac.TYPE.LOGON_INFO;
+      }).map(function (b) {
+      return { type: b.type, bytes: s.badLogon &&
+        b.type === kpac.TYPE.LOGON_INFO ? new Uint8Array(16) : b.bytes };
+    })).bytes;
+  }
   log.debug("Leaving craftPac().");
   return bytes;
 }
@@ -1152,6 +1183,19 @@ async function sidFilteringSection(t) {
           'SF-R19. claims entering with no transformation policy are ' +
           'dropped ([MS-ADTS] 3.1.1.11.2.11); allow-all keeps them',
           show2(r) + ' / ' + show2(allowed));
+  r = await filtered([], { claims: true, device: true, noLogon: true },
+                     { claimsTransformation: 'drop-all' });
+  const bareKept = await filtered([], { claims: true, noLogon: true },
+                                  { claimsTransformation: 'allow-all' });
+  t.check(!r.refused && !has(r.types, kpac.TYPE.CLIENT_CLAIMS) &&
+          !has(r.types, kpac.TYPE.DEVICE_INFO) &&
+          has(r.types, kpac.TYPE.CLIENT_INFO) &&
+          has(bareKept.types, kpac.TYPE.CLIENT_CLAIMS),
+          'SF-R19b. and out of a PAC with NO logon information, which ' +
+          'crosses otherwise', show2(r) + ' / ' + show2(bareKept));
+  r = await filtered([], { badLogon: true });
+  t.check(!!r.refused, 'SF-R19c. a PAC whose logon information does not ' +
+          'decode may not cross: its SIDs cannot be filtered', show2(r));
   r = await filtered(['within-forest'], { extraSids: [C + '-1500',
                                                       'S-1-5-11'] });
   t.check(r.boundary === 'WithinForest' && has(r.sids, C + '-1500') &&
@@ -1223,6 +1267,7 @@ async function sidFilteringSection(t) {
   } else {
     t.bad('SF-R1-E2E. no ticket at ' + BETA, show(svc));
   }
+  await relayedSection(t);
 
   // PRODUCT REFUSES A TRUST THAT DOES NOT FILTER SIDS (decision 4).
   realms.setOverride(IDS[BETA], 'global.mode', 'product');
@@ -1239,6 +1284,139 @@ async function sidFilteringSection(t) {
   realms.clearOverride(IDS[BETA], 'krb5.requireSidFilteringInProduct');
   realms.clearOverride(IDS[BETA], 'global.mode');
   log.debug("Leaving sidFilteringSection().");
+}
+
+// WHAT A REALM PASSES ON IS WHAT IT ACCEPTED (2026-12-22): the claims merged
+// with a service's own rows, and the evidence relayed to a third realm, are
+// the FILTERED PAC's.
+async function relayedSection(t) {
+  log.debug("Entering relayedSection().");
+  const stats = require('../common/admin_stats');
+  const row = function (name) {
+    log.debug("Entering row().");
+    log.debug("Leaving row().");
+    return { name: name, type: 'string', value: name };
+  };
+  config.setOverride('krb5.pacClaims', true);
+  inRealm(ALPHA, function () {
+    return stats.setClaimSet('kerberos-pac', [row('partnerclaim')]);
+  });
+  const own = setApp(BETA, 'web', 'krb5ClaimsPac', 'set',
+                     JSON.stringify([row('ownclaim')]));
+  t.check(own.ok, 'precondition: HTTP/web@' + BETA + ' has a claim row of ' +
+          'its own', JSON.stringify(own.errors || []));
+  const claimsAt = async function () {
+    log.debug("Entering claimsAt().");
+    const tgt = await userTgt(t, ALPHA, 'alice');
+    const referral = await wire.tgsExchange(T, tgt, spn('web', BETA), ALPHA);
+    const svc = referral.ok ? await wire.tgsExchange(T, referral,
+      spn('web', BETA), BETA) : referral;
+    if (!svc.ok) {
+      log.debug("Leaving claimsAt(). No ticket.");
+      return show(svc);
+    }
+    const buffer = kpac.bufferOfType(pacOf(await openTicket(BETA, svc.ticket,
+      spn('web', BETA))), kpac.TYPE.CLIENT_CLAIMS);
+    log.debug("Leaving claimsAt().");
+    return buffer && buffer.parsed ? buffer.parsed.claims.map(function (one) {
+      return /^ad:\/\/ext\/([a-z]+)/.exec(one.id)[1];
+    }).sort().join() : 'none';
+  };
+  const policy = function (value) {
+    log.debug("Entering policy(). " + value);
+    log.debug("Leaving policy().");
+    return inRealm(BETA, function () {
+      return trusts.update(ALPHA, { claimsTransformation: value });
+    });
+  };
+  policy('allow-all');
+  const allowed = await claimsAt();
+  policy('drop-all');
+  const dropped = await claimsAt();
+  t.check(allowed === 'ownclaim,partnerclaim' && dropped === 'ownclaim',
+          'SF-R19d. claims the trust drops stay dropped when the service ' +
+          'has claim rows of its own', allowed + ' / ' + dropped);
+  setApp(BETA, 'web', 'krb5ClaimsPac', 'set', '');
+  inRealm(ALPHA, function () {
+    return stats.setClaimSet('kerberos-pac', []);
+  });
+  config.clearOverride('krb5.pacClaims');
+
+  // A SESSION KEY OF ANOTHER ENCTYPE THAN ITS TICKET'S. The client opens the
+  // reply by the enctype it names, so a wrong one is a reply it cannot read.
+  const aes128 = (await wire.asExchange(T, ALPHA, 'alice', {
+    password: String(config.value('krb5.userPassword')), etypes: [17]
+  })).tgt;
+  const readable = async function (sname) {
+    log.debug("Entering readable().");
+    let out;
+    try {
+      out = show(await wire.tgsExchange(T, aes128, sname, ALPHA));
+    } catch (e) {
+      log.debug("Caught in readable(): " + ((e && e.message) || e));
+      out = 'unreadable: ' + ((e && e.message) || e);
+    }
+    log.debug("Leaving readable().");
+    return out;
+  };
+  const opened = [await readable(spn('web', BETA)),
+                  await readable(spn('frontend', ALPHA))];
+  t.check(aes128.etype === 17 && aes128.ticket.encPart.etype !== 17 &&
+          !opened.some(function (one) {
+            return one.charAt(0) !== '{';
+          }), 'RE. a TGS reply names the enctype of the session key it is ' +
+          'sealed with, a referral\'s and a service ticket\'s, where the ' +
+          'TGT is sealed in another', JSON.stringify([aes128.etype,
+            aes128.ticket.encPart.etype, opened]));
+
+  // ALPHA's front end to GAMMA, whose way is through BETA.
+  setApp(GAMMA, 'rbcd', 'appAllowedToActOnBehalfOf', 'add',
+         appId('frontend', ALPHA));
+  // A realm that relays a delegation decides it too, and wants the actor
+  // among its own applications, open to the subject. Removed again below.
+  const relay = inRealm(BETA, function () {
+    return applications.createApplication({
+      identifier: appId('frontend', ALPHA), kind: 'kerberos-service',
+      protocols: ['krb5'],
+      fields: { krb5ServicePrincipalName: [appId('frontend', ALPHA)],
+                appRequiredRole: [grants.ROLE] },
+      actor: 'tests/kerberos_cross_realm_delegation.js' });
+  });
+  t.check(relay.ok, 'precondition: ' + BETA + ' knows ' +
+          appId('frontend', ALPHA), JSON.stringify(relay.errors || []));
+  const front = await serviceTgt(t, ALPHA, 'frontend');
+  const self = await walkSelf(front, ALPHA, 'frontend', 'alice', ALPHA);
+  const first = await proxy(front, self.r.ticket, spn('rbcd', GAMMA), ALPHA,
+                            true);
+  const mine = await wire.tgsExchange(T, front, spn('rbcd', GAMMA), ALPHA);
+  const onward = first.ok && mine.ok
+    ? await proxy(mine, first.ticket, spn('rbcd', GAMMA), BETA, true) : null;
+  t.check(!!onward && onward.ok && onward.sname.name.join('/') ===
+            'krbtgt/' + GAMMA,
+          'precondition: ' + BETA + ' refers the evidence on to ' + GAMMA,
+          show(onward || first));
+  if (onward && onward.ok) {
+    let arrived = null;
+    let relayed = null;
+    await reseal(BETA, ALPHA, first.ticket, async function (part) {
+      arrived = sidsOf(logonOf(pacOf(part)));
+      return part;
+    });
+    await reseal(GAMMA, BETA, onward.ticket, async function (part) {
+      relayed = sidsOf(logonOf(pacOf(part)));
+      return part;
+    });
+    t.check(has(arrived, 'S-1-5-11') && !has(relayed, 'S-1-5-11') &&
+            has(relayed, 'S-1-18-1'),
+            'SF-R1-RELAY. evidence relayed to a third realm carries the ' +
+            'PAC ' + BETA + ' filtered, not the one that arrived',
+            JSON.stringify([arrived, relayed]));
+  }
+  inRealm(BETA, function () {
+    return applications.deleteApplication(appId('frontend', ALPHA),
+      { actor: 'tests/kerberos_cross_realm_delegation.js' });
+  });
+  log.debug("Leaving relayedSection().");
 }
 
 async function run(t) {

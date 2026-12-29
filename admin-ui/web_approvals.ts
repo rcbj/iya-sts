@@ -77,6 +77,16 @@ class ApprovalsPage {
           typeof value === 'string' ? value : JSON.stringify(value));
       }).join('<br>') + '</small>' : '';
     };
+    // An act that only queued a run (#1651) is over when the run is, and the
+    // run's own page says how it went.
+    const statusOf = function (row: Json): string {
+      const run = row.status === 'done' && row.outcome && row.outcome.run
+        ? String(row.outcome.run) : '';
+      return run ? t.html('consoleApprovals.queuedAs') + ' <a href="' +
+          esc('/admin/scheduler?run=' + encodeURIComponent(run)) +
+          '"><code>' + esc(run) + '</code></a>'
+        : esc(row.status);
+    };
     const rows = (view.requests || []).map(function (row: Json): string {
       const mine = String(row.requester || '').toLowerCase() === you;
       let controls = '';
@@ -95,7 +105,7 @@ class ApprovalsPage {
         esc(row.requester) + '<br><small>' + esc(row.authority) +
         '</small></td><td><small>' + esc(row.createdAt) + '<br>' +
         esc(row.expiresAt) + '</small></td><td><strong>' +
-        esc(row.status) + '</strong>' + (row.decidedBy
+        statusOf(row) + '</strong>' + (row.decidedBy
           ? '<br><small>' + t.html('consoleApprovals.by',
                                    { who: row.decidedBy }) + '</small>'
           : '') + (row.reason ? '<br><small>' + esc(row.reason) +

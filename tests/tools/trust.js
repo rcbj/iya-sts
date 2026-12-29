@@ -462,7 +462,7 @@ async function trustTheService(url, dir, log, options) {
   fs.mkdirSync(dir, { recursive: true });
   const pemPath = path.join(dir, 'sts-certificate.pem');
   fs.writeFileSync(pemPath, pem);
-  log.info('trusting IYA STS\'s per-start certificate: ' + pemPath +
+  log.info('trusting Iya-STS\'s per-start certificate: ' + pemPath +
            ' (SPKI pin ' + pin + ')');
   log.debug('Leaving trustTheService().');
   return {

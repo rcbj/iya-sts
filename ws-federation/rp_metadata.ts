@@ -404,14 +404,17 @@ class WsFedRpMetadata {
     return out;
   }
 
-  // The earliest of some xs:dateTime values; '' for none.
+  // The earliest of some xs:dateTime values; '' for none. One that does not
+  // parse is EARLIER than any (2026-12-22): nothing compares below NaN, so
+  // it used to hide a later value that had passed. consume() refuses it.
   private earliest(values) {
     const { log } = this.deps.helpers;
     log.debug("Entering WsFedRpMetadata.earliest().");
     let best = '';
     values.forEach(function (one) {
       const text = String(one || '').trim();
-      if (text && (!best || Date.parse(text) < Date.parse(best))) {
+      if (text && (!best || (Number.isFinite(Date.parse(best)) &&
+                             !(Date.parse(text) >= Date.parse(best))))) {
         best = text;
       }
     });
@@ -545,6 +548,15 @@ class WsFedRpMetadata {
         parsed.entityId + '", which is not a wtrealm of this application ("' +
         names.join('", "') + '"). Consuming it would register another ' +
         'relying party\'s key here. Nothing on the entry was changed.');
+    }
+    if (parsed.validUntil &&
+        !Number.isFinite(Date.parse(parsed.validUntil))) {
+      log.debug("Leaving WsFedRpMetadata.consume(). Unreadable expiry.");
+      return this.refused('STS-WSFED-0039', name, 'the document\'s ' +
+        'validUntil is not a date', 'The document\'s validUntil ("' +
+        parsed.validUntil + '") is not an xs:dateTime, so whether it has ' +
+        'expired cannot be told (saml-metadata-2.0-os section 2.2.1). ' +
+        'Nothing on the entry was changed.');
     }
     if (parsed.validUntil && Date.parse(parsed.validUntil) <= Date.now()) {
       log.debug("Leaving WsFedRpMetadata.consume(). Expired.");

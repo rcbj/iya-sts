@@ -396,18 +396,24 @@ async function groupsAndMaps() {
   const inGroup = function (g) {
     return person.indexOf("cn=" + g.toLowerCase() + ",") >= 0;
   };
+  // By its DN: the answer repeats the name that was asked for.
   const listed = async function (g) {
     // By its DN: the answer also repeats what was asked for.
     const gr = await api(SP, "/groups?q=" + encodeURIComponent(g));
     return gr.text.toLowerCase().indexOf("cn=" + g.toLowerCase() + ",") >= 0;
   };
   const plain = { joined: inGroup(plainGroup), made: await listed(plainGroup) };
+  const plainView = (await api(SP, "/groups?group=" +
+                               encodeURIComponent(plainGroup))).text;
   const ros = { joined: inGroup(roster), made: await listed(roster) };
   const col = { joined: inGroup(collide) };
   K.check("G1. a plain new name is created and the person joined",
           function () {
             assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
-            assert.ok(plain.made && plain.joined, JSON.stringify(plain));
+            assert.ok(plain.made && plain.joined, JSON.stringify(plain) +
+                      " sign-in: " + K.shown(r) +
+                      " person " + name + ": " + person.slice(0, 1500) +
+                      " group: " + plainView.slice(0, 1500));
           });
   const g164 = await K.codeAfter(SP, "STS-FED-0164", granted);
   const g161 = await K.codeAfter(SP, "STS-FED-0161", collided);

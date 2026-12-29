@@ -1336,8 +1336,8 @@
     "text": "Récupération de compte pour une personne qui détient une clé d’accès"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1378,6 +1378,14 @@
   "passkey.FIELDS.enforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, le navigateur est prié d’imposer la ligne ci-dessus (enforceCredentialProtectionPolicy), et un enregistrement dont l’authentificateur signale un niveau inférieur à celui que demande la ligne ci-dessus est refusé ; une clé qui ne signale rien est au niveau 1. Nécessite que la ligne ci-dessus soit réglée sur un niveau autre que none. Omis lors d’un enregistrement, la valeur par défaut intégrée est conservée."
+  },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Autoriser le partage d'un appareil matériel entre plusieurs personnes"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "DÉSACTIVÉ PAR DÉFAUT. En mode produit, une clé de sécurité ou une carte à puce qui porte l'identifiant d'une personne (une passkey, un certificat, une clé SSH ou OpenPGP, un jeton de codes) est refusée à toute autre personne de ce realm. Activé, plusieurs personnes peuvent enregistrer des identifiants sur un appareil ; si l'une d'elles le déclare perdu ou volé, les identifiants de toutes sont supprimés. Un appareil n'est reconnu que si son attestation donne son numéro de série. Les appareils que plusieurs personnes partagent déjà continuent de fonctionner et n'acceptent personne de plus tant que ceci est désactivé. Le mode développement ne refuse personne. À définir dans le profil par défaut seulement, pour tout le realm. Omise à l'enregistrement, la valeur enregistrée est conservée."
   },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
@@ -1472,8 +1480,8 @@
     "text": "ACTIVÉ PAR DÉFAUT : une seule étape « Utiliser la clé d’accès » dont la requête liste toutes les clés d’accès de la personne, et le navigateur propose celle qui est présente. Désactivé, une personne qui en a plusieurs se voit proposer un choix par clé d’accès, par son nom, et la requête ne nomme que celle-là."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1495,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, le navigateur est prié d’imposer la ligne ci-dessus (enforceCredentialProtectionPolicy), et un enregistrement dont l’authentificateur signale un niveau inférieur à celui que demande la ligne ci-dessus est refusé ; une clé qui ne signale rien est au niveau 1. Nécessite que la ligne ci-dessus soit réglée sur un niveau autre que none. Omis lors d’un enregistrement, la valeur par défaut intégrée est conservée."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "DÉSACTIVÉ PAR DÉFAUT. En mode produit, une clé de sécurité ou une carte à puce qui porte l'identifiant d'une personne (une passkey, un certificat, une clé SSH ou OpenPGP, un jeton de codes) est refusée à toute autre personne de ce realm. Activé, plusieurs personnes peuvent enregistrer des identifiants sur un appareil ; si l'une d'elles le déclare perdu ou volé, les identifiants de toutes sont supprimés. Un appareil n'est reconnu que si son attestation donne son numéro de série. Les appareils que plusieurs personnes partagent déjà continuent de fonctionner et n'acceptent personne de plus tant que ceci est désactivé. Le mode développement ne refuse personne. À définir dans le profil par défaut seulement, pour tout le realm. Omise à l'enregistrement, la valeur enregistrée est conservée."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Quelle politique des clés d’accès nommée l’emporte lorsque plusieurs correspondent : la plus basse, de 1 à 1000."
@@ -1504,8 +1516,8 @@
     "text": "À quoi sert le profil, pour la personne suivante."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Une récupération a rétabli l’accès de cette personne, qui détient une clé d’accès, et aucune clé d’accès ne l’a connectée depuis : la porte et le moment, sous la forme `<door> <ISO 8601 instant>`. Tant que le recoveryAssurance de la politique des clés d’accès vaut not-weaker ou operator-only, une connexion qui n’est pas une clé d’accès n’atteint aucune application. Tenu à jour par ce service."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Une récupération a rétabli l’accès de cette personne, qui détient une clé d’accès, et aucune clé d’accès ne l’a connectée depuis : la porte et le moment, sous la forme `<door> <ISO 8601 instant>`. Tant que le recoveryAssurance de la politique des clés d’accès vaut not-weaker ou operator-only, une connexion qui n’est pas une clé d’accès n’atteint aucune application. Tenu à jour par ce service. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1640,12 @@
     "text": "une récupération de compte rétablit l’accès immédiatement, quelle que soit la clé d’accès que détient la personne"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "après une récupération de compte, une personne qui détient une clé d’accès n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée"
+    "en": "8fd46912799a95d3",
+    "text": "après une récupération de compte, une personne qui détient une clé d’accès n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée (une carte PIV compte comme une clé d’accès)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "une personne qui détient une clé d’accès ne récupère son compte que par un administrateur, puis n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée"
+    "en": "bdc2253d91ed2897",
+    "text": "une personne qui détient une clé d’accès ne récupère son compte que par un administrateur, puis n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée (une carte PIV compte comme une clé d’accès)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "un administrateur peut enregistrer une clé d’accès pour une personne, dans le propre navigateur de l’administrateur, vérifiée comme l’est celle de la personne"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "un appareil matériel peut porter les identifiants de plusieurs personnes"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

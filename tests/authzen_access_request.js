@@ -2015,6 +2015,24 @@ async function childBody() {
           typeof portalForm.accountOperations === 'function',
           'W15. the account API reads the form\'s fields and refuses a ' +
           'query that is not an id', JSON.stringify(formQuery.error || ''));
+  const untilOf = function () {
+    log.debug("Entering untilOf().");
+    log.debug("Leaving untilOf().");
+    return formAs('azalice', { request: formTask.id }).view.task.approvedUntil;
+  };
+  const byBob = { username: 'azbob', door: 'portal' };
+  const letIn = inRealm(function () {
+    return requests.decide(formTask.id, 'approve', byBob);
+  });
+  const untilThen = untilOf();
+  const takenBack = inRealm(function () {
+    return requests.decide(formTask.id, 'revoke', byBob);
+  });
+  t.check(letIn.ok && untilThen > 0 && takenBack.ok &&
+          untilOf() === undefined,
+          'W17. the ticket names the approval\'s end, and no longer once the ' +
+          'approval is revoked',
+          JSON.stringify([letIn.ok, untilThen, takenBack.ok, untilOf()]));
   inRealm(function () {
     config.setOverride('authzen.accessRequestForm', false);
   });

@@ -99,6 +99,8 @@ function recoveryReason(q, carries, policy) {
   } else if (r.at === 'session' &&
              (r.pending === true || !!String(r.door || '')) &&
              String(r.credential || '') !== 'webauthn' &&
+             // #3149: a PIV card that may complete a recovery.
+             String(r.credential || '') !== 'smart-card' &&
              (row === 'not-weaker' || row === 'operator-only')) {
     reason = 'recovery-enrol-first';
   }

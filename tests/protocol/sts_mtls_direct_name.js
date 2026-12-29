@@ -476,7 +476,7 @@ async function tokens(s, meta) {
               oauthJwks: JSON.stringify({ keys: [key.jwk] }) } },
     'created ' + jwtClient);
   const now = Math.floor(Date.now() / 1000);
-  // THE ISSUER AS `aud` (docs/v1.2.x/cdn.md): it names this authorization
+  // THE ISSUER AS `aud` (docs/v1.3.x/cdn.md): it names this authorization
   // server whichever of its two names the assertion is sent to.
   const assertion = K.jws('ES256', { kid: 'k1', typ: 'JWT' }, {
     iss: jwtClient, sub: jwtClient, aud: meta.issuer,

@@ -474,6 +474,36 @@ function jsonldCompact(document, context, options) {
   return out;
 }
 
+// The two questions asked of a JSON-LD document around those calls; the module's
+// header argues them.
+const jsonldBounds = require('./jsonld_bounds');
+
+/**
+ * Says why a JSON-LD document is too large to process here.
+ *
+ * @param document - the document, as parsed
+ * @returns the reason, or an empty string
+ */
+function jsonldProblem(document) {
+  log.debug("Entering jsonldProblem().");
+  const out = jsonldBounds.problemWith(document);
+  log.debug("Leaving jsonldProblem(). " + (out || 'None.'));
+  return out;
+}
+
+/**
+ * Says which member of an expanded JSON-LD document refers to nothing.
+ *
+ * @param expanded - the expanded document
+ * @returns the member, or an empty string
+ */
+function jsonldDropped(expanded) {
+  log.debug("Entering jsonldDropped().");
+  const out = jsonldBounds.droppedReference(expanded);
+  log.debug("Leaving jsonldDropped(). " + (out || 'None.'));
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // A CMS SignedData THE CALLER PARSED, VERIFIED BY pkijs: the signature, and
 // with `checkChain` the signer's chain to the anchors given. An RFC 3161
@@ -534,6 +564,8 @@ module.exports = {
   jsonldCanonize: jsonldCanonize,
   jsonldToRdf: jsonldToRdf,
   jsonldExpand: jsonldExpand,
+  jsonldProblem: jsonldProblem,
+  jsonldDropped: jsonldDropped,
   jsonldCompact: jsonldCompact,
   verifySignedDataObject: verifySignedDataObject
 };

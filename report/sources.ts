@@ -314,6 +314,15 @@ function reportFenceGone(job: any): boolean {
     log.debug("Leaving reportFenceGone(). Previous holder.");
     return true;
   }
+  // A NODE THAT LEFT OR LAPSED finishes nothing, whoever holds
+  // `ops.reporting`: its job would keep its owner's and the realm's room for
+  // ever. A membership nobody has read yet is not a node gone.
+  if (!sameNode && require('../cluster/cluster').runnerAlive({
+    node: reportNodeOf(job.runner), start: String(job.runner)
+  }) === false) {
+    log.debug("Leaving reportFenceGone(). Its node is gone.");
+    return true;
+  }
   log.debug("Leaving reportFenceGone().");
   return false;
 }
@@ -2160,7 +2169,7 @@ async function reportReadCredentialHolders(rows: any, control: any):
       boolean {
     return wantedIds.indexOf(m.id) >= 0;
   }) : MECHANISM_TABLE;
-  // THE PASSWORD'S CENSUS IS ITS COUNTER (#1040). `docs/v1.2.x/reporting.md`
+  // THE PASSWORD'S CENSUS IS ITS COUNTER (#1040). `docs/v1.3.x/reporting.md`
   // said since #1019 that a count by mechanism reads the password's count from
   // the realm's counter, and nothing did: on 8081 `count` of `mechanism
   // equals password` counted a million holders against the cap and was
@@ -3178,6 +3187,17 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
       'this report\'s owner is ' + (owner ? 'of another realm' : 'unknown') +
       '.');
   }
+  // THE POLICY IS ASKED ABOUT A PERSON BY NAME (#3203), so the owner has to
+  // be recorded as one. A kind that is missing is refused as an
+  // application's is: it is never read as a person's.
+  if (String((control && control.ownerKind) || '') !== 'user') {
+    log.warn(errorCodes.tag('STS-REPORT-0055') + 'report: ' + plan.source +
+      ' refused; the owner is not a person.');
+    log.debug("Leaving reportReadAuthzen(). Not a person's.");
+    return refused('STS-REPORT-0055', 'forbidden', 'An AuthZEN search ' +
+      'runs as the report\'s owner, who has to be a person of this realm; ' +
+      'this report\'s owner is not a person.');
+  }
   const kind = plan.source === 'authzenSubjects' ? 'subject'
     : (plan.source === 'authzenResources' ? 'resource' : 'action');
   const body: any = {
@@ -3643,6 +3663,15 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). The owner is disabled.");
     return;
   }
+  // NOR AFTER ITS OWNER LOST THE RIGHT TO RUN IT: what a schedule asks of its
+  // owner is asked of every queued job.
+  const may = require('./rights').ownerMayRun(job);
+  if (!may || !may.ok) {
+    reportFailJob(job, 'forbidden', String((may && may.code) ||
+                                           'STS-REPORT-0028'));
+    log.debug("Leaving reportRunOne(). The owner may not run it.");
+    return;
+  }
   // THE OWNER'S QUOTA, BEFORE A ROW IS READ (ASVS 5.0.0 5.2.4, #2321): the
   // results they already hold leave room for one more.
   const full = Holdings.refusal(String(job.owner || ''), limits, 0, 0);
@@ -3667,6 +3696,8 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     // policy with the owner as the caller.
     owner: reportActor(job),
     ownerRealm: String(job.ownerRealm || ''),
+    // As the job records it, with no default (#3203).
+    ownerKind: String(job.ownerKind || ''),
     cancelled: function (): boolean {
       const current = stores.getJob(job.id);
       return !!(current && (current.cancelRequested ||
@@ -3799,6 +3830,13 @@ async function reportDrainWork(ctx: any): Promise<any> {
   let started = 0;
   for (let i = 0; i < queued.length && started < room; i++) {
     const job = queued[i];
+    // A run that is no longer this node's starts nothing more: what waits is
+    // the next run's, and is not failed for a run that went on too long.
+    if (ctx && typeof ctx.stillOwner === 'function' &&
+        ctx.stillOwner() === false) {
+      log.debug("Leaving reportDrainWork(). No longer the owner.");
+      return { started: started };
+    }
     const owner = String(job.owner || '');
     const have = runningByOwner[owner] || 0;
     if (have >= limits.maxConcurrentPerSubject()) {

@@ -105,7 +105,7 @@ variable "waf_file_upload_limit_mb" {
 
 variable "credential_mode" {
   description = <<-EOT
-    docs/v1.2.x/remote-pep.md, *One certificate per instance, or one shared*:
+    docs/v1.3.x/remote-pep.md, *One certificate per instance, or one shared*:
       per-instance  one entry and one assertion key per member, a fixed count:
                     `instance_count` scale sets of one VM each. Every member a
                     row on the console.
@@ -230,7 +230,7 @@ variable "poll_interval_ms" {
 }
 
 variable "extra_environment" {
-  description = "More PEP_* settings for every member (docs/v1.2.x/remote-pep.md, *Configuration*). Not secrets."
+  description = "More PEP_* settings for every member (docs/v1.3.x/remote-pep.md, *Configuration*). Not secrets."
   type        = map(string)
   default     = {}
 }

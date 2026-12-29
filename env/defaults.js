@@ -21,14 +21,14 @@
 // an env/ directory mounted over the image's, say — cannot stop a newer image
 // over a setting it does not carry. The start says so instead (STS-CORE-0177
 // for a setting this file lacks, STS-CORE-0178 for one whose value here is
-// not the image's default), and docs/v1.2.x/configuration.md says what to do.
+// not the image's default), and docs/v1.3.x/configuration.md says what to do.
 //
 // THE VALUES HERE ARE THE `dflt` COLUMN OF config.js's TABLE, and this file is
 // GENERATED from it — do not hand-edit a value. Changing a default means
 // changing the table, which is the one place that also carries the reasoning
 // for what the default is; a value edited only here would disagree with what
 // /admin/config reports as the default, with the OpenAPI document's `default`
-// property, and with docs/v1.2.x/configuration.md's table, all three of which
+// property, and with docs/v1.3.x/configuration.md's table, all three of which
 // read the table.
 //
 // FOUR SETTINGS ARE DELIBERATELY ABSENT: global.https, oid4vp.walletUrl,
@@ -39,7 +39,7 @@
 // this file was written, so they resolve through their neighbour instead and
 // are exempt from the startup refusal for that reason.
 //
-// See common/CLAUDE.md, and docs/v1.2.x/configuration.md's *Every setting*,
+// See common/CLAUDE.md, and docs/v1.3.x/configuration.md's *Every setting*,
 // which lists every setting, its environment variable and its default in one
 // table.
 // ---------------------------------------------------------------------------
@@ -78,6 +78,7 @@ var config = {
     headersTimeoutS: 0,             // Request header timeout (s)
     maxRequestsPerSocket: 0,        // Requests per connection
     maxConnections: 0,              // Open connections at most
+    maxHeaderBytes: 65536,          // Request headers at most (bytes)
     http2: true,                    // Offer HTTP/2
     http2MaxConcurrentStreams: 100  // Streams per HTTP/2 connection
   },
@@ -617,7 +618,7 @@ var config = {
   // --- WebAuthn --------------------------------------------------------
   webauthn: {
     enabled: true,                                                       // Offer security keys (WebAuthn)
-    rpName: "IYA STS",                                                   // Relying party name
+    rpName: "Iya-STS",                                                   // Relying party name
     rpId: "",                                                            // RP ID override
     allowedOrigins: "",                                                  // Allowed origins
     u2fAppIds: "",                                                       // Legacy U2F AppIDs
@@ -834,6 +835,7 @@ var config = {
     paranoidSpiffeAttestation: true,                                                                                                       // Paranoid: a SPIFFE node attestor's certificate
     paranoidPkinit: true,                                                                                                                  // Paranoid: a PKINIT client certificate
     paranoidPivAttestation: true,                                                                                                          // Paranoid: a YubiKey PIV key attestation chain
+    paranoidOpenpgpAttestation: true,                                                                                                      // Paranoid: a YubiKey OpenPGP key attestation chain
     paranoidPivCard: true,                                                                                                                 // Paranoid: an outside PIV or CAC card mapped by card UUID
     paranoidEnrollmentCredential: true,                                                                                                    // Paranoid: a certificate presented to enroll or renew
     paranoidVcKeyAttestation: true,                                                                                                        // Paranoid: an OpenID4VCI key attestation chain
@@ -949,6 +951,8 @@ var config = {
     challengeLifetimeS: 600,                                                                                                                                                                                                                                                                                                                        // Registration challenge lifetime (seconds)
     signatureSkewS: 300,                                                                                                                                                                                                                                                                                                                            // Proof signature clock skew (seconds)
     algorithms: "ML-DSA-65+Ed25519,ML-DSA-87+Ed448,SLH-DSA-SHAKE-128s,SLH-DSA-SHAKE-128f,SLH-DSA-SHAKE-256s,ML-KEM-768+X25519,ML-KEM-1024+X448,ed25519,ed448,eddsaLegacy/ed25519Legacy,ecdsa/nistP256,ecdsa/nistP384,ecdsa/nistP521,rsaSign,rsaEncryptSign,x25519,x448,ecdh/curve25519Legacy,ecdh/nistP256,ecdh/nistP384,ecdh/nistP521,rsaEncrypt", // Algorithms accepted
+    requireAttestation: false,                                                                                                                                                                                                                                                                                                                      // Require a device attestation for OpenPGP keys
+    attestationAnchors: "",                                                                                                                                                                                                                                                                                                                         // OpenPGP attestation roots (PEM)
     pqcOnly: false,                                                                                                                                                                                                                                                                                                                                 // Register post-quantum keys only
     pqcAlongsideClassical: false,                                                                                                                                                                                                                                                                                                                   // Post-quantum key alongside a classical one
     minRsaBits: 3072                                                                                                                                                                                                                                                                                                                                // Smallest RSA OpenPGP key
@@ -1219,7 +1223,7 @@ var config = {
     proofIatWindowS: 600,                                              // Proof of possession iat window (s)
     cNonceTtlS: 300,                                                   // c_nonce lifetime (s)
     cNonceCacheSize: 10000,                                            // c_nonce values held (per realm)
-    issuerDisplayName: "Iya STS Credential Issuer",                    // Issuer display name
+    issuerDisplayName: "Iya-STS Credential Issuer",                    // Issuer display name
     domainLinkageLifetimeS: 31536000,                                  // Domain Linkage Credential lifetime (s)
     sdJwtIssuerDid: false,                                             // Name the SD-JWT VC issuer by DID; restart to apply
     ldpVcIssuerDid: false,                                             // Name the ldp_vc issuer by DID; restart to apply
@@ -2094,6 +2098,7 @@ var config = {
     headersTimeoutS: -1,                      // Main port: request header timeout (s)
     maxRequestsPerSocket: -1,                 // Main port: requests per connection
     maxConnections: -1,                       // Main port: open connections at most
+    maxHeaderBytes: -1,                       // Main port: request headers at most (bytes)
     http2: "inherit",                         // Main port: offer HTTP/2
     http2MaxConcurrentStreams: -1             // Main port: streams per HTTP/2 connection
   },
@@ -2130,6 +2135,7 @@ var config = {
     headersTimeoutS: -1,                      // Protocol debugger: request header timeout (s)
     maxRequestsPerSocket: -1,                 // Protocol debugger: requests per connection
     maxConnections: -1,                       // Protocol debugger: open connections at most
+    maxHeaderBytes: -1,                       // Protocol debugger: request headers at most (bytes)
     http2: "inherit",                         // Protocol debugger: offer HTTP/2
     http2MaxConcurrentStreams: -1             // Protocol debugger: streams per HTTP/2 connection
   },
@@ -2173,7 +2179,8 @@ var config = {
     keepAliveTimeoutS: -1,    // Revocation (plain HTTP): idle connection kept for (s)
     headersTimeoutS: -1,      // Revocation (plain HTTP): request header timeout (s)
     maxRequestsPerSocket: -1, // Revocation (plain HTTP): requests per connection
-    maxConnections: -1        // Revocation (plain HTTP): open connections at most
+    maxConnections: -1,       // Revocation (plain HTTP): open connections at most
+    maxHeaderBytes: -1        // Revocation (plain HTTP): request headers at most (bytes)
   },
 };
 

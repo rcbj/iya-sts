@@ -89,6 +89,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -528,10 +529,17 @@ async function setUp(realm, mode) {
   for (const who of [PERSON, OTHER, ADMIN]) {
     const made = await ok(api + "/users/create", {
       username: who, invent: false, credential: "password",
-      password: PASSWORD,
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "LR " + who, givenName: "LR", sn: who,
                     mail: who + "@lr.test", telephoneNumber: PHONE } },
       "created " + who + " in " + realm);
+    // Their own: one an administrator typed is temporary in product, and no
+    // LDAP bind takes it (#2160).
+    await ownPassword.ownPassword(realmBase(realm), who, PASSWORD,
+      function (one, value) {
+        return call("POST", api + "/users/set-password",
+                    { user: one, password: value });
+      });
     dns[who] = String(made.dn);
   }
   const where = await call("GET", api + "/groups");
@@ -921,6 +929,9 @@ async function writes(dns) {
         return modify(person, dns[OTHER],
                       [["replace", "telephoneNumber", "3"]]);
       });
+    // The groups they are really in, which the directory answers itself.
+    const beforeEscalation = await search(admin, dns[PERSON],
+                                          { scope: "base" });
     await refusedWith(dns.realm, "STS-LDAP-0054",
       dns[PERSON], 50, "PRODUCT: a person writing memberOf on their own entry",
       function () {
@@ -930,8 +941,12 @@ async function writes(dns) {
     const afterEscalation = await search(admin, dns[PERSON],
                                          { scope: "base" });
     check("PRODUCT: and no memberOf value landed on the entry", function () {
-      assert.deepStrictEqual(valuesOf(entryFor(afterEscalation, dns[PERSON]),
-                                      "memberOf"), []);
+      const held = valuesOf(entryFor(afterEscalation, dns[PERSON]),
+                            "memberOf");
+      assert.deepStrictEqual(held, valuesOf(entryFor(beforeEscalation,
+                                                     dns[PERSON]),
+                                            "memberOf"));
+      assert.ok(!/admin-write/i.test(held.join(" ")), held.join(" "));
     });
     const own = await modify(person, dns[PERSON],
       [["replace", "telephoneNumber", "+1 555 0101"],

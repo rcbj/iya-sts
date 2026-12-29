@@ -155,6 +155,31 @@ class K8sWorkloadAttestor {
     }
   }
 
+  // A CA FILE THAT CANNOT BE USED REFUSES (2026-12-22). It was read as an
+  // optional file, so one that was missing, unreadable or empty was "no CA",
+  // and the dialler then applied the federation family's anchors to a request
+  // carrying a bearer token. SPIRE fails the same way.
+  /**
+   * Reads the CA file a Kubernetes server is verified against.
+   *
+   * @param path - the file's path
+   * @returns its PEM
+   * @throws an Error carrying a sentence when it holds no certificate
+   */
+  private requiredCa(path: string): string {
+    const { log } = this.deps;
+    log.debug("Entering K8sWorkloadAttestor.requiredCa(). " + path);
+    const pem = this.readOptional(path);
+    if (pem.indexOf('-----BEGIN CERTIFICATE-----') < 0) {
+      log.debug("Leaving K8sWorkloadAttestor.requiredCa(). Refused.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error('the CA file "' + path + '" cannot be read or holds ' +
+                      'no certificate, so the server cannot be verified');
+    }
+    log.debug("Leaving K8sWorkloadAttestor.requiredCa().");
+    return pem;
+  }
+
   // The kubelet's pod list; throws a sentence.
   /**
    * Reads the kubelet's pod list, over the read-only port or the secure port.
@@ -209,32 +234,45 @@ class K8sWorkloadAttestor {
   }
 
   // The API server's CA: `outbound-k8s-api`'s truststores where it is
-  // assigned (#2118), otherwise the in-cluster CA as before.
-  private apiServerCa(): string | undefined {
+  // assigned (#2118), otherwise the in-cluster CA as before. An assignment
+  // that cannot be used REFUSES: the request carries a bearer token, and no
+  // other anchor stands in for the ones an administrator named.
+  private apiServerCa(): string {
     const { log } = this.deps;
     log.debug("Entering K8sWorkloadAttestor.apiServerCa().");
     const assigned = OutboundTls.assignedCa('outbound-k8s-api');
-    if (assigned && !assigned.problem) {
+    if (assigned && assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.apiServerCa(). Unusable.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error(assigned.problem.why);
+    }
+    if (assigned) {
       log.debug("Leaving K8sWorkloadAttestor.apiServerCa(). Assigned.");
       return assigned.ca;
     }
     log.debug("Leaving K8sWorkloadAttestor.apiServerCa().");
-    return this.readOptional(IN_CLUSTER + '/ca.crt') || undefined;
+    return this.requiredCa(IN_CLUSTER + '/ca.crt');
   }
 
   // The kubelet's CA: `outbound-kubelet`'s truststores where it is assigned
   // (#2118), otherwise spiffe.k8sKubeletCaFile or the in-cluster CA as before.
-  private kubeletCa(): string | undefined {
+  // An assignment that cannot be used refuses, as `apiServerCa()`'s does.
+  private kubeletCa(): string {
     const { log, config } = this.deps;
     log.debug("Entering K8sWorkloadAttestor.kubeletCa().");
     const assigned = OutboundTls.assignedCa('outbound-kubelet');
-    if (assigned && !assigned.problem) {
+    if (assigned && assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.kubeletCa(). Unusable.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error(assigned.problem.why);
+    }
+    if (assigned) {
       log.debug("Leaving K8sWorkloadAttestor.kubeletCa(). Assigned.");
       return assigned.ca;
     }
     log.debug("Leaving K8sWorkloadAttestor.kubeletCa().");
-    return this.readOptional(String(config.value('spiffe.k8sKubeletCaFile') ||
-      IN_CLUSTER + '/ca.crt')) || undefined;
+    return this.requiredCa(String(config.value('spiffe.k8sKubeletCaFile') ||
+      IN_CLUSTER + '/ca.crt'));
   }
 
   // A namespace's labels, from the API server in-cluster.

@@ -101,6 +101,10 @@ const CLIENT_ID = 'sts-admin-console';
 const SCOPE = 'openid admin:read admin:console';
 // What a second authorization may add, and which of it needs a fresh
 // sign-in (#2168).
+// How often a hierarchy act that runs after its answer is asked about (#1651).
+const RUN_POLL_MS = 3000;
+// Thirty minutes of asking: twice the job's time limit.
+const RUN_POLLS_MAX = 600;
 const WRITE_SCOPES = ['admin:write', 'admin:security'];
 const FRESH_SCOPES = ['admin:security'];
 // What `sendOnce()` answers when the write token it sent met RFC 9470's
@@ -117,9 +121,8 @@ const REFRESH_EARLY = 30;
 const POPUP_STATE_PREFIX = 'popup.';
 const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
-// redirect and put back after, for at most RESTORE_MAX_AGE_MS.
+// redirect and put back after (`common/web_page_state.ts`).
 const RESTORE_KEY = 'sts-console-restore';
-const RESTORE_MAX_AGE_MS = 30 * 60 * 1000;
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
 // What it answers for a request the tab's account changed under (#561):
@@ -404,7 +407,7 @@ class ConsoleRuntime extends SpaClient {
     this.env.history.replaceState(null, '', this.prefix + to);
     await this.route();
     // What the page held when the sign-in had to leave it (#508).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -482,7 +485,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.hereWithFragment());
   }
 
@@ -616,7 +619,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.hereWithFragment(), prompt
       ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
   }
@@ -879,66 +882,16 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  // THE THREE BELOW ARE `common/web_page_state.ts`'s SINCE #2220, shared
-  // with the portal and the reports application, which keep their page's
-  // choices across a sign-in that leaves the page too; kept here by name,
-  // as the console's tests call them.
-  /**
-   * Whether a form control's value may be kept across a sign-in.
-   *
-   * @param el - the control
-   * @returns true when it is kept
-   */
-  static keepsField(el: Json): boolean {
-    return WebPageState.keepsField(el);
-  }
-
-  /**
-   * What one form holds, as kept across a sign-in.
-   *
-   * @param form - the form
-   * @param pending - whether it is the form being sent
-   * @returns `{ action, pending, fields }`
-   */
-  static formSnapshot(form: Json, pending: boolean): Json {
-    return WebPageState.formSnapshot(form, pending);
-  }
-
-  /**
-   * Puts kept values back into the forms drawn.
-   *
-   * @param forms - the forms drawn, in document order
-   * @param saved - `formSnapshot()`'s answers, in the same order
-   * @returns `{ restored, unplaced }`, counts of values
-   */
-  static restoreForms(forms: Json[], saved: Json[]): Json {
-    return WebPageState.restoreForms(forms, saved);
-  }
-
+  // The rule is `common/web_page_state.ts`'s; the sentences are here.
   /**
    * Keeps what the page holds in sessionStorage, for after a redirect.
    *
    * @returns nothing
    */
-  savePageState(): void {
-    const doc = this.env.document;
-    if (!this.view || !this.subject || !doc || !doc.querySelectorAll) {
-      return;
-    }
-    const forms = doc.querySelectorAll('form');
-    const kept: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      kept.push(ConsoleRuntime.formSnapshot(forms[i],
-                                            forms[i] === this.submitting));
-    }
-    try {
-      this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
-        prefix: this.prefix, path: this.here(), subject: this.subject,
-        at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch {
-      // NO ROOM, or storage refused: the sign-in still goes, and the page
-      // comes back without what was typed, as it did before #508.
-      return;
+  async savePageState(): Promise<void> {
+    if (this.view) {
+      await WebPageState.save(this.env, RESTORE_KEY, {
+        prefix: this.prefix, path: this.here(), subject: this.subject });
     }
   }
 
@@ -948,23 +901,13 @@ class ConsoleRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    let saved: Json = null;
-    try {
-      saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
-                         'null');
-    } catch {
-      // Not JSON: nothing this page kept, and nothing to put back.
-      saved = null;
-    }
-    this.env.sessionStorage.removeItem(RESTORE_KEY);
-    const now = this.env.now ? this.env.now() : Date.now();
-    if (!saved || saved.prefix !== this.prefix ||
-        saved.path !== this.here() ||
-        now - Number(saved.at || 0) > RESTORE_MAX_AGE_MS) {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+    if (done.state === 'none') {
       return;
     }
-    if (!saved.subject || saved.subject !== this.subject) {
+    if (done.state === 'other') {
       // In English where no catalog has it yet (drawReauthBar()).
       const t = this.t;
       this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
@@ -973,25 +916,15 @@ class ConsoleRuntime extends SpaClient {
           'before was not put back.'));
       return;
     }
-    const doc = this.env.document;
-    const forms = doc && doc.querySelectorAll ? doc.querySelectorAll('form')
-                                              : [];
-    const list: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      list.push(forms[i]);
-    }
-    const done = ConsoleRuntime.restoreForms(list, saved.forms);
-    if (!done.restored && !done.unplaced) {
-      return;
-    }
     // In English where no catalog has it yet (drawReauthBar()).
     const t = this.t;
     const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="ok">' +
-      (said ? t.html('consoleRuntime.restored')
-            : 'You are signed in again. What you had typed on this page was ' +
-              'put back, and nothing was sent: press the button again to ' +
-              'send it.') +
+    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
+      (done.unplaced && !done.restored ? ''
+        : (said ? t.html('consoleRuntime.restored')
+                : 'You are signed in again. What you had typed on this page ' +
+                  'was put back, and nothing was sent: press the button ' +
+                  'again to send it.')) +
       (done.unplaced
         ? (said ? t.html('consoleRuntime.restored.unplaced',
                          { n: done.unplaced })
@@ -1659,7 +1592,7 @@ class ConsoleRuntime extends SpaClient {
       this.openSection = WebNavSections.initial(this.openSection,
         WebShell.sectionKeyOf(shell.sections, active));
     }
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     // THE PAGE FOOTER the shell drew (`common/web_footer.ts`), below the
     // frame and so below the runtime facts at the foot of the card: one
     // footer element, in the console's language. With the version the shell
@@ -1973,7 +1906,7 @@ class ConsoleRuntime extends SpaClient {
   drawProblem(title: string, detail: string, more?: string): void {
     // No tabbed page is drawn, so a fragment change has no trail to redraw.
     this.trailOf = null;
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, this.t);
     WebSafeDom.render(this.env.document.body,
       '<div class="shell"><div ' +
@@ -2022,7 +1955,7 @@ class ConsoleRuntime extends SpaClient {
       ? '<div id="' + WebShell.ACCOUNTS_ID + '" class="usermenuaccounts">' +
         WebShell.accountItems(this.accounts, this.subject, t) + '</div>'
       : '';
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, t);
     WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
@@ -2864,9 +2797,18 @@ class ConsoleRuntime extends SpaClient {
       await this.save(res, disposition);
       return;
     }
-    const json = await res.json().catch(function () {
+    let json = await res.json().catch(function () {
       return { ok: res.status < HttpStatus.BAD_REQUEST };
     });
+    // AN ACT THAT RUNS AFTER ITS ANSWER (#1651) is followed here, and what
+    // it answered in the end is drawn as an act's answer always is.
+    if (page === '/admin/pki' && json && json.ok && json.accepted &&
+        json.runId) {
+      json = await this.followRun(String(json.runId), form);
+      if (!json) {
+        return;
+      }
+    }
     // FILES IN THE ANSWER (the key exports): what the server-rendered
     // console answered with an attachment, the operation answers as named
     // base64, and each is saved as the attachment was.
@@ -2957,6 +2899,97 @@ class ConsoleRuntime extends SpaClient {
     await this.go(back + (back.indexOf('?') < 0 ? '?' : '&') + key + '=' +
                   encodeURIComponent(message) +
                   String(this.env.location.hash || ''));
+  }
+
+  // ---------------------------------------------------------------------------
+  // FOLLOWING A HIERARCHY ACT (#1651). The act is a run of the scheduler's and
+  // goes on whatever this page does: a reader who leaves (the line is no
+  // longer in the document) stops the asking and nothing else. A poll that
+  // fails is asked again, five in a row being the end of it, since a rebuild
+  // that replaces certificates is when one is likeliest to fail.
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks for a run until it is over, saying how it stands under its form.
+   *
+   * @param runId - the run
+   * @param form - the form that asked, whose buttons wait
+   * @returns what the act answered, or null when the reader has moved on
+   */
+  async followRun(runId: string, form: Json): Promise<Json> {
+    const doc = this.env.document;
+    const t = this.t;
+    const line = doc && doc.createElement ? doc.createElement('p') : null;
+    if (line && form && form.appendChild) {
+      line.setAttribute('role', 'status');
+      line.setAttribute('data-pki-run', runId);
+      form.appendChild(line);
+    }
+    const buttons = form && form.querySelectorAll
+      ? form.querySelectorAll('button') : [];
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].disabled = true;
+    }
+    const path = '/admin-api/pki/run?run=' + encodeURIComponent(runId);
+    let said = '';
+    let failures = 0;
+    for (let polls = 0; polls < RUN_POLLS_MAX; polls++) {
+      const asked = await this.apiJson('GET', path);
+      if (line && line.isConnected === false) {
+        return null;
+      }
+      if (!asked) {
+        // A sign-in began, or the identity changed: nothing is drawn, so the
+        // form is given back as it was.
+        for (let i = 0; i < buttons.length; i++) {
+          buttons[i].disabled = false;
+        }
+        if (line && line.remove) {
+          line.remove();
+        }
+        return null;
+      }
+      const run = asked.json;
+      if (asked.status === HttpStatus.OK && run && run.ok) {
+        failures = 0;
+        if (run.answer) {
+          return run.answer;
+        }
+        const key = run.state === 'queued' ? 'consolePki.runQueued'
+                                           : 'consolePki.runRunning';
+        // Written when it changes, so a screen reader is not told the same
+        // thing at every poll.
+        if (line && t && key !== said) {
+          said = key;
+          WebSafeDom.text(line, t.text(key));
+        }
+      } else {
+        failures += 1;
+        if (asked.status === HttpStatus.NOT_FOUND || failures >= 5) {
+          return run && run.errors ? run
+            : { ok: false, errors: ['The state of run ' + runId +
+                                    ' could not be read.'] };
+        }
+      }
+      await this.pause(RUN_POLL_MS);
+      if (line && line.isConnected === false) {
+        return null;
+      }
+    }
+    return { ok: false, errors: ['Run ' + runId + ' is not over yet, and ' +
+      'this page has stopped asking. Monitoring → Scheduler shows how it ' +
+      'ends.'] };
+  }
+
+  // Waits, in the page or in a test's window.
+  private pause(ms: number): Promise<void> {
+    const win = this.env.window;
+    return new Promise(function (resolve) {
+      if (win && win.setTimeout) {
+        win.setTimeout(resolve, ms);
+      } else {
+        setTimeout(resolve, ms);
+      }
+    });
   }
 
   // The administrator's browser performs both ceremonies; the API validates
@@ -3094,7 +3127,7 @@ class ConsoleRuntime extends SpaClient {
       }
       const publicKey: Json = Object.assign({}, ceremony.options || {});
       publicKey.challenge = WebWebAuthn.bytes(ceremony.challenge);
-      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya STS' };
+      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya-STS' };
       publicKey.user = Object.assign({}, ceremony.user, {
         id: WebWebAuthn.bytes(ceremony.user.id) });
       publicKey.pubKeyCredParams = (publicKey.algorithms || []).map(

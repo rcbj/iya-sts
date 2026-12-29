@@ -57,7 +57,7 @@
 // So the row's `dflt` is the floor beneath every layer. It is not "a constant
 // buried in a module" — the thing the refusal was written against — because
 // it is the same `dflt` /admin/config, GET /admin-api/config, the OpenAPI
-// document and docs/v1.2.x/configuration.md already publish as the default,
+// document and docs/v1.3.x/configuration.md already publish as the default,
 // and a value taken from it is reported with `source: 'default'`, by name,
 // on every one of those surfaces. What the floor costs is reported too:
 //
@@ -468,7 +468,7 @@ try {
       '— the defaults file ' + DEFAULTS_FILE + ' is there and could not be ' +
       'loaded: ' + ((err && err.message) || err) + '\nRemove it to run on ' +
       'this image\'s own defaults, or replace it with the one the image ' +
-      'ships (see docs/v1.2.x/configuration.md, *Upgrading with a ' +
+      'ships (see docs/v1.3.x/configuration.md, *Upgrading with a ' +
       'mounted env/*).\n');
     process.exit(1);
   }
@@ -1404,7 +1404,7 @@ const SETTINGS = [
   // what a caller reaches BEFORE it trusts anything. The certificate is generated at every start (and certified under
   // this service's Root, which a caller does not hold yet either), so the first
   // fetch has to be made without verification (`curl -k`), which is the
-  // ordinary bootstrap for a mock and is stated in docs/v1.2.x/tls.md rather
+  // ordinary bootstrap for a mock and is stated in docs/v1.3.x/tls.md rather
   // than left to be discovered.
   { key: 'global.https', group: 'Global', label: 'HTTPS on the main port',
     env: 'STS_HTTPS', type: 'bool', derived: true,
@@ -1607,6 +1607,31 @@ const SETTINGS = [
     description: 'How many connections an HTTP listener holds open at once; ' +
                  'one more is closed as it arrives. 0, the default, is no ' +
                  'limit (node\'s own).' },
+  // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235). Node's HTTP/1.1 parser
+  // stops at 16 KiB, and an ML-DSA-87 access token with a DPoP proof in the
+  // same algorithm is 18,174 characters, so this service answered 431 to a
+  // request made with algorithms it offers. 64 KiB leaves room for
+  // the largest signature it makes, twice, and is the maximum too: node ends
+  // an HTTP/2 session at 100,000 whatever it is told, so much more would be a
+  // promise only one of the two protocols keeps. It bounds both
+  // (`tls_server.js` `applyHttpPolicy()`). RUNTIME: node reads it from the
+  // server at each new connection.
+  { key: 'http.maxHeaderBytes', group: 'HTTP connections',
+    label: 'Request headers at most (bytes)',
+    env: 'STS_HTTP_MAX_HEADER_BYTES', type: 'int', dflt: 65536,
+    min: 8192, max: 65536, runtime: true, perProcess: true,
+    description: 'How many bytes the request line and all the headers of ' +
+                 'one request may take together, cookies included; a larger ' +
+                 'HTTP/1.1 request is answered 431. 65536, the default, ' +
+                 'leaves room for an access token and a DPoP proof signed ' +
+                 'with ML-DSA-87, which are about 18 KB together. An HTTP/2 ' +
+                 'request is held to the same limit, counted with 32 more ' +
+                 'bytes for each header, and its stream is refused past ' +
+                 'it. Until this is set, a --max-http-header-size in ' +
+                 'NODE_OPTIONS decides instead, and may be larger. A proxy ' +
+                 'or load ' +
+                 'balancer in front has a limit of its own, often 8 KB. A new ' +
+                 'connection follows a change at once.' },
   // HTTP/2 ON EVERY TLS HTTP LISTENER (#407, 2026-10-19; rcbj: "enabled by
   // default on all listeners. But, the user can disable it if necessary").
   // Each is node's http2 secure server with HTTP/1.1 allowed, and this
@@ -4235,7 +4260,7 @@ const SETTINGS = [
   { key: 'webauthn.rpName', group: 'WebAuthn',
     label: 'Relying party name', path: 'webauthn.rpName',
     env: 'STS_WEBAUTHN_RP_NAME', type: 'string',
-    dflt: 'IYA STS', runtime: true,
+    dflt: 'Iya-STS', runtime: true,
     description: 'The `rp.name` handed to `navigator.credentials.create()`. ' +
                  'It is what a browser and a password manager show the ' +
                  'person while they decide whether to create a credential, ' +
@@ -7319,7 +7344,9 @@ const SETTINGS = [
                  'default) or a 256-bit opaque handle (opaque). The claims ' +
                  'of an opaque token stay in this realm; refresh tokens ' +
                  'stay nested JWTs and ID tokens stay JWTs. A token already ' +
-                 'issued keeps the shape it was minted with.' },
+                 'issued keeps the shape it was minted with. An ' +
+                 'application\'s oauthAccessTokenFormat decides before this: ' +
+                 'the resource server\'s, then the client\'s.' },
 
   // JARM (#139, #143): how long a JWT-secured authorization response is good
   // for. JARM section 2.1 recommends a short-lived `exp`, ten minutes at most.
@@ -8622,8 +8649,8 @@ const SETTINGS = [
     description: 'How many opaque access tokens this realm remembers. ' +
                  'When it is full, expired rows are dropped and a further ' +
                  'mint is refused (STS-OAUTH-0979) rather than evicting a ' +
-                 'live token. Applies when oauth2.accessTokenFormat is ' +
-                 'opaque.' },
+                 'live token. Applies when oauth2.accessTokenFormat, or an ' +
+                 'application\'s oauthAccessTokenFormat, is opaque.' },
 
   { key: 'oauth2.allowUndeclaredGrants', group: 'OAuth 2.0 / OIDC',
     label: 'Let a client with no grant list use any grant',
@@ -9053,6 +9080,29 @@ const SETTINGS = [
                  'from this list is refused at registration and at ' +
                  'verification (STS-OPENPGP-0004). The default names ' +
                  'every one of these.' },
+  // #3148: a YubiKey's attestation of an OpenPGP key.
+  { key: 'openpgp.requireAttestation', group: 'OpenPGP',
+    label: 'Require a device attestation for OpenPGP keys',
+    env: 'STS_OPENPGP_REQUIRE_ATTESTATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'On, an OpenPGP key is registered only with a YubiKey ' +
+                 'attestation of every key of it that signs or is ' +
+                 'encrypted to (STS-OPENPGP-0047), so only a key generated ' +
+                 'on such a device can be registered. Off, the default, a ' +
+                 'key without one is registered with no hardware evidence; ' +
+                 'an attestation that is sent and does not verify is ' +
+                 'refused either way. A key already registered is not ' +
+                 'judged again.' },
+  { key: 'openpgp.attestationAnchors', group: 'OpenPGP',
+    label: 'OpenPGP attestation roots (PEM)',
+    env: 'STS_OPENPGP_ATTESTATION_ANCHORS', type: 'string', dflt: '',
+    maxLength: 262144, runtime: true,
+    description: 'The roots a YubiKey OpenPGP key attestation must chain ' +
+                 'to, as a PEM bundle. Empty uses the two Yubico publishes ' +
+                 '(Yubico OpenPGP Attestation CA, and Yubico Attestation ' +
+                 'Root 1 for firmware 5.7.4 and later), shipped in ' +
+                 'common/pki_openpgp_anchors.json and pinned there by ' +
+                 'SHA-256. A certificate here replaces the shipped roots.' },
   { key: 'openpgp.pqcOnly', group: 'OpenPGP',
     label: 'Register post-quantum keys only',
     env: 'STS_OPENPGP_PQC_ONLY', type: 'bool', dflt: false, runtime: true,
@@ -10984,6 +11034,19 @@ const SETTINGS = [
                  'row and the master are untouched; off in product mode it ' +
                  'is logged once (STS-PKI-0239) and drawn red on ' +
                  '/admin/pki/trust.' },
+  { key: 'pki.paranoidOpenpgpAttestation', group: 'PKI',
+    label: 'Paranoid: a YubiKey OpenPGP key attestation chain',
+    env: 'STS_PKI_PARANOID_OPENPGP_ATTESTATION', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Use case `openpgp-attestation` (#3148): the attestation ' +
+                 'statements and the device\'s attestation certificate sent ' +
+                 'with an OpenPGP key. Paranoid asks the validity window at ' +
+                 'now, the path to openpgp.attestationAnchors and ' +
+                 'revocation where the chain names a list. Off, this use ' +
+                 'case alone runs the path check without the field checks, ' +
+                 'while every other row and the master are untouched; off ' +
+                 'in product mode it is logged once (STS-PKI-0239) and ' +
+                 'drawn red on /admin/pki/trust.' },
   { key: 'pki.paranoidPivCard', group: 'PKI',
     label: 'Paranoid: an outside PIV or CAC card mapped by card UUID',
     env: 'STS_PKI_PARANOID_PIV_CARD', type: 'bool',
@@ -13122,7 +13185,8 @@ const SETTINGS = [
     description: 'Put in front of the name a `link-at-first-sign-in` ' +
                  'confirm looks up, and the name `any-existing` matches, ' +
                  'after that value is chosen and reduced to the part ' +
-                 'before the last `@`. EMPTY by default, so a partner ' +
+                 'before the last `@`. A value that an entry here holds ' +
+                 'whole is not reduced. EMPTY by default, so a partner ' +
                  'subject `alice@partner.example` confirms the local ' +
                  '`alice`. Set it (for example `fed-`) when that lookup ' +
                  'must not meet a local person. An entry a sign-in ' +
@@ -15057,7 +15121,7 @@ const SETTINGS = [
   // section 5.2.2 asks exactly this of a server, and it is the default for
   // every listener rather than a FAPI switch, because a cipher suite is a
   // property of the SOCKET and a profile is a property of a realm. A weaker
-  // list stays settable; docs/v1.2.x/tls.md says what that costs.
+  // list stays settable; docs/v1.3.x/tls.md says what that costs.
   { key: 'tls.ciphers', group: 'TLS', label: 'TLS 1.2 cipher list',
     env: 'STS_TLS_CIPHERS', type: 'string',
     dflt: 'ECDHE-ECDSA-AES128-GCM-SHA256:' +
@@ -16054,7 +16118,7 @@ const SETTINGS = [
   { key: 'oid4vci.issuerDisplayName', group: 'OID4VCI',
     label: 'Issuer display name',
     env: 'OID4VCI_ISSUER_DISPLAY_NAME', type: 'string',
-    dflt: 'Iya STS Credential Issuer', runtime: true,
+    dflt: 'Iya-STS Credential Issuer', runtime: true,
     description: 'The `display.name` of the credential issuer metadata — ' +
                  'what a wallet shows as who is offering the credential. The ' +
                  'credential configurations\' own display names and colours ' +
@@ -18031,7 +18095,7 @@ const SETTINGS = [
   // off the one thing this setting does control.
   //
   // What it cost is worth recording, because it was invisible from every
-  // direction: ldap_server.js's own header, docs/v1.2.x/ldap.md,
+  // direction: ldap_server.js's own header, docs/v1.3.x/ldap.md,
   // docs/mock-sts.md and tests/api_ldap.js all said "on by default", so a
   // directory that stayed empty after somebody signed in read as a broken hook
   // rather than as a setting doing exactly what it was set to.
@@ -18830,7 +18894,7 @@ const SETTINGS = [
   // which (a SAML entityID, a WS-Trust AppliesTo, a Kerberos SPN, this
   // service's own seeded ones) never declare an access type and never get
   // a policy. So this stays an ordinary row — in env/defaults.js, on the
-  // console, in docs/v1.2.x/configuration.md as the value it is — rather
+  // console, in docs/v1.3.x/configuration.md as the value it is — rather
   // than a fifth exemption from the refusal of a row with no value. An operator
   // who raises applications.max raises this beside it when those
   // applications will enforce fine-grained authorization; the refusal
@@ -20463,8 +20527,7 @@ const SETTINGS = [
     env: 'STS_SSF_FOREIGN_INBOX_MAX', type: 'int', dflt: 500,
     min: 10, max: 100000, runtime: true,
     description: 'The most Security Event Tokens from federation partners ' +
-                 'kept per realm, the oldest dropped first. What is kept is ' +
-                 'also what a replayed jti is recognised by.' },
+                 'kept per realm, the oldest dropped first.' },
   { key: 'ssf.foreignTimeoutMs', group: 'SSF',
     label: 'Partner signals timeout (ms)',
     env: 'STS_SSF_FOREIGN_TIMEOUT_MS', type: 'int', dflt: 10000,
@@ -20964,7 +21027,7 @@ const SETTINGS = [
                  'digest, and a browser this person has never signed in ' +
                  'from is the signal new-device (x2). A browser fingerprint ' +
                  'is personal data: complete the privacy impact assessment ' +
-                 'in docs/v1.2.x/risk-scoring.md, and tell the people who ' +
+                 'in docs/v1.3.x/risk-scoring.md, and tell the people who ' +
                  'sign in, ' +
                  'before turning it on. Per realm, like every setting.' },
 
@@ -22316,7 +22379,9 @@ const SETTINGS = [
                  'from before the sign-out, a renewal included, stays ' +
                  'refused until the latest one could still be valid. ' +
                  'Turning it OFF leaves the KDC behaving ' +
-                 'exactly as it did before this feature existed.' },
+                 'exactly as it did before this feature existed. While it ' +
+                 'is on, this service\'s own Kerberos sign-in refuses a ' +
+                 'service ticket from before the sign-out too.' },
 
   { key: 'logout.ldapDisconnect', group: 'Logout',
     label: 'A logout drops LDAP connections bound as that person',
@@ -25142,7 +25207,7 @@ const SETTINGS = [
                  'MailFrom address of a connected domain in Azure, the ' +
                  'impersonated mailbox (or one of its send-as aliases) for ' +
                  'Gmail — and SPF, DKIM and DMARC for its domain are ' +
-                 'docs/v1.2.x/mail.md\'s subject.' },
+                 'docs/v1.3.x/mail.md\'s subject.' },
   { key: 'mail.fromName', group: 'Mail', label: 'From display name',
     env: 'STS_MAIL_FROM_NAME', type: 'string', dflt: '', runtime: true,
     description: 'The display name beside the From address. Empty means ' +
@@ -25273,7 +25338,7 @@ const SETTINGS = [
                  '8301) or `ed25519-sha256` (RFC 8463). Many receivers still ' +
                  'verify only RSA, so a domain moving to Ed25519 publishes ' +
                  'both and signs twice elsewhere. DKIM has no post-quantum ' +
-                 'algorithm registered yet; docs/v1.2.x/mail.md says so.' },
+                 'algorithm registered yet; docs/v1.3.x/mail.md says so.' },
   { key: 'mail.dkimKeyProvider', group: 'Mail',
     label: 'Where the DKIM private key is read from',
     env: 'STS_MAIL_DKIM_KEY_PROVIDER', type: 'enum',
@@ -25539,7 +25604,7 @@ const SETTINGS = [
                  'import or a provisioning feed wrote, and nobody ever ' +
                  'proved, is not somewhere to send it. **Turning it off is a ' +
                  'weaker setting**, for a directory whose addresses are ' +
-                 'trusted as written; docs/v1.2.x/mail.md carries the ' +
+                 'trusted as written; docs/v1.3.x/mail.md carries the ' +
                  'warning.' },
   // #64: THE RECOVERY CODE A SELF-SERVICE RESET ASKS FOR, beside the
   // username and the address. On by default (rcbj's D4).
@@ -25555,7 +25620,7 @@ const SETTINGS = [
                  'weaker setting**: the form goes back to one field (a ' +
                  'username or the address), and a reset is then as strong ' +
                  'as the mailbox it goes to — which NIST SP 800-63B-4 allows ' +
-                 'for recovery, and which docs/v1.2.x/mail.md warns about. ' +
+                 'for recovery, and which docs/v1.3.x/mail.md warns about. ' +
                  'A person ' +
                  'who holds no recovery codes cannot reset their password ' +
                  'themselves while it is on; an administrator can.' },
@@ -26663,6 +26728,8 @@ const PER_LISTENER_SETTINGS = [
     listeners: ['main', 'debugger', 'revocation'] },
   { name: 'maxConnections', base: 'http.maxConnections',
     listeners: ['main', 'debugger', 'revocation'] },
+  { name: 'maxHeaderBytes', base: 'http.maxHeaderBytes',
+    listeners: ['main', 'debugger', 'revocation'] },
   // HTTP/2, on every TLS HTTP listener (#407): not the revocation listener,
   // which is plain HTTP and has no handshake to offer it in.
   { name: 'http2', base: 'http.http2',
@@ -27232,6 +27299,84 @@ function valueWithout(where, key) {
 const overrides = {};
 
 // ---------------------------------------------------------------------------
+// THE STORED SETTINGS THIS PROCESS REFUSED, BY SCOPE (#3127).
+//
+// A stored override that is not a valid value of its row, or names no row, is
+// reported (STS-CORE-0008) and left in the store. It is in no override map,
+// so a flush read it as one CLEARED HERE and deleted it with the next
+// unrelated change. This says which those are: the service's under '', a
+// realm's under its id. persistence.js neither writes nor deletes a key named
+// here. A key leaves by a decision made here, a set or a clear, and the whole
+// scope is replaced whenever the stored settings are applied again.
+// ---------------------------------------------------------------------------
+const refusedStored = new Map();
+
+/**
+ * Records which stored overrides of one scope were refused, replacing what
+ * was recorded for it.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param keys - the refused keys; none forgets the scope
+ */
+function noteRefusedStored(realmId, keys) {
+  log.debug("Entering noteRefusedStored().");
+  const scope = String(realmId || '');
+  if (keys && keys.length) {
+    refusedStored.set(scope, new Set(keys));
+  } else {
+    refusedStored.delete(scope);
+  }
+  log.debug("Leaving noteRefusedStored().");
+}
+
+/**
+ * The stored overrides of one scope that were refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @returns their keys
+ */
+function refusedStoredKeys(realmId) {
+  log.debug("Entering refusedStoredKeys().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving refusedStoredKeys().");
+  return held ? Array.from(held) : [];
+}
+
+/**
+ * Whether one stored override was refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @returns true when it was
+ */
+function isRefusedStored(realmId, key) {
+  log.debug("Entering isRefusedStored().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving isRefusedStored().");
+  return !!held && held.has(key);
+}
+
+/**
+ * Marks one stored override refused, or decided: set or cleared here.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @param refused - true to mark it, false once it is decided
+ */
+function markRefusedStored(realmId, key, refused) {
+  log.debug("Entering markRefusedStored().");
+  const scope = String(realmId || '');
+  const held = refusedStored.get(scope) || new Set();
+  if (refused) {
+    held.add(key);
+  } else {
+    held.delete(key);
+  }
+  noteRefusedStored(scope, Array.from(held));
+  log.debug("Leaving markRefusedStored().");
+}
+
+// ---------------------------------------------------------------------------
 // THE VALUES DELIVERED AS FILES AT START (#254, 2026-10-06), by key, raw.
 //
 // `common/delivered_secrets.ts` fills this once, in the front process, before
@@ -27407,8 +27552,7 @@ function setRealmContext(fn) {
 // service and an unknown key here is not this function's to refuse.
 function realmFor(key) {
   log.debug("Entering realmFor().");
-  if (!realmContext || suppressRealmLayer ||
-      String(key).indexOf('realms.') === 0 || isPerProcess(key)) {
+  if (!realmContext || suppressRealmLayer || isProcessWide(key)) {
     log.debug("Leaving realmFor().");
     return null;
   }
@@ -27430,6 +27574,20 @@ function isPerProcess(key) {
   const setting = byKey[key];
   log.debug("Leaving isPerProcess().");
   return !!(setting && setting.perProcess);
+}
+
+/**
+ * Says whether a write of a setting lands on the whole process at every realm's
+ * address: a `realms.*` setting, or a per-process one (`realmFor()`).
+ *
+ * @param key - the setting's key
+ * @returns true when no realm holds a value of its own for it
+ */
+function isProcessWide(key) {
+  log.debug("Entering isProcessWide().");
+  const hit = String(key).indexOf('realms.') === 0 || isPerProcess(key);
+  log.debug("Leaving isProcessWide(). " + hit);
+  return hit;
 }
 
 function realmOverrideOf(key) {
@@ -28587,15 +28745,19 @@ function rememberOverride(realm, key, where) {
     return;
   }
   const had = Object.prototype.hasOwnProperty.call(where, key);
+  // `refused`: a stored value left alone (#3127), which it is again if this
+  // write is undone.
+  const refused = isRefusedStored(realm ? realm.id : null, key);
   if (realm) {
     writeScope.remember('r', realm.id + '\u0000' + key, had
-      ? { field: key, present: true, value: snapValue(where[key]) }
-      : { field: key, present: false });
+      ? { field: key, present: true, value: snapValue(where[key]),
+          refused: refused }
+      : { field: key, present: false, refused: refused });
     return;
   }
   writeScope.remember('s', key, had
-    ? { present: true, value: snapValue(where[key]) }
-    : { present: false });
+    ? { present: true, value: snapValue(where[key]), refused: refused }
+    : { present: false, refused: refused });
 }
 
 function setOverride(key, raw) {
@@ -28660,6 +28822,7 @@ function setOverride(key, raw) {
   } else {
     overrides[key] = raw;
   }
+  markRefusedStored(realm ? realm.id : null, key, false);
   // Before the log line, so that a change to the level is in force for the
   // line that announces it rather than one line late.
   applyLogLevel();
@@ -28710,7 +28873,10 @@ function clearOverride(key) {
   // runtime override, and is left alone.
   const realm = realmFor(key);
   const where = realm ? realm.overrides : overrides;
-  if (!Object.prototype.hasOwnProperty.call(where, key)) {
+  // A stored value this process refused is in no map, and clearing it is how
+  // it leaves the store (#3127).
+  const refused = isRefusedStored(realm ? realm.id : null, key);
+  if (!refused && !Object.prototype.hasOwnProperty.call(where, key)) {
     log.debug("Leaving clearOverride(). Nothing was overridden.");
     return errorCodes.mark({ ok: false, errors: ['"' + key + '" has no ' +
       (realm ? 'value set in the "' + realm.id + '" realm' :
@@ -28728,6 +28894,7 @@ function clearOverride(key) {
   const shape = claimShapeBefore(key);
   rememberOverride(realm, key, where);
   delete where[key];
+  markRefusedStored(realm ? realm.id : null, key, false);
   applyLogLevel();
   log.info('config: ' + key + ' is back to its ' + sourceOf(key) + ' value' +
            (realm ? ' in the "' + realm.id + '" realm.' : '.'));
@@ -28746,9 +28913,11 @@ function clearOverride(key) {
  * Drops every override made here: in a realm, the realm's only.
  *
  * Refused whole when one clear would turn a live pinned signer off.
- * @returns `{ ok: true, errors: [], cleared, … }`, or a refusal
+ * @param keeps - optional: answers true for a setting the caller may not
+ *   change, which stays as it is
+ * @returns `{ ok: true, errors: [], cleared, kept, … }`, or a refusal
  */
-function clearAllOverrides() {
+function clearAllOverrides(keeps) {
   log.debug("Entering clearAllOverrides().");
   // In a realm this clears the REALM's settings and leaves the process-wide
   // overrides alone, which is the same rule the two functions above follow: a
@@ -28769,11 +28938,25 @@ function clearAllOverrides() {
                              'STS-PKI-0215');
     }
   }
-  const keys = Object.keys(where);
+  // The stored values this process refused go with the rest (#3127).
+  const scope = realm ? realm.id : null;
+  const held = Array.from(new Set(Object.keys(where)
+    .concat(refusedStoredKeys(scope))));
+  // A CALLER WHO MAY NOT CHANGE A SETTING DOES NOT RESET IT HERE EITHER
+  // (#3175). Kept rather than refused: every named realm is made with rows
+  // only the service may change (`realms.js`'s SEEDED_FOR_REALM), so a
+  // refusal would take the whole action from a realm administrator.
+  const kept = typeof keeps === 'function' ? held.filter(keeps) : [];
+  const keys = held.filter(function (key) {
+    return kept.indexOf(key) < 0;
+  });
   keys.forEach(function (key) {
     rememberOverride(realm, key, where);
     delete where[key];
   });
+  noteRefusedStored(scope, refusedStoredKeys(scope).filter(function (key) {
+    return kept.indexOf(key) >= 0;
+  }));
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -28784,7 +28967,7 @@ function clearAllOverrides() {
   overridesChanged(realm ? realm.id : null, keys);
   tellOverrideObservers(keys);
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
-  return { ok: true, errors: [], cleared: keys,
+  return { ok: true, errors: [], cleared: keys, kept: kept,
            realm: realm ? realm.id : null };
 }
 
@@ -28806,6 +28989,7 @@ function restorePersistedOverride(key, image) {
   } else {
     delete overrides[key];
   }
+  markRefusedStored(null, key, !!image.refused);
   applyLogLevel();
   log.debug("Leaving restorePersistedOverride().");
 }
@@ -28877,6 +29061,7 @@ function persistableOverrides() {
 function applyPersistedOverrides(saved) {
   log.debug("Entering applyPersistedOverrides().");
   const applied = [];
+  const refused = [];
   // ------------------------------------------------------------------------
   // WHAT EACH VALUE IS, NOT WHAT IS BESIDE IT (GitHub Actions run
   // 45454368120): checkStoredOverride(), the realm path's check since run
@@ -28903,11 +29088,13 @@ function applyPersistedOverrides(saved) {
                'config: the saved override for "' + key + '" was not ' +
                'applied: ' + problem + ' It is left in the store; nothing is ' +
                'deleted on the strength of one start refusing it.');
+      refused.push(key);
       return;
     }
     overrides[key] = saved[key];
     applied.push(key);
   });
+  noteRefusedStored(null, refused);
   // ------------------------------------------------------------------------
   // AND WHAT IS NO LONGER THERE IS CLEARED (2026-09-08). This function used to
   // only ADD, which is correct at STARTUP — `overrides` is empty then, so
@@ -29723,6 +29910,10 @@ module.exports = {
   REPLACED_SETTINGS: REPLACED_SETTINGS,
   setOverride: setOverride,
   restorePersistedOverride: restorePersistedOverride,
+  noteRefusedStored: noteRefusedStored,
+  refusedStoredKeys: refusedStoredKeys,
+  isRefusedStored: isRefusedStored,
+  markRefusedStored: markRefusedStored,
   setDelivered: setDelivered,
   clearOverride: clearOverride,
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:
@@ -29739,6 +29930,7 @@ module.exports = {
   snapshot: snapshot,
   auditAppconfig: auditAppconfig,
   isPerProcess: isPerProcess,
+  isProcessWide: isProcessWide,
   onOverridesChanged: onOverridesChanged,
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,

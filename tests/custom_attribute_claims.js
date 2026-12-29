@@ -41,6 +41,7 @@ const log = require('bunyan').createLogger({ name: 'custom_attribute_claims',
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const PERSON = 'cac-person-' + RUN;
+const TYPED = 'cac-typed-' + RUN;
 const BARE = 'cac-bare-' + RUN;
 
 function names(rows) {
@@ -187,6 +188,35 @@ function inTheRealm(t) {
   } else {
     t.check(true, 'I1. a custom attribute named as a catalogue claim ' +
             'cannot be defined at all', JSON.stringify(clash.errors));
+  }
+  // J.
+  const typed = attributePolicy.define({ name: 'typ', label: 'Type',
+                                         syntax: 'string' });
+  if (typed && typed.ok) {
+    ldap.createUser(TYPED, { invent: false, attributes: {
+      typ: ['authzen-access-request-denial'], costCentreCode: ['7'] } });
+    ['id_token', 'access_token', 'userinfo', 'saml2'].forEach(function (set) {
+      claimAttributes.setSelection(set, ['typ', 'costCentreCode']);
+    });
+    const released = ['id_token', 'access_token'].map(function (set) {
+      return stats.jwtClaims(set, { username: TYPED });
+    });
+    t.check(released.every(function (one) {
+      return !('typ' in one) && one.costCentreCode === 7;
+    }), 'J1. a custom attribute named as a claim this service sets itself ' +
+        'is in no token, and the others selected with it are',
+            JSON.stringify(released));
+    const named = claimAttributes.requestedClaimsFor(TYPED, ['typ']);
+    t.check(!('typ' in named.claims) && named.unknown.join() === 'typ',
+            'J2. a client that asks for it by name is answered none',
+            JSON.stringify(named));
+    t.check(stats.samlAttributes('saml2', { subject: TYPED }).some(
+      function (one) {
+        return one.name === 'typ';
+      }), 'J3. an assertion, which reserves no name, carries it');
+  } else {
+    t.check(true, 'J. such a name cannot be defined at all',
+            JSON.stringify(typed.errors));
   }
   log.debug('Leaving inTheRealm().');
 }

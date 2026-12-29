@@ -2004,8 +2004,11 @@ only one.
 single-use recovery codes on `/portal/mfa`. Where they hold codes, the
 passkey step offers **I do not have my passkey — use a recovery code**, which
 takes them to `/authn/backup-code`.
-A recovery code replaces a *second* factor only: it does not sign in a person
-whose passkey is their only credential. See
+A person who has no password can also use one at the passkey step of a
+sign-in without a password, and is signed in on the code alone. A person who
+has a password gives the code after it. Either way,
+`recoveryAssurance` ([below](#losing-a-passkey-and-account-recovery)) decides
+what the sign-in may reach. See
 [Recovery codes](authentication.md#recovery-codes).
 
 **Removing a lost passkey.**
@@ -2049,12 +2052,13 @@ role now, so both take every passkey.
   lost their only passkey set up a new credential.
 
 **Whether a recovery restores access at once** is the passkey policy's
-`recoveryAssurance` row, for a person who holds a passkey:
+`recoveryAssurance` row, for a person who holds a passkey or a
+[PIV card](smart-cards-guide.md#recovering-an-account-protected-by-a-card):
 
 | Value | After a reset link, an activation link, a generated password, a recovery code or an emailed code |
 |---|---|
 | `any` (development default) | access is restored at once |
-| `not-weaker` (product default) | the first sign-in reaches no application. The person is asked to register a new passkey, then signs in with it. |
+| `not-weaker` (product default) | the first sign-in reaches no application. The person is asked to register a new passkey, then signs in with it. Signing in with a PIV card completes the recovery too. |
 | `operator-only` | as `not-weaker`, and the self-service doors (forgot-password, recovery codes, emailed factors) are refused. Only an administrator's link or generated password is left. |
 
 The codes are `STS-AUTHN-0380` (refused) and `STS-AUTHN-0381` (limited to

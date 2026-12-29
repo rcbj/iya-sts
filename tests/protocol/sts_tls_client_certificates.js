@@ -315,15 +315,25 @@ async function test() {
                                                  format: "der" })));
   });
   const before18 = await codeCount(REALM, "STS-ACCOUNT-0018");
-  const badAlg = await issueTls(alice, "laptop2", "ed25519");
+  const noAlg = await issueTls(alice, "laptop2", "rot13");
   const saw18 = await sawCode(REALM, "STS-ACCOUNT-0018", before18);
-  check("A. a key algorithm a browser does not present is refused 400 — " +
-        "by the account API's request model, whose key_alg is a closed " +
-        "list (STS-ACCOUNT-0018, where the in-process call meets " +
-        "STS-PKI-0169)", function () {
-    assert.strictEqual(badAlg.status, HttpStatus.BAD_REQUEST, String(badAlg
+  check("A. a key algorithm nobody knows is refused 400 by the account " +
+        "API's request model, whose key_alg is a closed list " +
+        "(STS-ACCOUNT-0018)", function () {
+    assert.strictEqual(noAlg.status, HttpStatus.BAD_REQUEST, String(noAlg
       .text).slice(0, 300));
     assert.ok(saw18, "no STS-ACCOUNT-0018 row");
+  });
+  // The model's list is every algorithm a signing key may have, so one that
+  // a browser does not present reaches the certificate's own four.
+  const beforeAlg = await codeCount(REALM, "STS-PKI-0169");
+  const badAlg = await issueTls(alice, "laptop2", "ed25519");
+  const sawAlg = await sawCode(REALM, "STS-PKI-0169", beforeAlg);
+  check("A. a key algorithm a browser does not present is refused 400 " +
+        "(STS-PKI-0169)", function () {
+    assert.strictEqual(badAlg.status, HttpStatus.BAD_REQUEST, String(badAlg
+      .text).slice(0, 300));
+    assert.ok(sawAlg, "no STS-PKI-0169 row");
   });
   const before169 = await codeCount(REALM, "STS-PKI-0169");
   const badLabel = await issueTls(alice, "<script>", "ec-p256");

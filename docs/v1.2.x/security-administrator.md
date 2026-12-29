@@ -133,4 +133,4 @@ group, or of the User of a person who holds the role, needs it too
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `admin.securityGroup` | `security-admin` | The cn of the role's group. Changing it is itself a Security Administrator's change. |
+| `admin.securityGroup` | `security-admin` | The cn of the role's group. Changing or resetting it is itself a Security Administrator's change, and so is a reset of every setting where it has been changed. |

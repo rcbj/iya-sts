@@ -46,6 +46,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -310,10 +311,17 @@ async function setupRealm(id, mode) {
   }
   const api = base + "/realm/" + id + "/admin-api";
   await ok(api + "/users/create", { username: ALICE, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: ALICE, givenName: "Alice", sn: "Issuer",
                   mail: ALICE + "@issuer.example.test" } },
     "created " + ALICE + " in " + id);
+  // Their own: one an administrator typed is temporary in product, and
+  // WS-Trust refuses it (#2160).
+  await ownPassword.ownPassword(base + "/realm/" + id, ALICE, PASSWORD,
+    function (one, value) {
+      return ok(api + "/users/set-password", { user: one, password: value },
+                "set " + one + "'s password");
+    });
   await ok(api + "/applications/create", { identifier: APP, name: APP,
     protocols: ["wstrust", "wsfed", "saml2", "saml11"],
     fields: { wstrustAppliesTo: [SP_URL], wsfedReplyUrl: [REPLY_URL] } },

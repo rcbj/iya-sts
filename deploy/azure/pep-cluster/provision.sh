@@ -12,7 +12,7 @@
 #
 # What the pep-cluster/ stack cannot do, because it must never hold a private
 # key in its state: for each member, the service-side registration and the
-# key material, in the order docs/v1.2.x/remote-pep.md's *Registering a new
+# key material, in the order docs/v1.3.x/remote-pep.md's *Registering a new
 # remote PEP* gives it.
 #
 #   1. utilities/register-remote-pep.js, run from the SERVICE IMAGE on this

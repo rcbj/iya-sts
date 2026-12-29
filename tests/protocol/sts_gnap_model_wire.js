@@ -509,7 +509,10 @@ function placed(one, id) {
   text = text.replace(/; Secure(?=;|")/g, "").replace(/__Host-sts_/g, "sts_")
     // A page shell names the realm's prefix for its runtime; the default
     // realm's names none, and so writes no attribute.
-    .replace(/ data-sts-prefix=\\"\\"/g, "");
+    .replace(/ data-sts-prefix=\\"\\"/g, "")
+    // An image's pages are keyed by the random key its build drew (#2142);
+    // the tests image has none and falls back to the build instant.
+    .replace(/( data-sts-build=\\")[0-9a-f]{32}(\\")/g, "$1<build>$2");
   log.debug("Leaving placed().");
   return JSON.parse(text);
 }

@@ -61,7 +61,7 @@ const log = require('bunyan').createLogger({
   level: process.env.LOG_LEVEL || 'info' });
 const HttpStatus = require('../common/http_status');
 
-// Every store `docs/v1.2.x/caches.md` names that this process holds in memory,
+// Every store `docs/v1.3.x/caches.md` names that this process holds in memory,
 // by the module that registers it — the caches and the replay stores alike.
 const OWNERS = {
   '../common/tls_client_certificates': ['tls.client-certificate-identities'],
@@ -81,7 +81,7 @@ const OWNERS = {
   '../common/revocation_status': ['revocation.crl', 'revocation.ocsp',
     'revocation.ca-certificates', 'revocation.failures',
     'revocation.parsed-tiers', 'revocation.pem-files',
-    'revocation.presented-chains'],
+    'revocation.presented-chains', 'tls.verified-tickets'],
   '../common/jose_kid': ['jose.kid-thumbprint-uris'],
   '../common/jose_certificate_header': ['jose.x5c-key-match',
     'jose.x5c-chain-under-root'],

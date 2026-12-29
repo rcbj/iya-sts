@@ -544,7 +544,9 @@ async function sectionD() {
              e.actor === "sts-api-client";
     }), JSON.stringify(rows).slice(0, 600));
     assert.ok(rows.some(function (e) {
-      return /logo of 64x32 pixels and 64 bytes was uploaded/
+      // The size kept and the size sent: a logo's metadata is taken off it.
+      return new RegExp("logo of 64x32 pixels and \\d+ bytes \\(64 " +
+        "uploaded, its metadata removed\\) was uploaded")
         .test(e.summary) && e.actor === "sts-api-client";
     }), JSON.stringify(rows).slice(0, 600));
   });

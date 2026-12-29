@@ -496,12 +496,25 @@ short:
   such attribute or query profile, so a URL form would be a new outbound
   surface (`federation/CLAUDE.md`) for no specification's sake.
 
+* **A `validUntil` that is not a date is refused** (2026-12-22,
+  `STS-WSFED-0039`), and counts as earlier than any in the chain: nothing
+  compares below NaN, so one read first used to hide a later value that had
+  passed. `saml/sp_metadata.ts` had the same reading and takes the same rule.
+
 `tests/wsfed_rp_metadata.js` holds what is written and refused, the
 signature and the action's refusals; `tests/wsfed_token_encryption.js` a1
 consumes this service's own relying party documents (development, product,
 an EC key) and its b and d complete the encrypted sign-ins;
 `tests/admin_api_action_actor.js` 6d calls it through the `/admin-api`
 handler.
+
+## The sign-out page links back to a registered address only (2026-12-22)
+
+`signOutReturn()`: the request's `wreply` is offered as a link when it is
+http(s) and, where `mode.acceptsUnregisteredAddresses()` says no, registered
+(`wsfedReplyUrl` or `wsfedSignOutUri`) by the `wtrealm` named or by a relying
+party the session had signed in to. Any other is logged (`STS-WSFED-0043`)
+and the page draws no link. `tests/wsfed_initiation.js` h1 to h3.
 
 ## What no test covers yet
 
@@ -611,3 +624,15 @@ session, `wfresh`'s age, `wauth`'s step-up and the EAP classes
 (`../common/phishing_resistance.ts`), the registered `wreply`, the
 issuance policy — and the prose of the pages, which names the actions and
 parameters as words.
+
+## The wtrealm on the wire, and the application it is (2026-12-23)
+
+An application may be registered under another name and list the realm in
+`wsfedRealm`. `applications.forWsfedRealm()` finds it: one registered under the
+realm itself first, then the one that declares it, and nobody where two do
+(`STS-REG-0383`). **The realm is what goes on the wire; the application is what
+decides.** `applicationNamed()` gives its identifier to the registration gate,
+the role gate, consent, the sign-in screen and every setting. Read by the realm,
+its required role was not asked for. `tests/wsfed_realm_names.js`,
+`tests/protocol/sts_register_rules.js` section 5. A sign-in started here still
+names an application by its identifier or slug.

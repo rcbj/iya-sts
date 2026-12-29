@@ -203,7 +203,7 @@ function run(t) {
           'SAML 1.2 is denied, and AQ-RES and the SAML 1.1 Kerberos ' +
           'method are absent');
   // #1668: the binding is written once per suite: sp:Basic256Sha256 and
-  // the IYA-STS suite, in its own namespace, and no sp:IncludeTimestamp,
+  // the Iya-STS suite, in its own namespace, and no sp:IncludeTimestamp,
   // which would bind the answer to carry a signed Timestamp.
   const suites = dev.match(/<sp:AlgorithmSuite>[\s\S]*?<\/sp:AlgorithmSuite>/g)
     || [];
@@ -212,7 +212,7 @@ function run(t) {
             .test(suites[1]) &&
           !contains(dev, 'IncludeTimestamp') &&
           contains(dev, '/IncludeToken/Never'),
-          'two AsymmetricBindings, sp:Basic256Sha256 and the IYA-STS ' +
+          'two AsymmetricBindings, sp:Basic256Sha256 and the Iya-STS ' +
           'suite, the RecipientToken never included, no IncludeTimestamp',
           suites.join(' | '));
   t.check(contains(dev, '<soap:address location="' + BASE + '/sts"/>') &&
@@ -337,7 +337,7 @@ function messagePolicies(t) {
     || []).length;
   const ops = (dev.match(/<wsdl:input>/g) || []).length;
   // #1668: thirty operations on the eight ports, and thirty more on the
-  // eight IYA-STS suite ports.
+  // eight Iya-STS suite ports.
   t.check(ops === 60 && inputs === ops &&
           !contains(dev, 'ResponseProtection'),
           'P2. every binding operation\'s input names RequestProtection, ' +
@@ -350,7 +350,7 @@ function messagePolicies(t) {
           !contains(prodIn, 'Encrypted') && firstEmpty(prodIn),
           'P3. a realm that accepts no ciphertext no map names offers no ' +
           'request encryption, and still offers signing', prodIn);
-  // P3. Product with ciphertext accepted: the IYA-STS suite's ports offer
+  // P3. Product with ciphertext accepted: the Iya-STS suite's ports offer
   // it, sp:Basic256Sha256's (AES-CBC, never read in product) do not.
   const gcm = documentOf(flags({ verifiesCredentials: true,
                                  decryptsRequests: true,
@@ -359,7 +359,7 @@ function messagePolicies(t) {
                     'Encrypted') &&
           contains(flat(slicePolicy(gcm, 'RequestProtectionIyaSuite')),
                    '<sp:EncryptedParts>'),
-          'P3. product offers request encryption on the IYA-STS suite\'s ' +
+          'P3. product offers request encryption on the Iya-STS suite\'s ' +
           'ports only');
   const out = documentOf(flags({ decryptsRequests: true,
                                  encryptsResponses: true }));
@@ -374,14 +374,14 @@ function messagePolicies(t) {
           !contains(outPolicy2, 'Signed') &&
           !contains(outPolicy2, 'UsernameToken') && firstEmpty(outPolicy2) &&
           outputs === 30,
-          'P4. an answer encrypted under the IYA-STS suite is offered on ' +
+          'P4. an answer encrypted under the Iya-STS suite is offered on ' +
           'that suite\'s thirty outputs, never signed',
           outPolicy2.slice(0, 1200));
   t.check([dev, prod, out].every(function (one) {
     return !/encrypt=1/.test(one);
   }), 'P5. the retired ?encrypt=1 is named nowhere in the WSDL');
   // P6. Each suite in its own requester policy: a client that cannot build
-  // the IYA-STS suite (Apache CXF) still builds RequesterAuthentication.
+  // the Iya-STS suite (Apache CXF) still builds RequesterAuthentication.
   const std = flat(slicePolicy(dev, 'RequesterAuthentication'));
   const iya = flat(slicePolicy(dev, 'RequesterAuthenticationIyaSuite'));
   t.check(contains(std, '<sp:Basic256Sha256/>') &&
@@ -389,7 +389,7 @@ function messagePolicies(t) {
           contains(iya, '<iyasp:Basic256GcmRsaOaepSha256 ') &&
           !contains(iya, 'UsernameToken') &&
           (dev.match(/<wsdl:port name="[^"]*IyaSuite"/g) || []).length === 8,
-          'P6. sp:Basic256Sha256 on the eight ports, the IYA-STS suite in a ' +
+          'P6. sp:Basic256Sha256 on the eight ports, the Iya-STS suite in a ' +
           'policy of its own on eight more');
   // P7. The answer's suite must be one the document offers.
   const cbcAnswer = documentOf(flags({ decryptsRequests: true,
@@ -873,7 +873,7 @@ function declaredNames() {
     add(fs.readFileSync(path.join(SCHEMA_DIR, name), 'utf8'));
   });
   add(WsTrustCapabilities.schema());
-  // #1668: the IYA-STS algorithm suite's own schema, and WCF's identity
+  // #1668: the Iya-STS algorithm suite's own schema, and WCF's identity
   // namespace, whose published schema the corpora image does not carry:
   // the one element of it a port writes. A port writes it only while
   // wstrust.advertiseEndpointIdentity is on (off by default, rcbj

@@ -378,8 +378,9 @@ they are:
 * the built-in and native roles;
 * any role that authorizes one of this service's own permissions;
 * the groups this service grants something through by name (the console's
-  administrator groups, the remote PEP and XACML user groups), and any group
-  that is a member of a protected role;
+  administrator groups, the remote PEP, XACML user, AuthZEN PEP and PIV key
+  recovery groups), and any
+  group that is a member of a protected role;
 * this service's own applications;
 * any application that is a member of a protected role, or that declares one
   of this service's protected scopes;
@@ -799,7 +800,8 @@ refused whatever the console refuses the realm's administrators
 * service pages: persistence, database, encryption, secrets, the debugger,
   TLS and its truststore, the LDAP service page, and the API explorer;
 * creating or removing a realm, or naming another realm;
-* `build-root` or a `*` scope on the PKI, and exporting the `tls-server` key;
+* `build-root`, a revocation on the Root's list (`ca` = `root`), or a `*` scope
+  on the PKI, and exporting the `tls-server` key;
 * any setting that belongs to the process: every `admin.*`, `adminApi.*`,
   `realms.*`, `workers.*`, `persistence.*`, `debugger.*`, `tls.*` and `keys.*`
   row, `global.mode`, `global.publicBaseUrl` and the listener settings, among

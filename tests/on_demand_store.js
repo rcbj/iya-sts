@@ -90,6 +90,14 @@ function child() {
           return { key: e[0], value: e[1] };
         });
       },
+      byIndexAsync: async function (handle, realmId, indexKey, limit) {
+        asked.push('indexAsync:' + indexKey + ':' + limit);
+        return Array.from(stored.entries()).filter(function (e) {
+          return e[1].family === indexKey;
+        }).slice(0, limit).map(function (e) {
+          return { key: e[0], value: e[1] };
+        });
+      },
       readMany: function (handle, realmId, keys) {
         asked.push('many:' + keys.slice().sort().join('+'));
         const out = new Map();
@@ -147,6 +155,14 @@ function child() {
          JSON.stringify(held));
 
     asked.length = 0;
+    const few = await store.lookupEntriesAsync('h', 1);
+    const every = await store.lookupEntriesAsync('f');
+    note(few.length === 1 && every.length >= 2 &&
+         asked.join(' ') === 'indexAsync:h:1 indexAsync:f:undefined',
+         'D3b. a lookup asks the store for no more rows than its limit (#3182)',
+         [few.length, every.length, asked.join(' ')].join(' '));
+
+    asked.length = 0;
     const family = store.lookup('f').sort();
     note(family.join(',') === 'far-1,far-2' &&
          asked.indexOf('index:f') >= 0 && store.realmMap().has('far-2'),
@@ -167,10 +183,21 @@ function child() {
     store.get('flaky');
     store.get('flaky');
     failing = false;
-    note(asked.filter(function (a) {
-      return a === 'read:flaky';
-    }).length === 2,
-         'D6. a read that failed is not remembered as absent',
+    const flaky = function () {
+      return asked.filter(function (a) {
+        return a === 'read:flaky';
+      }).length;
+    };
+    const flakyOnce = flaky();
+    const clock = Date.now;
+    Date.now = function () {
+      return clock() + 6000;
+    };
+    store.get('flaky');
+    Date.now = clock;
+    note(flakyOnce === 1 && flaky() === 2,
+         'D6. a read that failed is not asked again for a few seconds, and ' +
+         'is after them, long before an absent key would be',
          JSON.stringify(asked));
 
     stored.set('never', { family: 'f', n: 9 });

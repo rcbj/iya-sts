@@ -1062,6 +1062,16 @@ function xmlSchemaRegExp(pattern) {
     .replace(/\\I/g, '[^A-Za-z_:]')
     .replace(/\\c/g, '[A-Za-z0-9_:.\\-]')
     .replace(/\\C/g, '[^A-Za-z0-9_:.\\-]');
+  // It compiles BY ITSELF first: `a)|(?:b` compiles only inside the anchors,
+  // where its brackets close them and it would match part of a value.
+  try {
+    RegExp(translated);
+  } catch (e) {
+    log.debug('Caught in xmlSchemaRegExp(): ' + ((e && e.message) || e));
+    log.debug('Leaving xmlSchemaRegExp(). It does not compile.');
+    throw model.processingError('The regular expression "' + pattern +
+      '" is not one: ' + ((e && e.message) || e));
+  }
   // ANCHORED — difference 1. The `^(?:` … `)$` wrapping rather than bare `^`
   // and `$` so that a top-level alternation in the pattern cannot escape the
   // anchors: `^a|b$` anchors only two of the branches.
