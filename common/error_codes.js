@@ -27400,8 +27400,9 @@ const CODES = [
     spec: 'none (recorded with the received event)' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
-      'has (#3028).',
-    spec: '' },
+      'has (#3028). Retired 2026-12-28: a host names an application ' +
+      '(#3521), and one another host has is STS-AGENT-0926.',
+    spec: '', retired: true },
   { code: 'STS-AGENT-0581',
     summary: 'An operator of an agent host asked to change its roles, which ' +
       'its owners and an administrator may (#3028).',
@@ -28340,6 +28341,27 @@ const CODES = [
       'not be read, or what the other nodes wrote could not be, so ' +
       'the call was refused and nobody was asked (#3328).',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AGENT-0922',
+    summary: 'An agent host was created, or changed, without naming the ' +
+      'application it runs, and none could be found for it: every host ' +
+      'names one (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0923',
+    summary: 'An agent host named an application that is not in the ' +
+      'realm\'s register (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0924',
+    summary: 'An agent host named an application and a client id that is ' +
+      'not one of that application\'s (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0925',
+    summary: 'An agent host named a client id and no application, and no ' +
+      'application, or more than one, registers that client id (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0926',
+    summary: 'An agent host named an application another host already ' +
+      'has, by that application or by one of its client ids (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
   { code: 'STS-AGENT-0940',
     summary: 'No identity assertion was issued: the request proved no ' +
       'key, with a DPoP proof or a client certificate, and ' +
@@ -28527,7 +28549,10 @@ const CODES = [
       'alone, and none of the audiences it was for is the service the ' +
       'transaction\'s resource is, or is under, so none was issued ' +
       '(#3028). A token issued on an approval is for that service alone, ' +
-      'and one that asked for no audience is issued for it.',
+      'and one that asked for no audience is issued for it. A resource ' +
+      'that is a name, not an http or https address (a tool), is issued ' +
+      'only for the one audience asked for, where that is the address ' +
+      'of one application whose gateway rules name it for the operation.',
     spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
   { code: 'STS-AGENT-0990',
     summary: 'An identity assertion was refused because nobody could say ' +

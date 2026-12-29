@@ -2579,7 +2579,8 @@ on.**
 | `tests/protocol/sts_saml_artifacts.js` **(ours)** | **WHO MAY RESOLVE AN ARTIFACT, THE STORES' BOUNDS, AND HTTP-POST-SimpleSign, OVER THE WIRE** (D12, #444; #37, #160, #189, #614): artifacts the service minted for a signed-in browser on HTTP-Artifact (SAML 2.0) and Browser/Artifact (SAML 1.1), resolved over SOAP signed by the job's keys or with the provider's certificate as the TLS client certificate — unsigned where required (STS-SAML-0077), another key (0061), SHA-1 (0073) and with `saml.allowSha1Signatures`, another provider or no Issuer (0078), none spending it, one-shot (0018, 0037), one answer for every refusal, expired metadata (0074), product's default; another realm's SourceID (0098) not spent; SimpleSign AuthnRequest, LogoutRequest and LogoutResponse verified and refused (0061, the base64 octets of #189), the Response sent on it verified with the realm's metadata certificate; `saml2.maxArtifacts` / `saml11.maxArtifacts` (0110), `artifactTtlS` 0 at the read, an AssertionIDReference past NotOnOrAfter (0038, a one-minute wait). |
 | `tests/protocol/sts_saml2_bearer_items.js` **(ours)** | **RFC 7522 SECTION 3, ITEM BY ITEM, OVER THE WIRE** (D12, #444): eighteen assertions signed by `saml_xmldsig.js`, each breaking one rule, refused `invalid_grant` with the rule's phrase in error_description (items 1, 2, 3, 4, 5, 6, 9, 11, Version, ID); item 4's expiry on either element alone and item 6's expired confirmation discarded beside a live one, both granted; a registered (not issued) certificate and its replay; a person's realm-issued certificate registered by value on an application, revoked through `pki/revoke`, refused STS-PKI-0129. |
 | `tests/protocol/sts_saml_family_rules.js` **(ours)** | **THE SAML FAMILY'S HARD-CODED-VALUES SWEEP, OVER THE WIRE** (D12, #444): a development and a product realm — an unregistered AssertionConsumerServiceURL taken in development and refused in product naming the attribute and the sent address but never the registered ones (#1331), exact comparison, the registered default, nothing registered; `wreply` and `wsfedReplyUrl`; the entityID the realm's issuer (#523); `saml.signatureAlgorithm` rsa-sha384 in both SAML versions, `saml.organizationName`; WS-Trust with no credential (`unspecified`), the STS's own assertion as the credential (PreviousSession), the anonymous OnBehalfOf, the lifetime cap, `wstrust.jwtAlgorithm` ES256 with kid and jti; the SAML 1.1 responder's AttributeQuery and AuthenticationQuery, product refusing the anonymous query; the WS-Federation claim descriptions per mode. |
-| `tests/protocol/sts_agent_gateway_{agentgateway,contextforge,bifrost,obot}.js` **(ours)** | **FOUR MCP GATEWAYS NOBODY HERE WROTE, IN FRONT OF TOOLS** (#3028 section 19; *THE MCP GATEWAYS* below): who gets in; seeing a tool and calling it are two answers of the realm's; the tool gets a token for itself alone, with the person, the agents, the delegation and the session in it; a denied tool does not run; a hold and a revocation stop the next call; nothing runs where the realm cannot be reached; no other token, key or secret reaches a tool. Run only in the modes `STS_TEST_AGENT_GATEWAYS_MODES` names |
+| `tests/protocol/sts_agent_gateway_{agentgateway,contextforge,toolhive}.js` **(ours)** | **THREE MCP GATEWAYS NOBODY HERE WROTE, IN FRONT OF TOOLS** (#3028 section 19; *THE MCP GATEWAYS* below): who gets in; seeing a tool and calling it are two answers of the realm's; the tool gets a token for itself alone, with the person, the agents, the delegation and the session in it; a denied tool does not run; a hold and a revocation stop the next call; nothing runs where the realm cannot be reached; no other token, key or secret reaches a tool. Run only in the modes `STS_TEST_AGENT_GATEWAYS_MODES` names |
+| `tests/protocol/sts_agent_gateway_idjag.js` **(ours)** | **A GATEWAY THAT ASKS FOR THE ID-JAG ITSELF** (#3028, rcbj 2026-12-29), between two realms, in every mode: issued to the gateway's client in both forms; redeemed where it is an agent, with the gateway as the only agent in the tool's token; refused where it is an application (`STS-AGENT-0627`), even one an agent names in `oauthAgentGateway`. That refusal is the finding, not a gap to close here |
 | `tests/protocol/sts_authzen_ext_authz.js` **(ours)** | **EXTERNAL AUTHORIZATION AS A GATEWAY ASKS IT** (#3257), over gRPC on the service's own port: the ready rules and policy of an MCP server, each refusal, a call approved in the portal and good once, a revocation, two hundred checks at once, and off. |
 | `tests/protocol/sts_ext_authz_{envoy,agentgateway}.js` **(ours)** | **THE SAME WITH THE TWO REAL GATEWAYS** (#3257; *THE MCP GATEWAYS* below): what is refused never reaches the MCP server, and nothing does with the feature off or the service gone. Skipped where the gateways are not up. |
 | `tests/protocol/sts_agent_e2e_read_only.js` **(ours)** | **USE CASE 14.1 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below): an administrator registers an agent and a person delegates to it on the pages; it reads through an MCP gateway and asks a model through an AI gateway; then a tool, a scope and an audience outside the grant, a service and a realm that cannot be reached, a suspended grant, and one revoked while the agent works. Over the companion's gateway, and the four products where the run has them |
@@ -2589,7 +2590,7 @@ on.**
 | `tests/protocol/sts_agent_e2e_discovery.js` **(ours)** | **USE CASE 14.6, END TO END** (#3028): what a gateway lists and what it lets an agent call are two decisions; a tool that is hidden, one listed and refused, one that does not exist, and a restriction made while the agent works |
 | `tests/protocol/sts_agent_e2e_withdrawn.js` **(ours)** | **USE CASE 14.7, END TO END** (#3028): an agent's authority ends while it runs, by each way there is (a delegation suspended or revoked, a hold, the agent suspended or compromised, the person disabled), and with the Shared Signals event lost |
 | `tests/protocol/sts_agent_e2e_legacy.js` **(ours)** | **USE CASE 14.9, END TO END** (#3028): an agent reaches back ends that take a SAML assertion and a Kerberos ticket, through a bridge for each; the ticket is opened with the back end's key; one policy refuses for every kind of credential |
-| `tests/protocol/sts_agent_e2e_hand_off.js` **(ours)** | **USE CASE 14.3, END TO END** (#3028): on the portal a person lets three agents act in a row (`agents.personDelegationDepth`; four are refused under STS-AGENT-0770); her assistant hands reading, and not paying, to a specialist over A2A; the tool's token names the whole chain. A hand-off that is wider, longer, deeper, back up the chain or to an agent she did not name is refused, as are paying, passing it on again, one that ran out or was revoked, a peer that is down, and everything after she revokes between two messages of one task. Behind Bifrost the specialist CAN pay, and the job holds that gap; Obot has no A2A |
+| `tests/protocol/sts_agent_e2e_hand_off.js` **(ours)** | **USE CASE 14.3, END TO END** (#3028): on the portal a person lets three agents act in a row (`agents.personDelegationDepth`; four are refused under STS-AGENT-0770); her assistant hands reading, and not paying, to a specialist over A2A; the tool's token names the whole chain. A hand-off that is wider, longer, deeper, back up the chain or to an agent she did not name is refused, as are paying, passing it on again, one that ran out or was revoked, a peer that is down, and everything after she revokes between two messages of one task. |
 | `tests/protocol/sts_agent_e2e_outside_agent.js` **(ours)** | **USE CASE 14.8, END TO END** (#3028): a security administrator trusts another organization's issuer on the console, a person signs in there, and that organization's agent redeems the assertion (ID-JAG) for a token bound to its key and reads through both organizations' gateways. The same assertion is refused before the person is linked and before she delegates; so are another agent's, another scope's, an expired one, one for another server, the issuer's own tokens at the gateway, a missing, foreign or used proof of the key, a suspended issuer, and everything after she revokes. A gateway that takes no token of the realm's lets the agent in by nothing it has, which is the gap asserted there |
 | `tests/protocol/sts_agent_e2e_approval.js`, `sts_agent_e2e_recurring.js` **(ours)** | **USE CASES 14.2 AND 14.11 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below). An action of a class that needs a person: the gateway is told so by AuthZEN's obligation, the person sees which agent asks and through whom and approves with a passkey, and one token pays once; then denied, repeated, changed, expired, revoked while it waits, and approved for a service that is down. And an activity approved once: the runs inside it are paid with nobody asked and are counted, and another payee, a larger amount, a run after the last and one after it was revoked wait again. Only the lab's gateway can have a call wait; over each other the job proves that the call is refused and nobody is asked. The last DAY of an activity is `agent_standing.js`'s, which has a clock. |
 | `tests/protocol/sts_saml_interop_rules.js` **(ours)** | **THE SAML INTEROPERABILITY FINDINGS AND SINGLE LOGOUT'S SIGNATURES, OVER THE WIRE** (D12, #444; #189–#192, #37): a LogoutRequest addressed elsewhere (STS-SAML-0085); the sign-out's LogoutRequest link signed on the query string (verified with the realm's metadata certificate), no enveloped signature, the NameID the Response gave; `/saml2/unsolicited`'s refusals (0092, 0093, product's 404 0082), the unsolicited Response with the X.500 names, an unregistered shire in each mode; product's attribute authority (0077); SAML 1.1 for Shibboleth (`target`, DoNotCache, the uid name) and product's responder (0039, the anonymous caller, 0096, the relying party by its TLS certificate answered); Single Logout signed, tampered (0061), unsigned in product (0063), the wrong key's LogoutResponse; `/admin-api/saml2`'s certificate actions (STS-REG-0160) and an unknown action. |
@@ -4198,7 +4199,7 @@ Central anything; the retries above are the in-line fallback's.
 
 ## THE MCP GATEWAYS (#3028 section 19, 2026-12-23)
 
-Four gateways this project did not write, each its own project's image by
+Three gateways this project did not write, each its own project's image by
 digest, in front of tool servers, with a throwaway realm of this service
 issuing every token and making every decision. `docker-compose-agent-gateways.yml`
 holds them; each is driven by one `local: true` job,
@@ -4217,8 +4218,11 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   configuration names a realm, a client and secrets that do not exist until
   the job makes them. So each gateway has one volume, which it mounts read
   only at `/gateway` and the runner writes. agentgateway has no shell and
-  watches its file, so it starts on `{}`; the other three wait in `wait.sh`
-  for a file named `ready`. No secret is on the host or in a file here, and
+  watches its file, so it starts on `{}`; ContextForge waits in `wait.sh`
+  for a file named `ready`. ToolHive has no shell and reads its file once, so
+  `toolhive-shell`, a one-shot busybox (`shell.sh`), puts a static shell in
+  its volume for `wait.sh`: the runner ends the stack when a container stops,
+  so it cannot be restarted until its file is there. No secret is on the host or in a file here, and
   the volumes go with the stack. `agent-gateways-prepare` makes each
   directory the gateway's own user's to read.
 * **THE FOUR TOOLS ARE FOUR ANSWERS**: `search` and `book` may be seen and
@@ -4228,26 +4232,27 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   agentgateway asks this service's AuthZEN endpoint itself in this job, and by
   Envoy external authorization in the scenarios (`agent_e2e_gateways.js`,
   #3334). That cannot shorten a list, so where a world says `shortens`
-  (`sts_agent_e2e_discovery`) it asks about the list alone by AuthZEN. The
-  other three
-  have no client for one, so the tool server asks (`asks: true`), with the
-  same enforcement point's certificate. Bifrost's open-source edition and
-  Obot exchange no token either, so the person delegates to the gateway
-  directly and signs in there (`direct: true`), and the chain a tool sees has
-  one agent in it. Do not make those jobs assert more by configuring less.
+  (`sts_agent_e2e_discovery`) it asks about the list alone by AuthZEN. ContextForge
+  has no client for one, so the tool server asks (`asks: true`), with the
+  same enforcement point's certificate. Do not make that job assert more by
+  configuring less.
+* **EACH JOB RUNS TWICE** (rcbj, 2026-12-29): the gateway as an APPLICATION
+  that stands in for the worker (`oauthAgentGateway`), which is the default
+  and what the documentation sets up, then as a registered AGENT below the
+  worker's delegation. `play()` does it and sets `w.form`; `realm.acting` is
+  whose delegation, host and session the tool's token is of, `realm.named`
+  how it names the gateway, and `realm.disown()` takes back what lets it act.
 * **ONE INBOUND TOKEN, ONE TOOL SERVER.** The realm holds a subject token to
   the first audience it was exchanged for (STS-AGENT-0109). So the worker has
   a token for each tool server, agentgateway a path for each
   (`mcp.endpoints`; one path over both fails at `initialize`), and the
   agentgateway job holds that a token used up at one is refused at the other.
+  ToolHive runs once for each server (`toolhive.sh`), for the same reason.
 * **SETTINGS OF THE REALM THE PRODUCTS NEED.** agentgateway drops a JWK Set
   for one key it does not know (secp256k1), so that realm lists its signing
   algorithms. ContextForge knows a person by an address and an agent's token
   has only `username`, so that realm's person is named by one, and consent is
   off there: a consent given under such a name is not found again.
-* **OBOT IS NOT GIVEN THE HOST'S DOCKER SOCKET**, though it will not start
-  without a container runtime. Its tool servers are remote, so the job
-  answers as a runtime with no containers and holds that it asked for none.
 * **The images come from their own registries, not the mirror**: they are
   opt-in, and a digest is the pin. `tests/agent_gateways_compose.js` holds
   the pins, the profile, and that no file turns verification off.
@@ -4265,9 +4270,9 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
 `tests/protocol/sts_agent_e2e_<use case>.js`, one for each use case of chapter
 14 of the agent white paper: one headless run with the people on the real
 pages, the agents, gateways and services on the real protocols, over the
-companion's own gateway and each of the four above that the run has. **Without
+companion's own gateway and each of the two above that the run has. **Without
 the gateway profile a job runs over the lab's alone, and says so for each
-other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
+other.** `E2E_GATEWAYS=lab,contextforge` is a hand run over some.
 
 * **The kit is eight files.** `agent_e2e_kit.js` plays a scenario over the
   gateways and checks its steps; `agent_e2e_gateways.js` has the capability
@@ -4333,8 +4338,7 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
 * **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
   token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
   takes what it exchanges from `Authorization`: a caller of a tool sends it in
-  both. Bifrost drops its own key from an A2A request and passes every other
-  header on. agentgateway answers a path named after the world, which is how
+  both. agentgateway answers a path named after the world, which is how
   the kit knows that it read the new file.
 * **A TASK THAT WAITS WITH A CALL TO MAKE** is `pauseAt: 'call'`. With
   `pauseAfter: 0` the model was not asked yet, so what is withdrawn meanwhile
@@ -4345,8 +4349,7 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   and MIT Kerberos tells a back end no delegate, so the kit holds those
   witnesses to what each format can say.
 * **`wait.sh` STARTS A PRODUCT AGAIN** for each job that configures it, with
-  its state emptied, and when it ends by itself: Obot starts its own database
-  and does not always wait for it.
+  its state emptied, and when it ends by itself.
 * **The report** is `agent-e2e/<use case>/<gateway>/index.html` in the run's
   report directory, in the paper's step numbers. It is written after every
   step, so a failed run has the steps up to there, each person's page, and
@@ -6856,7 +6859,7 @@ nothing** now.
 | `mirror` | `.github/scripts/mirror-images.sh missing` — the one job with `packages: write`, for the PRIVATE mirror | 30 |
 | `build` | `./run-tests.sh --build-only` (every image, the SAML peers' profile on), then `.github/scripts/stack-images.sh save` → the artifact `stack-images`, one day | 50 |
 | `unit` | the tests image, `run-report.js --no-protocol --unit-concurrency=4`, no stack | 90 |
-| `unit-databases` | every pull request and push, where `unit` runs (2026-12-28, rcbj): `.github/scripts/unit-databases.sh` starts docker-compose-run-tests.yml's own `postgres`, `mariadb-tls` and `mariadb` (their images, TLS and users; PostgreSQL also with `max_prepared_transactions=64`, by `ALTER SYSTEM` and a restart), then runs every `tests/*.js` that names `STS_TEST_POSTGRES_URL` or `STS_TEST_MARIADB_URL` in the tests image on their network (with `tests/node_modules` on `NODE_PATH`, where the tests image keeps `mysql2`, the service's optional peer), as their superusers (`sts`, MariaDB's `root`), each server verified against the certificate its own script made at run time (`STS_TEST_POSTGRES_CA`, `STS_TEST_MARIADB_CA`, both in `NODE_EXTRA_CA_CERTS`). It FAILS when one of those files did not pass or skipped a section for want of a database (summary.json's `sectionsSkipped`); other skipped sections are listed on the step summary. A test's own connection goes through `tools/database_url.js`'s `dialled()`, because the stack's MariaDB refuses the clear and `mysql2` asks for TLS only when given `ssl`. `database_login_rotation` is on `UNIT_ALONE`: its G changes the URL's login's password. Report: `test-report-unit-databases` | 60 |
+| `unit-databases` | every pull request and push, where `unit` runs (2026-12-28, rcbj): `.github/scripts/unit-databases.sh` starts docker-compose-run-tests.yml's own `postgres`, `mariadb-tls` and `mariadb` (their images, TLS and users; PostgreSQL also with `max_prepared_transactions=64`, by `ALTER SYSTEM` and a restart), then runs every `tests/*.js` that names `STS_TEST_POSTGRES_URL` or `STS_TEST_MARIADB_URL` in the tests image on their network (with `tests/node_modules` on `NODE_PATH`, where the tests image keeps `mysql2`, the service's optional peer), as their superusers (`sts`, MariaDB's `root`), each server verified against the certificate its own script made at run time (`STS_TEST_POSTGRES_CA`, `STS_TEST_MARIADB_CA`, both in `NODE_EXTRA_CA_CERTS`). It FAILS when one of those files did not pass or skipped a section for want of a database (summary.json's `sectionsSkipped`); other skipped sections are listed on the step summary. A test's own connection goes through `tools/database_url.js`'s `dialled()`, because the stack's MariaDB refuses the clear and `mysql2` asks for TLS only when given `ssl`. `database_login_rotation` is on `UNIT_ALONE`: its G changes the URL's login's password. So is `change_log_late_commit`: its 3b, 4f and 5b hold only while no other file uses the servers (2026-12-29). Report: `test-report-unit-databases` | 60 |
 | `mode` (matrix) | `./run-tests.sh --no-build --modes=<mode> --protocol=only`, all six modes of `STS_ALL_MODES` (memory / single-node / mariadb / cluster / cells / fuzz), one runner each (fuzz four, one per lane, since #3022; every other mode two since #3028, the AI agents' jobs apart: one row passes `--not-only=sts_agent_`, the other `--only=sts_agent_`), fail-fast off; the matrix hands each its bound (7800 / 11400 / 13200 / 16200 / 12000 / 12600 s per fuzz lane), from run 43622250478's measurements (memory 69 min, single-node 133, both within minutes of the first bounds) or the laptop's times ×1.5 plus about 40%; `cluster`'s from runs 43642810770 (150 min) and 43735265596 (cut off at 220, about 228 needed) | 180 / 240 / 250 / 300 / 230 / 240 per fuzz lane |
 | `openid-conformance`, `-oidcc` | the plans, by lane, `--no-build` | 355 |
 | `openapi-breaking` | pull requests: `tests/tools/oasdiff-gate.sh`, logged in (it was a 401 on every PR) | 75 |

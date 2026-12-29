@@ -711,8 +711,10 @@ async function world(t) {
     sponsor: owner.name, purpose: 'policy ' + STAMP }, ROOT);
   const id = agent.ok ? agent.agent.id : '';
   agents.act('activate', { id: id }, ROOT);
+  // A host names its application (#3521); `run()` installs the register in
+  // which each identifier is one.
   const host = hosts.create(ROOT, { displayName: 'policy ' + STAMP,
-    owners: [owner.dn, other.dn] });
+    owners: [owner.dn, other.dn], application: 'policy-' + STAMP });
   const hostId = host.ok ? host.host.id : '';
   const hold = await holds.place({ userId: other.dn, hostId: hostId,
     hosts: [{ id: hostId }] }, 'the-admin');
@@ -902,7 +904,13 @@ async function run(t) {
   rules(t);
   deputies(t);
   changed(t);
-  await doors(t, await world(t));
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    await doors(t, await world(t));
+  } finally {
+    hosts.deps.applications = register;
+  }
   log.debug('Leaving run().');
 }
 

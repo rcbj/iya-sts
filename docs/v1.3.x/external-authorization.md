@@ -399,7 +399,9 @@ The approval reaches the check **in the access token**:
 1. The agent asks the token endpoint for a token for that call, with one
    `authorization_details` entry. It holds the action, the resource and the
    arguments. A payment's `payee`, `amount` and `currency` are members of the
-   entry, and every other argument is in `details`:
+   entry, and every other argument is in `details`. Its `resource` is the
+   MCP server application's address, and the token is for that application
+   alone ([What the token is for](agent-approvals.md#what-the-token-is-for)):
 
    ```json
    {"type": "agent_transaction", "transaction_id": "pay-inv-7",

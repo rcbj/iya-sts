@@ -59,6 +59,24 @@ class AgentHostsPage {
   }
 
   /**
+   * The application a host names, linked to its page. A host stored before
+   * #3521 shows its client id until it is given one.
+   *
+   * @param host - the host
+   * @returns the HTML
+   */
+  static applicationOf(host: Json): string {
+    const named = String(host.application || '');
+    if (named) {
+      return '<a href="/admin/applications?application=' +
+        WebKit.esc(encodeURIComponent(named)) + '"><code>' +
+        WebKit.esc(named) + '</code></a>';
+    }
+    return host.clientId ? '<code>' + WebKit.esc(String(host.clientId)) +
+      '</code>' : '—';
+  }
+
+  /**
    * One host's address.
    *
    * @param id - the host
@@ -127,12 +145,13 @@ class AgentHostsPage {
       '</label><input type="text" id="hosts-q" name="q" size="32" ' +
       'maxlength="256" value="' + esc(q) + '"><button type="submit">' +
       word(t, 'find') + '</button></div></form>';
-    const heads = ['displayName', 'clientId', 'reports', 'live', 'unique'];
+    const heads = ['displayName', 'application', 'reports', 'live',
+      'unique'];
     const rows = (v.hosts || []).map((host: Json): string =>
       '<tr data-id="' + esc(host.id) + '"><td><a href="' +
       AgentHostsPage.href(host.id) + '">' + esc(host.displayName) +
-      '</a></td><td>' + (host.clientId ? '<code>' + esc(host.clientId) +
-        '</code>' : '—') + '</td><td>' + AgentHostsPage.reports(t, host) +
+      '</a></td><td>' + AgentHostsPage.applicationOf(host) +
+      '</td><td>' + AgentHostsPage.reports(t, host) +
       '</td><td>' + esc(String(host.live)) + '</td><td>' +
       esc(String(host.unique)) + '</td></tr>').join('');
     return (c.write ? WebKit.createLink(NEW, word(t, 'newHost')) : '') +
@@ -160,13 +179,16 @@ class AgentHostsPage {
     const word = AgentHostsPage.word;
     const asked = c.query || {};
     const v = Object.assign({}, view || {});
+    // The page of an agent whose host is not registered names its client:
+    // that is the application's identifier unless it was named otherwise,
+    // and the search beside the field finds the one that is.
     v.state = v.state || { draft: { displayName: String(asked.name || ''),
-                                    clientId: String(asked.client || '') } };
+      application: String(asked.application || asked.client || '') } };
     const button = word(t, 'create');
     const label = (name: string): string => AgentHostsPage.field(t, name);
     const words: Json = { displayName: { label: label('displayName'),
       attrs: { maxlength: 256, 'data-existing': 'hosts' } } };
-    ['clientId', 'owners', 'operators', 'spiffeIds', 'roles'].forEach(
+    ['application', 'owners', 'operators', 'spiffeIds', 'roles'].forEach(
       (name) => {
         words[name] = AgentPeople.words(t, name, label(name), NEW,
           v.state.finds, word(t, 'gone'));
@@ -181,8 +203,8 @@ class AgentHostsPage {
   }
 
   /**
-   * The form of the name, the client, the SPIFFE IDs and the roles, the last
-   * three searched for.
+   * The form of the name, the application, the SPIFFE IDs and the roles, the
+   * last three searched for.
    *
    * @param t - the translator
    * @param host - the host
@@ -190,7 +212,7 @@ class AgentHostsPage {
    * @returns the HTML
    */
   static settingsForm(t: Json, host: Json, state?: Json): string {
-    const now = AgentPeople.draftOf(state, 'update', 'clientId') || host;
+    const now = AgentPeople.draftOf(state, 'update', 'application') || host;
     const button = AgentHostsPage.word(t, 'save');
     return WebKit.frame(AgentHostsPage.form(host.id, 'update',
       AgentPeople.defaultButton(button) + '<div class="formrow"><label ' +
@@ -198,7 +220,7 @@ class AgentHostsPage {
       '</label><input type="text" id="host-displayName" name="displayName" ' +
       'size="32" maxlength="256" data-existing="hosts" value="' +
       WebKit.esc(now.displayName || '') + '" required></div>' +
-      '<div class="fg">' + ['clientId', 'spiffeIds', 'roles'].map((name) =>
+      '<div class="fg">' + ['application', 'spiffeIds', 'roles'].map((name) =>
         AgentPeople.cell(t, name, AgentHostsPage.field(t, name), now[name],
           PAGE, (state || {}).finds, '')).join('') + '</div>', button));
   }
@@ -333,9 +355,7 @@ class AgentHostsPage {
     const table = '<div class="wide"><table class="grid"><tbody>' +
       row('id', '<code>' + esc(host.id) + '</code>') +
       row('displayName', esc(host.displayName)) +
-      row('clientId', host.clientId ? '<a href="/admin/applications?' +
-        'application=' + esc(encodeURIComponent(host.clientId)) +
-        '"><code>' + esc(host.clientId) + '</code></a>' : '—') +
+      row('application', AgentHostsPage.applicationOf(host)) +
       row('owners', listed(host.owners)) +
       row('operators', listed(host.operators)) +
       row('spiffeIds', listed(host.spiffeIds)) +

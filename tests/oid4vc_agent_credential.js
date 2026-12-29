@@ -126,7 +126,10 @@ function prepare(t) {
     'the-admin');
     agents.act('activate', { id: made.agent.id }, 'the-admin');
     const client = 'vca-client-' + nodeCrypto.randomBytes(4).toString('hex');
-    applications.createApplication({ identifier: client });
+    // The application registers its client id, which finds the host
+    // (#3521).
+    applications.createApplication({ identifier: client,
+      protocols: ['oauth2'], fields: { oauthClientId: [client] } });
     const held = agents.act('issueCredential', { id: made.agent.id,
       kind: 'oauth-client', ref: client }, 'the-admin');
     const host = hosts.create({ administrator: true, name: 'the-admin' },

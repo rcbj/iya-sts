@@ -100,7 +100,7 @@ mcp:
         host: "@DOCS_URL@"
       policies:
         backendAuth:
-          # RFC 8693, as the agent the gateway is itself. The inbound token
+          # RFC 8693, as the application the gateway is. The inbound token
           # goes to the token endpoint and nowhere else.
           oauthTokenExchange:
             host: "@REALM_HOST@"

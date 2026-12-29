@@ -230,5 +230,9 @@ class OauthOidcProperties {
   // oauth-oidc/oauth2.ts: the characters of an approved transaction's token
   // `jti` taken from its binding digest, as many as a random one has.
   static readonly APPROVED_JTI_LENGTH = 22;
+  // oauth-oidc/oauth2.ts: the most path segments of an approved
+  // transaction's resource that `transactionService()` walks up to find its
+  // service. A deeper resource is its own service.
+  static readonly TRANSACTION_SEGMENTS_MAX = 32;
 }
 export = OauthOidcProperties;

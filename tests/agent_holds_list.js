@@ -62,11 +62,21 @@ function person(tag) {
   return { name: name, dn: String((made && made.dn) || '') };
 }
 
+// A host of a client, or with none, a host of an application of its own
+// whose client no agent here holds: every host names an application
+// (#3521).
 function host(owner, client) {
   log.debug('Entering host().');
+  let named = { clientId: client };
+  if (!client) {
+    const own = 'ahl-host-' + STAMP;
+    applications.createApplication({ identifier: own,
+      protocols: ['oauth2'], fields: { oauthClientId: [own] } });
+    named = { application: own };
+  }
   const made = hosts.create({ dn: 'uid=the-admin,ou=users,dc=example,dc=com',
     administrator: true }, Object.assign({ displayName: 'host ' + client,
-    owners: [owner.dn] }, client ? { clientId: client } : {}));
+    owners: [owner.dn] }, named));
   if (!made.ok) {
     throw new Error('a fixture was refused: ' + JSON.stringify(made));
   }

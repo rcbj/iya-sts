@@ -43,7 +43,7 @@ const CLIENT = 'sts-agent-gateway';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const ADMIN_CREATE = 'Only an administrator can create a host.';
 const NO_HOST = 'No such host.';
-const CLIENT_TAKEN = 'Another agent host already has that client.';
+const CLIENT_TAKEN = 'Another agent host already has that application.';
 const LAST_OWNER = 'The last owner cannot be removed.';
 const NO_CONFIGURE = 'You cannot configure this host.';
 
@@ -55,7 +55,7 @@ const LIST = '/admin-api/agent-hosts';
 
 const WRITE = 'STS-AGENT-0071';
 const MISSING = 'STS-AGENT-0248';
-const TAKEN_CODE = 'STS-AGENT-0580';
+const TAKEN_CODE = 'STS-AGENT-0926';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
 const CREATE_CODE = 'STS-AGENT-0246';
@@ -473,7 +473,7 @@ async function lastOwner(t, store, table) {
   log.debug('Entering lastOwner().');
   const made = await call(handler(table, 'POST', CREATE), {
     caller: adminCaller(),
-    body: { displayName: 'Solo', owners: [ALICE] }
+    body: { displayName: 'Solo', owners: [ALICE], application: 'solo' }
   });
   const id = made.body && made.body.host && made.body.host.id;
   t.check(made.body && made.body.ok === true && !!id,
@@ -529,6 +529,7 @@ async function pages(t) {
   for (let i = 0; i < 60; i += 1) {
     ids.push(store.create({ administrator: true, name: 'admin' }, {
       displayName: 'Paged ' + i, owners: [ALICE],
+      application: i ? 'paged-' + i : 'paged-client',
       clientId: i ? '' : 'paged-client' }).host.id);
   }
   const get = async function (query) {
@@ -602,7 +603,7 @@ async function pages(t) {
   const form = await call(handler(table, 'GET', LIST + '/new'),
                           { method: 'GET' });
   t.check(form.body.createFields.filter((row) => row.required)
-    .map((row) => row.name).join() === 'displayName,owners' &&
+    .map((row) => row.name).join() === 'displayName,owners,application' &&
     store.find('').length === 60,
     '9g. the create form names what is required, and creates nothing',
     JSON.stringify(form.body));
@@ -615,8 +616,10 @@ async function claimed(t, store, table) {
   const claims = require('../cluster/cluster_claims');
   const take = function (client) {
     // The default realm has no instant of its own.
+    // A host holds its application's claim (#3521); here each client id
+    // is its own application's.
     return claims.claim({ scope: 'agent-host-client',
-                          value: JSON.stringify([client, 0]),
+                          value: JSON.stringify(['app:' + client, 0]),
                           ttlMs: 60000 });
   };
   await take(CLIENT + '-away');

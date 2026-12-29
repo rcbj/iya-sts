@@ -25,14 +25,11 @@ exceptions, and may do nothing else.
 
 [![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks this service over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
 
-This works with each of the four
+This works with both
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
-in two places. agentgateway asks for the decision itself, and with the others
-the tool asks. agentgateway and ContextForge exchange the assistant's token for the
-tool's. Bifrost and Obot carry only the assistant's model traffic: neither
-accepts a token of the payroll Resource Authorization Server at its gate, or
-exchanges one, so the assistant calls the tool itself, with its own token bound
-to its key. With all four, Alice delegates to the assistant alone, and the
+in one place: agentgateway asks for the decision itself, and with ContextForge
+the tool asks. Both exchange the assistant's token for the tool's. With both,
+Alice delegates to the assistant alone, and the
 gateway is an application, not an agent.
 
 Each arrow that crosses between parties is an open specification:
