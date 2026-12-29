@@ -469,7 +469,8 @@ class AgentDecision {
    *   spent approval where it was found by its transaction, or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string, asker: Asker | null): { approved: { operation: string, resource: string },
+      agentId: string, asker: Asker | null): {
+        approved: { operation: string, resource: string },
         spends: Spends | null } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");

@@ -190,7 +190,10 @@ finds the approval by that transaction when all of this holds:
   belongs to the service whose gateway rules define it, or to the only
   service listed. Two services that define the same name are neither.
 * **That service asks**: its own application, or an enforcement point that the
-  realm lets ask about it. The gateway's own question does not count.
+  realm lets ask about it. The gateway's own question does not count. Do not
+  give the gateway's own process a credential in `AUTHZEN_PEPS` that is scoped
+  to the services behind it: that credential would count as an enforcement
+  point for those services.
 
 **The approval is used up by the service's yes, and only by that.** A no from
 any policy leaves it for the next question. A gateway that asks by external
