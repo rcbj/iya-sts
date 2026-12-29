@@ -1073,6 +1073,13 @@ async function nested(t, k, s, operator) {
   t.check(plain.code === LDAP_SUCCESS, '17. an entry below one that ' +
     'carries none of an application\'s names is not refused',
   JSON.stringify(plain));
+  const namelessCn = nameless.split(',')[0].slice(3);
+  const byCnFound = [k.applications.get(namelessCn),
+    k.applications.everyForName(namelessCn).length,
+    k.applications.everyForClientId(namelessCn).length];
+  t.check(!byCnFound[0] && byCnFound[1] === 0 && byCnFound[2] === 0,
+    '17. and the registry finds no application by its cn, so no host ' +
+    'lookup does', JSON.stringify(byCnFound));
   const named = await s.modify(operator, nameless, 'add',
     'objectclass', ['applicationProcess']);
   const given = await s.modify(operator, nameless, 'add', 'appIdentifier',
@@ -1161,7 +1168,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 71);
+  ownProcess(t, __filename, 72);
   log.debug('Leaving run().');
 }
 

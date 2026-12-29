@@ -33,4 +33,7 @@ any agent whose credential used the old name the new one. Before an application'
 identifier or instance identifier leaves it, and before the application is
 deleted, the hosts those names were on are kept, so a hold there still
 stops the agent afterwards; where that cannot be recorded, the change is
-refused (`STS-AGENT-1006`).
+refused (`STS-AGENT-1006`). An entry below an application that already
+carries an application's identifier, GNAP instance identifier or client id
+is left as it is stored, and no such name can be written below an
+application now (`STS-AGENT-1034`).
