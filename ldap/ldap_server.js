@@ -25815,13 +25815,14 @@ function screenedThen(req, next, passwords, run) {
 // under ou=applications that names one runs while no process is registering
 // it from its document, as an administrator's act does
 // (`ClientIdMetadata.alone()`). Any other write runs at once, as it did.
-function aloneForClientIds(req, next, attributes, body) {
+// `dn` is where the entry will be: a rename's is its new name.
+function aloneForClientIds(req, next, dn, attributes, body) {
   log.debug('Entering aloneForClientIds().');
-  const values = normalizeDn(req.dn.toString())
+  const values = normalizeDn(dn)
     .endsWith(',' + normalizeDn(applicationsDn()))
     ? ldapValuesByType(attributes) : {};
   const urls = [].concat(values.oauthclientid || [],
-                         values.appidentifier || [])
+                         values.appidentifier || [], values.cn || [])
     .filter(function (one) {
       return ClientIdUrl.accepts(one);
     });
@@ -25871,8 +25872,8 @@ server.add('', function (req, res, next) {
   const run = function () {
     return screenedThen(req, next, clearPasswordsIn(req.attributes),
       function (answer) {
-        return aloneForClientIds(req, answer, req.attributes,
-          function (done) {
+        return aloneForClientIds(req, answer, req.dn.toString(),
+          req.attributes, function (done) {
             return ldapAddNow(req, res, done);
           });
       });
@@ -26734,8 +26735,8 @@ server.modify('', function (req, res, next) {
     }).map(function (change) {
       return change.modification;
     })), function (answer) {
-    return aloneForClientIds(req, answer, (req.changes || [])
-      .filter(function (change) {
+    return aloneForClientIds(req, answer, req.dn.toString(),
+      (req.changes || []).filter(function (change) {
         return change.operation !== 'delete';
       }).map(function (change) {
         return change.modification;
@@ -26747,7 +26748,34 @@ server.modify('', function (req, res, next) {
 
 
 // --- modifyDN (rename) -----------------------------------------------------
+// What a rename would put on the entry: the values of its new RDN, and where
+// it moves to another container, every attribute it brings.
+function renameBrings(req, target) {
+  log.debug('Entering renameBrings().');
+  const dn = req.dn.toString();
+  const out = rdnPairs(splitRdns(target)[0] || '').map(function (pair) {
+    return { type: pair.attribute, values: [unescapeDnValue(pair.value)] };
+  });
+  const moves = normalizeDn(parentDn(target)) !== normalizeDn(parentDn(dn));
+  const stored = moves ? getEntry(dn) : null;
+  Object.keys((stored && stored.attributes) || {}).forEach(function (name) {
+    out.push({ type: name, values: valuesOf(stored.attributes[name]) });
+  });
+  log.debug('Leaving renameBrings(). ' + out.length);
+  return out;
+}
+
 server.modifyDN('', function (req, res, next) {
+  const target = req.newRdn.toString() + ',' +
+    (req.newSuperior ? req.newSuperior.toString()
+      : parentDn(req.dn.toString()));
+  return aloneForClientIds(req, next, target, renameBrings(req, target),
+    function (done) {
+      return ldapModifyDnNow(req, res, done);
+    });
+});
+
+function ldapModifyDnNow(req, res, next) {
   log.debug('Entering the LDAP modifyDN handler.');
   const dn = req.dn.toString();
   const newRdn = req.newRdn.toString();
@@ -27011,7 +27039,7 @@ server.modifyDN('', function (req, res, next) {
   res.end();
   log.debug('Leaving the LDAP modifyDN handler. The entry was renamed.');
   return next();
-});
+}
 
 // --- compare ---------------------------------------------------------------
 server.compare('', function (req, res, next) {

@@ -7471,7 +7471,7 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   unit (`writeScope.independent()`), or the first request's own refusal would
   take the client from everybody who waited. An administrator's act that puts
   such a URL on an application takes the same claim (`alone()`), and so do an
-  LDIF import and an LDAP add or modify under `ou=applications`
+  LDIF import and an LDAP add, modify or rename under `ou=applications`
   (`aloneForClientIds()` in `ldap/ldap_server.js`).
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
   `consent_required`; `oauth2.consentRequired` off still turns it off.

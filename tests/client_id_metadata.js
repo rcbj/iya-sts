@@ -1076,6 +1076,24 @@ function childMain() {
     note(added === 'done' && await admit(byLdap) === null &&
          dials(byLdap) === 0, 'N12. where one who came first keeps it too',
          added + ' ' + dials(byLdap));
+    const RRACE = at('ldap-rename');
+    pages[RRACE] = Object.assign({ delay: 80 }, doc('ldap-rename'));
+    const renaming = function (id) {
+      return over('modifyDN', ['cn=ldap-app,ou=applications,' + baseDn,
+        'cn=' + id + ',ou=applications,' + baseDn]);
+    };
+    const readingAgain = admit(RRACE);
+    await new Promise(function (resolve) { setTimeout(resolve, 20); });
+    const renamed = await renaming(RRACE);
+    await readingAgain;
+    const plainRename = await renaming('ldap-app-2');
+    // This connection may not rename an application, and is told so once
+    // the rename itself is asked.
+    note(renamed === 'BusyError' &&
+         plainRename === 'InsufficientAccessRightsError' &&
+         applications.clientConfigOf(RRACE).metadata_document === true,
+         'N14. a rename to such a client_id waits too, and another is ' +
+         'decided at once', renamed + ' ' + plainRename);
     connection.destroy();
     note(JSON.stringify(applications.identifiersInLdif('dn: cn=x,' +
            'ou=applications,' + baseDn + '\nappIdentifier: x\n' +
