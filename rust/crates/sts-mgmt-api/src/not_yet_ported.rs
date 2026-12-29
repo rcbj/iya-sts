@@ -46,6 +46,12 @@ macro_rules! not_yet_ported {
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
+        | Operation::GetPkiRun
+        | Operation::UnblockHardwareToken
+        | Operation::MergeHardwareTokens
+        | Operation::NameHardwareTokenMaker
+        | Operation::NameOathTokenMaker
+        | Operation::AttestOpenPgpKey
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
         | Operation::GetPolicyTransfer
