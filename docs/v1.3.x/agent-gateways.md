@@ -191,9 +191,7 @@ this:
 | What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
-| A hold on the agent's host | stops the next call | stops the next exchange. A token the gateway has kept still works until it expires, unless the gateway's host is held too |
 
-The last row is what ContextForge showed, because it keeps a token.
 Revoking the person's delegation stops the next call either way.
 
 **A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)

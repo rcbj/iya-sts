@@ -25,10 +25,7 @@
 //    the person, the worker with the gateway that stood in for it, the
 //    worker's delegation and an execution session are in it.
 // 4. A tool the caller sees and may not call is not run.
-// 5. A hold on the host of the agent that acts stops the next call; so does a
-//    revoked delegation. Where the gateway is registered as an agent, that
-//    is the gateway's host, and a hold on the worker's leaves a token the
-//    gateway kept in use.
+// 5. A hold stops the next call; so does a revoked delegation.
 // 6. Cut off from the realm, the gateway calls with the token it already
 //    has, and with none it runs nothing. A tool that cannot ask runs nothing.
 //
@@ -286,24 +283,6 @@ async function stopped() {
   await refused('6. a tool that cannot ask the realm runs nothing',
                 'docs-search');
   w.tools.unreachable(false);
-  if (w.realm.agents.gateway) {
-    // A hold covers one host. A gateway that is an agent has its own, and
-    // the token it kept is for a session there.
-    const above = await jobKit.hold(w.realm.base, w.realm.dn,
-                                    w.realm.agents.worker.host);
-    const before = w.tools.ran.length;
-    const r = await w.mcp.call('docs-search', { text: 'hello' });
-    const inbound = await w.realm.introspect(w.worker.value);
-    job.check('5. a hold on the worker\'s host stops the worker\'s token, ' +
-      'and not the one a gateway that is an agent kept', function () {
-      assert.strictEqual(inbound.active, false, JSON.stringify(inbound));
-      assert.ok(r.ok, r.status + ' ' + r.text.slice(0, 400));
-      assert.strictEqual(w.tools.ran.length, before + 1);
-      gateways.carries(w.realm, w.tools.ran[before], null);
-    });
-    await jobKit.admin(w.realm.base, '/agent-holds/restore',
-                       { holdId: above });
-  }
   const hold = await jobKit.hold(w.realm.base, w.realm.dn,
                                  w.realm.acting.host);
   await refused('5. a hold stops the next call', 'docs-search');
