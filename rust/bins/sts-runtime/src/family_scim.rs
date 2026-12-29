@@ -18,8 +18,6 @@
 //!
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
-//! * a client certificate: this runtime has no identity gate for one, so a
-//!   request that shows one is not signed in by it;
 //! * the outbound client (`scim_client.ts`): its queue is the delivery
 //!   queue Shared Signals owns, which is not ported;
 //! * a delete's consequences in registers that are not here: the devices,
@@ -75,7 +73,9 @@ use tokio::runtime::Handle;
 use crate::admin_api::remote_peps::Designator;
 use crate::admin_api::{groups, LiveDir, PersonWriter};
 use crate::family::{prefers_json, Door, Family, Shared};
+use crate::family_certificate::Entries;
 use crate::family_policy::PersonAttributes;
+use crate::trust::sign_in::Holder;
 
 type Object = Map<String, Json>;
 
@@ -1900,16 +1900,19 @@ impl Ledger for Spending {
     }
 }
 
-/// The certificate on the connection, which a token may be bound to. There
-/// is no gate for one here, so none is ever taken as a credential.
-struct NoGate<'a>(Option<&'a [u8]>);
+/// The certificate on the connection: what it says of its holder, and its
+/// DER, which a token may be bound to.
+struct Shown {
+    is: Certificate,
+    der: Option<Vec<u8>>,
+}
 
-impl Connection for NoGate<'_> {
+impl Connection for Shown {
     fn certificate(&self) -> Certificate {
-        Certificate::None
+        self.is.clone()
     }
     fn presented_certificate(&self) -> Option<&[u8]> {
-        self.0
+        self.der.as_deref()
     }
 }
 
@@ -1928,8 +1931,8 @@ struct Arrived {
     headers: HeaderMap,
     address: String,
     body: String,
-    /// The connection's client certificate, DER.
-    certificate: Option<Vec<u8>>,
+    /// The connection's client certificate.
+    certificate: Shown,
 }
 
 /// A request of `/scim/v2/*` under way.
@@ -2108,7 +2111,8 @@ impl Scim {
         let d = &self.shared.deps;
         d.oauth.reload_directory();
         d.oauth.ensure_keys().await;
-        let arrived = self.arrived(&request);
+        let is = self.shown(request.headers(), request.extensions()).await;
+        let arrived = self.arrived(&request, is);
         let runtime = Handle::current();
         let me = self.clone();
         self.shared
@@ -2126,8 +2130,9 @@ impl Scim {
         let d = &self.shared.deps;
         d.oauth.reload_directory();
         d.oauth.ensure_keys().await;
+        let is = self.shown(request.headers(), request.extensions()).await;
         let mut taken = Taken {
-            arrived: self.arrived(&request),
+            arrived: self.arrived(&request, is),
             call: Call::Unknown(String::new()),
             request: Request {
                 method: Method::Get,
@@ -2211,7 +2216,71 @@ impl Scim {
         respond(answer)
     }
 
-    fn arrived(&self, request: &HttpRequest) -> Arrived {
+    /// `attemptClientCertificate()`'s questions: revocation, and whom the
+    /// gate says it names. A request with an `Authorization` header is not
+    /// asked them, and neither is a certificate that did not verify.
+    async fn shown(
+        &self,
+        headers: &HeaderMap,
+        found: &axum::http::Extensions,
+    ) -> Certificate {
+        if headers.contains_key("authorization") {
+            return Certificate::None;
+        }
+        let trust = &self.shared.deps.trust;
+        let tls = found
+            .get::<sts_tls::ConnectionFacts>()
+            .and_then(|one| one.tls.as_ref());
+        let Some(peer) = tls.and_then(|one| trust.verified_peer(one)) else {
+            return Certificate::None;
+        };
+        let verdict = trust.revocation_of(&peer).await;
+        if let Some(refused) = verdict.filter(|one| one.refused) {
+            return Certificate::Revoked(Some(refused.code_of()), refused.why);
+        }
+        let fingerprint = Some(peer.fingerprint.clone());
+        let subject = peer.subject.clone();
+        let held =
+            match trust.holder_of(&peer, &Entries(&self.shared.deps.people)) {
+                Holder::One(held) => held,
+                Holder::NotOne { why, .. } => return Certificate::Refused(why),
+                Holder::NotStored { twice: true, why } => {
+                    return Certificate::StoredTwice(why)
+                }
+                Holder::NotStored { twice: false, why } => {
+                    return Certificate::NotStored(why)
+                }
+            };
+        // A realm's authority vouches for that realm's own, and nobody
+        // else's.
+        let here = realm::current_id();
+        if held.realm != here {
+            return Certificate::Refused(format!(
+                "the certificate is a TLS client certificate issued in the \
+                 \"{}\" realm and this request is in \"{here}\"",
+                held.realm
+            ));
+        }
+        match (held.kind, held.stored_on) {
+            ("application", _) => Certificate::Application {
+                name: held.name,
+                subject,
+                fingerprint,
+            },
+            (_, Some(dn)) => Certificate::Stored {
+                person: held.name,
+                dn,
+                subject,
+                fingerprint,
+            },
+            _ => Certificate::Subject {
+                dn: subject,
+                fingerprint,
+            },
+        }
+    }
+
+    fn arrived(&self, request: &HttpRequest, is: Certificate) -> Arrived {
         let http = &self.shared.deps.http;
         let found = request.extensions();
         let over_tls = found.get::<sts_http::cookie_wire::OverTls>().is_some();
@@ -2235,7 +2304,10 @@ impl Scim {
             address: http.client_address_of(&headers, peer.as_ref()),
             headers,
             body,
-            certificate: crate::family::presented_certificate(found),
+            certificate: Shown {
+                is,
+                der: crate::family::presented_certificate(found),
+            },
         }
     }
 
@@ -2270,7 +2342,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: arrived.header("dpop"),
             address: Some(&arrived.address),
-            connection: &NoGate(arrived.certificate.as_deref()),
+            connection: &arrived.certificate,
         };
         let request = Request {
             method,
@@ -2426,7 +2498,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: None,
             address: Some(&arrived.address),
-            connection: &NoGate(arrived.certificate.as_deref()),
+            connection: &arrived.certificate,
         };
         let endpoint = self.endpoint(runtime);
         let settings = self.auth_settings();

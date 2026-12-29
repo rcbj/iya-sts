@@ -48,6 +48,8 @@ pub(crate) struct Held {
     pub name: String,
     /// The realm it is a certificate of.
     pub realm: String,
+    /// The entry that stores it, for one from outside.
+    pub stored_on: Option<String>,
 }
 
 /// What the entries of the ambient realm say of a person.
@@ -220,6 +222,7 @@ impl Trust {
                     kind: held.kind,
                     name: held.name,
                     realm: realm::current_id(),
+                    stored_on: Some(held.dn),
                 }),
                 Err(Unknown::Twice(why)) => {
                     Holder::NotStored { twice: true, why }
@@ -268,6 +271,7 @@ impl Trust {
                 kind: who.kind,
                 name,
                 realm: who.scope.clone(),
+                stored_on: None,
             })
         })
     }
