@@ -178,15 +178,15 @@ tokens short. As they are set up here, neither receives
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
 new sign-in of the person's.
 
-### A gateway registered as an agent
+### A gateway also registered as an agent
 
-**Register a gateway as an application.** It is the simpler set-up, and the one
-this page describes. The tests also run each gateway the other way: registered as an
-[agent](agents.md), with a [host](agents.md#agent-hosts) of its own and a delegation
-passed on from the calling agent's. That works with all three, and differs in
-this:
+**A gateway is always registered as an application.** That is enough for the
+set-up this page describes, and it is the simpler one. It can also be
+registered as an [agent](agents.md), with a [host](agents.md#agent-hosts) of
+its own and a delegation passed on from the calling agent's. The tests run
+each gateway both ways. The second works with all three, and differs in this:
 
-| | As an application | As an agent |
+| | An application only | Also an agent |
 |---|---|---|
 | What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
 | Whose session and host a tool's token is of | the agent's | the gateway's |
@@ -195,12 +195,12 @@ this:
 Revoking the person's delegation stops the next call either way.
 
 **A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)
-itself has to be an agent** in the domain of the tool. In that flow the person
+itself has to be registered as an agent as well** in the domain of the tool. In that flow the person
 signs in to the gateway, the gateway exchanges their ID Token for an assertion,
 and it redeems that at the tool's authorization server. Iya-STS issues the
-assertion to either form, and redeems it only for the client of an agent
-(`STS-AGENT-0627`): the assertion does not say which agent an application stands
-in for. The tool's token then names the gateway as the agent, and not the
+assertion to either, and redeems it only for the client of an agent
+(`STS-AGENT-0627`): the assertion does not say which agent a gateway that is an
+application only stands in for. The tool's token then names the gateway as the agent, and not the
 assistant that called it. To keep the assistant in the token, let it redeem the
 assertion itself and let the gateway exchange the token.
 
