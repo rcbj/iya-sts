@@ -133,8 +133,8 @@ Resource Authorization Server:
    person has not answered, the redemption answers `authorization_pending`.
    The draft defines no such wait: it is an extension of Iya-STS's
    ([how it differs from an ordinary exchange](agent-tokens.md#how-it-differs-from-an-ordinary-token-exchange)).
-3. The person signs in to the user portal, with a passkey or another method
-   the realm allows, and approves it on the **Approvals** tab, as above.
+3. The person signs in to the user portal, with a passkey or any other MFA
+   method the realm allows, and approves it on the **Approvals** tab, as above.
 4. The assistant presents the assertion again and gets its token, bound to
    its own key. It calls through agentgateway with that token, and the
    gateway makes its ordinary token exchange for the tool, decided on the
