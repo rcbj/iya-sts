@@ -533,6 +533,13 @@ resource. Nobody is asked then, and anything else is refused with
 | From a client that is no agent's own | `STS-AGENT-0910` |
 | A transaction the person's delegation does not cover | `STS-AGENT-0911` |
 
+A scope that names an operation a person has to approve is put in the
+assertion only where the assertion carries a transaction that needs an
+approval, as at a token exchange. Asked for with no transaction, or with one
+that runs alone, it is left out, and the rest is issued. A transaction whose
+operation nobody may approve (`agents.neverOperations`) is refused with
+`access_denied` (`STS-AGENT-0942`).
+
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in
 the agent's execution session. Until they answer, the redemption is refused

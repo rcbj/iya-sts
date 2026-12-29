@@ -396,7 +396,9 @@ class AgentIssuance {
    * behalf (#3513): the scopes and addresses its delegation and the policies
    * leave of a request. The assertion that carries them is redeemed there,
    * where an approval is settled, so none is asked for here, no operation is
-   * decided and no session is opened.
+   * decided and no session is opened. A scope that names an operation needing
+   * an approval is carried only with the `transaction` to be approved, as
+   * `issue()` has it: with none, there is nothing to put to a person there.
    *
    * @param wanted - as `issue()`'s
    * @returns `{ ok: true, scopes, targets }`, or a refusal marked with its

@@ -12,6 +12,8 @@
 //    is put in the assertion's `authorization_details`. Two entries, an
 //    entry of another kind, an ordinary client and an operation the
 //    delegation does not cover are refused, and nothing is signed.
+//    The scope of an operation that needs an approval is carried with the
+//    transaction to be approved, and left out without one (#3593).
 // 2. Redeeming (`AgentPlatformGrant.redeem()`): the person is asked, the
 //    grant answers `authorization_pending` until they approve, the token
 //    then names that operation alone, carries the entry, is not renewed,
@@ -62,8 +64,8 @@ function childMain() {
           jti: 'id-' + require('crypto').randomBytes(8).toString('hex') }, {
           grant: 'test', client_id: client });
       };
-      const issue = function (client, details) {
-        return Issue.issue({ profileId: '', issuer: w.ISSUER,
+      const issue = function (client, details, extra) {
+        return Issue.issue(Object.assign({ profileId: '', issuer: w.ISSUER,
           clientId: client, clientAuthenticated: true, audiences: [RAS],
           resources: [], scope: w.WRITE, details: details,
           subjectToken: idToken(client), subjectTokenType: ID_TOKEN,
@@ -79,7 +81,7 @@ function childMain() {
           },
           sessionLive: function () {
             return true;
-          } });
+          } }, extra || {}));
       };
       const claimsOf = function (made) {
         return made && made.ok === true ? JSON.parse(Buffer.from(
@@ -121,6 +123,38 @@ function childMain() {
       refused('1. a resource the delegation does not cover',
         'STS-AGENT-0911', issue(desk.client,
           [tx({ identifier: 'https://elsewhere.agk.test/accounts/1' })]));
+
+      // A scope that names an operation a person has to approve is carried
+      // with the transaction to be approved, where the delegation itself asks
+      // for no approval, and is left out without one.
+      const config = w.load('common/config');
+      const teller = w.agent('teller');
+      w.delegate(w.alice, teller, { approval: 'none',
+        operations: ['read', 'pay', w.WRITE], scopes: [w.READ, w.WRITE] });
+      config.setOverride('agents.operationClasses',
+        ['read=read', 'pay=consequential', w.WRITE + '=consequential']);
+      const pair = { scope: w.READ + ' ' + w.WRITE };
+      const alone = claimsOf(issue(teller.client, null, pair));
+      note(alone.scope === w.READ, '1. with no transaction, the scope of an ' +
+        'operation that needs an approval is left out',
+      JSON.stringify(alone.scope));
+      const approvable = claimsOf(issue(teller.client, [tx()], pair));
+      note(approvable.scope === pair.scope &&
+        approvable.authorization_details.length === 1,
+      '1. and with one to be approved it is carried',
+      JSON.stringify(approvable));
+      const free = claimsOf(issue(teller.client, [tx({ actions: ['read'] })],
+                                  pair));
+      note(free.scope === w.READ, '1. but not with one that needs no ' +
+        'approval', JSON.stringify(free.scope));
+      config.setOverride('agents.neverOperations', ['pay']);
+      const never = issue(teller.client, [tx()], pair);
+      note(never.ok === false && never.code === 'STS-AGENT-0942' &&
+        !never.response,
+        '1. and one nobody may approve is refused',
+      JSON.stringify(never).slice(0, 300));
+      config.clearOverride('agents.neverOperations');
+      config.clearOverride('agents.operationClasses');
 
       // --- 2. Redeeming.
       const issuer = w.outside.issuer('https://login.agk.test/' + w.stamp);
