@@ -222,6 +222,9 @@ const SHELLS: &[&str] = &[
 /// The wallet sign-in's two pages (`vc_signin.ts`).
 const WALLET_SHELLS: &[&str] = &["/authn/wallet", "/authn/wallet/wait"];
 
+/// The browser fingerprint's script, there only where a realm asks for one.
+const FINGERPRINT_PATH: &str = "/authn/fingerprint.js";
+
 fn query_value(query: &str, name: &str) -> Json {
     let parsed = sts_mgmt_api::request::parse_query(query);
     parsed.get(name).cloned().unwrap_or(Json::Null)
@@ -425,6 +428,15 @@ impl SignInShells {
         self.shell(ask.headers, &application, &person)
     }
 
+    fn fingerprint_script(&self) -> Response {
+        if self.signin.facts.fingerprinting() == json!(true) {
+            return self.shells.0.fingerprint_script();
+        }
+        let mut answer = sts_http::text("Not found");
+        *answer.status_mut() = StatusCode::NOT_FOUND;
+        sts_http::mark(answer, codes::STS_AUTHN_0225)
+    }
+
     /// The arrival session (`ARRIVAL_PATHS`): minted for a browser with no
     /// `sts_session`, slid for one with a live arrival.
     fn arrival(&self, ask: &Ask<'_>) -> Vec<String> {
@@ -456,6 +468,9 @@ impl Routes for SignInShells {
     fn answer(&self, ask: &Ask<'_>) -> Option<Response> {
         if *ask.method != Method::GET && *ask.method != Method::HEAD {
             return None;
+        }
+        if express_match(FINGERPRINT_PATH, ask.path).is_some() {
+            return Some(self.fingerprint_script());
         }
         let path = SHELLS
             .iter()

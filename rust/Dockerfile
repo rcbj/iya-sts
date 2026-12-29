@@ -82,6 +82,10 @@ RUN GIT_COMMIT="${GIT_COMMIT}" STS_RELEASE="${STS_RELEASE}" \
       test -s "/out/$f" || { test -s "$f" && cp "$f" "/out/$f"; } \
         || { echo "rust/Dockerfile: no $f" >&2; exit 1; }; \
     done \
+ && fp=node_modules/@fingerprintjs/fingerprintjs \
+ && mkdir -p "/out/$fp/dist" \
+ && cp "$fp/dist/fp.min.js" "/out/$fp/dist/fp.min.js" \
+ && cp "$fp/LICENSE" "/out/$fp/LICENSE" \
  && cp -r common/locales /out/common/locales \
  && cp -r common/prose_locales /out/common/prose_locales
 

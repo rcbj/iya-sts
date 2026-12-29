@@ -607,6 +607,27 @@ impl SignIn {
             "channel": "http" }));
     }
 
+    /// `noteSecondFactorRefused(step, method)`: told to the person the
+    /// first factor named. A passwordless step is a first factor, a decoy
+    /// names nobody, and where no first factor was checked a refusal says
+    /// nothing of who holds the person's.
+    pub(crate) fn note_second_factor_refused(&self, step: &Json, method: &str) {
+        let username = text(step.get("username"));
+        let is = |member: &str| truthy(step.get(member));
+        if username.is_empty()
+            || is("passwordless")
+            || is("primary")
+            || is("decoy")
+            || !self.facts.predicate("verifiesCredentials")
+        {
+            return;
+        }
+        let first = SignIn::first_amr_of(step);
+        let after_password = first.iter().any(|one| one == "pwd");
+        self.facts
+            .second_factor_refused(&username, method, after_password);
+    }
+
     /// `returnToCaller(res, record, error, description)`: the 303 a form
     /// got, as the answer naming where to go. The attribute sources a
     /// sign-in reads (#94) are the caller's to wait for, once this has said
@@ -2881,6 +2902,7 @@ impl SignIn {
             code,
             if reason.is_empty() { "refused" } else { reason },
         );
+        self.note_second_factor_refused(step, method);
         SignIn::step_refused(text(verdict.value.get("detail")), 400)
             .marked(code)
     }
@@ -2975,6 +2997,7 @@ impl SignIn {
                 username,
                 credential.reason()
             );
+            self.note_second_factor_refused(&step, "password");
             return Outcome::Answered(
                 SignIn::step_refused("That password is not right.", 400)
                     .marked(credential.code.unwrap_or(codes::STS_AUTHN_0196)),

@@ -93,6 +93,7 @@ impl SignIn {
             return Err(refused(codes::STS_VC_0084, key));
         }
         if wallet.username != username {
+            self.note_second_factor_refused(&step, "wallet");
             let key = "refusals.authn.walletOtherPerson";
             return Err(refused(codes::STS_VC_0084, key));
         }

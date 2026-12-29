@@ -63,6 +63,11 @@ const PAGE: &str = "/admin/mail";
 const VERIFY_SCOPE: &str = "mail.address-verification";
 /// A minute past the link's own end, for clocks that differ.
 const VERIFY_CLAIM_SKEW_MS: f64 = 60_000.0;
+/// A notice about a sign-in, made by one node where several see the same.
+const SIGN_IN_SCOPE: &str = "mail.sign-in-notice";
+/// How long that lasts: until every node has read the outbox's row, which
+/// holds the rest of the window.
+const SIGN_IN_CLAIM_MS: f64 = 30_000.0;
 /// How long the changes to one person's credentials are gathered into one
 /// message: an act that removes them all tells of them one by one.
 const GATHERED: Duration = Duration::from_millis(100);
@@ -1070,6 +1075,105 @@ impl rp::AccountEffects for MailChannel {
         self.with(|uses, made| {
             uses.account_disabled(name, why, by_system, made);
         });
+    }
+}
+
+/// What a person is told of the sign-ins to their account, from whichever
+/// service saw them.
+#[derive(Clone)]
+pub(crate) enum SignInNotice {
+    Unusual(sts_risk::engine::Alert),
+    Refused {
+        count: i64,
+        minutes: i64,
+    },
+    SecondFactor {
+        method: String,
+        after_password: bool,
+    },
+}
+
+impl MailChannel {
+    /// `tellsRefusals()`: whether a person can be told of one, now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn tells_sign_ins(&self) -> bool {
+        self.uses.sign_in_alerts_on()
+    }
+
+    /// Tells a person of the ambient realm, once what it is about is
+    /// committed, and where nobody waits.
+    #[tracing::instrument(level = "debug", skip(self, notice))]
+    pub(crate) fn tell_sign_in(
+        self: &Arc<Self>,
+        username: &str,
+        notice: SignInNotice,
+    ) {
+        if username.is_empty() || !self.tells_sign_ins() {
+            return;
+        }
+        let (channel, username) = (self.clone(), username.to_string());
+        let ambient = realm::current();
+        sts_core::unit::after_commit(move || {
+            realm::run_sync(ambient, || {
+                let told = channel.clone();
+                channel.later("signIn", move || {
+                    told.sign_in_told(&username, notice);
+                });
+            });
+        });
+    }
+
+    fn sign_in_told(&self, username: &str, notice: SignInNotice) {
+        self.with(|uses, made| match notice {
+            SignInNotice::Unusual(mut alert) => {
+                let mine = |kind: &String| self.mine_to_tell(username, kind);
+                alert.kinds.retain(mine);
+                let facts = json!({
+                    "kinds": alert.kinds, "at": alert.at,
+                    "city": alert.city, "subdivision": alert.subdivision,
+                    "country": alert.country, "browser": alert.browser,
+                    "os": alert.os, "method": alert.method,
+                });
+                uses.sign_in_alert(username, &facts, made);
+            }
+            SignInNotice::Refused { count, minutes } => {
+                if self.mine_to_tell(username, "refusals") {
+                    uses.refused_attempts(username, count, minutes, made);
+                }
+            }
+            SignInNotice::SecondFactor {
+                method,
+                after_password,
+            } => {
+                if self.mine_to_tell(username, "second-factor") {
+                    uses.second_factor_refused(
+                        username,
+                        &method,
+                        after_password,
+                        made,
+                    );
+                }
+            }
+        });
+    }
+
+    // Whether no other request, here or at another node, is telling the
+    // same just now. Where the cluster cannot say, the person is told:
+    // twice is better than not at all.
+    fn mine_to_tell(&self, username: &str, what: &str) -> bool {
+        let here = realm::current_id();
+        let value = format!("{username}\n{what}");
+        let claim =
+            self.claims
+                .claim(SIGN_IN_SCOPE, &value, &here, SIGN_IN_CLAIM_MS);
+        match crate::family::asked_of_the_cluster(claim) {
+            Ok(_) => true,
+            Err(ClaimRefused::Held) => false,
+            Err(ClaimRefused::Store(why)) => {
+                tracing::debug!("mail: a notice could not be claimed: {why}");
+                true
+            }
+        }
     }
 }
 

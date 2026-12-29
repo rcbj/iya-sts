@@ -2162,6 +2162,9 @@ impl SignIn {
                 code,
                 "assertion-did-not-verify",
             );
+            if mode != "create" {
+                self.note_second_factor_refused(&step, "webauthn");
+            }
             tracing::info!(
                 "authn: the security key for \"{}\" was refused: {}",
                 username,
