@@ -1771,7 +1771,7 @@ class Consent {
             String(record.client_id || '') !== clientId) {
           return false;
         }
-        const holder = stats.holderKeyOf(record.username, record.sub);
+        const holder = stats.holderOfRecord(record);
         if (!holder || (person && holder !== person)) {
           return false;
         }
@@ -1799,7 +1799,8 @@ class Consent {
       // Where one person's tokens are filed (#820 part 3); a withdrawal for
       // every person of a client walks the register, which a client's index
       // key — every token it was ever issued — would be no narrower than.
-      person ? ['u:' + String(asked.username), 'u:' + person, 's:' + person]
+      person ? ['u:' + String(asked.username), 'u:' + person, 's:' + person,
+                's:' + (helpers.subjectForName(person) || person)]
              : undefined);
     } catch (e: any) {
       log.debug("Caught in Consent.revokeIssuedUnder(): " +
