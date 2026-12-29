@@ -456,8 +456,8 @@
     "text": "full : un client échange un jeton d’accès, un ID Token ou un jeton d’actualisation contre un grant d’autorisation JWT que le serveur d’autorisation d’un seul autre domaine utilise selon RFC 7523. Seulement pour les serveurs que son application énumère, et jamais pour un scope que le jeton d’accès n’a pas."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial : l’octroi d’une plateforme d’agents enregistrée (typ oauth-wag+jwt) présenté comme assertion RFC 7523 au point de terminaison de jeton, valable une seule fois, lié à une clé DPoP ou de certificat, pour une ressource. Aucun jeton d’actualisation, et le jeton ne survit pas à l’octroi. Aucune plateforme enregistrée, aucun octroi accepté."
+    "en": "6a82b3beead92603",
+    "text": "partial : émis, pour un agent et à son propre sujet, par échange de jetons avec requested_token_type wag, pour un serveur d’autorisation que l’application de son client liste, et pour cinq minutes au plus. L’octroi d’une plateforme d’agents enregistrée (typ oauth-wag+jwt) est échangé comme assertion RFC 7523 au point de terminaison de jeton, valable une seule fois, pour une ressource, et lié à une clé DPoP ou de certificat sauf si son enregistrement n’en exige pas. Aucun jeton d’actualisation, et le jeton ne survit pas à l’octroi. aud_tenant et le point de terminaison de jeton comme aud ne sont pas pris en charge. Aucune plateforme enregistrée, aucun octroi accepté."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

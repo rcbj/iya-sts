@@ -456,8 +456,8 @@
     "text": "full: ipinapalit ng isang client ang access token, ID Token o refresh token sa isang JWT authorization grant na tinutubos ng authorization server ng iisang ibang domain ayon sa RFC 7523. Para lang sa mga server na inililista ng application nito, at hindi kailanman para sa scope na wala sa access token."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) na ipinapakita bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, naka-bind sa DPoP o certificate key, para sa isang resource. Walang refresh token, at hindi lumalampas ang token sa grant. Kapag walang rehistradong platform, walang tinatanggap na grant."
+    "en": "6a82b3beead92603",
+    "text": "partial: iniisyu sa isang ahente tungkol sa sarili nito, sa pamamagitan ng token exchange na may requested_token_type wag, para sa isang authorization server na nakalista sa application ng client nito at sa loob ng hindi hihigit sa limang minuto. Ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) ay tinutubos bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, para sa isang resource, at naka-bind sa DPoP o certificate key maliban kung hindi ito kailangan ng rehistrasyon nito. Walang refresh token, at hindi lumalampas ang token sa grant. Hindi suportado ang aud_tenant at ang token endpoint bilang aud. Kapag walang rehistradong platform, walang tinatanggap na grant."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

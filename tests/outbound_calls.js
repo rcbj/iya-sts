@@ -210,6 +210,8 @@ const FUNNELS = {
     'a domain\'s issuer policy'],
   'oauth-oidc/federated_issuer.ts': [{ fetchPublished: 1 }, 'read: a trust ' +
     'mark\'s status, a POST that says it only asks'],
+  'oauth-oidc/issuer_metadata.ts': [{ fetchPublished: 1 }, 'read: the ' +
+    'metadata a registered agent platform\'s issuer publishes'],
   'oauth-oidc/outbound_delivery.ts': [{ deliverJson: 1, deliverForm: 1 },
     'after: a queued delivery (back-channel logout, CIBA ping, a provider ' +
     'command), attempted once its operation has committed'],

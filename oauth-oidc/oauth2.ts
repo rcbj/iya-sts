@@ -150,6 +150,7 @@ import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
 import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
+import WorkloadGrantIssue = require('./workload_grant_issue');
 import TokenOrigins = require('./token_origins');
 import ActorProfile = require('./actor_profile');
 import AssertionIssuerTrust = require('./assertion_issuer_trust');
@@ -1727,11 +1728,12 @@ class OAuth2Server {
    * @param status - the HTTP status
    * @param error - the OAuth error code
    * @param description - the `error_description`
+   * @param uri - optional; the `error_uri`, a page of the documentation
    * @returns what the helper returns
    */
   // error-code: none — the wrapper's definition, not a call to it.
   oauthError(res: Res, status: number, error: string,
-             description?: string): unknown {
+             description?: string, uri?: string): unknown {
     const { log, plainOauthError, oauth21, errorCodes } = this.deps;
     // error-code: none — the wrapper's trace line, not a call to it.
     log.debug("Entering OAuth2Server.oauthError(). (oauth2.ts)");
@@ -1754,7 +1756,7 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.oauthError(). (oauth2.ts)");
     // error-code: none — every caller marks its own condition first.
     return plainOauthError(res, status, error,
-                           oauth21.sanitizeDescription(description));
+                           oauth21.sanitizeDescription(description), uri);
   }
 
   /**
@@ -2138,6 +2140,7 @@ class OAuth2Server {
       identity_chaining_requested_token_types_supported:
         authorizationServers.issuesIdentityAssertion(profileId)
           ? ['urn:ietf:params:oauth:token-type:id-jag',
+             WorkloadGrantIssue.TYPE,
              'urn:ietf:params:oauth:token-type:jwt'] : undefined,
       // What it signs them with. Section 7.1 has RS256 in the list wherever
       // there is one, so a server that signs with another says nothing.
@@ -22896,7 +22899,7 @@ class OAuth2Server {
                     "assertion.");
           // error-code: none — marked above.
           return self.oauthError(res, redeemed.status, redeemed.error,
-                                 redeemed.sentence);
+                                 redeemed.sentence, redeemed.help);
         }
         const forAgent = await issue(Object.assign({
           jkt: dpopJkt, client_id: client.client_id,
@@ -23651,6 +23654,43 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_request',
                                typeProblem.description);
       }
+      // AN AGENT'S OWN GRANT FOR ANOTHER AUTHORIZATION SERVER (#3517): a
+      // WAG, which is about the agent and nobody else. See
+      // workload_grant_issue.ts.
+      if (String(body.requested_token_type || '').trim() ===
+          WorkloadGrantIssue.TYPE &&
+          authorizationServers.issuesIdentityAssertion(self.profileOf(req))) {
+        const granted = await WorkloadGrantIssue.issue({
+          issuer: self.issuerOf(base),
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          audiences: bodyValues(req, body, 'audience'),
+          permittedAudiences: applications.workloadGrantAudiencesOf(
+            String(client.client_id || '')),
+          resources: requestedResources, scope: String(body.scope || ''),
+          details: requestedDetails || null,
+          subjectToken: subjectToken,
+          subjectTokenType: String(body.subject_token_type || '').trim(),
+          actorToken: body.actor_token,
+          ownToken: function (token: string): Json {
+            return self.ownAccessToken(token);
+          },
+          svidAudiences: [base + '/oauth2/token', self.issuerOf(base)],
+          agentSession: String(body.agent_session || ''),
+          delegation: String(body.agent_delegation || ''),
+          jkt: dpopJkt || '', x5t: mtls.presentedThumbprint(req) || '',
+          algorithm: self.accessTokenAlg(req)
+        });
+        if (granted.ok === false) {
+          errorCodes.mark(res, granted.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). No workload grant.");
+          // error-code: none — workload_grant_issue.ts's own, marked above.
+          return self.oauthError(res, granted.status, granted.error,
+                                 granted.sentence);
+        }
+        log.debug("Leaving OAuth2Server.tokenGrant(). A workload grant.");
+        return respond(granted.response);
+      }
       // A SAML SIGN-IN BECOMES A REFRESH TOKEN (#3513, ID-JAG section 4.5),
       // from which its client gets ID-JAGs without asking the person again:
       // at a server that issues them, for an assertion this realm issued to
@@ -23705,8 +23745,8 @@ class OAuth2Server {
           issued_token_type: 'urn:ietf:params:oauth:token-type:refresh_token',
           token_type: 'N_A', scope: set.scope });
       }
-      // A WAG IS REDEEMED AND NEVER ISSUED (#3028). An ID-JAG is issued
-      // only by a server that advertises issuance, and the assertion is
+      // Any of these grants is issued only by a server that advertises
+      // issuance, so a WAG asked of another is refused here. An ID-JAG is
       // not itself an access decision: the Resource Authorization Server
       // decides that at redemption. Asked for one, this used to answer
       // with an access token.
@@ -23719,8 +23759,9 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.tokenGrant(). A workload " +
                     "grant was asked for.");
           return self.oauthError(res, 400, 'invalid_request',
-                                 'This authorization server does not ' +
-                                 'issue a workload authorization grant.');
+                                 'This authorization server redeems a ' +
+                                 'workload authorization grant and does ' +
+                                 'not issue one.');
         }
         // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST, as the
         // refresh grant confirms them: a refresh token turned into an
@@ -26668,6 +26709,27 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.authenticationOf().");
     return { active: answer.active === true,
              amr: Array.isArray(answer.amr) ? answer.amr : [] };
+  }
+
+  /**
+   * The claims of an access token of this realm that is good now: read as
+   * introspection reads it, so revoked, expired, ended with its session or
+   * its delegation, it is none.
+   *
+   * @param token - the token, a JWT or an opaque one
+   * @returns its claims, or null
+   */
+  private ownAccessToken(token: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.ownAccessToken().");
+    const answer = this.introspectionOf(token, function (claims: Json) {
+      return { active: true, claims: claims };
+    });
+    const out = answer.active === true &&
+      this.ownTokenKind(token, answer.claims) === 'access_token'
+      ? answer.claims : null;
+    log.debug("Leaving OAuth2Server.ownAccessToken(). " + !!out);
+    return out;
   }
 
   /**

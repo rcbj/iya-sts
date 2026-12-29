@@ -2970,6 +2970,8 @@ const FIELD_EXAMPLES = {
   // The authorization servers this client may be issued an identity
   // assertion for (draft-ietf-oauth-identity-assertion-authz-grant).
   oauthIdentityAssertionAudience: 'https://as.example.com',
+  // And those its agent may be issued a workload grant for (#3517).
+  oauthWorkloadGrantAudience: 'https://as.example.com',
   // #1300: what the sign-in and consent screens show, https only.
   oauthLogoUri: 'https://app.example.com/logo.png',
   oauthPolicyUri: 'https://app.example.com/privacy',
@@ -3721,8 +3723,8 @@ function initiateLoginUriProblem(value) {
 }
 
 /**
- * Says what is wrong with a value for `oauthIdentityAssertionAudience`: it
- * is one authorization server's issuer identifier (RFC 8414 section 2), so
+ * Says what is wrong with a value for `oauthIdentityAssertionAudience` or
+ * `oauthWorkloadGrantAudience`: it is one authorization server's issuer identifier (RFC 8414 section 2), so
  * an absolute http(s) URL with no query, no fragment and no user
  * information, never a list, and written in its one canonical spelling.
  * `identity_assertion_issue.ts` compares a request's `audience` with these
@@ -3730,12 +3732,16 @@ function initiateLoginUriProblem(value) {
  * something else.
  *
  * @param value - the value
+ * @param name - optional; the attribute, `oauthIdentityAssertionAudience`
+ *   where it is not said
  * @returns the problem, or '' when it is usable
  */
-function identityAssertionAudienceProblem(value) {
+function identityAssertionAudienceProblem(value, name) {
   log.debug("Entering identityAssertionAudienceProblem().");
   const text = String(value == null ? '' : value).trim();
-  const plain = 'oauthIdentityAssertionAudience is one authorization ' +
+  const attribute = typeof name === 'string' ? name
+    : 'oauthIdentityAssertionAudience';
+  const plain = attribute + ' is one authorization ' +
     'server\'s issuer identifier, an absolute http(s) URL with no query ' +
     'and no fragment.';
   let problem = '';
@@ -3756,7 +3762,7 @@ function identityAssertionAudienceProblem(value) {
           text.indexOf('?') >= 0) {
         problem = plain;
       } else if (parsed.username || parsed.password) {
-        problem = 'oauthIdentityAssertionAudience may not carry user ' +
+        problem = attribute + ' may not carry user ' +
           'information: an issuer identifier is a scheme, a host and a ' +
           'path.';
       } else if (canonical !== text) {
@@ -3783,14 +3789,35 @@ function identityAssertionAudienceProblem(value) {
  */
 function identityAssertionAudiencesOf(clientId) {
   log.debug("Entering identityAssertionAudiencesOf().");
+  log.debug("Leaving identityAssertionAudiencesOf().");
+  return assertionAudiencesOf(clientId, 'oauthIdentityAssertionAudience');
+}
+
+/**
+ * The authorization servers the agent of a client may be issued a workload
+ * authorization grant for (#3517): its application's
+ * `oauthWorkloadGrantAudience`. None when the client is unknown.
+ *
+ * @param clientId - the authenticated client's id
+ * @returns the issuer identifiers
+ */
+function workloadGrantAudiencesOf(clientId) {
+  log.debug("Entering workloadGrantAudiencesOf().");
+  log.debug("Leaving workloadGrantAudiencesOf().");
+  return assertionAudiencesOf(clientId, 'oauthWorkloadGrantAudience');
+}
+
+// The usable issuer identifiers one of those two attributes lists.
+function assertionAudiencesOf(clientId, attribute) {
+  log.debug("Entering assertionAudiencesOf(). " + attribute);
   const found = clientId ? forClientId(String(clientId)) : null;
-  const out = valuesOf(((found || {}).fields || {})
-    .oauthIdentityAssertionAudience).map(function (one) {
-    return String(one || '').trim();
-  }).filter(function (one) {
-    return !!one && !identityAssertionAudienceProblem(one);
-  });
-  log.debug("Leaving identityAssertionAudiencesOf(). " + out.length);
+  const out = valuesOf(((found || {}).fields || {})[attribute])
+    .map(function (one) {
+      return String(one || '').trim();
+    }).filter(function (one) {
+      return !!one && !identityAssertionAudienceProblem(one, attribute);
+    });
+  log.debug("Leaving assertionAudiencesOf(). " + out.length);
   return out;
 }
 
@@ -8849,6 +8876,16 @@ function normaliseFields(value) {
         return;
       }
     }
+    if (name === 'oauthWorkloadGrantAudience') {
+      const bad = values.map(function (one) {
+        return identityAssertionAudienceProblem(one, name);
+      }).filter(Boolean);
+      if (bad.length) {
+        errors.push(bad[0]);
+        code = code || 'STS-REG-0390';
+        return;
+      }
+    }
     if (CLIENT_DISPLAY_ATTRIBUTES.indexOf(name) >= 0 && values[0]) {
       const problem = clientDisplayUriProblem(name, values[0]);
       if (problem) {
@@ -13822,6 +13859,14 @@ function updateApplication(identifier, change) {
     if (problem) {
       log.debug("Leaving updateApplication(). Not an issuer identifier.");
       return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0384');
+    }
+  }
+  if (attribute === 'oauthWorkloadGrantAudience' &&
+      (mode === 'set' || mode === 'add')) {
+    const problem = identityAssertionAudienceProblem(value, attribute);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not an issuer identifier.");
+      return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0390');
     }
   }
   if (attribute === 'oauthInitiateLoginUri' && mode === 'set' && value) {
@@ -22343,6 +22388,7 @@ module.exports = {
   initiateLoginUriProblem: initiateLoginUriProblem,
   identityAssertionAudienceProblem: identityAssertionAudienceProblem,
   identityAssertionAudiencesOf: identityAssertionAudiencesOf,
+  workloadGrantAudiencesOf: workloadGrantAudiencesOf,
   LAUNCH_PROTOCOLS: LAUNCH_PROTOCOLS,
   homePageProblem: homePageProblem,
   ownerLookupUriProblem: ownerLookupUriProblem,
