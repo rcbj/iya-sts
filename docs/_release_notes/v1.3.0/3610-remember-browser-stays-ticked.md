@@ -2,6 +2,7 @@
 title: "Remember this browser stays ticked once chosen"
 kind: added
 issue: 3610
+pr: 3617
 ---
 After a sign-in with **Remember this browser** ticked, later sign-in screens in
 the same browser session draw it ticked. Signing in with it unticked stops
