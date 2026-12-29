@@ -5442,7 +5442,10 @@ function claimApplicationsOf(ctx) {
     .forEach(function (value) {
       let found = null;
       try {
-        found = (applications.get(value) && { identifier: value }) ||
+        // A client_id names the entry that answers for it (#3426), and any
+        // other audience the entry of that identifier.
+        found = (ctx.client_id ? applications.clientOf(value)
+                               : applications.get(value)) ||
                 applications.forClientId(value) ||
                 applications.forAudience(value) ||
                 applications.forPermissionBase(value) ||
@@ -5479,8 +5482,9 @@ function resolvedRoleClaims(context) {
     // narrowScope() asks the same question the same way.
     let client = null;
     try {
-      client = ctx.client_id ? applications.forClientId(String(ctx.client_id))
-                             : null;
+      client = ctx.client_id
+        ? (applications.clientOf(String(ctx.client_id)) ||
+           applications.forClientId(String(ctx.client_id))) : null;
     } catch (e) {
       log.debug("Caught in resolvedRoleClaims(): " + ((e && e.message) || e));
       client = null;
@@ -5950,10 +5954,13 @@ function setClaimSet(id, entries) {
 // for (`applications.settingFor()`) — the OAuth `client_id` for the three
 // JSON sets and the GNAP client instance identifier for `gnap_access_token`,
 // the audience (a service provider's entityID, a WS-Federation
-// realm) for the two SAML sets — read by identifier, then by client_id or
-// AppliesTo. The rows are held to `checkClaimEntries()` at the write; a row
-// stored by hand that fails it is dropped here with a warning rather than
-// costing the issuance.
+// realm) for the two SAML sets — read by identifier (a client_id by the entry
+// that answers for it, #3426), then by client_id or AppliesTo. The rows are
+// held to `checkClaimEntries()` at the write; a row stored by hand that fails
+// it is dropped here with a warning rather than costing the issuance.
+// The sets issued to a client_id, read on the entry that answers for it.
+const CLIENT_CLAIM_SETS = ['access_token', 'id_token', 'userinfo'];
+
 const APP_CLAIM_ATTRIBUTES = {
   access_token: 'oauthClaimsAccessToken',
   id_token: 'oauthClaimsIdToken',
@@ -5971,10 +5978,12 @@ const APP_CLAIM_ATTRIBUTES = {
  * Finds the application an issuance is for: by identifier, then by OAuth
  * client_id, then by WS-Trust AppliesTo.
  *
+ * @param id - the claim set id; an OAuth or OpenID Connect one is asked by
+ *   client_id, whose answering entry it is (#3426)
  * @param name - the client_id or the audience
  * @returns the application's view, or null
  */
-function applicationForClaims(name) {
+function applicationForClaims(id, name) {
   log.debug("Entering applicationForClaims().");
   const wanted = String(name || '').trim();
   if (!wanted) {
@@ -5983,7 +5992,8 @@ function applicationForClaims(name) {
   }
   let found = null;
   try {
-    found = applications.get(wanted) ||
+    found = (CLIENT_CLAIM_SETS.indexOf(id) >= 0
+      ? applications.clientOf(wanted) : applications.get(wanted)) ||
       (typeof applications.forClientId === 'function'
         ? applications.forClientId(wanted) : null) ||
       (typeof applications.forAppliesTo === 'function'
@@ -6013,7 +6023,7 @@ function applicationClaimSet(id, application) {
   log.debug("Entering applicationClaimSet(). id=" + id);
   const attribute = APP_CLAIM_ATTRIBUTES[id];
   const view = typeof application === 'string'
-    ? applicationForClaims(application) : application;
+    ? applicationForClaims(id, application) : application;
   const raw = attribute && view && view.fields
     ? [].concat(view.fields[attribute] || [])[0] : '';
   if (!raw) {
@@ -6091,7 +6101,7 @@ function claimApplicationNameOf(id, context) {
 function claimApplicationOf(id, context) {
   log.debug("Entering claimApplicationOf(). id=" + id);
   const name = claimApplicationNameOf(id, context);
-  const found = name ? applicationForClaims(name) : null;
+  const found = name ? applicationForClaims(id, name) : null;
   log.debug("Leaving claimApplicationOf(). " + (found ? 'Found.' : 'None.'));
   return found;
 }
@@ -6123,8 +6133,8 @@ function effectiveClaimSet(id, context) {
   // that loads this module only for Kerberos never loads it (which kept it
   // out of the parent project's Kerberos COPY closure until #1280).
   const scopeClaims = require('./scope_claims');
-  const mode = scopeClaims.realmModeOf(id, applicationForClaims(name)) ||
-    'union';
+  const mode = scopeClaims.realmModeOf(id,
+    applicationForClaims(id, name)) || 'union';
   if (mode === 'realm') {
     log.debug("Leaving effectiveClaimSet(). The realm's, as chosen.");
     return realmRows;

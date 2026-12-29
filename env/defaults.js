@@ -1027,8 +1027,9 @@ var config = {
 
   // --- Applications ----------------------------------------------------
   applications: {
-    max: 500,           // Applications remembered
-    seedInternal: true  // Seed the console and this API as applications; restart to apply
+    max: 500,             // Applications remembered
+    tokenEndsMax: 100000, // Records of ended tokens held
+    seedInternal: true    // Seed the console and this API as applications; restart to apply
   },
 
   // --- Applications ----------------------------------------------------

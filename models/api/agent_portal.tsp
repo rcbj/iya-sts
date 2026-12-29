@@ -139,6 +139,8 @@ model AgentPortalHost {
   `owners`?: string[];
   `operators`?: string[];
   `roles`?: string[];
+  @js(#{`description`:"The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's."})
+  `supervisors`?: string[];
   `live`?: integer;
   `unique`?: integer;
   `role`?: "" | "owner" | "operator" | "both";

@@ -890,8 +890,9 @@ row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
-`owners` and `application`, and optionally `operators`, `roles` and
-`spiffeIds`. In place of `application` it takes a `clientId`, and the host
+`owners` and `application`, and optionally `operators`, `roles`,
+`spiffeIds` and `supervisors`, the host's
+[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors). In place of `application` it takes a `clientId`, and the host
 names the one application that registers that client id; a client id no
 application registers, or two do, is refused. The application has to be in
 the realm's register.
@@ -1110,8 +1111,9 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and the realm's Agent Supervisors, or every administrator where it
-has none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
+The person and the host's Agent Supervisors (its
+[own](agent-governance.md#a-hosts-own-agent-supervisors), or else the
+realm's), or every administrator where there are none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
 portal. Placing a hold that is already in place, and a refused request to lift
 one, tell nobody. A message that cannot be sent is recorded in the audit log
 as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
@@ -1321,8 +1323,8 @@ refuses without it, and the create is `POST /admin-api/agents/create`.
 **Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
 search, and says of each whether it reports: a session of its client is live,
 one was, or none has been opened yet. The page of one host has a tab for its
-settings, the agents that run on it, its live sessions, its owners and
-operators, and its removal.
+settings, the agents that run on it, its live sessions, its owners,
+operators and Agent Supervisors, and its removal.
 
 **End** ends one session and revokes the tokens issued in it. **Delete the
 host** ends all of them and removes the holds at the host, and its agents are
@@ -1332,8 +1334,8 @@ to be ticked. A reader who may not write sees the hosts and no form.
 ### Registering a host — `/admin/agent-hosts/new`
 
 **New agent host**, above the list, opens the page. The **name** and one
-**owner** and the **application** are required. The operators, the SPIFFE IDs
-and the roles can wait. The page of an agent whose host is not registered
+**owner** and the **application** are required. The operators, the
+supervisors, the SPIFFE IDs and the roles can wait. The page of an agent whose host is not registered
 leads here with its client filled in as the application, and the search
 beside the field finds the application when it is named otherwise. `GET /admin-api/agent-hosts/new` answers the same fields,
 each with whether the create refuses without it, and the create is `POST
