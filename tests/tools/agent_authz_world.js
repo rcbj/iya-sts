@@ -153,8 +153,11 @@ function ready(k, terms) {
   const owner = person(k, 'owner-' + run);
   const it = agent(k, owner, { capabilities: ['payroll.pay'] });
   const relationship = grant(k, owner.dn, it.urn, terms);
+  // For the usual service, or the first the terms name instead.
+  const named = (terms || {}).audiences || [];
+  const at = named.length && named.indexOf(RESOURCE) < 0 ? named[0] : '';
   const out = { owner: owner, agent: it, relationship: relationship.id,
-                session: session(k, it.urn, relationship.id) };
+                session: session(k, it.urn, relationship.id, at) };
   log.debug('Leaving ready().');
   return out;
 }
@@ -170,7 +173,7 @@ function ask(k, subject, over, caller) {
     action: { name: o.operation || 'read' },
     resource: { type: 'api', id: o.resource || RESOURCE },
     agent: o.named || null }, caller || { kind: 'pep', name: 'a-pep',
-                                          clientId: '' });
+                                          clientId: '' }, o.asker);
   log.debug('Leaving ask().');
   return answer ? Object.assign({ facts: answer.facts }, answer.verdict)
     : null;

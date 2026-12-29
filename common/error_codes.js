@@ -33462,6 +33462,17 @@ const CODES = [
       'Nothing was recorded; the same request can be sent again.',
     spec: 'HTTP 503, application/problem+json; the hosted form\'s ' +
       'answer in the portal' },
+  { code: 'STS-AUTHZEN-0201',
+    summary: 'A question about a call that a person had approved was ' +
+      'answered no, because the approval was already answered with a yes ' +
+      'once. The service received a token that a gateway exchanged for the ' +
+      'approved one.',
+    spec: 'HTTP 200, decision false' },
+  { code: 'STS-AUTHZEN-0202',
+    summary: 'A question about a call that a person had approved was ' +
+      'answered no, because it could not be read or recorded whether the ' +
+      'approval was already answered with a yes.',
+    spec: 'HTTP 200, decision false' },
 
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
