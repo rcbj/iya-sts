@@ -14146,13 +14146,19 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   // (#3586): a modify of them, or a rename of the entry, moves agents onto or
   // off a host that names Agent Supervisors of its own. See
   // ownRuleHostsOfEntry().
-  if (held && isUnder(dn, applicationsDn()) &&
+  // An add of one such a host already names, and a delete of one, move its
+  // agents the same way: a delete and an add would otherwise be a re-point
+  // that needed no Security Administrator.
+  const entryNow = held || (operation === 'add'
+    ? { attributes: changedValues || {} } : null);
+  if (entryNow && isUnder(dn, applicationsDn()) &&
       target !== normalizeDn(applicationsDn()) &&
-      (operation === 'rename' || (operation === 'modify' &&
+      (operation === 'rename' || operation === 'add' ||
+       operation === 'delete' || (operation === 'modify' &&
         types.some(function (type) {
           return applicationOwnNames().concat(applicationClientNames())
             .indexOf(type) >= 0;
-        }))) && ownRuleHostsOfEntry(held).length) {
+        }))) && ownRuleHostsOfEntry(entryNow).length) {
     log.debug('Leaving securityNeedOf(). A host with rules of its own.');
     return 'it changes the names of an application whose agent host names ' +
            'Agent Supervisors of its own, which moves agents onto or off ' +
@@ -25315,8 +25321,14 @@ function refuseHeldName(req, operation, dn, holder) {
 //
 // **ONLY A NAME THE WRITE BRINGS** is asked about, so an entry that shares
 // one already is not refused every other change. Two entries listing one
-// client id is not this: that is warned where it is read (STS-REG-0026).
-// Read off the registry's indexes, `everyForName()` and
+// client id is not this by itself: that is warned where it is read
+// (STS-REG-0026). **But the usual first holder of a client id is an
+// application whose identifier IS that client id** (an RFC 7591 or OpenID
+// Federation registration, a console create naming one), so a second
+// application listing it meets that identifier and IS refused. Only a client
+// id that no application has as its identifier or instance identifier can
+// still be listed twice. An OpenID Federation registration claims its
+// client_id too (`oauth2.ts`, `registerFederatedClient()`). Read off the registry's indexes, `everyForName()` and
 // `everyForClientId()`, so it costs the same whatever the realm holds; a
 // registry that cannot be read refuses (STS-AGENT-1031). Where several
 // processes write one store, the names are claimed first, as a create's are
@@ -25512,7 +25524,12 @@ function ownRuleHostsOfEntry(stored) {
   log.debug('Entering ownRuleHostsOfEntry().');
   let out = [];
   try {
-    const attributes = (stored && stored.attributes) || {};
+    // Lower-cased, as an add's attributes arrive in whatever case the client
+    // sent.
+    const attributes = {};
+    Object.keys((stored && stored.attributes) || {}).forEach(function (name) {
+      attributes[name.toLowerCase()] = stored.attributes[name];
+    });
     out = require('../common/agent_hosts').ownRuleHostsOf(
       String(valuesOf(attributes.appidentifier)[0] || ''),
       valuesOf(attributes.oauthclientid));
@@ -25542,7 +25559,8 @@ function repointLdapRefusal(req, operation, stored, before, after) {
     return null;
   }
   log.debug('Leaving repointLdapRefusal(). Refused.');
-  return ldapRefusal(req, 'STS-AGENT-1032', 'a ' + operation + ' of ' +
+  return ldapRefusal(req, 'STS-AGENT-1032', (operation === 'add' ? 'an '
+    : 'a ') + operation + ' of ' +
     stored.dn + ' would change the names of an application whose agent ' +
     'host names Agent Supervisors of its own, while two-person approval is ' +
     'on', coded('STS-AGENT-1032', new ldap.UnwillingToPerformError(
@@ -25862,6 +25880,17 @@ function ldapAddNow(req, res, next) {
     if (addClash) {
       log.debug('Leaving the LDAP add handler. A name of another.');
       return next(refuseApplicationClash(req, 'add', dn, addClash));
+    }
+    // An application that a host with rules of its own already names, by
+    // its identifier or a client id the host was stored under, is made
+    // again: its agents arrive on that host as a re-point's do, so it is
+    // held by the same rule (#3586). A delete and a create would otherwise
+    // be a re-point nobody approved.
+    const addRepoint = repointLdapRefusal(req, 'add', { dn: dn,
+      attributes: attributes }, {}, attributes);
+    if (addRepoint) {
+      log.debug('Leaving the LDAP add handler. Held on the console.');
+      return next(addRepoint);
     }
   }
   stampLdapRegistration(req, dn, attributes);
@@ -26362,6 +26391,18 @@ server.del('', function (req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0014', 'a delete of ' + dn +
       ' was refused because it has entries beneath it',
       new ldap.NotAllowedOnNonLeafError(dn), dn));
+  }
+  // An application that a host with rules of its own names: its agents
+  // leave that host's supervisors, so under two-person approval it is the
+  // console's to hold, as a change of its names is (#3586).
+  if (isUnder(stored.dn, applicationsDn()) &&
+      normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
+    const deleteRepoint = repointLdapRefusal(req, 'delete', stored,
+                                             stored.attributes, {});
+    if (deleteRepoint) {
+      log.debug('Leaving the LDAP delete handler. Held on the console.');
+      return next(deleteRepoint);
+    }
   }
   // Where an agent on it ran, before its client ids or its platform go
   // (#3028).

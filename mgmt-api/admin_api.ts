@@ -13422,15 +13422,16 @@ class AdminApi {
       // The hosts an application is bound to that name rules of their own
       // (#3586). Hosts that cannot be read count as such a host: the change
       // is then a Security Administrator's, which fails closed.
-      ownRuleHostsOf: function (identifier) {
+      // A create's or an import's client ids come as `clientIds`.
+      ownRuleHostsOf: function (identifier, clientIds) {
         log.debug("Entering ownRuleHostsOf().");
         const row = applications.get(identifier);
         let out = [];
         try {
           out = require('../common/agent_hosts').ownRuleHostsOf(
             row ? String(row.identifier) : String(identifier),
-            row ? [].concat((row.fields || {}).oauthClientId || [])
-              .map(String) : []);
+            (row ? [].concat((row.fields || {}).oauthClientId || [])
+              .map(String) : []).concat(clientIds || []));
         } catch (e) {
           log.debug("Caught in ownRuleHostsOf(): " + ((e && e.message) || e));
           out = ['(hosts that could not be read)'];

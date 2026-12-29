@@ -495,6 +495,60 @@ function repointRow(operationId: string, action: string): HeldRow {
     } };
 }
 
+// AN APPLICATION MADE OR FORGOTTEN THAT SUCH A HOST NAMES (#3586). A host
+// keeps naming an application after it is forgotten, so a forget and a create
+// of the same identifier are a re-point in two acts, and each is held as the
+// re-point is. The hosts, by the identifier and by the client ids the act
+// brings or takes; hosts that cannot be read count as such a host.
+function arrivalHostsNow(action: string, body: Json): string[] {
+  log.debug("Entering arrivalHostsNow(). " + action);
+  const names = action === 'forget' ? applicationNamesNow(body) : null;
+  if (action === 'forget' && !names) {
+    log.debug("Leaving arrivalHostsNow(). No such application.");
+    return [];
+  }
+  let out: string[] = [];
+  try {
+    const hosts = require('../common/agent_hosts');
+    SecurityOperations.applicationArrivals(action, body || {},
+      names ? names.current : function (): string[] {
+        return [];
+      }).forEach(function (one) {
+      hosts.ownRuleHostsOf(one.identifier, one.clientIds)
+        .forEach(function (host: string) {
+          if (out.indexOf(host) < 0) {
+            out.push(host);
+          }
+        });
+    });
+  } catch (e) {
+    log.debug("Caught in arrivalHostsNow(): " + ((e && e.message) || e));
+    out = ['(unreadable)'];
+  }
+  log.debug("Leaving arrivalHostsNow(). " + out.length);
+  return out.sort();
+}
+
+// The rows of the three acts that make or remove an application.
+function arrivalRow(operationId: string, action: string): HeldRow {
+  log.debug("Entering arrivalRow(). " + operationId);
+  log.debug("Leaving arrivalRow().");
+  return { operationId: operationId,
+    what: (action === 'forget' ? 'Delete' : 'Create') + ' an application ' +
+          'an agent host with Agent Supervisors of its own names',
+    when: function (body: Json): boolean {
+      return arrivalHostsNow(action, body).length > 0;
+    },
+    basis: function (body: Json): string {
+      return JSON.stringify([SecurityOperations.applicationArrivals(action,
+        body || {}, function (attribute: string): string[] {
+          const names = action === 'forget' ? applicationNamesNow(body)
+            : null;
+          return names ? names.current(attribute).slice(0).sort() : [];
+        }), arrivalHostsNow(action, body)]);
+    } };
+}
+
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
   'administrator role or supervises agents, or switch off the protection ' +
@@ -661,6 +715,9 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   repointRow('addApplicationValue', 'add'),
   repointRow('removeApplicationValue', 'remove'),
   repointRow('updateApplicationFields', 'update-fields'),
+  arrivalRow('createApplication', 'create'),
+  arrivalRow('importApplicationLdif', 'import-ldif'),
+  arrivalRow('deleteApplication', 'forget'),
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group
   // named. Those settings are the process's (`perProcess`), so no realm

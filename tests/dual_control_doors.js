@@ -154,9 +154,8 @@ const NOT_HELD = {
   removeRoleOwner: 'takes away',
   // An application: a role's members are the role's.
   // Its names are held when its host names supervisors of its own (#3586),
-  // so the four acts that change them are rows of the table.
-  createApplication: 'no membership',
-  importApplicationLdif: 'no membership',
+  // so the four acts that change them, and the three that make or remove
+  // one, are rows of the table.
   confirmApplicationReturnAddress: 'no membership',
   discardApplicationReturnAddress: 'no membership',
   setApplicationCustomClaim: 'a claim',
