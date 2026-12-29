@@ -17979,10 +17979,12 @@ function buildListing(backing) {
     valuesOf(fields.oauthClientId).forEach(function (value) {
       indexInto(listing.byClientId, String(value), item);
     });
+    // Trimmed, as `everyForName()` trims the name it is asked.
     [String(item.record.identifier || '')].concat(
       valuesOf(fields.gnapInstanceId)).forEach(function (value) {
-      if (value) {
-        indexInto(listing.byName, value, item);
+      const name = String(value).trim();
+      if (name) {
+        indexInto(listing.byName, name, item);
       }
     });
     valuesOf(fields.oauthAudience).forEach(function (value) {
