@@ -23,6 +23,14 @@
     "en": "09aece75f51ba3f5",
     "text": "將每項為第二位管理員而暫緩、且已過截止時間的管理員操作（#2166）改為已過期並寫入其稽核列，將執行期間其節點停止的操作以失敗結束，並在已完成的操作完成一週後將其刪除。讀取本身會套用截止時間，因此已過期的操作在兩次執行之間絕不會被執行。"
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "已終止的應用程式權杖清理"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回或其項目遭刪除）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "屬性來源：排程重新整理"

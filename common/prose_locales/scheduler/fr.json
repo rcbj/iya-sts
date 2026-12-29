@@ -23,6 +23,14 @@
     "en": "09aece75f51ba3f5",
     "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, termine en échec un acte dont le nœud s'est arrêté pendant son exécution et supprime un acte terminé une semaine après sa fin. Une lecture applique elle-même l'échéance : un acte expiré n'est donc jamais exécuté entre deux passages."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Nettoyage des jetons d’applications terminés"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré ou son entrée supprimée) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Sources d’attributs : actualisation planifiée"

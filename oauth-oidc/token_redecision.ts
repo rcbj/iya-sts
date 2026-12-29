@@ -341,6 +341,7 @@ class TokenRedecision {
     for (let i = 0; i < kinds.length; i++) {
       const answer = issuance.check(Object.assign({
         application: clientId,
+        presentsClientId: true,
         kind: kinds[i],
         subject: subject,
         scopes: String(record.scope || '').split(/\s+/).filter(Boolean),

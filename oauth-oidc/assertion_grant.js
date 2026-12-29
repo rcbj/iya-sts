@@ -979,8 +979,11 @@ function certificateNamesParty(held, named) {
   if (held && held.subjectKind === 'application' && held.subjectName &&
       wanted) {
     const entry = applications.forClientId(wanted);
-    names = held.subjectName === wanted ||
-            (!!entry && entry.identifier === held.subjectName);
+    // A certificate issued to the entry named like the client_id is the
+    // client's only while that entry answers for it (#3426).
+    names = held.subjectName === wanted
+      ? applications.clientIdentifierOf(wanted) === wanted
+      : (!!entry && entry.identifier === held.subjectName);
   }
   log.debug('Leaving certificateNamesParty(). ' + names);
   return names;

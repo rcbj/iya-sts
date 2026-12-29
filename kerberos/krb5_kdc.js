@@ -4256,6 +4256,7 @@ async function answerAsReq(request, fast) {
     const asServiceName = ((body.sname || {}).name || []).join('/');
     const asRoleAnswer = gate.check({
       application: asServiceName + '@' + asRealm,
+      presentsClientId: false,
       kind: gate.ISSUANCE.KERBEROS_TICKET,
       subject: { kind: 'user', name: body.cname.name.join('/'),
                  authenticated: true },
@@ -5515,6 +5516,7 @@ async function answerTgsReq(request, state) {
     ? { allowed: true, why: '' }
     : gate.check({
       application: serviceName + '@' + answeringRealm,
+      presentsClientId: false,
       kind: gate.ISSUANCE.KERBEROS_TICKET,
       subject: presenterAcross
         ? { kind: 'user', name: presenterName + '@' + ticketPart.crealm,
@@ -5886,6 +5888,7 @@ async function answerTgsReq(request, state) {
   if (roleAskedOfUser) {
     const s4uRoleAnswer = gate.check({
       application: serviceName + '@' + answeringRealm,
+      presentsClientId: false,
       kind: gate.ISSUANCE.KERBEROS_TICKET,
       subject: s4u.mode === 'none'
         ? { kind: 'user', name: presenterName, authenticated: true }

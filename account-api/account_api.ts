@@ -1022,7 +1022,10 @@ class AccountApi {
     // 10.3.3).
     const person = String(helpers.nameForSubject(claims.sub) ||
                           claims.username || '');
+    // Or its client's tokens ended (#3426): `dpop.endedTokenCode()`, the
+    // question every resource server asks. To this door it is a revoked one.
     if ((claims.jti && stats.isRevoked(String(claims.jti))) ||
+        !!require('../oauth-oidc/dpop').endedTokenCode(claims) ||
         (person && lazy.accountState().isDisabled(person))) {
       log.debug("Leaving AccountApi.authenticate(). Revoked or disabled.");
       return this.unauthorized(res, 'STS-ACCOUNT-0007', 'invalid_token',

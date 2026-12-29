@@ -197,6 +197,9 @@ interface SsfAuthDeps {
   };
   // `ssf/ssf_cluster.ts`, `gnap/gnap_access.ts` and `gnap/gnap_rs.ts`,
   // required when first asked for. See `attemptGnap()`.
+  // The one revocation set (`common/admin_stats.js`), required when first
+  // asked for: what introspection and every other resource server read.
+  isRevoked(jti: string): boolean;
   loadSsfCluster(): {
     gnapSpentOf(req: any): any;
     sharedStore(): unknown;
@@ -569,6 +572,16 @@ class SsfAuth {
         'token. Every token this service issues is signed with the same ' +
         'key, so the typ claim is the only thing that tells a refresh token ' +
         'or an ID Token apart from the access token these endpoints need.',
+        { 'WWW-Authenticate': this.challenges() });
+    }
+    // A REVOKED TOKEN (#3426): revoked at /oauth2/revoke, from the console,
+    // by its client's registration ending, or by being rotated. The shared
+    // check reads no revocation; every other door asks beside it.
+    if (claims.jti && this.deps.isRevoked(String(claims.jti))) {
+      log.debug("Leaving SsfAuth.attemptOAuth(). Revoked.");
+      return this.refusal('STS-SSF-0178', HttpStatus.UNAUTHORIZED,
+        'This access token was revoked. Introspection reports it inactive, ' +
+        'and these endpoints answer the same way.',
         { 'WWW-Authenticate': this.challenges() });
     }
     const scopes = String(claims.scope || '');
@@ -1417,6 +1430,9 @@ class SsfAuth {
       errorCodes: errorCodes,
       scopePolicy: scopePolicy,
       ssfScopes: ssfScopes,
+      isRevoked: function (jti: string): boolean {
+        return require('../common/admin_stats').isRevoked(jti);
+      },
       loadSsfCluster: function () {
         return require('./ssf_cluster');
       },
