@@ -37,9 +37,10 @@ Each arrow that crosses between parties is an open specification:
 | Step | Specification |
 |---|---|
 | Alice signs in to the application | OAuth 2.0 authorization code ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) with PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) |
-| The assistant and the gateway get their tokens | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Its `act` claim names who acts for whom |
+| The assistant gets its token | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Where the tool has a Resource Authorization Server, an identity assertion ([ID-JAG](agent-tokens.md#a-person-from-an-outside-identity-provider), a draft) redeemed there with the JWT bearer grant ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)) |
+| The gateway gets the tool's token | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) of the assistant's token. Its `act` claim names who acts for whom |
 | The tokens themselves | JWT access tokens ([RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)), checked with the realm's JWK Set ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) |
-| The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)) |
+| The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)), or a token bound to the agent's key with a DPoP proof ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) |
 | "May it?" | [AuthZEN Authorization API 1.0](authzen.md), decided with [XACML 3.0](xacml.md) |
 
 No published standard covers registering an agent, or the delegation, the holds
@@ -47,12 +48,15 @@ and the reviews that go with it. Those are this service's own records.
 
 Two of the boxes are easy to mix up. A **delegation** is given ahead of time
 and covers a kind of work until a date. An **[approval](agent-approvals.md)**
-is given at the moment and covers one action. None of the four gateways can
-have a call wait for an approval in the set-up above, so with it an action
-that needs one is refused. A gateway that asks by
-[external authorization](external-authorization.md#a-call-that-waits) can:
-with `authzen.extAuthzHoldCalls` on, Iya-STS asks the person, and the
-agent sends the same call again with the `requestState` it was given.
+is given at the moment and covers one action. **The approval belongs to the
+agent's delegation, not to the gateway.** The agent asks the realm for a token
+that carries the one action, the person approves it in the user portal, and
+the agent then calls through the gateway with that token
+([Agent approvals](agent-approvals.md#through-a-gateway)). A gateway that asks by
+[external authorization](external-authorization.md#a-call-that-waits) can
+also have a call wait: with `authzen.extAuthzHoldCalls` on, Iya-STS asks the
+person, and the agent sends the same call again with the `requestState` it
+was given. The gateway holds nothing either way.
 
 ## The pages
 

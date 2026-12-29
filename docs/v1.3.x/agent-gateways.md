@@ -51,8 +51,8 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
-| 5 | The agent asks to pay. The gateway is told that [a person has to approve it](agents.md#why-it-was-decided), and asks for that. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
-| 6 | The gateway [exchanges](agent-tokens.md#token-exchange) her token for one the payroll tool accepts | Another tool refuses it |
+| 5 | The agent asks to pay, and is told that [a person has to approve it](agents.md#why-it-was-decided). The agent asks the realm for a token for that one payment, and Alice [approves](agent-approvals.md) it in the user portal | Without her answer, no token |
+| 6 | The gateway [exchanges](agent-tokens.md#token-exchange) the agent's token for one the payroll tool accepts, on Alice's delegation to the agent | Another tool refuses it |
 | 7 | The payroll tool asks for a [decision](agent-authorization.md) and pays | A Deny stops it |
 | 8 | Alice revokes the delegation | The next request is refused |
 
@@ -137,11 +137,15 @@ With all four:
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
-**With this set-up, none of the four can have a call wait for a person's approval.** The
-gateway would have to put the transaction in its token exchange and make the
-call again once it is approved, and none does. A call that needs an approval is
-refused, and nobody is asked. An operation that needs an
-[approval](agent-approvals.md) needs a gateway that does both.
+**A person's approval belongs to the agent's delegation, not to the
+gateway.** The agent asks for it: it asks the realm for a token that carries
+the one transaction, and calls through the gateway with that token once the
+person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
+The gateway then makes its ordinary exchange. Over agentgateway the assistant
+asks for an identity assertion that carries the transaction, and redeems it at
+the Resource Authorization Server. None of the four asks for an approval
+itself, with the transaction in its own token exchange. That way is not
+available yet.
 
 **A gateway that asks by [external
 authorization](external-authorization.md) instead can.** Iya-STS then asks the
@@ -175,7 +179,7 @@ and take the key away too. As they are set up here, none of the four receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
 **After a stop, two of the four want the person back.** When the delegation is
-resumed or the hold lifted, an agent behind agentgateway or ContextForge works
+resumed or the hold lifted, an agent that calls through agentgateway or ContextForge works
 again by itself. Obot has by then dropped the person's authorization and asks
 them to sign in again. **Bifrost keeps the token the realm ended and lists it as
 active**, and its `connect` tool answers that it is already connected. Its
@@ -186,8 +190,8 @@ the person follows the link in the answer.
 
 A back end that is older than OAuth2 may take only a SAML assertion or a
 Kerberos ticket. **Put a bridge in front of it**: a tool server of its own,
-which is also an agent with a [delegation](agent-delegation.md) below the
-gateway's. It exchanges the token it received for what its back end takes:
+which is also an agent, with a [delegation](agent-delegation.md) passed on
+from the calling agent's. It exchanges the token it received for what its back end takes:
 
 | The back end takes | The bridge asks for it at | The realm needs |
 |---|---|---|
@@ -231,14 +235,14 @@ agent to that part depends on the gateway in front of the tools:
   realm cannot tell the two agents apart at a tool, so the second one can do
   all that the gateway's own delegation allows, and goes on until that one is
   revoked. Give such a gateway a delegation no wider than the least trusted
-  agent behind it needs. This was tested with Bifrost. Obot stands in front of
+  agent that calls through it needs. This was tested with Bifrost. Obot stands in front of
   no agent, and knows its callers by a key of its own in the same way.
 
-With an exchanging gateway the chain is one agent longer than it looks,
-because the gateway is an agent too. A person who lets an assistant ask one
-other agent needs a delegation of three agents in a row, and
-[`agents.personDelegationDepth`](configuration.md) allows two until you raise
-it.
+An exchanging gateway adds no agent to the chain. It is an application named
+in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
+person who lets an assistant ask one other agent needs a delegation of two
+agents in a row, which [`agents.personDelegationDepth`](configuration.md)
+allows unless it was lowered.
 
 ### An agent of another organization
 
@@ -274,8 +278,8 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
 6. The service's Root certificate, where the gateway reads its trusted
    authorities. Never turn verification off.
 
-**An agent needs one token of its own for each tool server** behind a gateway
-that exchanges tokens. This service holds a token to the first audience it was
+**An agent needs one token of its own for each tool server** it reaches
+through a gateway that exchanges tokens. This service holds a token to the first audience it was
 exchanged for, and refuses to exchange it for another. A gateway that opens
 several tool servers for one inbound token gets a token for the first, and is
 refused for the rest.
