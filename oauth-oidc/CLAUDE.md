@@ -7245,6 +7245,17 @@ is refused at the token endpoint and not read as another issuer's; a Transaction
 token it was made from was issued. The attester asks through
 `token_standing.ts`.
 
+**And what each issues lists the clients it descends from** (`token_origins.ts`).
+An identity assertion lists its subject_token's, the client that sent an access
+token to this one, and an actor access token's (`descent()`). A chain keeps the
+first assertion's list on its anchor, `holds()` asks about it and about the
+grant's own client at every step, and an end is written down; a later step's
+assertion lists those and the client of every step above it, whatever
+`actorDepth` shows of the actors, which `oauth2.sealOriginClients` hides. An
+assertion of this realm's own redeemed by an ordinary client hands the list on
+as an agent's does (`forClient()`). More than sixteen are refused,
+`STS-OAUTH-1063`.
+
 **Three rules hold across them.** A handle, an assertion and a continuation
 are never stored: hashes and register ids are. A policy that is stored while
 its setting is off refuses, and never falls back to the list. An actor is

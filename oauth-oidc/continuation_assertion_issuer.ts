@@ -231,6 +231,8 @@ class ContinuationAssertionIssuer {
       jti: String(about.subject_token), sub: held.sub,
       client_id: String((held.rctx || {}).client || ''),
       origin_at: Number(record && record.issuedAt) || 0,
+      // And the clients it descends from, in whichever form it lists them.
+      sts_origin_clients: held.sts_origin_clients, sts_oc: held.sts_oc,
       sts_agent: about.agent, relationshipId: about.delegation,
       sessionId: about.session } };
   }
