@@ -5678,6 +5678,58 @@ with `Cannot find module` naming a file the operator never mentioned.
    not registered now is inactive too, which is how a client withdrawn before
    the store existed ends at first use.
 
+   **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
+   rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's
+   ID Token, A's ID Token as an UMA claim token or a GNAP user assertion,
+   and a GNAP token derived from A's (RFC 9767, the derived grant listing
+   the original grant's client at the instant that grant was made): what is
+   issued carries `sts_origin_clients`,
+   `[{ client_id, at }]` (on the access token and an ID Token; inside the
+   refresh token's JWE; on the
+   UMA PCT row and the GNAP grant), carried through every refresh and every
+   further issuance, so a chain A to B to C ends at A. `endedWithClient()`, the
+   refresh grant, the PCT and GNAP's `tokenProblem()` ask `tokensEnded()` of
+   each, one keyed read per client and no walk of B's tokens. The instant is
+   the source's own (`origin_at`, `grant_at`, the register's millisecond, else
+   the FIRST millisecond of its `iat` second); a client listed twice keeps the
+   earlier one, and a list past `ORIGIN_CLIENTS_MAX` (16) refuses the issuance
+   under `STS-OAUTH-1063` rather than drop a client. `oauth-oidc/token_origins.ts`
+   is the leaf that holds it, so UMA and GNAP ask it without requiring
+   `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
+   and the reader, so the form a signed token carries the list in is
+   decided there. A token issued from A's before the upgrade that brought
+   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
+   asks nothing about clients after it is signed, and a WS-Trust token, are
+   not covered.
+
+   **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
+   `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,
+   the access token and the ID Token carry the plain
+   `sts_origin_clients`, which a resource server or relying party can read.
+   On, `stamp()` writes `sts_oc` instead: the list as a compact JWE under the
+   realm's refresh-token encryption keys and algorithms
+   (`refresh_token_crypto.ts`'s `sealValue()`, its own `cty` so a sealed list
+   and a refresh token never open as each other). `of()` reads either form
+   whatever the setting says, so switching it strands nothing; an `sts_oc`
+   that does not open fails CLOSED, read as ended at every door and issuing
+   nothing (`from()` answers null). The refresh token's JWE and the stored
+   rows keep the plain list (`plain()`), being handed to nobody.
+   `token_origins.ts` requires `refresh_token_crypto` lazily, at the seal and
+   the open, so it joins no require cycle.
+
+   **NOTHING BENEATH THE PROTOCOL LAYER NAMES THE LIST.** A merge keeps a
+   lower layer's member the protocol layer lacks, and `read()` prefers
+   `sts_oc`, so an `sts_oc` copied into a claim set, a resource server's
+   claims or an assertion would replace a stamped plain list. Both names are
+   refused by a JWT claim set, never carried from an RFC 7523 or RFC 7522
+   assertion (`extraClaimsFrom()`), and after the merge
+   `TokenOrigins.keepStamped()` leaves the access token and the ID Token
+   holding the protocol layer's form alone; a token that carries both forms,
+   or any `sts_oc` that does not open, is read as ended. A name a token
+   issued to no client carries (`namesNoClient()`) is refused as an
+   application's identifier and `oauthClientId` (`STS-REG-0387`) and filed
+   by no sighting.
+
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is
    what the application may DO — redirect URIs, grant types, scopes, secret,

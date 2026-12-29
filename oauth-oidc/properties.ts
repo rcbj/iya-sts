@@ -146,5 +146,8 @@ class OauthOidcProperties {
   static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
   // How often a client asking for a deleted name refreshes its marker.
   static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
+  // The most clients a token may descend from besides its own (#3426),
+  // `sts_origin_clients`: each is one keyed read at every use.
+  static readonly ORIGIN_CLIENTS_MAX = 16;
 }
 export = OauthOidcProperties;

@@ -5563,6 +5563,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "L’algorithme de chiffrement de contenu JWE des jetons d’actualisation. A256GCM, la valeur par défaut, est AES-256, qu’exige CNSA 1.0 ; les choix à 128 et 192 bits sont en dessous. Un serveur d’autorisation nommé peut avoir le sien (refresh_token_encryption_enc). Comme l’alg ci-dessus, il est lu à chaque émission et une modification ne laisse en plan aucun jeton déjà émis."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Sceller les clients dont un jeton est issu"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "Un jeton d’accès ou un jeton d’identité (ID Token) émis à partir du jeton d’une autre application énumère les applications dont il est issu, de sorte qu’il prend fin lorsque l’une d’elles est retirée ou supprimée. Désactivé, la valeur par défaut, la liste est la revendication en clair sts_origin_clients, qu’un serveur de ressources ou une partie de confiance détenant le jeton peut lire. Activé, c’est la revendication sts_oc à la place, la liste chiffrée en JWE sous les clés de chiffrement des jetons d’actualisation du domaine, que seul ce service peut lire. Les deux formes sont lues quoi que dise ce paramètre, de sorte qu’un changement n’abandonne aucun jeton déjà émis."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Chiffrement du jeton d’actualisation : taille de clé RSA (bits)"

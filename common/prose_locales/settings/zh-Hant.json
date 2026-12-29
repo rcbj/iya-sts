@@ -5563,6 +5563,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "重新整理權杖的 JWE 內容加密演算法。預設值 A256GCM 即 AES-256，為 CNSA 1.0 所要求；128 位元與 192 位元選項低於該標準。具名授權伺服器可以有自己的設定（refresh_token_encryption_enc）。與上方的 alg 相同，每次簽發時讀取，變更不會使任何已簽發的權杖失效。"
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "封裝權杖所源自的用戶端"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "從另一個應用程式的權杖簽發的存取權杖或 ID 權杖會列出其所源自的應用程式，因此當其中任何一個被撤回或刪除時，它即告終止。關閉（預設）時，該清單是明文宣告 sts_origin_clients，持有該權杖的資源伺服器或信賴方可以讀取。開啟時，改為宣告 sts_oc，即在信任領域的重新整理權杖加密金鑰下加密為 JWE 的清單，只有本服務能夠讀取。無論此設定如何，兩種形式都會被讀取，因此變更它不會使任何已簽發的權杖失效。"
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "重新整理權杖加密：RSA 金鑰大小（位元）"
