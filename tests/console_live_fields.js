@@ -35,6 +35,12 @@ const SsfPage = require('../ssf/web_ssf');
 const WebAnswers = require('../admin-ui/web_answers');
 const WebKit = require('../admin-ui/web_kit');
 const config = require('../common/config');
+// THE TRANSLATOR A CONTEXT GETS WHEN IT IS GIVEN NONE is English once
+// `common/i18n` is loaded, which sets it when it is required, and draws each
+// key before. Whether a test file that ran earlier in the same process had
+// loaded it decided what these pages read, so the file loads it itself and
+// reads English alone or after `agent_console_fields.js`.
+require('../common/i18n');
 
 const log = require('bunyan').createLogger({ name: 'console_live_fields',
   level: process.env.LOG_LEVEL || 'info' });
@@ -48,6 +54,8 @@ const SETTINGS = ['delegation.protectedGroups', 'delegation.actorRole',
   'roles.pivKeyRecoveryGroup', 'admin.readGroup', 'admin.writeGroup',
   'admin.securityGroup', 'selfService.defaultGroups'];
 const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555555';
+// What a name that is nobody's is said to be.
+const NONE = 'Nothing in this realm has this id.';
 const writer = Object.assign({}, WebKit.context({}, true),
                              { security: true });
 const T = writer.t;
@@ -298,7 +306,7 @@ async function names(t) {
            await said('xMatch-subjectid.p', SUBJECT, nobody),
            await said('xMatch-subjectid.p', 'client-1', lists),
            await said('lUser', 'ann', lists)],
-       ['ann', 'ann', 'consoleKit.find.unnamed', 'Orders', 'Ann Ames'],
+       ['ann', 'ann', NONE, 'Orders', 'Ann Ames'],
        'E. a subject has a name beside it, or is said to be nobody\'s');
   same(t, [await said('lSubject.one', '{"format":', lists)].map((one) =>
     one === 'ann'), [false], 'E. and a text that is not finished names no one');
