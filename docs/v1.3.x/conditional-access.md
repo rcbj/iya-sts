@@ -138,6 +138,36 @@ password is no answer to it, and a person who holds neither is refused. Everywhe
 authorize, SAML — a `step-up` action refuses with `STS-CA-0005` rather
 than leaving a person at a screen that cannot finish.
 
+## Which name of an application a policy uses
+
+A policy may name an application by its identifier (`appIdentifier`) or by
+a client ID its entry lists (`oauthClientId`), in `assignments.applications`
+and in an `application.id` condition. An OAuth 2.0 or OpenID Connect request
+is compared by the identifier and by the client ID it presented, not by
+another client ID of the same application. The identifier is the name that
+holds for every request. In the other protocols it is the only one.
+
+`"negate": true` on an `application.id` condition means every application
+except the ones named. An application left out by either name is left out.
+
+A client ID may also be the identifier of another application. It then
+counts only towards refusing:
+
+| The policy | A client that presents that client ID |
+|---|---|
+| permits the application of that name | is not permitted by it |
+| denies the application of that name | is refused |
+| permits every application except it | is not permitted by it |
+| denies every application except it | is refused |
+
+A policy that asks for a second factor, or shortens a token or a session,
+counts as refusing, also with the effect `permit`. A simulation compares
+the names the same way.
+
+At an upgrade: a policy that names the identifier now applies to requests
+that present the client ID, which it did not before. Simulate the policies
+that name an application before the upgrade is in use.
+
 ## What a restriction does
 
 A token cap applies to the issuance it was decided for: the access

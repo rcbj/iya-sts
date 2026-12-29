@@ -231,6 +231,11 @@ function caDeciderInstalled() {
 //                   about.
 //     claims        the claims of a token the caller presented, if any, so
 //                   that a roles claim in it can be read back.
+//     presentsClientId  (#3426) true where `application` is a client_id the
+//                   request presents: the entry that answers for it is the
+//                   one every fact below is read from. Absent or false, it is
+//                   the entry of that identifier — an entityID, a realm, an
+//                   AppliesTo, a service principal, a registry identifier.
 //     realm         for the log line only; the decision runs in the ambient
 //                   realm like everything else.
 //     risk          (#62 P3) the RISK of the authentication this issuance
@@ -274,15 +279,16 @@ function caDeciderInstalled() {
  * logged (STS-XACML-0052) and the issuance allowed.
  *
  * @param request - the question: `application`, `kind` (one of `ISSUANCE`),
- * `subject`, `claims`, `realm`, and optionally `risk`, `session`, `device` and
- * `deviceDeferred`
+ * `subject`, `claims`, `realm`, and optionally `presentsClientId`, `risk`,
+ * `session`, `device` and `deviceDeferred`
  * @returns `{ allowed, decision, why, roles, required, policy }`, where
  * `allowed` is what the caller branches on. A device-bound hold (#740)
  * also carries `deferred: true` and is not an error code.
  */
 function check(request) {
   log.debug('Entering check(). kind=' + (request || {}).kind);
-  const asked = request || {};
+  const entryFaults = [];
+  const asked = answeringEntryOf(request || {}, entryFaults);
   // ---------------------------------------------------------------------
   // A DISABLED ACCOUNT IS ISSUED NOTHING (2026-09-17, #36 follow-up), and it
   // is asked FIRST — before the three early "allowed" answers below, none of
@@ -319,6 +325,7 @@ function check(request) {
       why: retiring.why, roles: [], required: [], policy: null
     }, 'STS-CORE-0121');
   }
+  entryFaults.forEach(function (one) { faults.push(one); });
   if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
     log.debug('Leaving check(). Whether the realm is being removed could ' +
               'not be read.');
@@ -750,7 +757,8 @@ function personOf(asked) {
  */
 function mechanismFactsOf(asked) {
   log.debug('Entering mechanismFactsOf().');
-  const name = String(asked.application || '').trim();
+  const name = String(asked.applicationEntry || asked.application || '')
+    .trim();
   const person = personOf(asked);
   const event = asked.authenticationEvent || null;
   const session = asked.session || null;
@@ -808,7 +816,8 @@ function mechanismFactsOf(asked) {
  */
 function mfaFactsOf(asked) {
   log.debug('Entering mfaFactsOf().');
-  const name = String(asked.application || '').trim();
+  const name = String(asked.applicationEntry || asked.application || '')
+    .trim();
   const person = personOf(asked);
   const event = asked.authenticationEvent || null;
   const session = asked.session || null;
@@ -983,7 +992,8 @@ function protocolFactsOf(asked, faults) {
   let declared = [];
   try {
     const applications = require('./applications');
-    declared = applications.declaredFamiliesFor(String(asked.application));
+    declared = applications.declaredFamiliesFor(
+      String(asked.applicationEntry || asked.application));
   } catch (e) {
     log.debug('Caught in protocolFactsOf(): ' + ((e && e.message) || e));
     noteFault(faults, 'the protocols the application is declared for', e);
@@ -1075,6 +1085,37 @@ function kerberosEntryOf(asked, faults) {
   }
   log.debug('Leaving kerberosEntryOf(). ' + given + ' is ' + found);
   return Object.assign({}, asked, { application: found });
+}
+
+/**
+ * Returns the request with the entry that answers for a client_id it presents
+ * (#3426), as `applicationEntry`; the request itself where it presents none,
+ * or where the name is that entry's identifier.
+ *
+ * `application` stays the name presented, which the policy, the audit log and
+ * the sentences say. A registry that cannot be read is a fault.
+ *
+ * @param asked - the issuance request
+ * @param faults - where a read that failed names itself
+ * @returns the request, or a copy carrying `applicationEntry`
+ */
+function answeringEntryOf(asked, faults) {
+  log.debug('Entering answeringEntryOf().');
+  const given = String(asked.application || '');
+  if (asked.presentsClientId !== true || !given) {
+    log.debug('Leaving answeringEntryOf(). No client_id.');
+    return asked;
+  }
+  let found = given;
+  try {
+    found = String(require('./applications').clientIdentifierOf(given));
+  } catch (e) {
+    log.debug('Caught in answeringEntryOf(): ' + ((e && e.message) || e));
+    noteFault(faults, 'the application a client_id names', e);
+  }
+  log.debug('Leaving answeringEntryOf(). ' + found);
+  return found === given ? asked
+    : Object.assign({}, asked, { applicationEntry: found });
 }
 
 // Whether a subject name is a disabled account. Never throws: a reader that

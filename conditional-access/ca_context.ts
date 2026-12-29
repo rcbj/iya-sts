@@ -104,6 +104,18 @@ class CaContext {
   }
 
   /**
+   * The protocol an issuance of a kind belongs to, as the gate names it.
+   *
+   * @param kind - the issuance's kind
+   * @returns the protocol, '' for one that names none
+   */
+  static protocolOf(kind: unknown): string {
+    log.debug('Entering CaContext.protocolOf().');
+    log.debug('Leaving CaContext.protocolOf().');
+    return PROTOCOL_OF_KIND[String(kind || '')] || '';
+  }
+
+  /**
    * Whether the signal a condition asks about was supplied.
    *
    * @param facts - the facts from `prepare`
@@ -185,7 +197,12 @@ class CaContext {
     CaContext.putBag(put, 'identity.attribute',
       CaContext.attributes(subject.attributes));
     const application = CaContext.application(asked.application);
-    put('application.id', 'present', [application.id]);
+    // The names the application goes by (#3426), all of them; `own` are the
+    // ones no other application has as its identifier.
+    const names = asked.applicationNames ||
+      { all: [application.id], own: [application.id] };
+    put('application.id', 'present', names.all);
+    byType['application.id'].own = names.own;
     CaContext.putText(put, 'application.classification',
                       application.classification);
     CaContext.putText(put, 'application.sensitivity', application.sensitivity);
@@ -754,6 +771,9 @@ class CaContext {
         return;
       }
       add(place.category, place.id, place.dataType, slot.values);
+      if (type === 'application.id') {
+        add(place.category, P.ATTR_APPLICATION_OWN, place.dataType, slot.own);
+      }
     });
     const zones = slots.zoneAvailability || {};
     Object.keys(zones).forEach(function (key) {

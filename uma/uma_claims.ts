@@ -275,6 +275,14 @@ class UmaClaims {
         return refuse('it is not a live ID Token of this realm audienced ' +
                       'to the client');
       }
+      // Nor one whose client's tokens ended (#3426), by its `azp` or its
+      // audiences: `dpop.endedTokenCode()`, the question every door asks.
+      if (require('../oauth-oidc/dpop').endedTokenCode(claims, 'id_token')) {
+        log.debug("Leaving UmaClaims.verifyClaimToken(). Its client's " +
+                  "tokens ended.");
+        return refuse('it was issued to a client whose registration was ' +
+                      'withdrawn or whose entry was deleted since');
+      }
       issuer = String(claims.iss);
     } else {
       let verified: Json = null;
@@ -630,7 +638,8 @@ class UmaClaims {
       const at = url.indexOf('?');
       const where = authn.beginAuthentication({
         returnTo: req.path + (at < 0 ? '' : url.slice(at)),
-        application: clientId, protocol: 'UMA 2.0',
+        application: clientId,
+        presentsClientId: true, protocol: 'UMA 2.0',
         details: [{ label: 'Application', value: String(entry.name ||
                                                         clientId),
                     note: 'asks to reach a resource somebody shares, on ' +

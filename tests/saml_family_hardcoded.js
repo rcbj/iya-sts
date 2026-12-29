@@ -212,6 +212,9 @@ async function run(t) {
   const stsCrypto = require('../common/crypto');
   const helpers = require('../common/helpers');
   const app = require('../common/app');
+  // The ended-client check the composition root installs (#3426), so this
+  // file's product rows do not depend on another file having loaded the root.
+  require('./tools/ended_check');
   const authnContext = require('../saml/authn_context');
   const returnAddress = require('../saml/return_address');
   const documentSettings = require('../saml/document_settings');
