@@ -729,8 +729,9 @@ two routes, each visible to the other immediately.
   token exchange of one of its tokens by another client, a Native SSO
   exchange of its ID Token, its ID Token presented as an UMA claim token or a
   GNAP user assertion, a GNAP token derived from one of its tokens (RFC
-  9767), and an identity assertion issued from a token that descends from
-  it: what those issue ends with it, renewals included, and so does what is
+  9767), an identity assertion issued from a token that descends from it or
+  for an agent whose own token does, and every further step of work continued
+  from such an assertion: what those issue ends with it, renewals included, and so does what is
   issued from that in turn. It stays ended once it registers again; what
   another client gets from a token issued to it since is not affected. A
   token may descend from at most 16 applications, and an issuance that would

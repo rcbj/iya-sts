@@ -482,10 +482,16 @@ class IdentityAssertionIssue {
     if (Array.isArray(claims.amr) && claims.amr.length) {
       payload.amr = claims.amr;
     }
-    // The other clients the subject_token descends from (#3426), so what is
-    // issued from this assertion ends with them too (`oauth2.ts`'s
-    // `originClientsOf()`). Its own client is this one.
-    TokenOrigins.stamp(payload, TokenOrigins.of(claims));
+    const origins = IdentityAssertionIssue.descent(claims, kind, clientId,
+      ((input.actor || {}).origins) || []);
+    if (!origins) {
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Descent.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-1063',
+        'invalid_request',
+        'What this request presents descends from more clients than an ' +
+        'identity assertion issued from it may.');
+    }
+    TokenOrigins.stamp(payload, origins);
     // What was GRANTED, which may be less than was asked for (section
     // 4.3.3): the server that reads this has no other record of it.
     const scope = asked.scopes.join(' ');
@@ -504,6 +510,27 @@ class IdentityAssertionIssue {
              algorithm: input.algorithm, scope: scope, life: life,
              claims: claims, person: person, agentId: agent.agentId,
              relationshipId: agent.relationshipId, chains: chains };
+  }
+
+  // The other clients this assertion descends from (#3426), so what is issued
+  // from it ends with them too (`oauth2.ts`'s `originClientsOf()`): those the
+  // subject_token lists, its own client where another client presents it (an
+  // access token sent to this one, RFC 10092), and those of the actor_token.
+  // Null where they are more than a token may list.
+  private static descent(claims: Json, kind: string, clientId: string,
+      actors: Json[]): Json[] | null {
+    log.debug("Entering IdentityAssertionIssue.descent().");
+    const type = kind === REFRESH_TYPE || kind === ACCESS_TYPE ? undefined
+      : 'id_token';
+    const others = TokenOrigins.clientsOf(claims, type)
+      .some((one: string) => one !== clientId);
+    const out = TokenOrigins.from([
+      kind === ACCESS_TYPE && others ? { claims: claims }
+        : { origins: TokenOrigins.of(claims) },
+      { origins: actors }], require('../common/admin_stats'));
+    log.debug("Leaving IdentityAssertionIssue.descent(). " +
+              (out ? out.length : 'Too many.'));
+    return out;
   }
 
   // Who acts, and what the parties are (`actor_profile.ts`), or no claims

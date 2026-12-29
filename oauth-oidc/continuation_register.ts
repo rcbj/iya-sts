@@ -53,7 +53,8 @@ interface Chain {
   client: string;
   // What the sign-in was: auth_time, acr and amr, each where it is known.
   signIn: Json;
-  // `{ kind: 'session', sid }`, or `{ kind: 'grant', claims }`.
+  // `{ kind: 'session', sid }`, or `{ kind: 'grant', claims }`; `origins`,
+  // the clients it descends from, where there are any (#3426).
   anchor: Json;
   /** The agent the work began with and the delegation it had, or null. */
   agent: { agentId: string, relationshipId: string, clientId: string } | null;
