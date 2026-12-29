@@ -143,11 +143,13 @@ class OwnSamlSubject {
     // Whose it is, as an ID Token's `azp` says it, and the millisecond it
     // was issued: what it is held to when its client's tokens end (#3426).
     // An assertion that does not say when counts as issued before any end.
+    // `saml_audience` is the entity ID it was addressed to, which an end is
+    // recorded under too: this entry may hold it since another one ended.
     const issued = Date.parse(read.root.getAttribute('IssueInstant') || '');
     const sub = helpers.subjectForName(session.username);
     log.debug("Leaving OwnSamlSubject.claims(). " + !!sub);
     return sub ? { sub: sub, username: session.username, exp: window.exp,
-                   azp: clientId,
+                   azp: clientId, saml_audience: entityId,
                    origin_at: isNaN(issued) ? 0 : issued,
                    auth_time: session.authTime, acr: session.acr,
                    amr: session.amr, sid: sid } : null;
