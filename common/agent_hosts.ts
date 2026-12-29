@@ -545,11 +545,21 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
       row.revs[name] || 0)), value: CLASSES_UNIT.map((name) =>
       valueOf(row, name)) };
   };
-  const unit = AgentStore.later(unitOf(mine), unitOf(theirs));
+  const ours = unitOf(mine);
+  const other = unitOf(theirs);
+  const unit = AgentStore.later(ours, other);
   CLASSES_UNIT.forEach(function (name, i) {
     target[name] = unit.value[i];
     out.revs[name] = unit.rev;
   });
+  // Two copies that each wrote the unit as often, differently, were written
+  // at once on two nodes, and one of the two writes is dropped whole: that
+  // is recorded, so a Security Administrator can look at the host again.
+  if (ours.rev === other.rev &&
+      JSON.stringify(ours.value) !== JSON.stringify(other.value)) {
+    recordDropped(String(mine.id || theirs.id || ''),
+      unit === ours ? other.value : ours.value, unit.value);
+  }
   // The claim goes with the application, or the client id, it took. Where
   // both have that one, the one that wrote it more often, and one order at a
   // tie.
@@ -567,6 +577,42 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   out.clientClaim = holders.length ? holders[0].clientClaim : null;
   helpers.log.debug("Leaving mergeHost().");
   return out;
+}
+
+/**
+ * The audit row of a merge that dropped one node's write of a host's
+ * classes, application, client id and reach (#3589). No log line: the row
+ * is the record. A row that cannot be written does not stop the merge.
+ *
+ * @param id - the host
+ * @param dropped - the unit not kept
+ * @param kept - the unit kept
+ */
+function recordDropped(id: string, dropped: unknown[], kept: unknown[]):
+    void {
+  helpers.log.debug("Entering recordDropped().");
+  const named = function (unit: unknown[]): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    CLASSES_UNIT.forEach(function (name, i) {
+      out[name] = unit[i];
+    });
+    return out;
+  };
+  try {
+    // A change of the host, by the cluster: the vocabulary's own action,
+    // told apart by its actor and by what it dropped.
+    require('./audit').audit({ action: 'agent.host.updated',
+      category: 'admin', actor: 'cluster', outcome: 'success',
+      target: id, summary: 'Two nodes changed an agent host\'s operation ' +
+        'classes, application or client id at once; one change was kept ' +
+        'whole and the other dropped.',
+      detail: { kept: named(kept), dropped: named(dropped) } });
+  } catch (e) {
+    // The merge is the store's: losing the row does not undo it.
+    helpers.log.debug("Caught in recordDropped(): " +
+      ((e && (e as Error).message) || e));
+  }
+  helpers.log.debug("Leaving recordDropped().");
 }
 
 /**

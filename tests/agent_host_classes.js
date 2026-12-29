@@ -49,7 +49,7 @@
 //    makes the approval stale.
 // 17. (#3589) Two copies, one with the classes changed and one pointed
 //    elsewhere, merge into one copy's classes, application and reach, in
-//    either order.
+//    either order, and the change dropped is an audit row.
 // 18. (#3589) An owner's routine edit, which sends no classes, still needs
 //    no Security Administrator after an agent is bound since.
 // ===========================================================================
@@ -605,7 +605,26 @@ function heldWhole(t, k) {
   const merge = Hosts.HOST_ROWS.mergeRow;
   const mine = a.deps.hosts.get(g.host);
   const theirs = b.deps.hosts.get(g.host);
-  const both = [merge(mine, theirs), merge(theirs, mine)];
+  const auditor = require('../common/audit');
+  const realAudit = auditor.audit;
+  const rows = [];
+  auditor.audit = function (event) {
+    rows.push(event);
+  };
+  let both;
+  try {
+    both = [merge(mine, theirs), merge(theirs, mine)];
+  } finally {
+    auditor.audit = realAudit;
+  }
+  const dropped = rows.filter((one) =>
+    one.action === 'agent.host.updated' && one.actor === 'cluster' &&
+    one.target === g.host);
+  t.check(dropped.length === 2 && dropped.every((one) =>
+    one.detail && one.detail.kept && one.detail.dropped &&
+    JSON.stringify(one.detail.kept) !== JSON.stringify(one.detail.dropped)),
+  '17. the change that was dropped is recorded, once per merge',
+  JSON.stringify(rows).slice(0, 400));
   const unit = (one) => JSON.stringify([one.application, one.clientId,
     one.operationClasses, one.classesReach]);
   t.check(both.every((one) => unit(one) === unit(mine) ||
@@ -702,6 +721,26 @@ function oneResolver(t) {
   const others = asking.filter((one) => realmLayer.indexOf(one) < 0);
   t.check(others.length === 0, '8. ofRealm() only where the realm\'s ' +
     'layer is meant', JSON.stringify(others));
+  // The doors that narrow a token to one transaction ask the chain's
+  // classes (#3589): a direct ofRealm() there fails above, and their one
+  // resolver reads the chain.
+  t.check(realmLayer.indexOf('oauth-oidc/oauth2.ts') < 0 &&
+    realmLayer.indexOf('oauth-oidc/identity_assertion_issue.ts') < 0,
+  '8. the token doors are not among those meant to read the realm\'s ' +
+  'layer', JSON.stringify(realmLayer));
+  const oauth2Text = text(path.join(root, 'oauth-oidc', 'oauth2.ts'));
+  const scopesAt = oauth2Text.indexOf('static transactionScopes(');
+  const scopesBody = scopesAt < 0 ? '' : oauth2Text.slice(scopesAt,
+    oauth2Text.indexOf('\n  }\n', scopesAt));
+  t.check(/OAuth2Server\.chainClasses\(relationship, door\)/.test(
+    scopesBody) && !/ofRealm/.test(scopesBody),
+  '8. transactionScopes() reads the chain\'s classes, with the door',
+  scopesBody.slice(0, 200));
+  const issueText = text(path.join(root, 'oauth-oidc',
+    'identity_assertion_issue.ts'));
+  t.check(/transactionScopes\([^;]*clientIds: \[clientId\]/.test(
+    issueText), '8. an identity assertion passes its client as the door',
+  '');
   const resolvers = files.filter((one) =>
     /classesOf\(\s*(REALM|'realm'|"realm")/.test(text(one))).map(rel)
     .filter((one, i, all) => all.indexOf(one) === i);

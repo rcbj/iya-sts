@@ -39,3 +39,12 @@ setting*](configuration.md#every-setting), says a host can override it.
 
 **After upgrading:** nothing changes until a host names classes. A host made
 before this names none, and its agents keep the realm's classes.
+
+**During a rolling upgrade:** do not change a host's operation classes,
+application or client id while nodes of the earlier release and of this one
+run together. A host's classes, application, client id and the agents its
+classes reach are now merged between nodes as one unit with one write count,
+but a node of the earlier release counts only the field it wrote, so two
+changes made at once can tie and be settled by their values. When two nodes
+change them at once, one change is kept whole, the other is dropped, and an
+`agent.host.updated` audit row by the actor `cluster` records both.
