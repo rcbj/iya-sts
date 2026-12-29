@@ -207,7 +207,8 @@ function body(t) {
   const accessJwt = 'eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCJ9.e30.x';
   t.check(oauth2.ownTokenKind(accessJwt, { typ: 'Bearer', sub: 'a' }) ===
             'access_token' &&
-          oauth2.ownTokenKind('a.b.c', { sub: 'a', aud: 'c', iss: 'i' }) ===
+          oauth2.ownTokenKind('a.b.c', { sub: 'a', aud: 'c', iss: 'i',
+                                         azp: 'c', jti: 'j', exp: 1 }) ===
             'id_token' &&
           oauth2.ownTokenKind('a.b.c', { typ: 'Refresh' }) ===
             'refresh_token',

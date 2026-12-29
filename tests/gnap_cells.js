@@ -183,6 +183,7 @@ async function assertionHints(t, gnapCells, routing) {
     log.debug("Leaving idToken().");
     return { format: 'id_token', value: helpers.signJwt(Object.assign({
       iss: 'https://sts.example', sub: 'urn:sts:user:alice', aud: 'c',
+      azp: (claims && claims.aud) || 'c', jti: helpers.randomId(8),
       iat: helpers.nowSec(), exp: helpers.nowSec() + 60 }, claims), {}) };
   };
   const unsignedIdToken = function (claims) {
