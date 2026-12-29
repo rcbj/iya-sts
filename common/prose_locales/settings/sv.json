@@ -15092,8 +15092,8 @@
     "text": "Flest agenter i rad som en person får tillåta"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första och en gateway som växlar token inräknade. En agent som vänder sig till en annan agent genom en sådan gateway behöver 3. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
+    "en": "a9bbded30fb49d2e",
+    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En gateway som agenten anropar genom är en applikation, inte en agent, och räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
