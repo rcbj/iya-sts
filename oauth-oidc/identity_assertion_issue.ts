@@ -1178,7 +1178,9 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Its grant.");
       return IdentityAssertionIssue.refusal(String(standing.code),
-        String(standing.error), String(standing.description));
+        String(standing.error), String(standing.description),
+        standing.error === 'temporarily_unavailable'
+          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST);
     }
     const limited = IdentityAssertionIssue.limited(claims, input, audience);
     if (limited) {
