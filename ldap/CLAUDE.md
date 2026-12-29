@@ -3419,6 +3419,37 @@ socket at all (`sts_global_logout`'s bind over 389, above, is another).
 
 ---
 
+## AN APPLICATION'S NAMES ARE ITS OWN (#3586, 2026-12-29)
+
+**An agent is found on its host by any name its application goes by**, its
+`appIdentifier`, a `gnapInstanceId` or an `oauthClientId`
+(`common/agent_hosts.ts`, `hostsOfClient()`). So a name that a second
+application also took would put that application's agents on the first one's
+host, under that host's holds and supervisors. It would also leave the name on
+two hosts, so `hostForClient()` answers `''`. **`writeApplication()`, the LDAP
+add, modify and modifyDN therefore refuse a name that another application in
+the realm answers to** (`applicationNameClash()`, STS-AGENT-1030; an
+unreadable register is STS-AGENT-1031). The check is two map lookups on the
+listing (`everyForName()`, `everyForClientId()`), never a walk. An
+application's client id may be its own identifier.
+
+**Two OAuth client ids of two applications are not compared** here. That is
+STS-REG-0026's warning, as it was. **A seed is not checked**: it runs while
+this module loads, before the register can answer (`byService`,
+`!moduleLoaded`). **Where several processes write one store, each door
+claims the names first** (`directory_create_claims.ts`'s scope
+`directory.application-name`, which `/admin-api/applications` takes too) and
+runs the write again inside the claim, the same way the roster's claim does.
+
+**On an application that a host with Agent Supervisors of its own names, a
+change of those names is a Security Administrator's** (`ownRuleHostsOf()`). The
+console holds it for two-person approval, in `admin-core/dual_control.ts`'s
+four `repointRow`s. This socket cannot hold anything, so it refuses the change
+while `admin.dualControl` is on (`repointLdapRefusal()`, STS-AGENT-1032), and
+`securityNeedOf()` asks for the role where writes are authorized. Both checks
+run after the role-holder refusal, whose text says where the change is made.
+`tests/agent_application_names.js` holds every door.
+
 ## THREE ATTRIBUTES UNDER `ou=applications` NOW MEAN SOMETHING ONLY IN PAIRS (2026-09-01)
 
 Every other attribute on an application entry describes the application it is

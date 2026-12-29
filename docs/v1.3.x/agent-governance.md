@@ -107,6 +107,11 @@ A host that names none keeps the realm's.
   [two-person approval](admin-console.md#two-person-approval), a change of
   who supervises a host, and a new host with supervisors of its own, wait for
   a second administrator.
+- The host's agents are the agents whose credentials name its application,
+  so a change of the application's names (adding or removing a GNAP
+  instance identifier or an OAuth client id, or renaming its identifier) is
+  a Security Administrator's act too, held the same way, and refused over
+  LDAP while two-person approval is on (`STS-AGENT-1032`).
 - Each name has to be a person or a group in the realm's directory. A host
   names at most 64.
 

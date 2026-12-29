@@ -10,8 +10,16 @@ credential names its application by the identifier, is on the host that
 names that application, so a hold at that host stops it, the host's own
 Agent Supervisors supervise it, and the hosts it was issued on are recorded.
 
-A name that two applications answer to puts the agent on both hosts, as a
-client id two applications register does. Before an application's
+An application's names are its own: a write that gives an application an
+identifier, an instance identifier or a client id another application
+already goes by is refused at every door (`STS-AGENT-1030`, or
+`STS-AGENT-1031` when that cannot be read), and two such writes at once
+cannot both succeed. A name two applications shared before puts the agent
+on both hosts, as a client id two applications register does. On an
+application whose host names Agent Supervisors of its own, adding or
+removing an instance identifier or a client id, or renaming the identifier,
+is a Security Administrator's act, held under two-person approval and
+refused over LDAP while it is on (`STS-AGENT-1032`). Before an application's
 identifier or instance identifier leaves it, and before the application is
 deleted, the hosts those names were on are kept, so a hold there still
 stops the agent afterwards; where that cannot be recorded, the change is

@@ -895,13 +895,34 @@ identifier), and the host that names that application is the agent's. A
 GNAP request is placed on the host by any name its client goes by: the
 application's identifier, its instance identifier, or a client id it
 registers. A name that two applications answer to, as an identifier, an
-instance identifier or a client id, puts the agent on both hosts, as a
-client id two applications register does: a hold at either stops it, and
-no token that needs its one host is issued. The same hosts decide who the
+instance identifier or a client id, which can only be one written before
+the rule below, puts the agent on both hosts, as a client id two
+applications register does: a hold at either stops it, and no token that
+needs its one host is issued. The same hosts decide who the
 host's own Agent Supervisors supervise. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
+
+**An application's names are its own.** A write that gives an application
+an identifier, an instance identifier or a client id that another
+application in the realm already goes by, as any of the three, is refused
+(`STS-AGENT-1030`), at every door: the console, `/admin-api`, an LDIF
+import, and an LDAP add, modify or rename (`constraintViolation`). An
+application's client id may be its own identifier. A name two applications
+shared before this rule is not taken from either, and does not stop their
+other changes. Where whether another application goes by the name cannot be
+read, the write is refused too (`STS-AGENT-1031`). Two writes that give one
+name to two applications at once, on two nodes, cannot both succeed.
+
+**On a host that names Agent Supervisors of its own, an application's names
+are a Security Administrator's to change.** Adding or removing an instance
+identifier or a client id, or renaming the identifier, moves agents onto or
+off that host, so on an application such a host names it is a Security
+Administrator's act, and under
+[two-person approval](admin-console.md#two-person-approval) it is held for a second
+administrator. Over LDAP, where nobody can be told it waits, it is refused
+while two-person approval is on (`STS-AGENT-1032`); make it on the console.
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,
