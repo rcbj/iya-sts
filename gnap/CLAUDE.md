@@ -245,7 +245,9 @@ exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.3.x/del
   audience is exactly how an end user is impersonated, and section 2.4's
   case is an assertion the AS issued to the presenting client. Until #497
   only the signature, issuer and expiry were checked, so any registered
-  client holding a person's ID Token could present it as its own.
+  client holding a person's ID Token could present it as its own. An ID Token
+  bound to a key (`cnf.jwk`) is taken only where that key signed the grant
+  request (`unprovedKey()`, 0074).
 * **Enforced in product, recorded in development** — the policy's own
   `enforced`, read nowhere else; a may_act mismatch in every mode. A `may_act`
   in the presented ID Token is read only after its signature verified
