@@ -479,6 +479,16 @@ async function beginnings(t, k) {
     return [one.sts_origin, one.exp];
   })), JSON.stringify([[pair, now + 90], [pair, now + 90]]),
   'A. and so does every replacement');
+  // The clients an access token descends from (#3426), the same way.
+  const list = [{ client_id: 'txn-source', at: now * 1000 }];
+  const from = await issue(w, await access(w, { sts_origin_clients: list }));
+  t.equal(JSON.stringify([read(from), read(await replace(w,
+    from.response.access_token))].map(function (one) {
+    return one.sts_origin_clients;
+  })), JSON.stringify([list, list]), 'A. the clients its access token ' +
+    'descends from are on it and on its replacement');
+  t.check(!('sts_origin_clients' in read(good)),
+    'A. and none where it descends from none');
   // One issuer with several tenants: the subject is somebody else in each.
   const tenanted = Object.assign({ tenant: 'north' }, pair);
   const north = await issue(w, await access(w, { sts_origin: tenanted }));

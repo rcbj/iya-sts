@@ -130,6 +130,18 @@ function childMain() {
     const issuance = require(ROOT_DIR + '/common/agent_issuance');
     const platforms = require(ROOT_DIR + '/common/agent_platforms');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
+    const bound = require(ROOT_DIR + '/common/agent_bound_hosts');
+    // A token issued before the hosts an agent was issued on were written
+    // down is one whose agent has no row: SKIPPED names such agents while a
+    // lineage is issued.
+    const skipped = new Set();
+    const recordAll = bound.record;
+    bound.record = function (agentId, hostIds) {
+      if (skipped.has(String(agentId || '').toLowerCase())) {
+        return undefined;
+      }
+      return recordAll.call(bound, agentId, hostIds);
+    };
     const nodeCrypto = require('crypto');
     const chain = require(ROOT_DIR +
       '/tests/protocol/token_exchange_chain_kit.js');
@@ -233,10 +245,15 @@ function childMain() {
     };
     // The worker, the gateway that is an agent below it, and a bridge below
     // the gateway, each on a host of its own.
-    const lineage = async function (tag) {
+    const lineage = async function (tag, unrecorded) {
       const worker = agentOf(tag + '-worker');
       const gateway = agentOf(tag + '-gateway');
       const bridge = agentOf(tag + '-bridge');
+      skipped.clear();
+      (unrecorded ? unrecorded(worker, gateway, bridge) : [])
+        .forEach(function (one) {
+          skipped.add(one.urn.toLowerCase());
+        });
       const top = grant(dn, worker, { depth: 3,
         delegates: [gateway.urn, bridge.urn] });
       const middle = grant(worker.urn, gateway, { parent: top, depth: 2,
@@ -252,6 +269,7 @@ function childMain() {
         ((claims.act || {}).act || {}).sub === worker.urn,
       'fixture: ' + tag + ': the gateway\'s token is on its own delegation, ' +
         'below the worker\'s', JSON.stringify(claims));
+      skipped.clear();
       return { worker: worker, gateway: gateway, bridge: bridge, top: top,
         middle: middle, own: own, kept: kept, claims: claims };
     };
@@ -496,6 +514,458 @@ function childMain() {
     note(fine.ok === true, '5. and the same use below an agent nobody ' +
       'marked is good', JSON.stringify(fine.refused));
 
+    // --- 9. A held host stays, with its application, until the hold is
+    // lifted: deleting it or naming another application is refused.
+    const nine = await lineage('kept-host');
+    const elsewhere = clientOf('elsewhere');
+    const hold9 = await held(nine.worker.host);
+    const keptHost = await hosts.deleteClaimed(ADMIN, nine.worker.host);
+    note(keptHost.ok === false &&
+      errorCodes.codeOf(keptHost) === 'STS-AGENT-0988',
+    '9. the held worker\'s host is not deleted', JSON.stringify(keptHost));
+    const keptApp = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { application: elsewhere });
+    note(keptApp.ok === false &&
+      errorCodes.codeOf(keptApp) === 'STS-AGENT-0989',
+    '9. the held worker\'s host is not given another application',
+    JSON.stringify(keptApp));
+    const keptClient = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { clientId: elsewhere });
+    note(keptClient.ok === false &&
+      errorCodes.codeOf(keptClient) === 'STS-AGENT-0989',
+    '9. the held worker\'s host is not given another client id',
+    JSON.stringify(keptClient));
+    const renamed = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { displayName: 'held host ' + stamp });
+    note(renamed.ok === true &&
+      renamed.host.application === nine.worker.client,
+    '9. a change that keeps the application is answered',
+      JSON.stringify(renamed));
+    await doors(nine, '9. after the refused delete and move', false,
+      'STS-AGENT-0986');
+    await lift(hold9);
+    await doors(nine, '9. the hold lifted', true);
+    const movedNow = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { application: elsewhere });
+    note(movedNow.ok === true && movedNow.host.application === elsewhere,
+      '9. the hold lifted, the host may name another application',
+      JSON.stringify(movedNow));
+    const deletedNow = await hosts.deleteClaimed(ADMIN, nine.worker.host);
+    note(deletedNow.ok === true && deletedNow.id === nine.worker.host,
+      '9. the hold lifted, the host may be deleted',
+      JSON.stringify(deletedNow));
+
+    // --- 10. The worker's application deleted under a hold: the hosts the
+    // worker was issued on still hold its tokens and those below it.
+    const ten = await lineage('app-gone');
+    const hold10 = await held(ten.worker.host);
+    const appGone = applications.deleteApplication(ten.worker.client);
+    note(appGone && appGone.ok !== false && !hosts.hostsOfClient(
+      ten.worker.client).length,
+    'fixture: the worker\'s application is deleted, and its client is on ' +
+      'no host', JSON.stringify(appGone));
+    await doors(ten, '10. the worker\'s application deleted under a hold',
+      false, 'STS-AGENT-0986');
+    note(!(await active(ten.own)), '10. the worker\'s own token is not ' +
+      'active');
+    await lift(hold10);
+
+    // --- 11. The worker's client id taken off its application, and only
+    // then a hold on the host: the host it was issued on still counts.
+    const eleven = await lineage('client-gone');
+    const off11 = applications.updateApplication(eleven.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: eleven.worker.client, actor: 'alh' });
+    note(off11 && off11.ok !== false && !hosts.hostsOfClient(
+      eleven.worker.client).length,
+    'fixture: the worker\'s client id is off its application, and on no host',
+    JSON.stringify(off11));
+    const hold11 = await held(eleven.worker.host);
+    await doors(eleven, '11. a hold placed after the client id was taken ' +
+      'off', false, 'STS-AGENT-0986');
+    note(!(await active(eleven.own)), '11. the worker\'s own token is not ' +
+      'active');
+    await lift(hold11);
+    await doors(eleven, '11. the hold lifted', true);
+
+    // --- 12. A hold that reaches a host after the delete has asked: the
+    // delete answers, the hold is kept, still holds, and can be lifted.
+    const twelve = await lineage('race');
+    const hold12 = await held(twelve.worker.host);
+    const unaware = new hosts.constructor({ heldAt: function () {
+      return false;
+    } });
+    const raced = unaware.delete(ADMIN, twelve.worker.host);
+    const kept12 = holds.forgetHost(twelve.worker.host);
+    const still = holds.get(hold12);
+    note(raced.ok === true && kept12 === 1 && still.ok === true &&
+      still.hold.status === 'held', '12. a hold in force at a host deleted ' +
+      'under it is kept', JSON.stringify([raced, kept12, still]));
+    await doors(twelve, '12. the host deleted under the hold', false,
+      'STS-AGENT-0986');
+    note(!(await active(twelve.own)), '12. the worker\'s own token is not ' +
+      'active');
+    const holdsApi = require(ROOT_DIR + '/mgmt-api/agent_holds_api');
+    const door = new holdsApi.AgentHoldsApi(
+      holdsApi.AgentHoldsApi.defaultDeps());
+    const where = door.restoreList(still);
+    const lifted12 = await holds.restore({ holdId: hold12, hosts: where },
+      'alh-admin');
+    note(where.length === 1 && where[0].id === twelve.worker.host &&
+      lifted12.ok === true, '12. the hold whose host is gone is lifted ' +
+      'where it stands', JSON.stringify([where, lifted12]));
+    await doors(twelve, '12. that hold lifted', true);
+    const cleared12 = holds.forgetHost(twelve.worker.host);
+    note(cleared12 === 0 && holds.get(hold12).ok === false,
+      '12. a cleared hold of a deleted host is dropped');
+
+    // --- 13. No agent of the lineage has a row of the hosts it was issued
+    // on, and the worker's application is deleted under a hold.
+    const all = function (w, g, b) {
+      return [w, g, b];
+    };
+    const thirteen = await lineage('unrecorded', all);
+    note(bound.hostsOf(thirteen.worker.urn).length === 0 &&
+      bound.hostsOf(thirteen.gateway.urn).length === 0,
+    'fixture: 13. no agent of the lineage has a row');
+    const hold13 = await held(thirteen.worker.host);
+    const gone13 = applications.deleteApplication(thirteen.worker.client);
+    note(gone13 && gone13.ok !== false, 'fixture: 13. the worker\'s ' +
+      'application is deleted', JSON.stringify(gone13));
+    await doors(thirteen, '13. no rows, the application deleted under a hold',
+      false, 'STS-AGENT-0986');
+    note(!(await active(thirteen.own)), '13. the worker\'s own token is not ' +
+      'active');
+    await lift(hold13);
+
+    // --- 14. Only the worker has no row, and its application is deleted
+    // under a hold: the gateway's row does not name the worker's host.
+    const fourteen = await lineage('worker-unrecorded', function (w) {
+      return [w];
+    });
+    const hold14 = await held(fourteen.worker.host);
+    const gone14 = applications.deleteApplication(fourteen.worker.client);
+    note(gone14 && gone14.ok !== false, 'fixture: 14. the worker\'s ' +
+      'application is deleted', JSON.stringify(gone14));
+    await doors(fourteen, '14. the worker unrecorded, its application ' +
+      'deleted under a hold', false, 'STS-AGENT-0986');
+    note(!(await active(fourteen.own)), '14. the worker\'s own token is not ' +
+      'active');
+    await lift(hold14);
+
+    // --- 15. Only the worker has no row, its client id is taken off its
+    // application, and only then is a hold placed.
+    const fifteen = await lineage('worker-moved', function (w) {
+      return [w];
+    });
+    const off15 = applications.updateApplication(fifteen.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: fifteen.worker.client, actor: 'alh' });
+    note(off15 && off15.ok !== false, 'fixture: 15. the worker\'s client id ' +
+      'is off its application', JSON.stringify(off15));
+    const hold15 = await held(fifteen.worker.host);
+    await doors(fifteen, '15. the worker unrecorded, a hold placed after ' +
+      'its client id was taken off', false, 'STS-AGENT-0986');
+    note(!(await active(fifteen.own)), '15. the worker\'s own token is not ' +
+      'active');
+    await lift(hold15);
+    await doors(fifteen, '15. the hold lifted', true);
+
+    // --- 16. The worker unrecorded runs on a platform, whose registration
+    // then names another host; a hold at the host it named still stops it.
+    const sixteen = await lineage('platform-moved', function (w) {
+      return [w];
+    });
+    const issuer16 = 'https://platform-moved-' + stamp + '.example';
+    const key16 = Object.assign(nodeCrypto.generateKeyPairSync('ec',
+      { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }),
+    { kid: 'alh16-' + stamp, alg: 'ES256', use: 'sig' });
+    const firstHost = hosts.create(ADMIN, { displayName: 'platform before',
+      owners: [dn], clientId: clientOf('platform-before') });
+    const nextHost = hosts.create(ADMIN, { displayName: 'platform after',
+      owners: [dn], clientId: clientOf('platform-after') });
+    const site16 = platforms.act('register', { name: 'alh moved ' + stamp,
+      profile: 'wag', issuer: issuer16,
+      jwks: JSON.stringify({ keys: [key16] }), sponsor: ALICE,
+      host: firstHost.ok ? firstHost.host.id : '', scopes: [READ],
+      audiences: [AUDIENCE], operations: ['read'] }, 'alh');
+    const work16 = agents.act('issueCredential', { id: sixteen.worker.id,
+      kind: 'workload', issuer: issuer16, subject: 'worker' }, 'alh');
+    const moved16 = site16 && site16.ok ? platforms.act('update', {
+      id: site16.platform.id, host: nextHost.ok ? nextHost.host.id : '' },
+    'alh') : null;
+    note(firstHost.ok === true && nextHost.ok === true && work16 &&
+      work16.ok === true && moved16 && moved16.ok === true &&
+      platforms.hostFor(issuer16, '') === nextHost.host.id,
+    'fixture: 16. the worker\'s platform names another host',
+    JSON.stringify([site16, work16, moved16]).slice(0, 600));
+    const hold16 = await held(firstHost.ok ? firstHost.host.id : '');
+    await doors(sixteen, '16. a hold at the host the platform named before',
+      false, 'STS-AGENT-0986');
+    await lift(hold16);
+
+    // --- 17. A host that is gone and holds nobody leaves a row once it can
+    // never be held again, and not before.
+    const Bound = bound.constructor;
+    let clock = 1000;
+    const goneIds = ['h-gone', 'h-gone-held', 'h-unknown'];
+    const own17 = new Bound({ rows: Bound.localStore(),
+      gone: function (id) {
+        return id === 'h-unknown' ? null : goneIds.indexOf(id) >= 0;
+      },
+      heldAt: function (id) {
+        return id === 'h-gone-held';
+      },
+      now: function () {
+        return clock;
+      } });
+    own17.record('urn:uuid:a17', ['h-live', 'h-gone', 'h-gone-held',
+      'h-unknown']);
+    const first17 = own17.hostsOf('urn:uuid:a17');
+    clock += Bound.GONE_GRACE_MS - 1;
+    const soon17 = own17.hostsOf('urn:uuid:a17');
+    clock += 1;
+    const late17 = own17.hostsOf('urn:uuid:a17');
+    const after17 = own17.hostsOf('urn:uuid:a17');
+    note(first17.length === 4 && soon17.length === 4 &&
+      late17.join(' ') === 'h-gone-held h-live h-unknown' &&
+      after17.join(' ') === late17.join(' '),
+    '17. a deleted host nobody holds leaves the row after the grace, and a ' +
+      'held or unknown one stays', JSON.stringify([first17, soon17, late17]));
+    own17.record('urn:uuid:a17', ['h-live']);
+    note(own17.hostsOf('urn:uuid:a17').length === 3,
+      '17. a host already on the row is not added again');
+
+    // --- 18. Where that cannot be recorded, the change is refused and
+    // nothing moves.
+    const eighteen = await lineage('not-kept');
+    const keepAll = bound.keepClients;
+    const keepPlace = bound.keepPlatform;
+    bound.keepClients = function () {
+      throw new Error('the store could not be written');
+    };
+    bound.keepPlatform = bound.keepClients;
+    const offNot = applications.updateApplication(eighteen.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: eighteen.worker.client, actor: 'alh' });
+    const goneNot = applications.deleteApplication(eighteen.worker.client);
+    const movedNot = site16 && site16.ok ? platforms.act('update', {
+      id: site16.platform.id, host: firstHost.ok ? firstHost.host.id : '' },
+    'alh') : null;
+    bound.keepClients = keepAll;
+    bound.keepPlatform = keepPlace;
+    const still18 = hosts.hostsOfClient(eighteen.worker.client);
+    note(offNot && offNot.ok === false && goneNot && goneNot.ok === false &&
+      still18.indexOf(eighteen.worker.host) >= 0,
+    '18. a client id is neither taken off nor deleted with its application ' +
+      'when where its agent ran cannot be recorded',
+    JSON.stringify([offNot, goneNot, still18]).slice(0, 600));
+    note(movedNot && movedNot.ok === false &&
+      errorCodes.codeOf(movedNot) === 'STS-AGENT-1007' &&
+      platforms.hostFor(issuer16, '') === nextHost.host.id,
+    '18. nor does a platform name another host',
+    JSON.stringify(movedNot));
+
+
+    // --- 19. The same over the directory's own socket: a modify, a rename
+    // and a delete of an application entry on 389, bound as Alice, and a
+    // rename (a change of cn, a protected field) as an operator who holds
+    // ADMIN_WRITE.
+    const ldapjs = require('ldapjs');
+    const OPERATOR = 'alh-operator-' + stamp;
+    const operatorDn = ldap.createUser(OPERATOR, { invent: false,
+      attributes: { cn: OPERATOR, givenName: 'O', sn: 'Lineage',
+        mail: OPERATOR + '@example.test' } }).dn;
+    require(ROOT_DIR + '/admin-ui/admin_rbac').grant(OPERATOR, 'write',
+      { via: 'agent_lineage_holds', actor: 'alh' });
+    const opened = ldap.listen();
+    const ready = await opened.whenReady;
+    const LDAP_MS = 10000;
+    const onSocket = function (act, who) {
+      return new Promise(function (resolve) {
+        const client = ldapjs.createClient({
+          url: 'ldap://127.0.0.1:' + ready.port, reconnect: false,
+          timeout: LDAP_MS, connectTimeout: LDAP_MS });
+        let done = false;
+        const finish = function (answer) {
+          if (done) {
+            return;
+          }
+          done = true;
+          clearTimeout(timer);
+          client.destroy();
+          resolve(answer);
+        };
+        const timer = setTimeout(function () {
+          finish({ code: 'timeout', diagnostic: '' });
+        }, LDAP_MS * 2);
+        client.on('error', function (e) {
+          finish({ code: 'error', diagnostic: (e && e.message) || String(e) });
+        });
+        client.bind(who || dn, 'x', function (e) {
+          if (e) {
+            finish({ code: 'bind ' + e.code, diagnostic: '' });
+            return;
+          }
+          act(client, function (err, entries) {
+            finish({ code: err ? err.code : 0,
+                     diagnostic: err ? String(err.diagnosticMessage || '') :
+                       '', entries: entries || [] });
+          });
+        });
+      });
+    };
+    const change = function (operation, type, values) {
+      return new ldapjs.Change({ operation: operation,
+        modification: new ldapjs.Attribute({ type: type, values: values }) });
+    };
+    const modify = function (target, changes) {
+      return onSocket(function (client, back) {
+        client.modify(target, changes, back);
+      });
+    };
+    const rename = function (target, next) {
+      return onSocket(function (client, back) {
+        client.modifyDN(target, next, back);
+      }, operatorDn);
+    };
+    const remove = function (target) {
+      return onSocket(function (client, back) {
+        client.del(target, back);
+      });
+    };
+    // The application entries that register `client`, as the socket reads
+    // them: [{ dn, clientIds, description }].
+    const entriesOf = function (client) {
+      return onSocket(function (c, back) {
+        c.search(ldap.applicationsDn(), { scope: 'one',
+          filter: '(oauthClientId=' + client + ')',
+          attributes: ['oauthClientId', 'description'] }, function (e, res) {
+          if (e) {
+            back(e);
+            return;
+          }
+          const found = [];
+          res.on('searchEntry', function (entry) {
+            const one = { dn: String(entry.objectName || entry.dn),
+                          clientIds: [], description: [] };
+            (entry.attributes || []).forEach(function (a) {
+              const name = String(a.type).toLowerCase();
+              const values = (a.values || a.vals || []).map(String);
+              if (name === 'oauthclientid') {
+                one.clientIds = values;
+              } else if (name === 'description') {
+                one.description = values;
+              }
+            });
+            found.push(one);
+          });
+          res.on('error', function (err) {
+            back(err);
+          });
+          res.on('end', function () {
+            back(null, found);
+          });
+        });
+      });
+    };
+    // The refusal's own sentence, and no error code: a code is recorded,
+    // never sent.
+    const noCode = function (answer) {
+      const said = answer.diagnostic || '';
+      return said.indexOf('could not be recorded') >= 0 &&
+        !/STS-[A-Z0-9]+-\d{4}/.test(said);
+    };
+    note(!!ready.port, 'fixture: 19. the directory listens on 389',
+      JSON.stringify(ready));
+    const nineteen = await lineage('socket', function (w) {
+      return [w];
+    });
+    const read19 = await entriesOf(nineteen.worker.client);
+    const appDn = ((read19.entries || [])[0] || {}).dn || '';
+    note(read19.code === 0 && appDn !== '', 'fixture: 19. the worker\'s ' +
+      'application entry is read over the socket', JSON.stringify(read19));
+    const l0 = await modify(appDn, [change('replace', 'description',
+      ['socket ' + stamp])]);
+    note(l0.code === 0, '19. L0. replacing description on the application ' +
+      'entry is answered success (0)', JSON.stringify(l0));
+    const l1 = await modify(appDn, [change('delete', 'oauthClientId',
+      [nineteen.worker.client])]);
+    note(l1.code === 0 && bound.clientHostsOf(nineteen.worker.client)
+      .indexOf(nineteen.worker.host) >= 0, '19. L1. deleting the worker\'s ' +
+      'client id over the socket is answered 0, and the host it ran on is ' +
+      'recorded first', JSON.stringify([l1,
+      bound.clientHostsOf(nineteen.worker.client)]));
+    const hold19 = await held(nineteen.worker.host);
+    note(!(await active(nineteen.kept)), '19. L1. a hold placed afterwards: ' +
+      'the gateway\'s kept token is not active at introspection');
+    const said19 = decide(nineteen);
+    note(said19.permit === false && said19.code === 'STS-AGENT-0986',
+      '19. L1. and the AuthZEN decision about the gateway is a denial under ' +
+      'STS-AGENT-0986', JSON.stringify(said19));
+    await lift(hold19);
+
+    // Where that cannot be recorded, each of the three is answered 53,
+    // unwillingToPerform, and the entry stays as it was.
+    const stuck = clientOf('socket-stuck');
+    const stuckDn = ((((await entriesOf(stuck)).entries) || [])[0] || {})
+      .dn || '';
+    const keepAll19 = bound.keepClients;
+    bound.keepClients = function () {
+      throw new Error('the store could not be written');
+    };
+    const l2 = await modify(stuckDn, [change('delete', 'oauthClientId',
+      [stuck])]);
+    const renamed2 = await rename(stuckDn, 'cn=alh-stuck-moved-' + stamp +
+      ',' + ldap.applicationsDn());
+    const deleted2 = await remove(stuckDn);
+    bound.keepClients = keepAll19;
+    const after2 = await entriesOf(stuck);
+    const same2 = (after2.entries || []).length === 1 &&
+      after2.entries[0].dn === stuckDn &&
+      after2.entries[0].clientIds.indexOf(stuck) >= 0;
+    note(stuckDn !== '' && l2.code === 53 && noCode(l2) && same2,
+      '19. L2. a modify deleting a client id that cannot be recorded first ' +
+      'is answered 53 with its sentence and no error code, and leaves the ' +
+      'entry as it was',
+      JSON.stringify([l2, after2]));
+    note(renamed2.code === 53 && noCode(renamed2) && same2,
+      '19. L2. and so is a rename of the entry', JSON.stringify(renamed2));
+    note(deleted2.code === 53 && noCode(deleted2) && same2,
+      '19. L2. and a delete of it', JSON.stringify(deleted2));
+
+    // A rename and a delete that can record first are answered 0, and
+    // record the host first.
+    const moving = clientOf('socket-moving');
+    const movingHost = hosts.create(ADMIN, { displayName: 'host moving',
+      owners: [dn], clientId: moving });
+    const going = clientOf('socket-going');
+    const goingHost = hosts.create(ADMIN, { displayName: 'host going',
+      owners: [dn], clientId: going });
+    const movingDn = ((((await entriesOf(moving)).entries) || [])[0] || {})
+      .dn || '';
+    const goingDn = ((((await entriesOf(going)).entries) || [])[0] || {})
+      .dn || '';
+    note(movingHost.ok === true && goingHost.ok === true && movingDn !== '' &&
+      goingDn !== '', 'fixture: 19. two applications with a host each',
+    JSON.stringify([movingHost, goingHost]).slice(0, 400));
+    const renamed3 = await rename(movingDn, 'cn=alh-moved-' + stamp + ',' +
+      ldap.applicationsDn());
+    note(renamed3.code === 0 && movingHost.ok &&
+      bound.clientHostsOf(moving).indexOf(String(movingHost.host.id)) >= 0,
+    '19. a rename of an application entry is answered 0 and records its ' +
+      'client\'s host first', JSON.stringify([renamed3,
+      bound.clientHostsOf(moving)]));
+    const deleted3 = await remove(goingDn);
+    note(deleted3.code === 0 && goingHost.ok &&
+      bound.clientHostsOf(going).indexOf(String(goingHost.host.id)) >= 0 &&
+      ((await entriesOf(going)).entries || []).length === 0,
+    '19. a delete of an application entry is answered 0 and records its ' +
+      'client\'s host first', JSON.stringify([deleted3,
+      bound.clientHostsOf(going)]));
+    ldap.close();
+
+    bound.record = recordAll;
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -518,8 +988,10 @@ async function run(t) {
   });
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
+      // Section 19 binds the directory's sockets, on ports of their own.
       env: Object.assign(clean, { LOG_LEVEL: 'fatal',
         STS_LOG_LEVEL: 'fatal', ALH_ROOT: ROOT, ALH_OUT: out,
+        LDAP_PORT: '0', LDAPS_PORT: '0',
         STS_AGENTS_OPERATION_CLASSES:
           process.env.STS_AGENTS_OPERATION_CLASSES }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT
@@ -546,6 +1018,8 @@ module.exports = {
   name: 'agent_lineage_holds',
   describe: 'A hold, a suspension, a revocation and a compromise above an ' +
     'agent stop every token down its delegation lineage, a gateway\'s kept ' +
-    'token included, at introspection, exchange and AuthZEN (#3028)',
+    'token included, at introspection, exchange and AuthZEN, and a held ' +
+    'host is neither deleted nor moved to another application; the hosts an ' +
+    'agent was issued on hold it whatever its application says (#3028)',
   run: require('./tools/operation_classes').during('read=read', run)
 };

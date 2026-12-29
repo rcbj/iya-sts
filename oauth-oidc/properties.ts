@@ -72,6 +72,9 @@ class OauthOidcProperties {
   static readonly REFRESH_AHEAD_MS = 5 * 60 * 1000;
   // oauth-oidc/client_jwks.js
   static readonly MAX_CACHED_KEY_SETS = 256;
+  // oauth-oidc/issuer_metadata.ts: the documents one realm holds. A realm
+  // has at most a hundred registrations.
+  static readonly MAX_CACHED_ISSUER_METADATA = 128;
   // oauth-oidc/consent_screen.ts
   static readonly CONSENT_TTL_MS = 10 * 60 * 1000;
   // oauth-oidc/did_claim.ts
@@ -176,6 +179,14 @@ class OauthOidcProperties {
   // The same file: the `typ` of an RFC 10092 grant. The RFC names none; it is
   // explicit so that nothing here or elsewhere takes the grant for an ID Token.
   static readonly JWT_GRANT_TYP = 'authorization-grant+jwt';
+  // oauth-oidc/workload_grant_issue.ts: how long an issued workload grant
+  // lives, which the subject token may shorten, and its longest nickname.
+  static readonly WAG_LIFE_S = 300;
+  static readonly WAG_NICKNAME_MAX = 64;
+  // oauth-oidc/agent_platform_grant.ts: the `error_uri` of a refused
+  // workload grant. The public site has a folder for each release line.
+  static readonly WAG_HELP_URI = 'https://rcbj.github.io/iya-sts/v1.3.x/' +
+    'agent-tokens.html#when-a-workload-grant-is-refused';
   // oauth-oidc/authorization_servers.ts: how many identity providers one
   // Resource Authorization Server may trust, how many scopes or resources
   // its policy may name, and how long one of those strings may be.

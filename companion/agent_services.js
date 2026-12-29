@@ -49,6 +49,10 @@ const log = util.logger("iya-sts-companion-agent-services");
 const EFFECTS = ["read", "append"];
 const METADATA = "/.well-known/oauth-protected-resource";
 const SCHEMA = { type: "object" };
+// What the realm says of a no that a person's approval would change, and the
+// words an agent is told that in.
+const APPROVAL = "urn:sts:xacml:obligation:agent-approval";
+const APPROVAL_REQUIRED = "approval_required";
 
 /**
  * What `_setup` said of the services, read.
@@ -165,14 +169,15 @@ class AgentServices {
    * @param {object} tool - the tool
    * @param {object} read - the token, as `agentBearer()` read it
    * @param {string} operation - what the agent would do
-   * @returns {Promise<boolean>} whether it does; true where the service
-   *   leaves the question to the gateway
+   * @returns {Promise<object>} `{ permit, approval }`: `permit` is true
+   *   where the service leaves the question to the gateway, and `approval`
+   *   is whether the no is one that a person's approval would change
    */
   async permits(service, tool, read, operation) {
     log.debug("Entering AgentServices.permits(). " + tool.name);
     if (!service.asks) {
       log.debug("Leaving AgentServices.permits(). Not its question.");
-      return true;
+      return { permit: true, approval: false };
     }
     const caller = read.caller;
     const details = read.claims.authorization_details;
@@ -181,6 +186,7 @@ class AgentServices {
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
       context: { application: this.lab.config.gateway.client,
+        supported_obligations: ["custom"],
         sts_agent: Object.assign({ session: caller.session,
           delegation: caller.delegation },
         Array.isArray(details) && details.length === 1 ? {
@@ -189,7 +195,28 @@ class AgentServices {
           audiences: [].concat(read.claims.aud) } : {}) } },
     crypto.randomUUID());
     log.debug("Leaving AgentServices.permits(). " + got.permit);
-    return got.permit;
+    return { permit: got.permit,
+      approval: !got.permit && got.obligations.some(function (one) {
+        return (one.properties || {}).xacml_obligation === APPROVAL;
+      }) };
+  }
+
+  /**
+   * What a call is answered with that a person has to approve first: a
+   * tool's own error, which a gateway that asks no decision point hands to
+   * its caller unread. The body is the one this service's ext_authz answers
+   * a gateway that asks with, so an agent reads one thing in both places.
+   *
+   * @param {object} tool - the tool
+   * @returns {object} `{ result }`
+   */
+  static approvalRequired(tool) {
+    log.debug("Entering AgentServices.approvalRequired(). " + tool.name);
+    log.debug("Leaving AgentServices.approvalRequired().");
+    return { result: { isError: true, content: [{ type: "text",
+      text: JSON.stringify({ error: APPROVAL_REQUIRED,
+        approval: { identifier: tool.resource,
+                    actions: [tool.operation] } }) }] } };
   }
 
   /**
@@ -241,10 +268,12 @@ class AgentServices {
       return one.name === name;
     })[0];
     Object.assign(row, { ok: false, tool: name, arguments: args });
+    const decided = tool
+      ? await this.permits(service, tool, read, tool.operation) : null;
     if (!tool) {
       row.why = "no-such-tool";
-    } else if (!await this.permits(service, tool, read, tool.operation)) {
-      row.why = "not-permitted";
+    } else if (!decided.permit) {
+      row.why = decided.approval ? "approval-needed" : "not-permitted";
     } else {
       const said = await held.checks.call(name, request.headers,
                                           { arguments: args });
@@ -256,6 +285,10 @@ class AgentServices {
       const done = await this.lab.bridge.call(service, tool, read.token, args);
       row.why = done.why || "";
       result = done.result;
+    }
+    if (row.why === "approval-needed") {
+      log.debug("Leaving AgentServices.call(). A person has to approve it.");
+      return AgentServices.approvalRequired(tool);
     }
     if (row.why) {
       log.debug("Leaving AgentServices.call(). " + row.why);
@@ -336,8 +369,8 @@ class AgentServices {
       list: async () => {
         const shown = [];
         for (const tool of service.tools) {
-          if (await this.permits(service, tool, read,
-                                 this.lab.config.discovery)) {
+          if ((await this.permits(service, tool, read,
+                                  this.lab.config.discovery)).permit) {
             shown.push({ name: tool.name, description: tool.description,
                          inputSchema: tool.inputSchema });
           }

@@ -176,33 +176,67 @@ can still ask the model with its token until that expires, so keep the gateway's
 tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
+**A service that asks for the decision itself can wait for a person's
+approval behind such a gateway.** It asks over
+[AuthZEN](authzen.md) and sends the transaction its token carries. Iya-STS
+finds the approval by that transaction when all of this holds:
+
+* **The realm names the service for the gateway.** The gateway's application
+  lists the service's application in `appAllowedToDelegateTo`. Without that,
+  no approval is carried through, and the answer is that a person has to
+  approve the call.
+* **The approved resource is at that service.** An address belongs to the
+  application registered for the nearest address above it. A tool's name
+  belongs to the service whose gateway rules define it, or to the only
+  service listed. Two services that define the same name are neither.
+* **That service asks**: its own application, or an enforcement point that the
+  realm lets ask about it. The gateway's own question does not count. Do not
+  give the gateway's own process a credential in `AUTHZEN_PEPS` that is scoped
+  to the services behind it: that credential would count as an enforcement
+  point for those services.
+
+**The approval is used up by the service's yes, and only by that.** A no from
+any policy leaves it for the next question. A gateway that asks by external
+authorization is answered yes once as well, and leaves the service's yes to
+the service.
+
+**Keep each `transaction_id`, and carry out each one once.** An answer to the
+approved token itself, one that no gateway exchanged, is repeated until the
+approval's lifetime ends. So a service that pays has to recognize a
+`transaction_id` it has already carried out, and not pay again.
+
+This works where the gateway is an application only. A gateway
+[also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
+delegation of its own, and has to ask for its own approval.
+
 **After a stop, the agent works again by itself.** When the delegation is
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
 new sign-in of the person's.
 
-### A gateway registered as an agent
+### A gateway also registered as an agent
 
-**Register a gateway as an application.** It is the simpler set-up, and the one
-this page describes. The tests also run each gateway the other way: registered as an
-[agent](agents.md), with a [host](agents.md#agent-hosts) of its own and a delegation
-passed on from the calling agent's. That works with all three, and differs in
-this:
+**A gateway is always registered as an application.** That is enough for the
+set-up this page describes, and it is the simpler one. It can also be
+registered as an [agent](agents.md), with a [host](agents.md#agent-hosts) of
+its own and a delegation passed on from the calling agent's. The tests run
+each gateway both ways. The second works with all three, and differs in this:
 
-| | As an application | As an agent |
+| | An application only | Also an agent |
 |---|---|---|
 | What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
+| A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
 
 Revoking the person's delegation stops the next call either way.
 
 **A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)
-itself has to be an agent** in the domain of the tool. In that flow the person
+itself has to be registered as an agent as well** in the domain of the tool. In that flow the person
 signs in to the gateway, the gateway exchanges their ID Token for an assertion,
 and it redeems that at the tool's authorization server. Iya-STS issues the
-assertion to either form, and redeems it only for the client of an agent
-(`STS-AGENT-0627`): the assertion does not say which agent an application stands
-in for. The tool's token then names the gateway as the agent, and not the
+assertion to either, and redeems it only for the client of an agent
+(`STS-AGENT-0627`): the assertion does not say which agent a gateway that is an
+application only stands in for. The tool's token then names the gateway as the agent, and not the
 assistant that called it. To keep the assistant in the token, let it redeem the
 assertion itself and let the gateway exchange the token.
 

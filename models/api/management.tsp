@@ -27904,7 +27904,7 @@ op `setApplicationAttribute`(@js(#{
   #{
     `operationId`:"addApplicationValue",
     `summary`:"Add a value to a multi-valued attribute",
-    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthIdentityAssertionAudience`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `oauthAgentGateway`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthIdentityAssertionAudience`, `oauthWorkloadGrantAudience`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `oauthAgentGateway`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -54809,6 +54809,17 @@ op `revokeAgentDelegation`(
 
 // #3028: AGENT PLATFORMS (`mgmt-api/agent_platforms_api.ts`). A registration
 // says whose signature is believed about an agent. It authorizes nothing.
+@hoisted model AgentPlatformRule {
+  @js(#{`description`:"The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused.",`maxLength`:1024})
+  `claim`: string;
+  @js(#{`description`:"The value the claim has to have, or to list. Compared exactly.",`maxLength`:1024})
+  `value`: string;
+  @js(#{`description`:"The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each."})
+  `scopes`: string[];
+  @js(#{`description`:"The audiences the rule is for. Omitted, or empty, is all of the registration's."})
+  `audiences`?: string[]
+}
+
 @hoisted model AgentPlatformView {
   `id`: string;
   `name`: string;
@@ -54817,9 +54828,15 @@ op `revokeAgentDelegation`(
   `issuer`: string;
   `tenantClaim`: string;
   `tenantValue`: string;
-  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`."})
+  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata."})
   `jwks`: string;
   `jwksUri`: string;
+  @js(#{`description`:"Whether its keys are found from the metadata the issuer publishes."})
+  `issuerMetadata`: boolean;
+  @js(#{`description`:"Who may present an assertion: assertion, request or none."})
+  `binding`: string;
+  @js(#{`description`:"What the claims of a wag assertion allow. Empty is no such limit."})
+  `rules`: AgentPlatformRule[];
   @js(#{`description`:"The person its agents act for, as a distinguished name. Empty for id-jag."})
   `sponsor`: string;
   `scopes`: string[];
@@ -54861,10 +54878,16 @@ op `revokeAgentDelegation`(
   `tenantClaim`?: string;
   @js(#{`description`:"The value that claim must have. An assertion with another, or with none, matches nothing. It cannot be changed.",`maxLength`:1024})
   `tenantValue`?: string;
-  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both.",`maxLength`:65536})
+  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set. This, `jwksUri` or `issuerMetadata`, one of the three.",`maxLength`:65536})
   `jwks`?: string;
   @js(#{`description`:"Where the issuer publishes its public keys, an https URL.",`maxLength`:1024})
   `jwksUri`?: string;
+  @js(#{`description`:"Find the keys from the metadata the issuer publishes at its identifier (RFC 8414, or else OpenID Connect Discovery), whose `issuer` has to be this one exactly. In place of `jwks` and `jwksUri`. Off unless set."})
+  `issuerMetadata`?: boolean;
+  @js(#{`description`:"Who may present an assertion. `assertion`: only the holder of the key it names in `cnf`, so a stolen one is useless. `request`, which is also what omitting it means: whoever proves a key, to which the token is bound. `none`: anybody, and the token is a bearer token; for wag only. An assertion that names a key is its holder's whatever this says.",`maxLength`:16})
+  `binding`?: string;
+  @js(#{`description`:"For wag, at most 32 rules that turn what the assertion says about its agent into scopes. With any rule, a scope no rule allows is not issued."})
+  `rules`?: AgentPlatformRule[];
   @js(#{`description`:"For wag, the person the platform's agents act for, by username or distinguished name.",`maxLength`:1024})
   `sponsor`?: string;
   @js(#{`description`:"The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing."})
@@ -56277,9 +56300,9 @@ op `checkAgentHold`(
   `roles`?: string[];
   @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
   `spiffeIds`?: string[];
-  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926)."})
+  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). Another application is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006)."})
   `application`?: string;
-  @js(#{`description`:"An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session."})
+  @js(#{`description`:"An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). Another client id is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). A client id is not a session."})
   `clientId`?: string
 }
 
@@ -56428,7 +56451,7 @@ op `updateAgentHost`(
   #{
     `operationId`:"deleteAgentHost",
     `summary`:"Delete an agent host (#3028)",
-    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
+    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A host with a restriction hold in force at it is not deleted (STS-AGENT-0988). A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was deleted.",`content`:#{`application/json`:#{`schema`:null}}},

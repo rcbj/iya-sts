@@ -157,6 +157,15 @@ const CLIENT_NOT_APPLICATION = 'That client id is not one of the ' +
 const CLIENT_NO_APPLICATION = 'Name the application: no application, or ' +
   'more than one, registers that client id.';
 const APPLICATION_TAKEN = 'Another agent host already has that application.';
+
+const HELD_DELETE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host is deleted.';
+
+const HELD_MOVE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host names another application or client.';
+
+const NOT_KEPT = 'Where the agents of this host ran could not be recorded, ' +
+  'so the host was not changed. Try again.';
 const CLIENT_UNSURE = 'Whether another agent host has that client could ' +
   'not be checked.';
 
@@ -268,6 +277,13 @@ interface HostDeps {
    * when it cannot be said.
    */
   clientAgent(name: string): string | null;
+  /**
+   * Whether a restriction hold is in force at this host, for anybody
+   * (`agent_holds.ts`). A register that cannot say is a yes.
+   */
+  heldAt(hostId: string): boolean;
+  /** Where each client id was (`agent_bound_hosts.ts`). */
+  bound(): { keepClientHosts(clientId: string, hostIds: string[]): void };
 }
 
 /** What the register asks the application register. */
@@ -795,6 +811,12 @@ class AgentHosts {
             ((e && (e as Error).message) || e));
           return null;
         }
+      },
+      heldAt: function (hostId: string): boolean {
+        return require('./agent_holds').inForceAt(hostId);
+      },
+      bound: function () {
+        return require('./agent_bound_hosts');
       }
     };
   }
@@ -1620,6 +1642,13 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.delete(). Missing.");
       return refused;
     }
+    // A HELD HOST STAYS (#3028). Its id is what every hold at it names, and
+    // what a token issued on an agent there, or below one, is stopped by.
+    if (this.held(id)) {
+      const refused = this.refuse('STS-AGENT-0988', HELD_DELETE);
+      log.debug("Leaving AgentHosts.delete(). Held.");
+      return refused;
+    }
     const { hosts, sessions } = this.deps;
     hosts.remove(id);
     // The realm's figures stay. A session another node opens now is a row
@@ -1629,6 +1658,47 @@ class AgentHosts {
     this.deps.metrics().forgetHost(id);
     log.debug("Leaving AgentHosts.delete().");
     return { ok: true, id: id };
+  }
+
+  // Whether a hold is in force at the host. One that cannot be read is, so
+  // nothing is taken out of a hold because its register did not answer.
+  private held(id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.held().");
+    let yes = true;
+    try {
+      yes = this.deps.heldAt(id) !== false;
+    } catch (e) {
+      log.debug("Caught in AgentHosts.held(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHosts.held(). " + yes);
+    return yes;
+  }
+
+  // Keeps this host as one its application's client ids were on. False when
+  // that could not be read or written.
+  private keptClients(row: HostRow): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.keptClients().");
+    let ok = false;
+    try {
+      const found = row.application
+        ? this.deps.applications().get(row.application) : null;
+      const listed = found && found.fields ? found.fields.oauthClientId : [];
+      const clients = [row.clientId || ''].concat(Array.isArray(listed)
+        ? listed.map(String) : listed ? [String(listed)] : []);
+      const bound = this.deps.bound();
+      clients.filter((one) => !!one).forEach((one) => {
+        bound.keepClientHosts(one, [row.id]);
+      });
+      ok = true;
+    } catch (e) {
+      log.debug("Caught in AgentHosts.keptClients(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHosts.keptClients(). " + ok);
+    return ok;
   }
 
   /**
@@ -2575,11 +2645,11 @@ class AgentHosts {
     }
     // Pointing a host with classes at another application or client id is
     // setting its classes for other agents (#3589).
-    const moved = this.repointed(body, row, operationClasses)
+    const repointing = this.repointed(body, row, operationClasses)
       ? this.barred(caller, id, SET_CLASSES) : null;
-    if (moved) {
+    if (repointing) {
       log.debug("Leaving AgentHosts.update(). Not to re-point.");
-      return moved;
+      return repointing;
     }
     // Who the classes are for is taken again only where the classes are
     // sent or the host is re-pointed, and a change of it is the same act
@@ -2597,6 +2667,26 @@ class AgentHosts {
         return reached;
       }
       classesReach = reach;
+    }
+    // A HELD HOST KEEPS ITS APPLICATION AND CLIENT (#3028): they are how
+    // an agent is found at it, so moving them would take the agent out of
+    // the hold.
+    // A host stored before #3521 that is given its client id's application
+    // has not moved.
+    const moved = (!!row.application &&
+      mapped.application !== row.application) ||
+      mapped.clientId !== (row.clientId || '');
+    if (moved && this.held(id)) {
+      const refused = this.refuse('STS-AGENT-0989', HELD_MOVE);
+      log.debug("Leaving AgentHosts.update(). Held.");
+      return refused;
+    }
+    // WHERE ITS CLIENTS WERE IS KEPT FIRST (#3028): a hold placed here later
+    // still stops what they were issued here.
+    if (moved && !this.keptClients(row)) {
+      const refused = this.refuse('STS-AGENT-1006', NOT_KEPT);
+      log.debug("Leaving AgentHosts.update(). Not kept.");
+      return refused;
     }
     if (mapped.application !== (row.application || '') &&
         this.applicationTaken(mapped.application, id)) {

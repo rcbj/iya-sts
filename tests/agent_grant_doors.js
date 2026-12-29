@@ -448,15 +448,19 @@ function childMain() {
     for (const asked of ['wag', 'id-jag']) {
       for (const client of [renewing.client, plain]) {
         const got = await exchange(client, asked);
-        note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_request'),
-          '2. an exchange does not issue a ' + asked + ' to ' +
+        // Neither request names an authorization server.
+        note(refusedAs(got, HttpStatus.BAD_REQUEST, asked !== 'wag'
+          ? 'invalid_request' : client === plain ? 'unauthorized_client'
+            : 'invalid_target'),
+        '2. an exchange does not issue a ' + asked + ' to ' +
             (client === plain
           ? 'an ordinary client' : 'an agent with a delegation'),
         brief(got));
       }
     }
-    note(coded('STS-AGENT-0603') === 2, '2. a workload grant is still not ' +
-      'issued', coded('STS-AGENT-0603'));
+    note(coded('STS-AGENT-0971') === 1 && coded('STS-AGENT-0973') === 1,
+      '2. a workload grant is an agent\'s own, for a server it names',
+      coded('STS-AGENT-0971') + ' ' + coded('STS-AGENT-0973'));
     note(coded('STS-AGENT-0902') === 2, '2. an access token is not an ' +
       'identity assertion', coded('STS-AGENT-0902'));
     // AN IDENTITY ASSERTION IS ISSUED ONLY FOR AN AUTHORIZATION SERVER THE

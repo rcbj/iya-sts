@@ -253,6 +253,8 @@ const os = require('os');
 const path = require('path');
 const bunyan = require('bunyan');
 
+// This process and every job it starts can exit (#3562).
+require('./exit-cleanly').add(process.env);
 const service = require('./service');
 const trust = require('./trust');
 const serviceTrust = require('./service_trust');

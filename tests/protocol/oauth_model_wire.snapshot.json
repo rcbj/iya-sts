@@ -116,6 +116,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -838,6 +839,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -1580,6 +1582,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -2033,6 +2036,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -8325,6 +8329,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -9041,6 +9046,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -9777,6 +9783,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -10224,6 +10231,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -15021,6 +15029,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -15736,6 +15745,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -16471,6 +16481,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -16917,6 +16928,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -21660,6 +21672,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22140,6 +22153,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22640,6 +22654,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22919,6 +22934,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,

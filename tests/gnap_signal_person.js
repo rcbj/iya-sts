@@ -19,6 +19,12 @@
 //      however it is written
 //   C  the address development invents names its person, and only in full
 //   D  the scope itself: refused for the stranger, given for the person
+//
+// THE PERSON IS NOBODY THE DIRECTORY HOLDS. A whole name somebody here is
+// called is theirs (#3215), and in development the directory seeds a `bob`.
+// This file loads the directory itself, so it answers the same whichever
+// files ran before it in the process, and its person is named so that no
+// seed and no other file has the name.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -26,15 +32,20 @@ delete process.env.CONFIG_FILE;
 const log = require('bunyan').createLogger({ name: 'gnap_signal_person',
   level: process.env.LOG_LEVEL || 'info' });
 
+// The directory and its subject resolver, as after any file that loads it.
+require('../ldap/ldap_server');
 const realms = require('../common/realms');
+const helpers = require('../common/helpers');
 const { GnapSignals } = require('../gnap/gnap_signals');
 
 const APP = 'gsp-app';
+// The realm's person, whom the directory stub below knows by an address.
+const PERSON = 'gsp-bob';
 
 function signals() {
   log.debug("Entering signals().");
-  const people = { 'robert@corp.example': 'bob' };
-  const approvers = new Map([[APP, ['bob']]]);
+  const people = { 'robert@corp.example': PERSON };
+  const approvers = new Map([[APP, [PERSON]]]);
   log.debug("Leaving signals().");
   return new GnapSignals(Object.assign(GnapSignals.defaultDeps(), {
     approvers: approvers,
@@ -58,7 +69,9 @@ function signals() {
 async function run(t) {
   log.debug("Entering run().");
   const one = signals();
-  const invented = realms.inventedMailOf('bob');
+  t.check(!helpers.subjectForName(PERSON) && !!helpers.subjectForName('bob'),
+          'fixture: the directory is loaded, and holds a bob and no ' + PERSON);
+  const invented = realms.inventedMailOf(PERSON);
   const mail = function (address) {
     log.debug("Entering mail().");
     log.debug("Leaving mail().");
@@ -74,8 +87,8 @@ async function run(t) {
     log.debug("Leaving complex().");
     return { format: 'complex', user: user };
   };
-  const strangers = ['bob@elsewhere.example', 'bob@' + invented,
-                     'bob@corp.example', 'bob'];
+  const strangers = [PERSON + '@elsewhere.example', PERSON + '@' + invented,
+                     PERSON + '@corp.example', PERSON];
   const own = ['robert@corp.example', 'Robert@Corp.Example', invented];
   const record = { stream_id: 's', createdBy: APP };
   for (const address of strangers) {
@@ -87,14 +100,15 @@ async function run(t) {
       t.check(one.usernameOf(complex(subject)) === null,
               'A. nor inside a complex subject');
       t.check(one.scope(record, complex(subject)) === false,
-              'D. and the stream of an application bob approved is not told');
+              'D. and the stream of an application ' + PERSON +
+              ' approved is not told');
     }
   }
   for (const address of own) {
     for (const make of [mail, account]) {
       const subject = make(address);
-      t.check(one.usernameOf(subject) === 'bob',
-              'B, C. ' + JSON.stringify(subject) + ' is bob\'s',
+      t.check(one.usernameOf(subject) === PERSON,
+              'B, C. ' + JSON.stringify(subject) + ' is ' + PERSON + '\'s',
               String(one.usernameOf(subject)));
       t.check(one.scope(record, complex(subject)) === true,
               'D. and that stream is told');

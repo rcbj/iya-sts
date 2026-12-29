@@ -176,6 +176,57 @@ function childMain() {
         'profile off,', 'STS-AGENT-0623', jag(Object.assign({
           act: { sub: plain } }, mine)), as(any, plain));
 
+      // An assertion this realm issued itself, at another of its named
+      // authorization servers: what an ordinary client is issued from it ends
+      // with every client it descends from (#3426).
+      const OWN = w.ISSUER + '/other';
+      const FEDOWN = 'iap-own-' + w.stamp;
+      const crypto = w.load('common/crypto');
+      w.load('tests/tools/ended_check');
+      w.must(w.federation.create({ fedId: FEDOWN,
+        fedRole: 'service-provider', fedProtocol: 'oidc',
+        fedPeer: OWN }), 'the federation with itself');
+      link('alice', FEDOWN, OWN, 'own-1');
+      const source = 'iap-source-' + w.stamp;
+      w.must(w.load('common/applications').createApplication({
+        identifier: source, protocols: ['oauth2'],
+        fields: { oauthClientId: [source] } }), 'the source');
+      const issuedAt = Date.now();
+      const nowS = Math.floor(issuedAt / 1000);
+      const mint = function () {
+        return helpers.signJwt({ iss: OWN, aud: w.ISSUER, sub: 'own-1',
+          client_id: plain, iat: nowS, exp: nowS + 300,
+          jti: 'own-' + crypto.randomUuid(),
+          sts_origin_clients: [{ client_id: source, at: issuedAt }] },
+        undefined, { header: { typ: w.outside.ID_JAG } });
+      };
+      const { alg, kid } = helpers.peekJoseHeader(mint());
+      w.register({ name: 'Itself', profile: 'id-jag', issuer: OWN,
+        jwks: JSON.stringify({ keys: [Object.assign({},
+          helpers.ownPublicJwkFor(alg).publicJwk, { kid: kid })] }),
+        federation: FEDOWN });
+      const asOwn = function () {
+        return { clientId: plain, clientAuthenticated: true,
+          resourceAs: { issuers: [{ issuer: OWN, federation: FEDOWN,
+                                    clients: 'any' }] } };
+      };
+      const ownGrant = await w.accepted('4. this realm\'s own assertion',
+        mint(), asOwn());
+      const descends = ownGrant && ownGrant.origin_sources
+        ? w.load('oauth-oidc/token_origins').from(ownGrant.origin_sources,
+          w.load('common/admin_stats')) : [];
+      note(descends.some((one) => one.client_id === source &&
+                                  one.at === issuedAt) &&
+        descends.some((one) => one.client_id === plain),
+      '4. hands on its client and what it descends from',
+      JSON.stringify(descends));
+      note(got && got.origin_sources === undefined,
+        '4. and another issuer\'s assertion hands on nothing');
+      w.must(w.load('common/applications').deleteApplication(source),
+        'the source is deleted');
+      await w.refusedFor('4. one that descends from a deleted client',
+        'STS-OAUTH-1060', mint(), asOwn());
+
       // --- 3. A person nobody here is.
       const newcomer = { sub: 'new-1', client_id: plain, email:
         'new-1@example.test', name: 'New One', given_name: 'New',

@@ -14,7 +14,16 @@ the agent above has a credential for counts, whatever that credential's
 status. An agent above it that is marked as compromised refuses it in the
 same way. Each refusal is recorded under a code of its own
 (`STS-AGENT-0986` and `STS-AGENT-0987`). The chain is the one the realm
-stored for the delegation the token was issued on. See
+stored for the delegation the token was issued on. A host with a hold in
+force at it is not deleted and is not given another application or client
+id until every hold at it is lifted (`STS-AGENT-0988`, `STS-AGENT-0989`).
+The hosts of an agent include every host it was issued a token on, and
+every host its client ids and platforms were on before they moved, so a
+hold there still stops it after its application is deleted, its client id
+is taken off the application, its host names another application, or a
+platform names another host or is removed. Where that cannot be recorded,
+the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`).
+See
 [Restriction holds](agents.md#restriction-holds).
 
 Nothing has to be changed after upgrading.
