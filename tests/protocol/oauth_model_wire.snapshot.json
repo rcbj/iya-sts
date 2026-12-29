@@ -5228,8 +5228,7 @@
          "idx": "<idx>",
          "uri": "http://<port>/status-lists/access-tokens"
         }
-       },
-       "username": "mock-user"
+       }
       },
       "signed": true
      }
@@ -12824,8 +12823,7 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire9700/status-lists/access-tokens"
         }
-       },
-       "username": "mock-user"
+       }
       },
       "signed": true
      }
@@ -19140,8 +19138,7 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire21/status-lists/access-tokens"
         }
-       },
-       "username": "mock-user"
+       }
       },
       "signed": true
      }

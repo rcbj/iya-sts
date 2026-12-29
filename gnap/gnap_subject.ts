@@ -528,6 +528,7 @@ class GnapSubject {
     let verified = false;
     let mayAct = null;
     let elsewhere = false;
+    let unproved = false;
     (user.assertions || []).forEach(function (assertion) {
       const name = self.usernameFromAssertion(assertion, context);
       if (name.ok) {
@@ -538,6 +539,8 @@ class GnapSubject {
         }
       } else if (name.audience) {
         elsewhere = true;
+      } else if (name.unproved) {
+        unproved = true;
       }
     });
     const assertionProblems = (user.assertions || []).length && !verified;
@@ -552,6 +555,13 @@ class GnapSubject {
                           'to another client, and only the client it was ' +
                           'issued to may present it (RFC 9635 sections 2.4 ' +
                           'and 11.13).');
+    }
+    if (assertionProblems && unproved) {
+      log.debug("Leaving GnapSubject.resolveUser(). An assertion bound to " +
+                "another key.");
+      return this.refusal('STS-GNAP-0074', 'the user assertion is bound to ' +
+                          'a key (cnf.jwk, OpenID Connect Key Binding) that ' +
+                          'did not sign this request.');
     }
     if (assertionProblems) {
       log.debug("Leaving GnapSubject.resolveUser(). No assertion verified.");
@@ -744,10 +754,25 @@ class GnapSubject {
     return answer;
   }
 
+  // AN ID TOKEN BOUND TO A KEY (OpenID Connect Key Binding, `cnf.jwk`) is
+  // presented by proving that key, and what proves a key here is the grant
+  // request's own signature: the client instance's key has to be the token's.
+  // One named by a certificate thumbprint is never it.
+  private unprovedKey(claims: any, ctx: any): boolean {
+    const { log } = this;
+    log.debug("Entering GnapSubject.unprovedKey().");
+    const identity = String((ctx && ctx.keyIdentity) || '');
+    const unproved = !!this.deps.loadOauth2().boundIdTokenRefusal(claims,
+      identity.indexOf('jkt:') === 0 ? identity.slice('jkt:'.length) : '');
+    log.debug("Leaving GnapSubject.unprovedKey(). " + unproved);
+    return unproved;
+  }
+
   private usernameFromAssertion(assertion: any,
                                 ctx: any): { ok: boolean; username?: string;
                                              mayAct?: any;
-                                             audience?: boolean } {
+                                             audience?: boolean;
+                                             unproved?: boolean } {
     const { log } = this;
     const { helpers, STS, stsCrypto, config } = this.deps;
     log.debug("Entering GnapSubject.usernameFromAssertion(). format=" +
@@ -790,6 +815,11 @@ class GnapSubject {
         log.debug("Leaving GnapSubject.usernameFromAssertion(). The ID " +
                   "Token's audience is another client.");
         return { ok: false, audience: true };
+      }
+      if (this.unprovedKey(claims, ctx)) {
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Bound to " +
+                  "another key.");
+        return { ok: false, unproved: true };
       }
       const name = claims.preferred_username ||
         helpers.nameForSubject(claims.sub);

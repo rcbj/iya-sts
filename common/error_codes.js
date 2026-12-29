@@ -21490,6 +21490,11 @@ const CODES = [
       'another client: the presenting client instance is not its audience ' +
       '(#497).',
     spec: 'RFC 9635 sections 2.4 and 11.13 (HTTP 403 GNAP unknown_user)' },
+  { code: 'STS-GNAP-0074',
+    summary: 'An ID Token presented as a user assertion in a GNAP grant ' +
+      'request is bound to a key (cnf.jwk) that did not sign the request.',
+    spec: 'RFC 9635 section 2.4; OpenID Connect Key Binding 1.0 (HTTP 403 ' +
+      'GNAP unknown_user)' },
   { code: 'STS-GNAP-0080',
     summary: 'A GNAP client instance or resource server presented an ' +
       'instance identifier this authorization server does not know.',
