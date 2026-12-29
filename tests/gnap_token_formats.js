@@ -1157,20 +1157,27 @@ async function jwtCases(t) {
   log.debug("Leaving jwtCases().");
 }
 
-// THE FIRST VERIFICATION IN A FRESH PROCESS (#432). The biscuit library's
-// first rule-applying evaluation after load could be refused on its run
-// limits whatever the budget, so the first token WITH AN AUDIENCE verified in
-// a process could be refused STS-GNAP-0325. This file's own biscuit cases
-// cannot see it: by then the module has evaluated plenty. So TWENTY-FIVE
-// children each load `token_biscuit` and verify such a token first. One
-// module per process. The children's program runs under `node -e`, so the
-// code style's Entering/Leaving lines do not apply to it.
+// THE TIME A VERIFICATION MAY TAKE (#432, #3574), in FRESH PROCESSES, because
+// a first evaluation is the slowest and this file's own cases have evaluated
+// plenty. The clock is the child's own, moved on by a fixed step at each
+// reading, so the answer does not depend on how busy the machine is: steps of
+// up to 25 ms, which is a process held up again and again, are accepted, and
+// one of 300 ms is refused as out of time. One child keeps the real clock.
+// The children's program runs under `node -e`, so the code style's
+// Entering/Leaving lines do not apply to it.
 function firstVerifyCase(t) {
   log.debug("Entering firstVerifyCase().");
   const childProcess = require('child_process');
   const path = require('path');
-  const program = '(' + function (root) {
+  const program = '(' + function (root, step) {
     const nodeCrypto = require('crypto');
+    if (step) {
+      let at = 1000;
+      performance.now = function () {
+        at += step;
+        return at;
+      };
+    }
     const biscuit = require(root + '/gnap/token_biscuit');
     const pair = nodeCrypto.generateKeyPairSync('ed25519');
     const now = Math.floor(Date.now() / 1000);
@@ -1189,10 +1196,11 @@ function firstVerifyCase(t) {
       process.stdout.write(JSON.stringify({ ok: false, code: String(e) }));
       process.exit(0);
     });
-  }.toString() + ')(' + JSON.stringify(path.join(__dirname, '..')) + ')';
-  const refused = [];
-  for (let i = 0; i < 25; i++) {
-    const out = childProcess.spawnSync(process.execPath, ['-e', program],
+  }.toString() + ')(' + JSON.stringify(path.join(__dirname, '..')) + ', ';
+  [[0, true], [0.5, true], [2, true], [25, true],
+    [300, false]].forEach(function (one) {
+    const out = childProcess.spawnSync(process.execPath,
+      ['-e', program + one[0] + ')'],
       { encoding: 'utf8', timeout: 60000,
         env: Object.assign({}, process.env, { LOG_LEVEL: 'fatal' }) });
     let answer = null;
@@ -1203,14 +1211,14 @@ function firstVerifyCase(t) {
       // No answer: recorded as a refusal, with stderr.
       answer = { ok: false, code: String(out.stderr || '').slice(-300) };
     }
-    if (!answer.ok) {
-      refused.push(i + ': ' + answer.code);
-    }
-  }
-  t.check(!refused.length, 'biscuit: the FIRST verification in each of ' +
-          'twenty-five fresh processes, of a token with an audience, is ' +
-          'accepted (the run clock is primed at load, #432)',
-          refused.join('; '));
+    t.check(one[1] ? answer.ok === true
+      : answer.ok === false && answer.code === 'STS-GNAP-0325',
+            'biscuit: the first verification in a fresh process, ' +
+            (one[0] ? 'with ' + one[0] + ' ms between readings of the clock'
+              : 'on the real clock') + ', is ' +
+            (one[1] ? 'accepted' : 'refused as out of time'),
+            JSON.stringify(answer));
+  });
   log.debug("Leaving firstVerifyCase().");
 }
 
