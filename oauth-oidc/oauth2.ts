@@ -4884,6 +4884,9 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.issuanceContext().");
     log.debug("Leaving OAuth2Server.issuanceContext().");
     return { sessionId: (opts && opts.session_id) || '',
+             // The one token of an approved transaction, answered again
+             // (`carriedApproval()`): the register holds it already.
+             answeredAgain: !!(opts && opts.answered_again === true),
              // Carried into the registry beside the session id so that a
              // REFRESH of this token can be judged on what was true when the
              // person signed in. See admin_stats.js's `sessionAuthenticated`.
@@ -4926,7 +4929,8 @@ class OAuth2Server {
              // does not say it; an agent's exchange of it does.
              assertedBy: (opts && opts.asserted_by) || null,
              // The hop of a continuation chain it was issued for (#3513).
-             continuation: (opts && opts.continuation) || null,
+             continuation: opts ? ContinuationIssuer.kept(opts.continuation,
+               opts.authorization_details) : null,
              // THE KEY UNDER A BOUND CERTIFICATE (#432 follow-up): the
              // SubjectPublicKeyInfo SHA-256 of the client certificate on the
              // Token Request, which the register keeps beside `x5t` when the
@@ -4965,7 +4969,10 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.reserveAccessToken(). Already held.");
       return opts;
     }
-    const jti = cellLocator.stamp(randomId(16));
+    // A jti the grant already chose (an approved transaction's one token,
+    // `carriedApproval()`) keeps it; its index is its own.
+    const jti = String(opts.access_jti || '') ||
+      cellLocator.stamp(randomId(16));
     const ref = await accessTokenStatus.allocate({
       jti: jti, kind: 'oauth', base: base,
       expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id,
@@ -5042,7 +5049,10 @@ class OAuth2Server {
             jwtAccessToken, accessTokenStatus, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.accessTokenUnsigned().");
-    const iat = nowSec();
+    // The times a grant already fixed: an approved transaction's one token
+    // is the same token each time it is answered (`carriedApproval()`).
+    const iat = Number(opts.access_iat) > 0 ? Number(opts.access_iat)
+      : nowSec();
     const user = opts.user || userFor(opts.username);
     // Conditional access's caps for THIS issuance (#1396): what the gate
     // decided for this subject, client and grant (`checkIssuance()`).
@@ -5251,6 +5261,12 @@ class OAuth2Server {
     if (Number.isFinite(grantCap) && grantCap > 0 &&
         payload.exp - payload.iat > grantCap) {
       payload.exp = payload.iat + grantCap;
+    }
+    // And the expiry a grant fixed, which only shortens too.
+    const fixedExp = Number(opts.access_exp);
+    if (Number.isFinite(fixedExp) && fixedExp > payload.iat &&
+        payload.exp > fixedExp) {
+      payload.exp = fixedExp;
     }
     // OID4VCI section 6.2: when the authorization was expressed as
     // authorization_details, the token response grants credential_identifiers
@@ -9959,14 +9975,28 @@ class OAuth2Server {
                     transactionId: entry.transaction_id };
     const held = require('../common/agent_delegations').liveById(
       claims.relationshipId);
+    // One transaction's token, for its resource's service alone
+    // (`transactionAudiences()`), and of the scopes that name an operation
+    // only the approved one's at that service and those the realm classes
+    // only `read`, as at the token exchange (`transactionScopes()`).
+    const granted = (asked.granted.audiences || []).map(String);
+    const audiences = OAuth2Server.transactionAudiences(granted,
+      String(entry.identifier));
+    options.scope = OAuth2Server.transactionScopes(
+      String(options.scope || '').split(' ').filter(Boolean),
+      String(entry.actions[0]), String(entry.identifier),
+      held.ok === true ? held.relationship : null, audiences);
+    Object.assign(options, { audience: this.audienceClaim(audiences),
+      resources: audiences, grantResources: audiences });
     const finished: Json = { agentId: claims.actor, skip: false,
       refused: false, sessionId: claims.sessionId, scope: options.scope,
-      audiences: asked.granted.audiences, risk: asked.granted.risk,
+      audiences: audiences, risk: asked.granted.risk,
       operations: asked.granted.operations };
     let out: Json = held.ok !== true
       ? { refused: true, code: 'STS-AGENT-0105', sentence: AGENT_UNDELEGATED }
-      : finished;
-    if (held.ok === true && input.settled !== true) {
+      : granted.length && !audiences.length
+        ? OAuth2Server.elsewhereRefusal() : finished;
+    if (out === finished && input.settled !== true) {
       if (asked.granted.asks || require('../common/agent_approvals')
         .requiresApproval(held.relationship)) {
         out = await this.settleTokenExchangeApproval({
@@ -10103,6 +10133,14 @@ class OAuth2Server {
     if (done.refused !== true) {
       options.operations = done.operations.length ? done.operations
         : undefined;
+    }
+    // A token issued on an approval is for its transaction alone: the
+    // resource's service, and the approved operation's scope there
+    // (`settleTokenExchangeApproval()`).
+    if (done.refused !== true && done.approved === true) {
+      const audiences = (done.audiences || []).map(String);
+      Object.assign(options, { scope: String(done.scope || ''),
+        audience: this.audienceClaim(audiences), resources: audiences });
     }
     log.debug("Leaving OAuth2Server.decideAgentItself(). On a delegation.");
     return done.refused === true ? done
@@ -10382,12 +10420,26 @@ class OAuth2Server {
                   ((e && e.message) || e));
       }
     }
-    const scopeWords = String(input.scope || '').split(/\s+/)
+    const asAsked = String(input.scope || '').split(/\s+/)
       .filter(function (one: string): boolean { return !!one; });
     const audiences = (Array.isArray(input.audiences) ?
       input.audiences : []).map(function (one: Json): string {
       return String(one || '').trim();
     }).filter(function (one: string): boolean { return !!one; });
+    // A SUBJECT TOKEN ISSUED ON AN APPROVAL is decided on that approval: the
+    // policy is told its operation was approved, so the scope naming it is
+    // kept where a request names nothing else. Of the scopes that name an
+    // operation, only that one and those classed `read` are asked about
+    // (`transactionScopes()`), as the token carries no other; another
+    // subject token is decided as before.
+    const carriedEarly = relationship
+      ? this.approvedSubject(input, relationship) : null;
+    const scopeWords = carriedEarly
+      ? OAuth2Server.transactionScopes(asAsked,
+        String(carriedEarly.transaction.actions[0]),
+        String(carriedEarly.transaction.identifier), relationship,
+        audiences).split(' ').filter(Boolean)
+      : asAsked;
     const resources = (Array.isArray(input.resources) ?
       input.resources : []).map(function (one: Json): string {
       return String(one || '').trim();
@@ -10404,6 +10456,9 @@ class OAuth2Server {
       // agent: the delegation has to allow it, as WS-Trust's OnBehalfOf.
       semantics: String(input.semantics || ''),
       transaction: this.exchangeTransaction(input),
+      carriedApproval: carriedEarly ? {
+        operation: String(carriedEarly.transaction.actions[0]),
+        resource: String(carriedEarly.transaction.identifier) } : null,
       workload: input.workload || null,
       scope: scopeWords.join(' '),
       resource: input.resource,
@@ -10514,13 +10569,19 @@ class OAuth2Server {
     // exchange has been asked, so none is spent on a token nobody gets.
     const finished = this.finishTokenExchangeProjection(
       evaluated, agentId, call);
-    const out = finished.refused !== true &&
+    // A TOKEN ISSUED ON AN APPROVAL, EXCHANGED AGAIN (rcbj, 2026-12-28): the
+    // new token is for that same transaction, once for the transaction, and
+    // for nothing wider than the token presented.
+    const carried = finished.refused !== true ? carriedEarly : null;
+    const out = carried
+      ? this.carriedApproval(input, relationship, finished, carried)
+      : finished.refused !== true &&
       (evaluated.asks === true ||
        require('../common/agent_approvals').requiresApproval(relationship))
-      ? this.settleTokenExchangeApproval(standIn
-        ? Object.assign({}, input, { hostClientId: standIn.client }) : input,
-      relationship, finished, !call.sessionId && !call.priorSessionId)
-      : finished;
+        ? this.settleTokenExchangeApproval(standIn
+          ? Object.assign({}, input, { hostClientId: standIn.client }) : input,
+        relationship, finished, !call.sessionId && !call.priorSessionId)
+        : finished;
     // The issued `act` is the exchange's own nesting, the gateway over the
     // chain the token carried, not the delegation's, which ends at the
     // agent and would leave the gateway out.
@@ -10533,6 +10594,631 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
     return out && typeof out.then === 'function' ? out.then(stoodIn)
       : stoodIn(out);
+  }
+
+  /**
+   * The approved transaction a subject token carries, where the exchange
+   * names none of its own: a token this server issued on the delegation
+   * being exchanged on, for exactly one `agent_transaction`, whose
+   * operations are that transaction's action, and which the delegation
+   * still covers.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @param relationship - the live relationship, or null
+   * @returns `{ entry, transaction }`, or null
+   */
+  private approvedSubject(input: Json, relationship: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.approvedSubject().");
+    const subject = input.subject || {};
+    const details = subject.authorization_details;
+    const asked = Array.isArray(input.details) ? input.details : [];
+    if (input.ownToken !== true || !relationship || asked.length ||
+        (input.tokenType && input.tokenType !==
+          'urn:ietf:params:oauth:token-type:access_token') ||
+        !Array.isArray(details) || details.length !== 1 ||
+        String(subject.relationshipId || '') !== String(relationship.id)) {
+      log.debug("Leaving OAuth2Server.approvedSubject(). None.");
+      return null;
+    }
+    const approvals = require('../common/agent_approvals');
+    const read = approvals.readTransaction(details[0]);
+    const t = read && read.transaction;
+    const operations = Array.isArray(subject.operations)
+      ? subject.operations.map(String) : [];
+    let covered = false;
+    try {
+      covered = !!t && operations.length === 1 &&
+        operations[0] === t.actions[0] &&
+        approvals.covers(String(relationship.id), t.actions[0],
+                         t.identifier);
+    } catch (e) {
+      // A delegation that cannot be read covers nothing.
+      log.debug("Caught in OAuth2Server.approvedSubject(): " +
+                ((e && e.message) || e));
+      covered = false;
+    }
+    log.debug("Leaving OAuth2Server.approvedSubject(). " + covered);
+    return covered ? { entry: details[0], transaction: t } : null;
+  }
+
+  /**
+   * The token for a transaction a subject token was approved for: its one
+   * operation, its detail, its own scopes less every other operation's, its
+   * audience or the transaction's resource (STS-AGENT-0984), no refresh
+   * token, and no longer than the subject token. A token that does not say
+   * when it expires or name itself is not exchanged (STS-AGENT-0983).
+   *
+   * ONE TOKEN FOR THE TRANSACTION (rcbj, 2026-12-28: "Same token again"). The
+   * first exchange records, keyed by the transaction, what it was for: a
+   * digest of the client, the subject token's `jti`, the audiences, the
+   * scope, the `act`, the confirmation (the DPoP key's and the client
+   * certificate's thumbprints) and the status list, and the times and the
+   * status-list index of the token it issued. A REPEAT of that exchange, the
+   * same client presenting the same subject token for the same audience
+   * with the same key, is answered the same token: the same `jti` (derived
+   * from that digest), `iat`, `nbf`, `exp`, `cnf` and status-list index, and
+   * the same claims, which are derived again from the same subject token and
+   * delegation. It takes no index and no register entry of its own. A
+   * gateway that exchanges the token for each request it forwards is
+   * answered the one token each time. Any other exchange for the
+   * transaction, a token it issued among them, is refused (STS-AGENT-0982),
+   * as is a repeat once the token issued has expired or was revoked. A row
+   * whose first exchange has not finished answers `temporarily_unavailable`,
+   * so the client tries again: that exchange may still fail and release it.
+   * Two first exchanges at once are decided by the one claim
+   * (`used_assertions.js`).
+   *
+   * The scope is what the exchange asked for, held by the token presented,
+   * and kept by today's policy (`finished.scope`) or naming the
+   * transaction's operation; then `transactionScopes()`.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @param relationship - the live relationship
+   * @param finished - what the token would otherwise be issued for
+   * @param carried - `approvedSubject()`'s answer
+   * @returns a promise of the acceptance, with `issuedAs` (`jti`, `iat`,
+   *   `exp` and `idx` of the token to issue), `statusRef` and `repeat`, or
+   *   a refusal
+   */
+  private async carriedApproval(input: Json, relationship: Json,
+      finished: Json, carried: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.carriedApproval().");
+    const subject = input.subject || {};
+    const t = carried.transaction;
+    const exp = Number(subject.exp) || 0;
+    if (!exp || typeof subject.jti !== 'string' || !subject.jti) {
+      log.debug("Leaving OAuth2Server.carriedApproval(). Unnamed.");
+      return { skip: false, refused: true, code: 'STS-AGENT-0983',
+        error: 'invalid_grant', sentence: 'A token issued on an approval ' +
+          'is exchanged only when it says when it expires and names itself.' };
+    }
+    // Nothing wider than the token presented: its audience, or the service
+    // the transaction's resource is, or is under (a tool's address under
+    // its service's, `https://payroll.example/` over
+    // `https://payroll.example/payroll-pay`).
+    const had = this.audienceList(subject.aud).map(String);
+    const resource = String(t.identifier);
+    const audiences = (finished.audiences || []).map(String);
+    if (!audiences.length || audiences.some(function (one: string): boolean {
+      return had.indexOf(one) < 0 &&
+        !OAuth2Server.resourceUnder(resource, one);
+    })) {
+      log.debug("Leaving OAuth2Server.carriedApproval(). Wider.");
+      return { skip: false, refused: true, code: 'STS-AGENT-0984',
+        error: 'invalid_target', sentence: 'A token issued on an approval ' +
+          'is exchanged only for its own audience or its transaction\'s ' +
+          'resource.' };
+    }
+    // Its scopes, and of those that name an operation only the one approved.
+    // A permission is one scope by its whole identifier or by its name.
+    const applications = require('../common/applications');
+    const spelt = function (one: string): string[] {
+      const permission = applications.forPermission(one);
+      return permission ? [one, String(permission.name)] : [one];
+    };
+    const held = String(subject.scope || '').split(' ').filter(Boolean)
+      .reduce(function (all: string[], one: string): string[] {
+        return all.concat(spelt(one));
+      }, []);
+    // From what the exchange asked for, held by the token presented, and
+    // decided by today's policy: a scope is kept where the policy kept it
+    // (`finished.scope`) or where it names the transaction's own operation,
+    // which the policy leaves out of a token issued without the approval.
+    const operation = String(t.actions[0]);
+    const allowed = String(finished.scope || '').split(' ').filter(Boolean)
+      .reduce(function (all: string[], one: string): string[] {
+        return all.concat(spelt(one));
+      }, []);
+    // The approved operation's scope is the one at the transaction's own
+    // service, or its bare name (`namesApproved()`): another application's
+    // permission of the same name is another operation.
+    const namesOperation = function (one: string): boolean {
+      return OAuth2Server.namesApproved(one, operation, resource,
+                                        relationship, audiences);
+    };
+    const scope = OAuth2Server.transactionScopes(
+      String(input.scope || '').split(' ').filter(function (one: string):
+          boolean {
+        const names = spelt(one);
+        return names.some(function (name: string): boolean {
+          return held.indexOf(name) >= 0;
+        }) && (namesOperation(one) ||
+          names.some(function (name: string): boolean {
+            return allowed.indexOf(name) >= 0;
+          }));
+      }), operation, resource, relationship, audiences);
+    const out = Object.assign({}, finished, { approved: true,
+      renewable: false, scope: scope, audiences: audiences,
+      operations: t.actions.slice(), carriedDetails: [carried.entry],
+      subjectExpiresAt: exp });
+    // What else would refuse the token is asked before the token is spent.
+    if (input.mayMint) {
+      input.mayMint(out);
+    }
+    // ONCE FOR THE TRANSACTION, not for the token: the token this issues
+    // carries the same transaction, and is refused here in its turn. Bound
+    // to the response, so a refusal after this releases it.
+    //
+    // The binding is everything the token is decided on that the claim is
+    // not keyed by, its confirmation and the status list it is listed in
+    // among them: a repeat by the same client with another key, or over
+    // another certificate, is not the same exchange.
+    const clientId = String(input.clientId || '');
+    const listUri = input.base
+      ? this.deps.accessTokenStatus.listUri(String(input.base)) : '';
+    const binding = stsCrypto.digest('sha256', [
+      'agent-approval-exchange', String(relationship.id),
+      String(t.transaction_id), clientId, String(subject.jti),
+      audiences.slice().sort().join(' '), String(scope || ''),
+      JSON.stringify(input.act || null),
+      OAuth2Server.confirmationText(this.deps.mtls, input), listUri]
+      .join('\n'), 'base64url');
+    // The token's jti is the binding's, so the token a repeat is answered
+    // and the first are one, wherever and whenever either is minted.
+    const issuedJti = OAuth2Server.approvedJtiOf(binding);
+    const iat = this.deps.nowSec();
+    const issuedAs: Json = { jti: issuedJti, iat: iat, exp: Math.min(exp,
+      iat + Number(config.value('agents.approvedTokenLifetimeS'))), idx: -1 };
+    const usedAssertions = require('../common/used_assertions');
+    const issuer = 'agent-approval ' + String(relationship.id);
+    // A LOOK FIRST, so a repeat takes no status-list index and claims
+    // nothing. The claim below is still what decides two first exchanges
+    // at once.
+    const looked = await usedAssertions.peek({ format: 'jwt',
+      issuer: issuer, identifier: String(t.transaction_id) });
+    if (looked && looked.used === true) {
+      log.debug("Leaving OAuth2Server.carriedApproval(). Looked.");
+      return this.approvedAgain(out, looked.existing, binding, clientId,
+                                listUri, usedAssertions);
+    }
+    // The token's place in the status list, taken for the one token before
+    // the claim, so the row records it and a repeat is listed where the
+    // first is. Without a base (a caller of the projection alone), the mint
+    // takes one.
+    let statusRef: Json = null;
+    if (listUri) {
+      statusRef = await this.deps.accessTokenStatus.allocate({
+        jti: issuedJti, kind: 'oauth', base: String(input.base),
+        expiresAt: issuedAs.exp * 1000 });
+      issuedAs.idx = Number(statusRef.idx);
+    }
+    const claimed = await usedAssertions.claim({
+      // Its own issuer, so it is kept apart from a subject token's replay
+      // check (`exchange_assertions.ts`).
+      format: 'jwt', use: 'token-exchange', issuer: issuer,
+      // One row for the transaction; it records what it was exchanged for.
+      keyedBy: String(t.transaction_id),
+      identifier: OAuth2Server.approvedExchangeRecord(binding, issuedAs,
+        String(t.transaction_id)),
+      clientId: clientId,
+      subject: String(subject.sub || ''),
+      expiresAt: exp * 1000, request: input.request || undefined });
+    if (claimed && claimed.ok === true) {
+      log.debug("Leaving OAuth2Server.carriedApproval(). Issued.");
+      return Object.assign(out, { issuedAs: issuedAs, repeat: false,
+        statusRef: statusRef || undefined });
+    }
+    if (!claimed || claimed.reason !== 'replay') {
+      log.debug("Leaving OAuth2Server.carriedApproval(). Unread.");
+      return OAuth2Server.approvedUnread();
+    }
+    log.debug("Leaving OAuth2Server.carriedApproval(). Claimed meanwhile.");
+    return this.approvedAgain(out, claimed.existing, binding, clientId,
+                              listUri, usedAssertions);
+  }
+
+  /**
+   * The answer to an exchange for a transaction whose row is there: the same
+   * token, where that row was spent on this same exchange and its token is
+   * live; a retry, where the first exchange's response has not finished
+   * (it may still fail and release the row); otherwise the refusal.
+   *
+   * @param out - the token this exchange would be issued
+   * @param existing - the row
+   * @param binding - this exchange's binding digest
+   * @param clientId - the client exchanging
+   * @param listUri - the status list this token is listed in, or ''
+   * @param usedAssertions - the register of used assertions
+   * @returns the acceptance, with `issuedAs`, `statusRef` and `repeat`, or a
+   *   refusal
+   */
+  private approvedAgain(out: Json, existing: Json, binding: string,
+      clientId: string, listUri: string, usedAssertions: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.approvedAgain().");
+    const row = existing || {};
+    // A row whose sealed columns could not be opened is not read as another
+    // exchange: whether this is the same one is not known.
+    if (row.identifier === usedAssertions.UNREADABLE ||
+        row.clientId === usedAssertions.UNREADABLE) {
+      log.debug("Leaving OAuth2Server.approvedAgain(). Unreadable.");
+      return OAuth2Server.approvedUnread();
+    }
+    if (row.state !== 'spent') {
+      log.debug("Leaving OAuth2Server.approvedAgain(). Not finished.");
+      return { skip: false, refused: true, code: 'STS-AGENT-0982',
+        error: 'temporarily_unavailable',
+        sentence: 'This transaction is being exchanged for at this moment. ' +
+                  'Try again.' };
+    }
+    const first = OAuth2Server.readApprovedExchangeRecord(row.identifier);
+    if (first && first.binding === binding &&
+        String(row.clientId || '') === clientId &&
+        this.deps.nowSec() < first.exp &&
+        !this.deps.stats.isRevoked(first.jti)) {
+      log.debug("Leaving OAuth2Server.approvedAgain(). A repeat.");
+      return Object.assign(out, { repeat: true, issuedAs: {
+        jti: first.jti, iat: first.iat, exp: first.exp, idx: first.idx },
+        statusRef: first.idx >= 0 && listUri
+          ? { idx: first.idx, uri: listUri } : undefined });
+    }
+    log.debug("Leaving OAuth2Server.approvedAgain(). Another exchange.");
+    return { skip: false, refused: true, code: 'STS-AGENT-0982',
+      error: 'invalid_grant',
+      sentence: 'A transaction that was approved is exchanged for once; ' +
+                'only the same exchange again is answered, with the same ' +
+                'token.' };
+  }
+
+  /**
+   * The refusal of an exchange whose transaction's row could not be read.
+   *
+   * @returns the refusal
+   */
+  static approvedUnread(): Json {
+    helpers.log.debug("Entering OAuth2Server.approvedUnread().");
+    helpers.log.debug("Leaving OAuth2Server.approvedUnread().");
+    return { skip: false, refused: true, code: 'STS-AGENT-0982',
+      error: 'temporarily_unavailable',
+      sentence: 'Whether the transaction was exchanged for could not be ' +
+                'read. Try again.' };
+  }
+
+  /**
+   * What a token issued on this request is confirmed by, as text: the DPoP
+   * key's thumbprint and the client certificate's, as the token's `cnf`
+   * will name them, or `none`.
+   *
+   * @param mtls - the mutual-TLS module
+   * @param input - `projectTokenExchange()`'s input, with `jkt` and
+   *   `request`
+   * @returns the text
+   */
+  static confirmationText(mtls: Json, input: Json): string {
+    helpers.log.debug("Entering OAuth2Server.confirmationText().");
+    const jkt = String(input.jkt || '');
+    const cnf = input.request
+      ? mtls.confirmationFor(input.request, jkt ? { jkt: jkt } : undefined)
+      : (jkt ? { jkt: jkt } : undefined);
+    const text = cnf ? JSON.stringify({ jkt: cnf.jkt || '',
+      x5t: cnf['x5t#S256'] || '' }) : 'none';
+    helpers.log.debug("Leaving OAuth2Server.confirmationText().");
+    return text;
+  }
+
+  /**
+   * Whether an address is the resource's service: the same origin, and a
+   * path that is the resource's own or one its path is under, segment by
+   * segment (`/a` is under `/a` and over `/a/b`, and not over `/ab`). The
+   * resource itself, spelt the same, is always its own. A value that does
+   * not parse as an absolute URL, or names a user or a fragment, is under
+   * nothing.
+   *
+   * @param resource - the transaction's resource
+   * @param one - an address the token is asked for
+   * @returns whether it is
+   */
+  static resourceUnder(resource: string, one: string): boolean {
+    helpers.log.debug("Entering OAuth2Server.resourceUnder().");
+    if (String(resource) === String(one)) {
+      helpers.log.debug("Leaving OAuth2Server.resourceUnder(). The same.");
+      return true;
+    }
+    let inner: URL;
+    let outer: URL;
+    try {
+      inner = new URL(String(resource));
+      outer = new URL(String(one));
+    } catch (e) {
+      helpers.log.debug("Caught in OAuth2Server.resourceUnder(): " +
+                        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving OAuth2Server.resourceUnder(). Unparsed.");
+      return false;
+    }
+    const plain = function (u: URL): boolean {
+      return !u.username && !u.password && !u.hash &&
+        (u.protocol === 'https:' || u.protocol === 'http:');
+    };
+    if (!plain(inner) || !plain(outer) || inner.origin !== outer.origin ||
+        (outer.search && outer.search !== inner.search)) {
+      helpers.log.debug("Leaving OAuth2Server.resourceUnder(). Elsewhere.");
+      return false;
+    }
+    const segments = function (u: URL): string[] {
+      return u.pathname.split('/').filter(Boolean);
+    };
+    const over = segments(outer);
+    const within = segments(inner);
+    const under = over.length <= within.length &&
+      over.every(function (part: string, i: number): boolean {
+        return within[i] === part;
+      });
+    helpers.log.debug("Leaving OAuth2Server.resourceUnder(). " + under);
+    return under;
+  }
+
+  /**
+   * What the row of an approved transaction's first exchange records: the
+   * binding digest, the issued token's `iat`, `exp` and status-list index
+   * (-1 for none), and the transaction, in that order, so a long
+   * transaction id clipped at the end of the row takes nothing the repeat
+   * is decided on. Only a digest and numbers: never a token.
+   *
+   * @param binding - the exchange's binding digest
+   * @param issuedAs - `jti`, `iat`, `exp` and `idx` of the token issued
+   * @param transaction - the transaction id
+   * @returns the row's identifier
+   */
+  static approvedExchangeRecord(binding: string, issuedAs: Json,
+      transaction: string): string {
+    helpers.log.debug("Entering OAuth2Server.approvedExchangeRecord().");
+    const idx = Number.isInteger(issuedAs.idx) ? Number(issuedAs.idx) : -1;
+    helpers.log.debug("Leaving OAuth2Server.approvedExchangeRecord().");
+    return [binding, String(issuedAs.iat), String(issuedAs.exp),
+            String(idx), transaction].join(' ');
+  }
+
+  /**
+   * Reads `approvedExchangeRecord()` back, with the `jti` it implies.
+   *
+   * @param text - the row's identifier
+   * @returns `{ binding, jti, iat, exp, idx }`, or null when it is not one
+   */
+  static readApprovedExchangeRecord(text: unknown): Json {
+    helpers.log.debug("Entering OAuth2Server.readApprovedExchangeRecord().");
+    const parts = String(text || '').split(' ');
+    const iat = Number(parts[1]);
+    const exp = Number(parts[2]);
+    const idx = Number(parts[3]);
+    if (parts.length < 5 || !/^[A-Za-z0-9_-]{43}$/.test(parts[0]) ||
+        !Number.isInteger(iat) || !Number.isInteger(exp) || exp <= iat ||
+        !/^(-1|\d+)$/.test(parts[3])) {
+      helpers.log.debug("Leaving OAuth2Server.readApprovedExchangeRecord(). " +
+                        "Not one.");
+      return null;
+    }
+    helpers.log.debug("Leaving OAuth2Server.readApprovedExchangeRecord().");
+    return { binding: parts[0], jti: OAuth2Server.approvedJtiOf(parts[0]),
+             iat: iat, exp: exp, idx: idx };
+  }
+
+  /**
+   * The `jti` of the one token for an approved transaction's exchange: a
+   * digest of its binding, stamped with this cell like every other.
+   *
+   * @param binding - the exchange's binding digest
+   * @returns the jti
+   */
+  static approvedJtiOf(binding: string): string {
+    helpers.log.debug("Entering OAuth2Server.approvedJtiOf().");
+    const jti = cellLocator.stamp(stsCrypto.digest('sha256',
+      'agent-approval-token\n' + binding, 'base64url')
+      .slice(0, OauthOidcProperties.APPROVED_JTI_LENGTH));
+    helpers.log.debug("Leaving OAuth2Server.approvedJtiOf().");
+    return jti;
+  }
+
+  /**
+   * The scopes a token for one approved transaction keeps: every one that
+   * names no operation, one whose operation the realm classed only as
+   * `read`, and one that names the transaction's operation at the
+   * transaction's own service (`namesApproved()`). A reversible operation
+   * is left out too: the policy may say it needs an approval, and this
+   * token was approved for one thing. Where the realm's classes cannot be
+   * read, every scope names an operation (`scopeOperation()`), so only the
+   * approved operation's is kept.
+   *
+   * @param scopes - the scopes it would carry
+   * @param operation - the transaction's operation
+   * @param resource - the transaction's resource
+   * @param relationship - the delegation
+   * @param audiences - the token's audiences
+   * @returns the scope, as a string
+   */
+  static transactionScopes(scopes: string[], operation: string,
+      resource: string, relationship: Json, audiences: string[]): string {
+    helpers.log.debug("Entering OAuth2Server.transactionScopes().");
+    const operations = require('../common/agent_operations');
+    let classes: Json[] | null = null;
+    try {
+      classes = operations.ofRealm().classes;
+    } catch (e) {
+      // Unread, no operation is taken for a read.
+      helpers.log.debug("Caught in OAuth2Server.transactionScopes(): " +
+                        ((e && e.message) || e));
+    }
+    const applications = require('../common/applications');
+    const out = scopes.filter(function (one: string): boolean {
+      // Another application's permission is for another service, whatever
+      // its operation's class: the token is for the transaction's.
+      const permission = applications.forPermission(one);
+      if (permission && permission.baseUri &&
+          !OAuth2Server.resourceUnder(resource, String(permission.baseUri))) {
+        return false;
+      }
+      const named = operations.scopeOperation(one, {
+        operations: (relationship || {}).operations, audiences: audiences });
+      return named === '' ||
+        OAuth2Server.namesApproved(one, operation, resource, relationship,
+                                   audiences) ||
+        (named.toLowerCase() !== operation.toLowerCase() &&
+         classes !== null && operations.wordsFor(classes, named)
+          .every(function (word: string): boolean {
+            return word === 'read';
+          }));
+    }).join(' ');
+    helpers.log.debug("Leaving OAuth2Server.transactionScopes().");
+    return out;
+  }
+
+  /**
+   * Whether a scope names a transaction's approved operation: the scope
+   * names that operation (`scopeOperation()`), and is either its bare name
+   * or a permission whose base URI is the service the transaction's
+   * resource is, or is under (`resourceUnder()`). Another application's
+   * permission of the same name is another operation, and is not approved.
+   *
+   * @param scope - one scope
+   * @param operation - the transaction's operation
+   * @param resource - the transaction's resource
+   * @param relationship - the delegation
+   * @param audiences - the token's audiences
+   * @returns whether it is
+   */
+  static namesApproved(scope: string, operation: string, resource: string,
+      relationship: Json, audiences: string[]): boolean {
+    helpers.log.debug("Entering OAuth2Server.namesApproved().");
+    const wanted = String(scope || '').trim();
+    const named = require('../common/agent_operations').scopeOperation(
+      wanted, { operations: (relationship || {}).operations,
+                audiences: audiences });
+    if (!named || named.toLowerCase() !== operation.toLowerCase()) {
+      helpers.log.debug("Leaving OAuth2Server.namesApproved(). Another.");
+      return false;
+    }
+    // The bare name is the permission of that name under each audience's
+    // base, so it is that operation only where every audience of the token
+    // is the transaction's service.
+    if (wanted.toLowerCase() === operation.toLowerCase()) {
+      const at = audiences.length > 0 &&
+        audiences.every(function (one: string): boolean {
+          return OAuth2Server.resourceUnder(resource, String(one));
+        });
+      helpers.log.debug("Leaving OAuth2Server.namesApproved(). Its name, " +
+                        at);
+      return at;
+    }
+    const permission = require('../common/applications')
+      .forPermission(wanted);
+    const at = !!permission && !!permission.baseUri &&
+      OAuth2Server.resourceUnder(resource, String(permission.baseUri));
+    helpers.log.debug("Leaving OAuth2Server.namesApproved(). " + at);
+    return at;
+  }
+
+  /**
+   * The audiences a token for one approved transaction keeps: those that
+   * are the service the transaction's resource is, or is under
+   * (`resourceUnder()`), as the exchange of that token is held to
+   * (STS-AGENT-0984). Where none was asked for, the token is for the
+   * resource's service (`transactionService()`): an audience derived from
+   * its scopes could be another application's.
+   *
+   * @param audiences - the audiences it would be issued for
+   * @param resource - the transaction's resource
+   * @returns the audiences kept
+   */
+  static transactionAudiences(audiences: string[], resource: string):
+      string[] {
+    helpers.log.debug("Entering OAuth2Server.transactionAudiences().");
+    if (!audiences.length) {
+      const service = OAuth2Server.transactionService(resource);
+      helpers.log.debug("Leaving OAuth2Server.transactionAudiences(). " +
+                        "None asked.");
+      return [service];
+    }
+    const out = audiences.map(String).filter(function (one: string):
+        boolean {
+      return OAuth2Server.resourceUnder(resource, one);
+    });
+    helpers.log.debug("Leaving OAuth2Server.transactionAudiences(). " +
+                      out.length + " of " + audiences.length);
+    return out;
+  }
+
+  /**
+   * The service a transaction's resource is under: the nearest address
+   * over it, segment by segment from the resource itself to its origin,
+   * that an application names as its audience or its permission base, or
+   * the resource itself where none does. One lookup per segment.
+   *
+   * @param resource - the transaction's resource
+   * @returns the audience
+   */
+  static transactionService(resource: string): string {
+    helpers.log.debug("Entering OAuth2Server.transactionService().");
+    const applications = require('../common/applications');
+    const wanted = String(resource);
+    const candidates: string[] = [wanted];
+    let url: URL | null = null;
+    try {
+      url = new URL(wanted);
+    } catch (e) {
+      // Not an address: it is its own service.
+      helpers.log.debug("Caught in OAuth2Server.transactionService(): " +
+                        ((e && (e as Error).message) || e));
+    }
+    if (url && (url.protocol === 'https:' || url.protocol === 'http:') &&
+        !url.username && !url.password && !url.hash && !url.search) {
+      const parts = url.pathname.split('/').filter(Boolean);
+      for (let n = parts.length; n >= 0; n--) {
+        const path = url.origin + '/' + parts.slice(0, n).join('/');
+        candidates.push(path, path.replace(/\/$/, '') + '/');
+      }
+      candidates.push(url.origin);
+    }
+    const seen: string[] = [];
+    for (const one of candidates) {
+      if (seen.indexOf(one) >= 0 ||
+          !OAuth2Server.resourceUnder(wanted, one)) {
+        continue;
+      }
+      seen.push(one);
+      if (applications.forAudience(one) ||
+          applications.forPermissionBase(one)) {
+        helpers.log.debug("Leaving OAuth2Server.transactionService(). " +
+                          "Named.");
+        return one;
+      }
+    }
+    helpers.log.debug("Leaving OAuth2Server.transactionService(). Itself.");
+    return wanted;
+  }
+
+  /**
+   * The refusal of a token for one approved transaction asked for only
+   * audiences that are not its resource's service.
+   *
+   * @returns the refusal
+   */
+  static elsewhereRefusal(): Json {
+    helpers.log.debug("Entering OAuth2Server.elsewhereRefusal().");
+    helpers.log.debug("Leaving OAuth2Server.elsewhereRefusal().");
+    return { skip: false, refused: true, code: 'STS-AGENT-0985',
+      error: 'invalid_target', sentence: 'A token issued on an approval is ' +
+        'issued only for the service its transaction\'s resource is.' };
   }
 
   /**
@@ -10589,6 +11275,23 @@ class OAuth2Server {
         'urn:ietf:params:oauth:token-type:access_token')
       ? approvals.readTransaction(details[0]) : {};
     let stopped: Json = null;
+    // For the resource's service alone, and of the scopes that name an
+    // operation, only the approved one's there.
+    if (named.transaction) {
+      const resource = String(named.transaction.identifier);
+      const wide = (finished.audiences || []).map(String);
+      const audiences = OAuth2Server.transactionAudiences(wide, resource);
+      if (wide.length && !audiences.length) {
+        log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). " +
+                  "Elsewhere.");
+        return OAuth2Server.elsewhereRefusal();
+      }
+      finished = Object.assign({}, finished, { audiences: audiences,
+        scope: OAuth2Server.transactionScopes(
+          String(finished.scope || '').split(' ').filter(Boolean),
+          String(named.transaction.actions[0]), resource, relationship,
+          audiences) });
+    }
     const settled: Json = await approvals.settleIssuance({
       agentId: finished.agentId, relationship: relationship,
       sessionId: finished.sessionId, audiences: finished.audiences,
@@ -10851,6 +11554,11 @@ class OAuth2Server {
   // CLAIM makes a token an access token, and an ID Token and an opened
   // refresh token are the ones with a plain header. An opaque access token
   // (#501) has no header: the store that holds it is what says so.
+  //
+  // An ID Token is told from the other plain-header JWTs by what `idToken()`
+  // puts in every one: the client in `aud` and in `azp`, a `jti` and an
+  // `exp`. A client assertion for a federation partner and the groups
+  // endpoint's answer have a `sub` and an `aud` and no `azp`.
   /**
    * Tells what a token this realm issued is.
    *
@@ -10884,7 +11592,8 @@ class OAuth2Server {
                 opaqueAccessToken.lookup(raw).kind === 'active')) {
       kind = 'access_token';
     } else if ((plain || typ === 'dpop+id_token') && !c.typ && !c.events &&
-               c.sub && c.aud) {
+               c.sub && c.azp && c.jti && c.exp &&
+               [].concat(c.aud).map(String).indexOf(String(c.azp)) >= 0) {
       kind = 'id_token';
     }
     log.debug("Leaving OAuth2Server.ownTokenKind(). " + kind);
@@ -10892,8 +11601,11 @@ class OAuth2Server {
   }
 
   // Whether a token of `kind` may be exchanged as `declaredType`: '' when it
-  // may, the sentence of an `invalid_request` when not. `jwt` takes any
-  // signed token — a refresh token is an encrypted one, not a JWT.
+  // may, the sentence of an `invalid_request` when not. `jwt` takes an
+  // access token or an ID Token, which are this realm's TOKENS that are JWTs.
+  // What else it signs — a response, a notice, a request, a statement — is a
+  // message to its reader and no security token of the person it names (RFC
+  // 8693 section 1.1), so it is not one to exchange under any type.
   /**
    * Tells whether a token of a kind may be exchanged as the type declared.
    *
@@ -10906,8 +11618,8 @@ class OAuth2Server {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.kindProblem().");
     const declared = EXCHANGE_TOKEN_TYPES[declaredType] || '';
-    const fits = declared === 'jwt' ? kind !== 'refresh_token' :
-      declared === kind;
+    const fits = declared === 'jwt'
+      ? kind === 'access_token' || kind === 'id_token' : declared === kind;
     log.debug("Leaving OAuth2Server.kindProblem(). " + fits);
     return fits ? '' : which + ' was declared ' + declaredType + ' and is ' +
       (kind === 'id_token' ? 'an ID Token' : kind === 'access_token'
@@ -15330,9 +16042,9 @@ class OAuth2Server {
                '".' };
     }
     // ASVS 5.0.0 9.2.2: a Logout Token this realm signed for the same client
-    // is not an ID Token, so its sid may not stand in for one.
-    if (claims.events !== undefined ||
-        /logout\+jwt|at\+jwt/i.test(String(header.typ || ''))) {
+    // is not an ID Token, so its sid may not stand in for one; nor is
+    // anything else `ownTokenKind()` does not call one.
+    if (self.ownTokenKind(String(hint), claims) !== 'id_token') {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Not an ID Token.");
       return { ok: false, reason: 'signature', signatureVerified: true,
                why: 'the id_token_hint is not an ID Token.' };
@@ -23912,6 +24624,14 @@ class OAuth2Server {
           clientId: String(client.client_id || ''),
           subject: subject,
           ownSubject: ownSubject,
+          // Signed by this realm, and no assertion or ticket read as one.
+          ownToken: ownToken,
+          // The claim on an approved token is released where the response
+          // is not a success (`carriedApproval()`).
+          request: req,
+          // What the token is listed and confirmed by, which an approved
+          // token's one exchange is bound to (`carriedApproval()`).
+          base: base, jkt: dpopJkt,
           semantics: issuedSemantics,
           workload: actorWorkload,
           actorClaims: actorClaims,
@@ -23983,6 +24703,18 @@ class OAuth2Server {
           lifetimeCapS = lifetimeCapS === null ? longest
             : Math.min(lifetimeCapS, longest);
         }
+        // The one token for an approved transaction, answered again, is
+        // the same token: its caps are counted from its own `iat`, not now.
+        const issuedAs = projected.issuedAs || null;
+        const since = issuedAs
+          ? Math.max(0, Math.floor(Date.now() / 1000) - Number(issuedAs.iat))
+          : 0;
+        if (projected.subjectExpiresAt) {
+          // Nor the approved token it was exchanged from.
+          lifetimeCapS = Math.min(lifetimeCapS === null ? Infinity
+            : lifetimeCapS, Math.max(1, projected.subjectExpiresAt -
+              Math.floor(Date.now() / 1000) + since));
+        }
         if (wantsRefresh && !agentRenewable) {
           log.info(errorCodes.tag('STS-AGENT-0354') + 'Token exchange: no ' +
                    'refresh token is issued beside an agent\'s token whose ' +
@@ -23995,8 +24727,9 @@ class OAuth2Server {
         const origin = AgentPlatformGrant.originOf(ownToken ? subject : null,
                                                    agentName ? began : null);
         if (origin) {
-          lifetimeCapS = Math.min(origin.secondsLeft,
-            lifetimeCapS === null ? origin.secondsLeft : lifetimeCapS);
+          lifetimeCapS = Math.min(origin.secondsLeft + since,
+            lifetimeCapS === null ? origin.secondsLeft + since
+              : lifetimeCapS);
         }
         const refreshIssued = wantsRefresh && lifetimeCapS === null &&
           agentRenewable && !origin;
@@ -24054,8 +24787,11 @@ class OAuth2Server {
           // RFC 9396 on an exchange: the details asked for, as for a direct
           // grant. The audience rule is tokenSet()'s backstop, as the header
           // above says.
-          authorization_details: grantIdentifiers(requestedDetails,
-                                                  userFor(subject.username)),
+          // Or the transaction the subject token was approved for, which
+          // the token carries on (`carriedApproval()`).
+          authorization_details: grantIdentifiers(
+            projected.carriedDetails || requestedDetails,
+            userFor(subject.username)),
           // Section 2.2.1's `refresh_token` member — and this flag is the ONLY
           // thing this branch decides about it. It is minted by the same
           // refreshToken(), through the same tokenSet(), as the token every
@@ -24124,6 +24860,15 @@ class OAuth2Server {
           // The PDP's token_lifetime, when it named one. null does not cap:
           // Number(null) is 0, and the cap only shortens a positive life.
           lifetimeCapS: lifetimeCapS,
+          // The one token for an approved transaction (`carriedApproval()`).
+          access_jti: issuedAs ? String(issuedAs.jti) : undefined,
+          access_iat: issuedAs ? Number(issuedAs.iat) : undefined,
+          access_exp: issuedAs ? Number(issuedAs.exp) : undefined,
+          // Its place in the status list, the first exchange's for a
+          // repeat, which the token register already holds.
+          status_ref: issuedAs && projected.statusRef
+            ? projected.statusRef : undefined,
+          answered_again: projected.repeat === true || undefined,
           grant: 'token exchange'
         });
         // RFC 8693 section 2.2.1: `issued_token_type` describes THE TOKEN IN

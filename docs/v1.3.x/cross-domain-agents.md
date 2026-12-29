@@ -126,6 +126,10 @@ later step too, whoever asks, and taking the delegation back stops the work.
 The next assertion never asks for more than was allowed when the work
 began, nor for what the record has since taken away.
 
+No work goes on from a token issued for one
+[approved transaction](agent-approvals.md). That token is for its one operation
+at its own service.
+
 The work ends when the sign-in or the grant it began from ends, after
 `oauth2.continuationLifetimeS`, or when somebody ends it.
 
@@ -152,7 +156,8 @@ server, under the same policies:
 
 The grant never has a scope the access token lacks. It lives five minutes at
 most, and none is issued once the token is revoked or its session or
-delegation has ended.
+delegation has ended. None is issued from an access token for one
+[approved transaction](agent-approvals.md) either.
 
 The other server decides whom it believes. Where it is an Iya-STS, register
 this server there as an assertion issuer, with `oauthAssertionIssuer` and

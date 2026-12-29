@@ -103,6 +103,23 @@ class ContinuationAssertionIssuer {
   }
 
   /**
+   * The binding a token's row keeps. A token issued for one transaction is
+   * for that operation at that service, so no work goes on from it.
+   *
+   * @param binding - what `bound()` answered, or the row it was made from
+   * @param details - the token's `authorization_details`
+   * @returns the binding, or null for none
+   */
+  static kept(binding: Json, details: unknown): Binding | null {
+    log.debug("Entering ContinuationAssertionIssuer.kept().");
+    const one = !!binding && require('../common/agent_approvals')
+      .carriesTransaction(details);
+    log.debug("Leaving ContinuationAssertionIssuer.kept(). " + !one);
+    return one ? Object.assign({}, binding, { eligible: false })
+      : binding || null;
+  }
+
+  /**
    * What a Transaction Token made from an access token carries.
    *
    * @param binding - the binding on the access token's row, or nothing

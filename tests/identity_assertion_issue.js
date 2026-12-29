@@ -314,6 +314,12 @@ function childMain() {
       refused('5b. ' + one[0], 'STS-AGENT-1002', 'invalid_request',
         chain(one[1], one[2]));
     });
+    refused('5b. nor is one issued for one transaction', 'STS-AGENT-1005',
+      'invalid_request', chain({ authorization_details: [{
+        type: 'agent_transaction', transaction_id: 't1', actions: ['pay'],
+        identifier: 'https://payroll.example/' }] }));
+    note(chain({ authorization_details: [{ type: 'other' }] }).ok === true,
+      '5b. a detail of another type changes nothing');
     note(chain({ client_id: plain, cnf: { jkt: w.JKT } }).ok === true,
       '5b. and one bound to the key it proved is good');
     refused('5b. nor is an access token the subject of an ID-JAG',

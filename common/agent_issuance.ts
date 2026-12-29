@@ -151,18 +151,30 @@ class AgentIssuance {
 
   // One question for each value of each list. An address asked for as an
   // audience and as a resource is one question, which needs both.
-  private static questions(wanted: Json): Question[] {
+  //
+  // A SCOPE THAT NAMES AN OPERATION IS THAT OPERATION, at every door (rcbj,
+  // 2026-12-28): it is asked as one, by its class, whether or not the door
+  // said it is (`AgentOperations.scopeOperation()`). A scope the delegation
+  // lists as an operation is one: `delegated` is that list where `wanted`
+  // does not carry it as its own operations (`mayIssue()`).
+  private static questions(wanted: Json, delegated?: unknown): Question[] {
     helpers.log.debug("Entering AgentIssuance.questions().");
+    const operations = require('./agent_operations');
     const out: Question[] = [];
     const both = (wanted.audiences || []).filter((one: string) =>
       (wanted.resources || []).indexOf(one) >= 0);
+    const audiences = (wanted.audiences || []).map(String);
+    const listed = delegated !== undefined ? delegated : wanted.operations;
     LISTS.forEach(function (one) {
       new Set<string>((wanted[one[1]] || []).map(String))
         .forEach(function (value) {
+          const named = one[0] === 'scope'
+            ? operations.scopeOperation(value, { operations: listed,
+              audiences: audiences }) : '';
           if (both.indexOf(value) < 0) {
             out.push(one[0] === 'scope' &&
-              (wanted.actions || []).indexOf(value) >= 0
-              ? { scope: value, acts: AgentIssuance.actNamed(value) }
+              ((wanted.actions || []).indexOf(value) >= 0 || named)
+              ? { scope: value, acts: named || AgentIssuance.actNamed(value) }
               : { [one[0]]: value });
           } else if (one[0] === 'audience') {
             out.push({ audience: value, resource: value });
@@ -170,6 +182,18 @@ class AgentIssuance {
         });
     });
     helpers.log.debug("Leaving AgentIssuance.questions(). " + out.length);
+    return out;
+  }
+
+  // The operations of the delegation gathered for a question, or none.
+  private static delegatedOperations(about: Gathered): string[] {
+    helpers.log.debug("Entering AgentIssuance.delegatedOperations().");
+    const chain = ((about && about.facts) as Json || {}).chain;
+    const out = Array.isArray(chain) && chain[0] &&
+      Array.isArray(chain[0].operations)
+      ? chain[0].operations.map(String) : [];
+    helpers.log.debug("Leaving AgentIssuance.delegatedOperations(). " +
+                      out.length);
     return out;
   }
 
@@ -522,7 +546,8 @@ class AgentIssuance {
     const approved = wanted.approval;
     const questions = AgentIssuance.questions({ scopes: wanted.scopes,
       audiences: wanted.audiences, targets: wanted.targets,
-      actions: wanted.actions });
+      actions: wanted.actions }, wanted.operations ||
+      AgentIssuance.delegatedOperations(about));
     if (approved) {
       questions.push({ operation: approved.operation,
                        resource: approved.resource });

@@ -974,6 +974,13 @@ function recordJwt(payload, signed, context) {
     nums.tokensWithoutJti++;
     key = 'no-jti-' + nums.tokensWithoutJti;
   }
+  // THE SAME TOKEN ANSWERED AGAIN (#3028): an approved transaction's one
+  // token, handed back to a repeat of its exchange, is the token the
+  // register already holds, and is not issued a second time.
+  if (issuedUnder.answeredAgain === true && tokens.has(key)) {
+    log.debug("Leaving recordJwt(). Already held.");
+    return;
+  }
   const record = {
     key: key,
     jti: payload.jti || '',

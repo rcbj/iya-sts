@@ -15188,8 +15188,8 @@
     "text": "Máximo de agentes seguidos que una persona puede permitir"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Hasta qué profundidad puede llegar una delegación que una persona concede en el portal de usuario: cuántos agentes pueden actuar uno tras otro con ella, incluidos el primero y una pasarela que intercambia tokens. Un agente que pide algo a otro agente a través de una pasarela así necesita 3. La política de control de acceso rechaza una más profunda, que un administrador aún puede conceder. Un cambio no altera una delegación concedida antes."
+    "en": "a9bbded30fb49d2e",
+    "text": "Hasta qué profundidad puede llegar una delegación que una persona concede en el portal de usuario: cuántos agentes pueden actuar uno tras otro con ella, incluido el primero. Una pasarela a través de la cual llama el agente es una aplicación, no un agente, y no cuenta. Un agente que pide algo a otro agente necesita 2. La política de control de acceso rechaza una más profunda, que un administrador aún puede conceder. Un cambio no altera una delegación concedida antes."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",

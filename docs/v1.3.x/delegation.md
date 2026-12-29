@@ -423,7 +423,7 @@ The grant type is `urn:ietf:params:oauth:grant-type:token-exchange`, at
 | `urn:ietf:params:oauth:token-type:access_token` | an access token this realm issued |
 | `urn:ietf:params:oauth:token-type:refresh_token` | a refresh token this realm issued (it is opened and verified like any other) |
 | `urn:ietf:params:oauth:token-type:id_token` | an ID Token this realm issued |
-| `urn:ietf:params:oauth:token-type:jwt` | any other JWT this realm signed (a WS-Trust JWT, for one), or an RFC 7523 assertion from a declared issuer |
+| `urn:ietf:params:oauth:token-type:jwt` | an access token (a WS-Trust JWT is one) or an ID Token of this realm, or an RFC 7523 assertion from a declared issuer. Nothing else this realm signs is a token to exchange: not a Logout Token, a Command Token, a signed UserInfo response or a software statement |
 | `urn:ietf:params:oauth:token-type:saml2` | an RFC 7522 SAML 2.0 assertion from a declared issuer, base64url-encoded |
 | `urn:ietf:params:oauth:token-type:saml1` | a SAML 1.1 assertion from a declared issuer, base64url-encoded |
 | `http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1#GSS_Kerberosv5_AP_REQ`, and the profile's five other ValueTypes | a Kerberos ticket for this service's own SPN in an AP-REQ, base64url: as the subject, obtained by Kerberos delegation (S4U2Proxy naming the client last, or a forwarded TGT); as the actor, the client's own. `oauth2.tokenExchangeKerberosInput` |

@@ -479,6 +479,17 @@ function childMain() {
       'invalid_request', attest(token, { clientId: app }));
     refused('9. a token of no ID-JAG', 'STS-AGENT-0964', 'invalid_request',
       attest(access({}, { continuation: undefined })));
+    const deal = [{ type: 'agent_transaction', transaction_id: 't1',
+      actions: ['pay'], identifier: 'https://payroll.example/' }];
+    const oneDeal = Attester.kept(binding, deal);
+    note(oneDeal.eligible === false && oneDeal.handle === handle &&
+      Attester.carried(oneDeal) === undefined && binding.eligible === true,
+    '9. a token issued for one transaction keeps no word to go on');
+    note(Attester.kept(binding, [{ type: 'other' }]) === binding &&
+      Attester.kept(binding, undefined) === binding &&
+      Attester.kept(null, deal) === null, '9. and any other keeps its own');
+    refused('9. nor is there an attestation from it', 'STS-AGENT-0964',
+      'invalid_request', attest(access({}, { continuation: oneDeal })));
     refused('9. a token that is not one', 'STS-AGENT-0964',
       'invalid_request', attest('x.y.z'));
     refused('9. an ID Token called an access token', 'STS-AGENT-0964',

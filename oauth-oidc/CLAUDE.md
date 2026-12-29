@@ -4965,7 +4965,13 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   `ownTokenKind()`, `kindProblem()`): `subject_token_type` required,
   `actor_token_type` exactly with an `actor_token`, each one of access_token,
   refresh_token, id_token or jwt (0626, 0627); a token this realm VERIFIED
-  must be its declared type (0628). A foreign token development exchanges
+  must be its declared type (0628). **`jwt` is an access token or an ID Token
+  of this realm, and nothing else it signs**: a Logout Token, a Command
+  Token, a UserInfo response, a client assertion for a partner are messages
+  to their reader. An ID Token is known by `azp` in `aud`, `jti` and `exp`,
+  which `idToken()` always writes; a new plain-header JWT owes a header
+  `typ` of its own. WS-Trust asks the same through `isOwnToken()`. A foreign
+  token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.
 
@@ -7165,7 +7171,10 @@ domains that share no identity provider. `chainingRequest()` takes a request
 for a `jwt` there only where it names one server that the client's own
 `oauthIdentityAssertionAudience` lists. Any other is the ordinary exchange, as
 before. An access token is a subject of this grant alone, and
-`accessClaims()` asks everything of it that a refresh token is asked. The grant
+`accessClaims()` asks everything of it that a refresh token is asked. One
+issued for a transaction is refused (`STS-AGENT-1005`), and no work continues
+from it (`continuation_assertion_issuer.ts`, `kept()`): it is for one operation
+at its own service (rcbj, 2026-12-28), and either would take it elsewhere. The grant
 has a `typ` of its own because without one `ownTokenKind()` called it an ID
 Token. `tests/protocol/sts_identity_chaining.js` holds it.
 

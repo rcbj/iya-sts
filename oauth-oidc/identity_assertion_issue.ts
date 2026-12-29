@@ -959,6 +959,17 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.accessClaims(). Refused.");
       return refuse();
     }
+    // A token issued for one transaction is for that operation, once, at its
+    // own service (`carriedApproval()` in oauth2.ts).
+    if (require('../common/agent_approvals')
+      .carriesTransaction(claims.authorization_details)) {
+      log.debug("Leaving IdentityAssertionIssue.accessClaims(). For one " +
+                "transaction.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-1005',
+        'invalid_request',
+        'The access token was issued for one transaction, at one service, ' +
+        'so no grant for another authorization server is issued from it.');
+    }
     log.debug("Leaving IdentityAssertionIssue.accessClaims(). Open.");
     return { ok: true, claims: session
       ? Object.assign({}, claims, { sid: session }) : claims };

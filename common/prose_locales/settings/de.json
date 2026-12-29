@@ -15188,8 +15188,8 @@
     "text": "Höchstzahl aufeinanderfolgender Agenten, die eine Person erlauben darf"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Wie tief eine Delegierung sein darf, die eine Person im Benutzerportal erteilt: wie viele Agenten auf ihrer Grundlage nacheinander handeln dürfen, der erste und ein Gateway, das Token austauscht, eingeschlossen. Ein Agent, der sich über ein solches Gateway an einen anderen Agenten wendet, braucht 3. Die Zugriffsrichtlinie lehnt eine tiefere ab, die ein Administrator weiterhin erteilen kann. Eine Änderung wirkt sich nicht auf zuvor erteilte Delegierungen aus."
+    "en": "a9bbded30fb49d2e",
+    "text": "Wie tief eine Delegierung sein darf, die eine Person im Benutzerportal erteilt: wie viele Agenten auf ihrer Grundlage nacheinander handeln dürfen, der erste eingeschlossen. Ein Gateway, über das der Agent aufruft, ist eine Anwendung und kein Agent und zählt nicht mit. Ein Agent, der sich an einen anderen Agenten wendet, braucht 2. Die Zugriffsrichtlinie lehnt eine tiefere ab, die ein Administrator weiterhin erteilen kann. Eine Änderung wirkt sich nicht auf zuvor erteilte Delegierungen aus."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
