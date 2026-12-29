@@ -13,6 +13,13 @@ agent on no host, and the strictest class counts: if any of them says a person
 must approve, a person approves, and a host lower in the chain cannot relax
 one above it.
 
+A host's classes are an agent's own layer only where the agent holds an
+active OAuth client credential on that host, and only for the agents that
+held the host's clients when a Security Administrator set the classes. Every
+other host the request involves, such as the host a policy enforcement point
+names or the host of a revoked credential, can only make an operation
+stricter.
+
 Every check that reads an operation's class asks the same layers: the approval
 an operation needs, the scopes a token keeps, a token for one approved
 transaction, AuthZEN and external authorization, token exchange, and the
@@ -20,14 +27,15 @@ operations the user portal offers.
 
 `POST /admin-api/agent-hosts/create` and `update` take `operationClasses`, and
 the host's page in the console has a form for them. Only a Security
-Administrator names or changes them, and an operator never does
-(`STS-AGENT-1012`); a list that is not `operation=class` is refused
-(`STS-AGENT-1010`), and a host whose stored classes cannot be read refuses
-its agents (`STS-AGENT-1011`). Under two-person approval a host created with
-classes, and a change to them, waits for a second administrator. The
-description of `agents.operationClasses`, on the console and in
-[*Every setting*](configuration.md#every-setting), says a host can override
-it.
+Administrator names or changes them, or points a host that has them at another
+application, and an operator never does (`STS-AGENT-1012`); a list that is not
+`operation=class` is refused (`STS-AGENT-1010`), and a host whose stored
+classes cannot be read refuses its agents (`STS-AGENT-1011`). Under two-person
+approval, a host created with classes waits for a second administrator, as
+does a change to its classes, pointing it elsewhere, or sending its classes
+again so they reach another agent. The description of
+`agents.operationClasses`, on the console and in [*Every
+setting*](configuration.md#every-setting), says a host can override it.
 
 **After upgrading:** nothing changes until a host names classes. A host made
 before this names none, and its agents keep the realm's classes.

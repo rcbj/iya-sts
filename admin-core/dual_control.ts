@@ -447,6 +447,29 @@ function hostClassesChanged(body: Json): boolean {
   return out;
 }
 
+// Whether an update points a host that has operation classes, or is given
+// them, at another application or client id (#3589): its classes then
+// reach other agents.
+function hostRepointed(body: Json): boolean {
+  log.debug("Entering hostRepointed().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const out: boolean = require('../common/agent_hosts').repoints(id, b);
+  log.debug("Leaving hostRepointed(). " + out);
+  return out;
+}
+
+// Whether an update takes a host's classes to agents they were not set for
+// (#3589): sending them again once another agent holds a client of it.
+function hostReachChanged(body: Json): boolean {
+  log.debug("Entering hostReachChanged().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const out: boolean = require('../common/agent_hosts').reachChanges(id, b);
+  log.debug("Leaving hostReachChanged(). " + out);
+  return out;
+}
+
 // Whether an update of a host changes its Agent Supervisors (#3523).
 function hostSupervisorsChanged(body: Json): boolean {
   log.debug("Entering hostSupervisorsChanged().");
@@ -614,16 +637,21 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } },
   { operationId: 'updateAgentHost',
     what: 'Change the Agent Supervisors or the operation classes of an ' +
-      'agent host',
+      'agent host, or point a host with classes at another application',
     when: function (body: Json): boolean {
-      return hostSupervisorsChanged(body) || hostClassesChanged(body);
+      return hostSupervisorsChanged(body) || hostClassesChanged(body) ||
+        hostRepointed(body) || hostReachChanged(body);
     },
     // What a host held before #3584 was approved on reads as it did: the
-    // supervisors alone, while the host names no classes.
+    // supervisors alone, while the host names no classes. One that names
+    // classes was approved on them and on where it points (#3589).
     basis: function (body: Json): string {
       const classes = hostClassesNow(body);
+      const b = body || {};
+      const id = String(b.host === undefined ? (b.id || '') : b.host);
       return classes !== null && classes.length > 0
-        ? JSON.stringify([hostSupervisorsNow(body), classes])
+        ? JSON.stringify([hostSupervisorsNow(body), classes,
+          require('../common/agent_hosts').mappingOf(id)])
         : JSON.stringify(hostSupervisorsNow(body));
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND

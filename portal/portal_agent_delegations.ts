@@ -523,9 +523,17 @@ class PortalAgentDelegations {
       one.toLowerCase());
     // THE CLASSES OF THIS AGENT'S HOSTS OVER THE REALM'S (#3584), through
     // the one resolver: an operation one of them classes is offered too,
-    // with the strictest class any of them gives it. Unread, the realm's.
-    const classes: Json[] = this.deps.question().classesFor(
-      { agentId: agent }) || realm.classes;
+    // with the strictest class any of them gives it. UNREAD, NONE IS
+    // OFFERED (#3589): the realm's table would show an operation a host
+    // classes as more as less than it is, so the form offers nothing it
+    // cannot class, and the decision refuses what it cannot read anyway.
+    const classes: Json[] | null = this.deps.question().classesFor(
+      { agentId: agent });
+    if (!classes) {
+      log.debug("Leaving PortalAgentDelegations.offeredOperations(). " +
+        "Unread.");
+      return [];
+    }
     const rank = lists.CLASSES as string[];
     const strictest = new Map<string, Json>();
     classes.filter((one: Json) => lists.isBase(one.from) &&

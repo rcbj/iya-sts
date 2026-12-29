@@ -260,15 +260,63 @@ class AgentOperations {
    *
    * @param places - for each agent of the chain, its hosts' stored classes;
    *   an empty list is an agent on no host
+   * A HOST THAT ONLY ADDS (#3589). A host's classes reach only the agents
+   * holding an ACTIVE credential on it: those are its places. Any other
+   * host the question knows of, the one a door names and those of a
+   * credential that is revoked or suspended, is in `adding`: its own
+   * entries are put beside the layers, never in place of one, so it can
+   * make an operation need more and never less. An operation it names that
+   * some layer does not is `unclassified` there too.
+   *
    * @param realm - the realm's table, where the caller has read it
+   * @param adding - the hosts whose own entries only add
    * @returns the classes, each from `realm` or `host:<id>`
    * @throws when the realm's setting or a host's classes cannot be read
    */
-  static forChain(places: HostClasses[][],
-      realm?: OperationClass[]): OperationClass[] {
+  static forChain(places: HostClasses[][], realm?: OperationClass[],
+      adding?: HostClasses[]): OperationClass[] {
     helpers.log.debug("Entering AgentOperations.forChain(). " +
       places.length);
     const table = realm || AgentOperations.realmTable();
+    const layered = AgentOperations.layered(places, table);
+    const extra = (adding || []).filter((host) => !!String(host.id || ''));
+    if (!extra.length) {
+      helpers.log.debug("Leaving AgentOperations.forChain(). " +
+        layered.length);
+      return layered;
+    }
+    const out = layered.slice();
+    const known = new Set(out.filter((one) => AgentOperations.isBase(
+      one.from)).map((one) => one.operation.toLowerCase()));
+    const done = new Set<string>();
+    extra.forEach(function (host) {
+      const key = String(host.id).toLowerCase();
+      if (done.has(key)) {
+        return;
+      }
+      done.add(key);
+      const own = AgentOperations.layerOf(table, host).filter((one) =>
+        one.from === HOST_PREFIX + String(host.id));
+      own.forEach(function (one) {
+        out.push(one);
+        if (!known.has(one.operation.toLowerCase())) {
+          // No layer classes it: it stays unclassified beside this.
+          known.add(one.operation.toLowerCase());
+          out.push({ from: REALM, operation: one.operation,
+                     of: UNCLASSIFIED });
+        }
+      });
+    });
+    helpers.log.debug("Leaving AgentOperations.forChain(). " + out.length);
+    return out;
+  }
+
+  // The layers of the places, unioned: `forChain()` without its adding
+  // hosts.
+  private static layered(places: HostClasses[][],
+      table: OperationClass[]): OperationClass[] {
+    helpers.log.debug("Entering AgentOperations.layered(). " +
+      places.length);
     const layers: OperationClass[][] = [];
     const seen = new Set<string>();
     let bare = places.length === 0;
@@ -288,7 +336,7 @@ class AgentOperations {
       layers.unshift(table);
     }
     if (layers.length === 1) {
-      helpers.log.debug("Leaving AgentOperations.forChain(). One layer.");
+      helpers.log.debug("Leaving AgentOperations.layered(). One layer.");
       return layers[0];
     }
     const out: OperationClass[] = [];
@@ -310,7 +358,7 @@ class AgentOperations {
         out.push({ from: REALM, operation: operation, of: UNCLASSIFIED });
       }
     });
-    helpers.log.debug("Leaving AgentOperations.forChain(). " + out.length);
+    helpers.log.debug("Leaving AgentOperations.layered(). " + out.length);
     return out;
   }
 

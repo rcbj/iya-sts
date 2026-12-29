@@ -221,10 +221,28 @@ host of every agent of the stored delegation chain, and in the realm's own
 setting for an agent on no host. Every class any of them gives counts, so if
 any one says a person must approve, a person approves. A host lower in a chain
 cannot relax what a host above it decided. An agent on more than one host is
-looked up on each of them, and its hosts are those of every client and
-platform it has a credential of, a revoked one included. An operation that
-one host classes and another does not is unclassified on the other, which
-needs an approval too.
+looked up on each of them. An operation that one host classes and another
+does not is unclassified on the other, which needs an approval too.
+
+**A host's classes reach only the agents they were set for.** They are an
+agent's own layer only where the agent holds an **active** OAuth client
+credential on the host, and only for the clients of the host's application
+that the agent held when a Security Administrator last set the classes or
+pointed the host at its application. Every other host still counts, but can
+only make an operation stricter, never laxer:
+
+- the host a door names, such as the host of the policy enforcement point
+  that asks;
+- the host of a credential that is revoked or suspended;
+- the host of an outside platform's credential;
+- a host reached through a client id added to its application later, or a
+  client bound to another agent since.
+
+For example, if the realm says `wipe=consequential` and host A says
+`wipe=read`, an agent with no active credential on A still needs an approval
+for `wipe`, even when it is asked about through A. To take in an agent bound
+later, a Security Administrator sends the host's classes again, which is
+held under two-person approval like a change to them.
 
 The lookup costs one read of each host of the chain, which the delegation
 depth bounds. A host that cannot be read, or whose classes cannot be read
@@ -234,12 +252,14 @@ token keeps, a token for one approved transaction, AuthZEN and external
 authorization, token exchange, and the operations the user portal offers.
 
 Only a Security Administrator names or changes a host's classes, as with the
-realm's setting; an operator never does (`STS-AGENT-1012`). A list that is not
-`operation=class` is refused (`STS-AGENT-1010`). Under
-[two-person approval](admin-console.md) a host created with classes, and a
-change to them, is held for a second administrator. The operations the realm
-lists in `GET /admin-api/agent-operations` and the accountability record are
-the realm's own; a host's are on the host.
+realm's setting; an operator never does (`STS-AGENT-1012`). Pointing a host
+that has classes at another application or client id is the same act. A list
+that is not `operation=class` is refused (`STS-AGENT-1010`). Under [two-person
+approval](admin-console.md), these are all held for a second administrator:
+creating a host with classes, changing them, pointing a host that has them
+elsewhere, and sending them again so they reach another agent. The operations
+the realm lists in `GET /admin-api/agent-operations` and the accountability
+record are the realm's own; a host's are on the host.
 
 Which classes run alone is the parameter `runsAlone` of the
 [`agent-authorization`](agents.md#the-policy) policy. A policy stored before

@@ -27,6 +27,20 @@
 //    resending.
 // 8. The one resolver: no module but `agent_operations.ts` reads the realm's
 //    setting, and `ofRealm()` is asked only where the realm's layer is meant.
+// 9. (#3589) A host's classes reach only an agent holding a credential on
+//    it: asked through a lax host's enforcement point, an agent on no host
+//    keeps the realm's class.
+// 10. (#3589) Only an ACTIVE credential brings a host's classes: an agent
+//    above whose one credential is suspended relaxes nothing.
+// 11. (#3589) Pointing a host with classes at another application is the
+//    Security Administrator's (STS-AGENT-0514, STS-AGENT-1012), and held.
+// 12. (#3589) A name added to a lax host's application later, and a client
+//    of it bound to an agent since, take the host's classes only where
+//    they ask for more, until a Security Administrator sends them again,
+//    which is held.
+// 13. (#3589) `classesFor()` takes in the door's host where it is stricter.
+// 14. (#3589) The portal offers no operation when the classes cannot be
+//    read.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -310,6 +324,206 @@ function register(t, k, w) {
   log.debug('Leaving register().');
 }
 
+// An agent ready to act for its owner: a delegation and a session.
+function readied(k, owner, it) {
+  log.debug('Entering readied().');
+  const made = world.grant(k, owner.dn, it.urn, { operations: OPERATIONS });
+  world.session(k, it.urn, made.id);
+  log.debug('Leaving readied().');
+  return made;
+}
+
+// A host of an application no agent holds, as an enforcement point\'s.
+function pepHost(k, owner, list) {
+  log.debug('Entering pepHost().');
+  const client = 'hc-pep-' + Date.now() + '-' +
+    Math.random().toString(16).slice(2, 8);
+  world.application(k, client);
+  const id = world.must(k.hosts.create(ADMIN, { displayName: 'pep',
+    owners: [owner.dn], clientId: client }), 'pep host').host.id;
+  classes(k, id, list);
+  log.debug('Leaving pepHost().');
+  return { id: id, client: client };
+}
+
+function doorOnly(t, k) {
+  log.debug('Entering doorOnly().');
+  t.log.info('=== 9. a host reaches only its own agents ===');
+  const owner = world.person(k, 'hc-door');
+  const z = world.agent(k, owner, { host: false });
+  readied(k, owner, z);
+  const pep = pepHost(k, owner, ['wipe=read']);
+  const via = world.ask(k, z.urn, { operation: 'wipe' },
+    { kind: 'pep', name: 'a-pep', clientId: pep.client });
+  const words = via && via.facts && via.facts.classes
+    ? operations.wordsFor(via.facts.classes, 'wipe').sort() : [];
+  t.check(!!via && via.permit === false &&
+    words.indexOf('consequential') >= 0,
+  '9. through a lax host\'s enforcement point, wipe is still the realm\'s ' +
+  'consequential for an agent with no credential there',
+  JSON.stringify({ permit: via && via.permit, words: words }));
+  log.debug('Leaving doorOnly().');
+}
+
+function activeOnly(t, k) {
+  log.debug('Entering activeOnly().');
+  t.log.info('=== 10. only an active credential brings a host ===');
+  const owner = world.person(k, 'hc-active');
+  const top = world.agent(k, owner);
+  const below = world.agent(k, owner);
+  classes(k, top.host, ['wipe=read']);
+  classes(k, below.host, ['wipe=read']);
+  const link = chain(k, owner, top, below);
+  const before = question.classesFor({ relationshipId: link.id });
+  const wordsOf = (got) => operations.wordsFor(got || [], 'wipe').sort();
+  t.check(JSON.stringify(wordsOf(before)) === '["read"]',
+    'fixture: two lax hosts make wipe read', JSON.stringify(wordsOf(before)));
+  const rows = k.agents.list({ agent: top.id }).agent.credentials;
+  const credential = rows.filter((row) => row.ref === top.client).pop();
+  world.must(k.agents.act('suspendCredential', { id: top.id,
+    credential: credential.id }, 'the-admin'), 'suspend');
+  const after = question.classesFor({ relationshipId: link.id });
+  t.check(!!after && wordsOf(after).indexOf('consequential') >= 0,
+    '10. an agent above whose credential is suspended takes the realm\'s ' +
+    'class, not its host\'s', JSON.stringify(wordsOf(after)));
+  log.debug('Leaving activeOnly().');
+}
+
+function repointed(t, k) {
+  log.debug('Entering repointed().');
+  t.log.info('=== 11. pointing a host with classes elsewhere ===');
+  const owner = world.person(k, 'hc-point');
+  const it = world.agent(k, owner);
+  classes(k, it.host, ['wipe=read']);
+  const other = 'hc-other-' + Date.now();
+  world.application(k, other);
+  const codeOf = (got) => k.errorCodes.codeOf(got);
+  const byAdmin = k.hosts.update(ADMIN, it.host, { clientId: other });
+  t.check(byAdmin.ok === false && codeOf(byAdmin) === 'STS-AGENT-0514',
+    '11. an administrator who is no Security Administrator is refused',
+    JSON.stringify(byAdmin));
+  const byApp = k.hosts.update(ADMIN, it.host, { application: other });
+  t.check(byApp.ok === false && codeOf(byApp) === 'STS-AGENT-0514',
+    '11. by its application too', JSON.stringify(byApp));
+  const operator = world.person(k, 'hc-point-op');
+  world.must(k.hosts.update(ADMIN, it.host, { operators: [operator.dn] }),
+    'operator');
+  const byOperator = k.hosts.update({ name: operator.dn, dn: operator.dn },
+    it.host, { clientId: other });
+  // The act is the Security Administrator's, whom an operator is not.
+  t.check(byOperator.ok === false &&
+    codeOf(byOperator) === 'STS-AGENT-0514',
+  '11. an operator never (STS-AGENT-0514)', JSON.stringify(byOperator));
+  const dual = require('../admin-core/dual_control');
+  const control = new dual.DualControl(dual.DualControl.defaultDeps());
+  const row = control.rowOf('updateAgentHost');
+  t.check(row.when({ host: it.host, clientId: other }, {}) &&
+    row.when({ host: it.host, application: other }, {}) &&
+    !row.when({ host: it.host, application: it.client }, {}),
+  '11. pointing it elsewhere is held, and naming its own application is ' +
+  'not', '');
+  const basis = row.basis({ host: it.host });
+  t.check(basis.indexOf(it.client) >= 0,
+    '11. what it points at is in what an approval rests on', basis);
+  const bySecurity = k.hosts.update(SECURITY, it.host, { clientId: other });
+  t.check(bySecurity.ok === true, '11. a Security Administrator may',
+    JSON.stringify(bySecurity).slice(0, 300));
+  log.debug('Leaving repointed().');
+}
+
+function namesAdded(t, k) {
+  log.debug('Entering namesAdded().');
+  t.log.info('=== 12. names added to a host\'s application later ===');
+  const owner = world.person(k, 'hc-names');
+  const y = world.agent(k, owner);
+  classes(k, y.host, ['wipe=read']);
+  const n = world.agent(k, owner, { host: false });
+  readied(k, owner, n);
+  const wipe = (urn) => asked(k, urn, 'wipe');
+  const lone = wipe(n.urn);
+  t.check(!lone.permit, 'fixture: on no host, wipe asks',
+    JSON.stringify(lone.words));
+  world.must(k.applications.updateApplication(y.client, {
+    attribute: 'oauthClientId', mode: 'add', value: n.client }), 'add');
+  t.check(k.hosts.hostForClient(n.client) === y.host,
+    'fixture: the added name is on the lax host', '');
+  const added = wipe(n.urn);
+  t.check(!added.permit && added.words.indexOf('consequential') >= 0,
+    '12. a client id added to the application later takes the host\'s ' +
+    'laxer class only beside the realm\'s', JSON.stringify(added.words));
+  const free = 'hc-free-' + Date.now();
+  world.must(k.applications.updateApplication(y.client, {
+    attribute: 'oauthClientId', mode: 'add', value: free }), 'add free');
+  const m = world.agent(k, owner, { client: false });
+  world.must(k.agents.act('issueCredential', { id: m.id,
+    kind: 'oauth-client', ref: free }, 'the-admin'), 'bind');
+  readied(k, owner, m);
+  const bound = wipe(m.urn);
+  t.check(!bound.permit && bound.words.indexOf('consequential') >= 0,
+    '12. a client of the application bound to an agent since does not ' +
+    'relax either', JSON.stringify(bound.words));
+  const dual = require('../admin-core/dual_control');
+  const control = new dual.DualControl(dual.DualControl.defaultDeps());
+  const row = control.rowOf('updateAgentHost');
+  t.check(row.when({ host: y.host, operationClasses: ['wipe=read'] }, {}),
+    '12. sending the classes again, to take them in, is held', '');
+  const byAdmin = k.hosts.update(ADMIN, y.host,
+    { operationClasses: ['wipe=read'] });
+  t.check(byAdmin.ok === false &&
+    k.errorCodes.codeOf(byAdmin) === 'STS-AGENT-0514',
+  '12. and is the Security Administrator\'s', JSON.stringify(byAdmin));
+  classes(k, y.host, ['wipe=read']);
+  const taken = wipe(n.urn);
+  const takenToo = wipe(m.urn);
+  t.check(taken.permit && takenToo.permit,
+    '12. once a Security Administrator sends them again, both are the ' +
+    'host\'s', JSON.stringify([taken.words, takenToo.words]));
+  t.check(!row.when({ host: y.host, operationClasses: ['wipe=read'] }, {}),
+    '12. and sending them again after that is not held', '');
+  log.debug('Leaving namesAdded().');
+}
+
+function doorClasses(t, k) {
+  log.debug('Entering doorClasses().');
+  t.log.info('=== 13. classesFor() and the door\'s host ===');
+  const owner = world.person(k, 'hc-door2');
+  const z = world.agent(k, owner);
+  const pep = pepHost(k, owner, STRICT);
+  const words = (got) => operations.wordsFor(got || [], 'send').sort();
+  const plain = question.classesFor({ agentId: z.urn });
+  const door = question.classesFor({ agentId: z.urn, hostIds: [pep.id] });
+  const byClient = question.classesFor({ agentId: z.urn,
+    clientIds: [pep.client] });
+  t.check(JSON.stringify(words(plain)) === '["read"]' &&
+    words(door).indexOf('consequential') >= 0 &&
+    words(byClient).indexOf('consequential') >= 0,
+  '13. a stricter door host counts, named or by its client',
+  JSON.stringify([words(plain), words(door), words(byClient)]));
+  const laxDoor = question.classesFor({ agentId: z.urn,
+    hostIds: [pepHost(k, owner, ['wipe=read']).id] });
+  t.check(operations.wordsFor(laxDoor || [], 'wipe')
+    .indexOf('consequential') >= 0,
+  '13. and a laxer one relaxes nothing',
+  JSON.stringify(laxDoor && operations.wordsFor(laxDoor, 'wipe')));
+  log.debug('Leaving doorClasses().');
+}
+
+function portalUnread(t) {
+  log.debug('Entering portalUnread().');
+  t.log.info('=== 14. the portal, when the classes cannot be read ===');
+  const portal = require('../portal/portal_agent_delegations');
+  const deps = portal.PortalAgentDelegations.defaultDeps();
+  deps.question = () => ({ classesFor: () => null,
+    gather: () => ({ ok: false }) });
+  const page = new portal.PortalAgentDelegations(deps);
+  const rows = page.offeredOperations({ dn: 'uid=nobody,o=test' },
+    'urn:uuid:00000000-0000-4000-8000-000000000000', [], []);
+  t.check(Array.isArray(rows) && rows.length === 0,
+    '14. no operation is offered on the realm\'s classes alone',
+    JSON.stringify(rows));
+  log.debug('Leaving portalUnread().');
+}
+
 function heldTwice(t, k, w) {
   log.debug('Entering heldTwice().');
   t.log.info('=== 7. two-person approval ===');
@@ -461,6 +675,12 @@ async function run(t) {
     unreadable(t, k, w);
     register(t, k, w);
     heldTwice(t, k, w);
+    doorOnly(t, k);
+    activeOnly(t, k);
+    repointed(t, k);
+    namesAdded(t, k);
+    doorClasses(t, k);
+    portalUnread(t);
   });
 }
 

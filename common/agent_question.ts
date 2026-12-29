@@ -33,9 +33,14 @@
 // whatever its status, and for the agent that asks the hosts the door named
 // too. Each host is read once per question, for its holds and its own
 // operation classes alike, and `AgentOperations.forChain()` puts the layers
-// together. A host that cannot be read, or whose classes are not ones,
-// refuses. `classesFor()` is the same walk for a door that has a delegation
-// and no question to ask.
+// together. A HOST'S CLASSES REACH ONLY THE AGENTS HOLDING AN ACTIVE
+// CREDENTIAL ON IT THAT THEY WERE SET FOR (#3589, rcbj 2026-12-29): those
+// are its layer (`placeOf()`). Every other host, the door's and those of a
+// revoked or suspended credential included, only adds: it can make an
+// operation need more, never less. The holds still count every credential,
+// whatever its status. A host that cannot be read, or whose classes are not
+// ones, refuses. `classesFor()` is the same walk for a door that has a
+// delegation and no question to ask.
 //
 // FACTS, AND NO DECISION. A link is passed on with its status and its dates
 // and is never called live, and a value is never called covered: the policy
@@ -280,10 +285,25 @@ interface ClassesAsking {
   rows?: Json[];
   // An agent besides the chain's, by its id or urn: the one that asks.
   agentId?: string;
+  // The hosts the door names, or the clients it was asked by (#3589):
+  // their classes only add, as at `gather()`.
+  hostIds?: string[];
+  clientIds?: string[];
 }
 
 /** The hosts read for one question, each once (#3584). */
 type HostsRead = Map<string, Json>;
+
+/**
+ * One agent of a chain, for its classes (#3589): the hosts it holds an
+ * ACTIVE credential on, whose classes are its layer, and every other host
+ * the question knows of for it (the door's, a revoked or suspended
+ * credential's), whose classes only add (`AgentOperations.forChain()`).
+ */
+interface Place {
+  full: string[];
+  adding: string[];
+}
 
 /** A refusal on its way out of a lookup. */
 class Unanswered extends Error {
@@ -513,7 +533,7 @@ class AgentQuestion {
    * @param realm - the realm's table
    * @param seen - the hosts read for this question
    */
-  private layered(facts: Partial<AgentFacts>, places: string[][],
+  private layered(facts: Partial<AgentFacts>, places: Place[],
       realm: Json[], seen: HostsRead): void {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.layered(). " + places.length);
@@ -523,19 +543,26 @@ class AgentQuestion {
   }
 
   // The resolver asked about these hosts, each read once. What cannot be
-  // read refuses, with the code it was marked with.
-  private resolved(places: string[][], realm: Json[] | undefined,
+  // read refuses, with the code it was marked with. A host that is one
+  // agent's layer only adds for no other (`forChain()`'s union does that).
+  private resolved(places: Place[], realm: Json[] | undefined,
       seen: HostsRead): Json[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.resolved().");
-    const tables = places.map((ids) => ids.map((id) => {
+    const table = (id: string): Json => {
       const got = this.hostRow(id, seen);
       return { id: String(got.host.id),
                classes: got.host.operationClasses || [] };
-    }));
+    };
+    const tables = places.map((place) => place.full.map(table));
+    const full = new Set(tables.reduce((all: string[], one: Json[]) =>
+      all.concat(one.map((host) => String(host.id))), []));
+    const adding = AgentQuestion.unique(places.reduce((all: string[],
+      place: Place) => all.concat(place.adding), []))
+      .map(table).filter((host) => !full.has(String(host.id)));
     let out: Json[];
     try {
-      out = operations.forChain(tables, realm);
+      out = operations.forChain(tables, realm, adding);
     } catch (e) {
       log.debug("Caught in AgentQuestion.resolved(): " +
         ((e && (e as Error).message) || e));
@@ -594,15 +621,85 @@ class AgentQuestion {
         rows.length ? this.partiesOf(rows) : []).filter((one, i, all) =>
         one.indexOf('agent:') === 0 && all.indexOf(one) === i);
       const seen: HostsRead = new Map();
-      out = this.resolved(parties.map((party) => AgentQuestion.unique(
-        this.clientHosts(this.credentialsOf(party)))),
-        this.deps.limits().classes, seen);
+      const places = parties.map((party) => this.placeOf(
+        this.credentialsOf(party), [], party, seen));
+      // The door's hosts only add, as at `gather()` (`hosts()`): beside the
+      // first agent's place, never a place of their own, which would be
+      // the realm's layer and undo a host the agents are on.
+      const door = this.doorHosts(asking.hostIds, asking.clientIds);
+      if (!places.length) {
+        places.push({ full: [], adding: [] });
+      }
+      places[0].adding = places[0].adding.concat(door);
+      out = this.resolved(places, this.deps.limits().classes, seen);
     } catch (e) {
       log.debug("Caught in AgentQuestion.classesFor(): " +
         ((e && (e as Error).message) || e));
       out = null;
     }
     log.debug("Leaving AgentQuestion.classesFor(). " + (out && out.length));
+    return out;
+  }
+
+  /**
+   * One agent's place (#3589). A host's classes are its layer only where it
+   * holds an ACTIVE OAuth client credential on that host and the host's
+   * classes were set for that client and this agent (`AgentHosts.
+   * reaches()`): a name added to the host's application later, or a client
+   * bound to the agent since, was not what a Security Administrator
+   * approved. A host with no classes of its own is the realm's either way.
+   * Every other host the question knows of for it only adds: one of a
+   * revoked or suspended credential, an outside platform's, and the ones
+   * given. So a credential relaxes nothing it was not approved for.
+   *
+   * @param credentials - the agent's credentials
+   * @param known - other hosts the question knows of for it
+   * @param agent - the agent, by its urn or `agent:` party
+   * @param seen - the hosts read for this question
+   * @returns the place
+   */
+  private placeOf(credentials: Json[], known: string[], agent: string,
+      seen: HostsRead): Place {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.placeOf().");
+    const hosts = this.deps.hosts();
+    const full: string[] = [];
+    for (const ref of AgentQuestion.clientsIn(credentials)) {
+      const on = AgentQuestion.unique([hosts.hostForClient(ref)]
+        .concat(hosts.hostsOfClient(ref)));
+      for (const id of on) {
+        const classed = (this.hostRow(id, seen).host.operationClasses ||
+          []).length > 0;
+        if (!classed || hosts.reaches(id, ref, agent)) {
+          full.push(id);
+        }
+      }
+    }
+    // An outside platform's host with no classes is the realm's as well.
+    for (const id of AgentQuestion.unique(this.platformHosts(credentials))) {
+      if (!(this.hostRow(id, seen).host.operationClasses || []).length) {
+        full.push(id);
+      }
+    }
+    const layer = AgentQuestion.unique(full);
+    const adding = AgentQuestion.unique(known.concat(
+      this.clientHosts(credentials))).filter((one) => layer.indexOf(one) < 0);
+    log.debug("Leaving AgentQuestion.placeOf(). " + layer.length + " " +
+      adding.length);
+    return { full: layer, adding: adding };
+  }
+
+  // The hosts a door names, or those of the clients it was asked by.
+  private doorHosts(hostIds?: string[], clientIds?: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.doorHosts().");
+    const hosts = this.deps.hosts();
+    const given = AgentQuestion.unique(hostIds || []);
+    const out = given.length ? given : AgentQuestion.unique(
+      (clientIds || []).map((one) => String(hosts.hostForClient(one) || ''))
+        .concat(...(clientIds || []).map((one): string[] =>
+          hosts.hostsOfClient(one))));
+    log.debug("Leaving AgentQuestion.doorHosts(). " + out.length);
     return out;
   }
 
@@ -715,11 +812,11 @@ class AgentQuestion {
    * @param asking - the door's names for the client and its hosts
    * @param facts - filled in
    * @param seen - the hosts read for this question
-   * @returns the hosts its classes are looked up on (#3584): these, and
-   *   every host it has a credential of, whatever its status
+   * @returns its place for its classes (#3589): the hosts of its active
+   *   credentials, and the others these name, which only add
    */
   private hosts(credentials: Json[], asking: Asking,
-      facts: Partial<AgentFacts>, seen: HostsRead): string[] {
+      facts: Partial<AgentFacts>, seen: HostsRead): Place {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.hosts().");
     const hosts = this.deps.hosts();
@@ -744,8 +841,8 @@ class AgentQuestion {
     facts.hostCount = from.length;
     facts.holds = this.heldAt(String(facts.agentId || ''), facts.hostIds,
                               String(facts.principal || ''), seen);
-    const out = AgentQuestion.unique(facts.hostIds.concat(
-      this.clientHosts(credentials)));
+    const out = this.placeOf(credentials, facts.hostIds,
+      String(facts.agentId || ''), seen);
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
     return out;
   }
@@ -761,9 +858,9 @@ class AgentQuestion {
    * @param facts - `actor`, `parties` and `principal` are read;
    *   `holdsAbove` and `compromisedAbove` filled in
    * @param seen - the hosts read for this question
-   * @returns the hosts of each of those agents, for their classes (#3584)
+   * @returns the place of each of those agents, for their classes (#3589)
    */
-  private above(facts: Partial<AgentFacts>, seen: HostsRead): string[][] {
+  private above(facts: Partial<AgentFacts>, seen: HostsRead): Place[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.above().");
     facts.holdsAbove = 0;
@@ -771,12 +868,12 @@ class AgentQuestion {
     const upper = (facts.parties || []).filter((one, i, all) =>
       one !== facts.actor && one.indexOf('agent:') === 0 &&
       all.indexOf(one) === i);
-    const places: string[][] = [];
+    const places: Place[] = [];
     for (const party of upper) {
       const urn = 'urn:uuid:' + party.slice('agent:'.length);
       const credentials = this.credentialsOf(party);
       const at = AgentQuestion.unique(this.clientHosts(credentials));
-      places.push(at);
+      places.push(this.placeOf(credentials, [], party, seen));
       facts.holdsAbove += this.heldAt(urn, at, String(facts.principal || ''),
                                       seen);
       facts.compromisedAbove = facts.compromisedAbove ||
@@ -812,13 +909,16 @@ class AgentQuestion {
   // token below it rests on the agent's authority, not on its credential,
   // so a credential revoked after a hold does not take the host out of it.
   // An agent keeps at most AGENT_CREDENTIAL_MAX credentials.
-  private clientHosts(credentials: Json[]): string[] {
+  // `states` names the statuses counted (#3589): a credential's classes
+  // are its active ones', while a hold counts every one.
+  private clientHosts(credentials: Json[],
+      states: string[] | null = null): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.clientHosts().");
     const hosts = this.deps.hosts();
-    const refs = AgentQuestion.clientsIn(credentials, null);
+    const refs = AgentQuestion.clientsIn(credentials, states);
     const out = refs.map((one) => String(hosts.hostForClient(one) || ''))
-      .concat(this.platformHosts(credentials, null), ...refs.map(
+      .concat(this.platformHosts(credentials, states), ...refs.map(
         (one): string[] => hosts.hostsOfClient(one)));
     log.debug("Leaving AgentQuestion.clientHosts(). " + out.length);
     return out;
