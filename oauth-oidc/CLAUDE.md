@@ -7161,10 +7161,70 @@ nothing was added for it. The argument is
 `docs/v1.3.x/agent-tokens.md`, *The deployment section 4.1 assumes*. For
 each identity provider a Resource Authorization Server is configured to
 trust, redemption recognizes that issuer, resolves `sub` to the one linked
-person, and binds the assertion to the authenticated client. A SAML subject
-and an access token as the subject stay refused. The pairwise `sub` the
-draft describes later is not computed, and there is no ID-JAG cache of its
-own: a spent `jti` is the used-assertion history.
+person, and binds the assertion to the authenticated client. A SAML assertion
+this realm issued to that client's application is a subject since #3513
+(section 4.5); an access token stays refused. The pairwise `sub` the
+draft describes later is computed only where the audience's record names a
+`relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent `jti` is the used-assertion history.
+
+**The names of the agent delegation use cases are defined once** (rcbj,
+2026-12-28), in `docs/v1.3.x/agent-identity.md`, *The kinds of agent
+delegation*: whose authority (person-to-agent, sponsor-to-agent,
+agent-to-agent, one per `situation`) and where (single-domain, or
+cross-domain: direct, continued or chained). Use those words and add no
+others.
+
+**CROSS-DOMAIN AGENT DELEGATION (#3513, 2026-12-28)** is this service's name,
+never on the wire, for the drafts built over that grant. Each is a setting
+naming its draft's revision, off by default except the key binding, and each
+module's header argues its part:
+
+| Module | Draft, and what it decides |
+|---|---|
+| `dpop_assertion_grant.ts` | The key an ID-JAG is bound to and which grant takes it (`oauth2.identityAssertionBinding`) |
+| `identity_assertion_targets.ts` | What each other authorization server is told, by whose record (`identity_assertion_targets`) |
+| `actor_profile.ts` | OAuth Actor Profile -00: who acts, and the chain (`oauth2.actorProfile`) |
+| `identity_continuation.ts`, `continuation_assertion_issuer.ts`, `continuation_policy.ts`, `continuation_register.ts` | Identity Continuation Assertion -02, both ends (`oauth2.identityContinuation`) |
+| `assertion_issuer_trust.ts`, `domain_authorized_issuer.ts`, `issuer_authorization_policy.ts`, `federated_issuer.ts` | Trust Framework -01: which issuers are believed (`oauth2.identityAssertionTrustPolicy`) |
+
+**RFC 10092's grant is the same issuing code with `grantKind: 'jwt'`**, for two
+domains that share no identity provider. `chainingRequest()` takes a request
+for a `jwt` there only where it names one server that the client's own
+`oauthIdentityAssertionAudience` lists. Any other is the ordinary exchange, as
+before. An access token is a subject of this grant alone, and
+`accessClaims()` asks everything of it that a refresh token is asked. One
+issued for a transaction is refused (`STS-AGENT-1005`), and no work continues
+from it (`continuation_assertion_issuer.ts`, `kept()`): it is for one operation
+at its own service (rcbj, 2026-12-28), and either would take it elsewhere. The grant
+has a `typ` of its own because without one `ownTokenKind()` called it an ID
+Token. `tests/protocol/sts_identity_chaining.js` holds it.
+
+**In a service of cells, a token exchange is answered where its subject's
+state is.** `placeBackChannel()` reads a `jti` from most subject tokens. A
+continuation assertion's `jti` is the other server's, so it is placed by the
+handle, and a SAML 2.0 assertion by its ID; both are stamped where they are
+minted. `tests/cell_token_subjects.js` holds it.
+
+**Work an agent began is under the person's delegation to that agent at every
+step** (`coveredBy()`, `STS-AGENT-1004`). The draft leaves the limits of later
+steps to policy, and the first ID-JAG's scope limits none of them.
+
+**A client's end (#3426) is asked at each of these too**, through
+`dpop.endedTokenCode()`: of every subject (`ended()` in
+`identity_assertion_issue.ts`), an actor's access token, and every step of a
+chain, by the client it was issued to and when (`unusable()`). A SAML
+assertion names no client, so `own_saml_subject.ts` answers `azp` and
+`origin_at` (its `IssueInstant`, in milliseconds) for it, and one that ended
+is refused at the token endpoint and not read as another issuer's; a Transaction Token's standing carries `origin_at`, when the access
+token it was made from was issued. The attester asks through
+`token_standing.ts`.
+
+**Three rules hold across them.** A handle, an assertion and a continuation
+are never stored: hashes and register ids are. A policy that is stored while
+its setting is off refuses, and never falls back to the list. An actor is
+history and proof of who asks, never authority: the person's delegation is
+asked for each time. `tests/protocol/sts_cross_domain_agents.js` is the whole
+of it over HTTP, in three realms.
 
 **An application mapped to an authorization server is issued an access
 token only there** (`oauthResourceAuthorizationServer`, read by

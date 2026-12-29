@@ -1,0 +1,10 @@
+{
+  "lead": "Arbete som en applikations agent började åt en person och som andra agenter fortsätter. När det avslutas, eller ett steg återkallas, utfärdas ingen ny identitetsförsäkran. Token som en annan auktoriseringsserver redan har utfärdat gäller tills de går ut eller den servern avslutar dem.",
+  "page": "Fortsatt arbete",
+  "head": "{name, select, person {Person} began {Började med} steps {Steg} started {Började} until {Till} status {Status} other {Ändra}}",
+  "state": "{state, select, live {pågår} ended {avslutat} other {utgånget}}",
+  "act": "{name, select, end {Avsluta} other {Återkalla det här steget}}",
+  "revoked": "återkallat",
+  "more": "Mer",
+  "empty": "Ingen agent fortsätter ett arbete som började här."
+}

@@ -77,6 +77,8 @@ const SIGNER = 'agm-signer-' + STAMP;
 const DEVICE_APP = 'agm-device-' + STAMP;
 const TLS_APP = 'agm-tls-' + STAMP;
 const WORKER = 'agm-worker-' + STAMP;
+// The application the signer's host moves to, letting go of the signer's.
+const ELSEWHERE = 'agm-elsewhere-' + STAMP;
 const PLAIN = 'agm-plain-' + STAMP;
 const PLAIN_API = 'https://' + PLAIN + '.example.net';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -751,8 +753,10 @@ async function inThePortal() {
         taken.text.slice(0, 300));
     });
   // Let go of in one act and deleted in the next: each is answered, and the
-  // client may be named again at once.
+  // client may be named again at once. A host names an application always
+  // (#3521), so it lets go of one by naming another.
   await kit.admin(BASE, '/agent-hosts/update', { host: world.signer.id,
+    application: await kit.hostApplication(BASE, ELSEWHERE),
     clientId: '' });
   const moved = await kit.host(BASE, world.alice, SIGNER);
   await kit.admin(BASE, '/agent-hosts/delete', { host: moved.id });

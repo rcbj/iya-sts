@@ -903,6 +903,22 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Bis sich etwas unter dem ou=applications des Vertrauensbereichs ändert; das nächste Lesen baut sie dann erneut auf."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Ausstellerautorisierungsrichtlinien von Domains"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Was der Inhaber einer E-Mail-Domain darüber veröffentlicht hat, welche Identitätsanbieter für seine Personen sprechen dürfen, und dass eine Domain nichts veröffentlicht hat."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Erzwungen: 1000 Domains pro Vertrauensbereich, die älteste wird verworfen und beim nächsten Bedarf erneut nachgeschlagen."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "was DNS und der Host der Richtlinie erlauben, höchstens ein Tag; eine Stunde länger, wenn keiner von beiden befragt werden kann."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Opake Zugriffstoken"

@@ -1841,6 +1841,26 @@ function enforcesParanoidPki() {
   return isProduct();
 }
 
+// Is an identity assertion (ID-JAG) refused to a client that proves no key,
+// and one that names no key refused at redemption (#3513, rcbj 2026-12-28)?
+// This is what `oauth2.identityAssertionBinding=auto` resolves to. The
+// assertion is carried from one organization to another, and an unbound one is
+// good in anybody's hands until it expires. Development issues and takes one
+// without a key, so a client can be built a step at a time; one that proves a
+// key gets it bound in both modes.
+/**
+ * Tells whether an identity assertion has to be bound to a key: what
+ * `oauth2.identityAssertionBinding=auto` resolves to (on in product, off in
+ * development).
+ *
+ * @returns true in product mode
+ */
+function bindsIdentityAssertions() {
+  log.debug("Entering bindsIdentityAssertions().");
+  log.debug("Leaving bindsIdentityAssertions().");
+  return isProduct();
+}
+
 // Are a person's or an application's outstanding OAuth tokens REVOKED the
 // moment an authorization they carry is taken away: a role, a role or group
 // membership, a delegated permission, an application's permission or allowed
@@ -5021,6 +5041,20 @@ const REQUIREMENTS = [
              '/admin/pki/trust (STS-PKI-0239).',
     where: 'common/certificate_trust.ts, common/pki.js, common/crypto.js, ' +
            'common/signer_truststore.ts' },
+  // #3513, 2026-12-28.
+  { id: 'identity-assertion-binding',
+    what: 'An identity assertion (ID-JAG) is issued to, and redeemed by, a ' +
+          'client that proves a key, and is bound to it',
+    development: 'OFF (oauth2.identityAssertionBinding=auto): one is issued ' +
+                 'and redeemed without a key. A client that proves a key ' +
+                 'gets it bound. Set it to required to exercise the rule ' +
+                 'here.',
+    product: 'ON (oauth2.identityAssertionBinding=auto): a request with no ' +
+             'DPoP proof and no client certificate is refused ' +
+             '(STS-AGENT-0940), and so is an assertion that names no key ' +
+             '(STS-AGENT-0948). Set it to optional to accept both.',
+    where: 'oauth-oidc/identity_assertion_issue.ts, ' +
+           'oauth-oidc/agent_platform_grant.ts' },
   // #2179, 2026-11-24. The administrative surface's device requirement.
   { id: 'admin-compliant-device',
     what: 'A person\'s credential for the administrative surface (the ' +
@@ -5907,6 +5941,7 @@ module.exports = {
   refusesUnknownRevocationStatus: refusesUnknownRevocationStatus,
   refusesUnrevocableCertificates: refusesUnrevocableCertificates,
   enforcesParanoidPki: enforcesParanoidPki,
+  bindsIdentityAssertions: bindsIdentityAssertions,
   staplesOcsp: staplesOcsp,
   revokesTokensOnAuthorizationChange:
     revokesTokensOnAuthorizationChange,
