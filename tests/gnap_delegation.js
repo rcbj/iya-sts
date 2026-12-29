@@ -169,6 +169,8 @@ function childMain() {
       const now = helpers.nowSec();
       return helpers.signJwtAs(Object.assign({
         iss: issuer, sub: helpers.userFor(who).sub, aud: 'gd-rp',
+        azp: [].concat((extra && extra.aud) || 'gd-rp')[0],
+        jti: helpers.randomId(8),
         preferred_username: who, iat: now, exp: now + 300 }, extra || {}),
                                'RS256', null, {});
     };

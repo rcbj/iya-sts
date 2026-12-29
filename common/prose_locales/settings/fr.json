@@ -15092,8 +15092,8 @@
     "text": "Nombre maximal d’agents à la suite qu’une personne peut autoriser"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Profondeur maximale d’une délégation qu’une personne peut accorder dans le portail utilisateur : combien d’agents peuvent agir l’un après l’autre sur sa base, y compris le premier et une passerelle qui échange des jetons. Un agent qui sollicite un autre agent par une telle passerelle a besoin de 3. La politique de contrôle d’accès refuse une délégation plus profonde, qu’un administrateur peut toujours accorder. Une modification ne change pas une délégation accordée auparavant."
+    "en": "a9bbded30fb49d2e",
+    "text": "Profondeur maximale d’une délégation qu’une personne peut accorder dans le portail utilisateur : combien d’agents peuvent agir l’un après l’autre sur sa base, y compris le premier. Une passerelle par laquelle l’agent passe pour ses appels est une application, pas un agent, et ne compte pas. Un agent qui sollicite un autre agent a besoin de 2. La politique de contrôle d’accès refuse une délégation plus profonde, qu’un administrateur peut toujours accorder. Une modification ne change pas une délégation accordée auparavant."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
