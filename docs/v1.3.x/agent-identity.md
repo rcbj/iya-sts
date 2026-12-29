@@ -65,6 +65,7 @@ was given. The gateway holds nothing either way.
 
 | Page | What it covers |
 |---|---|
+| [Agent use cases](agent-use-cases.md) | Eleven things an agent is asked to do, each with what is issued, decided and refused |
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
