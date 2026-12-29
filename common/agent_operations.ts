@@ -177,6 +177,55 @@ class AgentOperations {
   }
 
   /**
+   * The operation a scope names, judged by that operation's class wherever
+   * a scope is issued to an agent (#3028): the name of the permission an
+   * application maps it to (by its whole identifier, or by its bare name
+   * under an audience's permission base), or the scope itself where the
+   * delegation lists it as an operation or the realm gave it a class.
+   * Where the realm's classes cannot be read, every scope names one, so it
+   * is decided rather than issued.
+   *
+   * @param scope - one scope
+   * @param opts - the delegation's `operations`, and the token's `audiences`
+   * @returns the operation, or '' for a scope that names none
+   */
+  static scopeOperation(scope: string, opts: { operations?: unknown,
+      audiences?: string[] }): string {
+    helpers.log.debug("Entering AgentOperations.scopeOperation().");
+    const wanted = String(scope || '').trim();
+    let classified: string[];
+    try {
+      classified = AgentOperations.ofRealm().classes.map(function (one) {
+        return one.operation.toLowerCase();
+      });
+    } catch (e) {
+      helpers.log.debug("Caught in AgentOperations.scopeOperation(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving AgentOperations.scopeOperation(). Unread.");
+      return wanted;
+    }
+    const applications = require('./applications');
+    const found = [wanted].concat((opts.audiences || []).map(function (one) {
+      const app = applications.forAudience(one);
+      const base = app ? applications.permissionBaseOf(
+        (app.fields || {}).oauthPermissionBaseUri) : '';
+      return base ? base + wanted : '';
+    }).filter(Boolean)).map(function (one) {
+      return applications.forPermission(one);
+    }).filter(Boolean)[0];
+    const listed = (Array.isArray(opts.operations) ? opts.operations : [])
+      .map(function (one: unknown) {
+        return String(one).trim().toLowerCase();
+      });
+    const key = wanted.toLowerCase();
+    const out = found ? String(found.name)
+      : (listed.indexOf(key) >= 0 || classified.indexOf(key) >= 0 ? wanted
+        : '');
+    helpers.log.debug("Leaving AgentOperations.scopeOperation(). " + out);
+    return out;
+  }
+
+  /**
    * A value in every spelling it is compared in: without its case, and for
    * an address as a URL parser writes it, with the escapes of ordinary
    * characters read. `https://a.example:443/%61` is `https://a.example/a`.

@@ -119,7 +119,7 @@ what an administrator has configured:
 | The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before |
 | What it may do | The [permissions](admin-console.md#delegated-permissions) of the applications that the agent's client may act towards (`appAllowedToDelegateTo`), in the words of their descriptions and translations. Where the client has permissions or scopes of its own, only those. One that the person does not hold cannot be checked |
 | How it may act | The realm's `agents.operationClasses`, each with whether the realm's rules have the person approve it every time. An operation of `agents.neverOperations` is left out |
-| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, such as a gateway, the form says that the agent works through it, and lists it in `delegates` |
+| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, the form says that the agent works through it, and lists it in `delegates`. A gateway is no agent, and is never listed: its client is named in `oauthAgentGateway` instead |
 | Where | Not asked. The audiences are those of the applications that define the permissions, and of the applications in between that define none |
 
 So give every permission a description that a person without technical

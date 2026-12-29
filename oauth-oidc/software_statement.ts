@@ -157,6 +157,13 @@ const SERVER_MEMBERS = ['client_id', 'client_secret', 'client_id_issued_at',
                         'registration_access_token',
                         'registration_client_uri', 'software_statement'];
 
+// What a TOKEN of this realm says about its kind, its person and its actor.
+// None is client metadata, so a statement this realm signs says none of
+// them. `scope` is not here: RFC 7591 section 2 defines it.
+const TOKEN_CLAIMS = ['typ', 'username', 'azp', 'cnf', 'act', 'may_act',
+                      'events', 'sid', 'nonce', 'acr', 'amr', 'auth_time',
+                      'authorization_details', 'sts_agent'];
+
 const INVALID = 'invalid_software_statement';
 const UNAPPROVED = 'unapproved_software_statement';
 
@@ -1057,14 +1064,16 @@ class SoftwareStatement {
                errors: [checked.detail] }, 'STS-ADMIN-0647');
     }
     const reserved = Object.keys(metadata).filter(function (name) {
-      return JWT_CLAIMS.indexOf(name) >= 0 || SERVER_MEMBERS.indexOf(name) >= 0;
+      return JWT_CLAIMS.indexOf(name) >= 0 ||
+        SERVER_MEMBERS.indexOf(name) >= 0 || TOKEN_CLAIMS.indexOf(name) >= 0;
     });
     if (reserved.length) {
       log.debug("Leaving SoftwareStatement.draft(). Reserved members.");
       return errorCodes.mark({ ok: false,
                errors: ['A software statement cannot fix ' +
                         reserved.join(', ') + ': ' +
-                        'the JWT claims are set by this service, and ' +
+                        'the JWT claims are set by this service, a token\'s ' +
+                        'own claims are not client metadata, and ' +
                         'client_id, the secret, the registration access ' +
                         'token and their times are assigned at registration ' +
                         '(RFC ' +

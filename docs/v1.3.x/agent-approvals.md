@@ -5,7 +5,9 @@ title: "Agent approvals"
 # Agent approvals
 
 > **Draft for 1.3.0.** Approval of one transaction and standing approvals are
-> in place for token exchange and for GNAP. A call through a gateway that asks
+> in place for token exchange and for GNAP. Approval of one transaction is also
+> in place for an identity assertion redeemed at a Resource Authorization
+> Server ([through a gateway](#through-a-gateway)). A call through a gateway that asks
 > by external authorization can also wait for an approval
 > ([a call that waits](external-authorization.md#a-call-that-waits)).
 > [Agent identity](agent-identity.md#status) lists the state of each part.
@@ -32,7 +34,7 @@ exchange, waits while a person decides, and then gets one token for it.
 3. The person signs in to the user portal and opens **Agents**, tab **Approvals**. The
    page has two parts. *Checked by this service* is what the service knows
    itself: the agent that acts for the person, the agents the request came
-   through, such as a gateway, the operation and the resource, the
+   through, the operation and the resource, the
    permissions, the risk and the time left. *What the agent says* is what
    the agent wrote: the transaction's id, every detail as it was sent and,
    for a payment, its payee, amount and currency.
@@ -113,6 +115,36 @@ when that happened. A client of the account API sends `endSession` with a
 Approving does not widen the delegation. An action outside it stays refused.
 An approval is for one operation on one resource, and it counts for no other,
 at an enforcement point too.
+
+### Through a gateway
+
+The approval belongs to the agent's delegation, and the agent asks for it. A
+gateway in front of the agent is an application. It is not asked, and it asks
+for nothing.
+
+Over agentgateway, the assistant gets its token from the payroll service's
+Resource Authorization Server:
+
+1. The assistant asks the realm for an identity assertion (ID-JAG) that
+   carries the one transaction: an `agent_transaction` entry in
+   `authorization_details`
+   ([An assertion that carries one transaction](agent-tokens.md#an-assertion-that-carries-one-transaction)).
+2. It redeems the assertion at the Resource Authorization Server. While the
+   person has not answered, the redemption answers `authorization_pending`.
+   The draft defines no such wait: it is an extension of Iya-STS's
+   ([how it differs from an ordinary exchange](agent-tokens.md#how-it-differs-from-an-ordinary-token-exchange)).
+3. The person signs in to the user portal, with a passkey or any other MFA
+   method the realm allows, and approves it on the **Approvals** tab, as above.
+4. The assistant presents the assertion again and gets its token, bound to
+   its own key. It calls through agentgateway with that token, and the
+   gateway makes its ordinary token exchange for the tool, decided on the
+   assistant's delegation.
+
+On each call agentgateway asks Iya-STS by
+[external authorization](external-authorization.md) and passes on the
+`Authorization` header and the DPoP proof. Because the token is bound to the
+assistant's key, Iya-STS checks the proof, so a copy of the token gets nobody
+a tool. The approved call is made once.
 
 ## A recurring activity
 

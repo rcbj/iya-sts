@@ -143,8 +143,62 @@ function child() {
       'is an access token');
     await accepted('D4. dev: an ID Token declared id_token',
       function () { return exchange(idToken, 'id_token'); });
-    await accepted('D5. dev: any signed token of ours declared jwt',
+    await accepted('D5. dev: an ID Token declared jwt',
       function () { return exchange(idToken, 'jwt'); });
+    await accepted('D5b. dev: an access token declared jwt',
+      function () { return exchange(access, 'jwt'); });
+    // WHAT ELSE THIS REALM SIGNS IS NO TOKEN TO EXCHANGE, whatever person it
+    // names and whichever type it is declared as. Each is signed with the
+    // realm's key, with the header and the members its own code gives it.
+    const helpers = require(ROOT + '/common/helpers');
+    const idClaims = JSON.parse(Buffer.from(idToken.split('.')[1],
+                                            'base64url').toString('utf8'));
+    const messages = function () {
+      const now = Math.floor(Date.now() / 1000);
+      const about = { iss: idClaims.iss, sub: idClaims.sub, iat: now };
+      const signed = function (claims, typ) {
+        return helpers.signJwtAs(Object.assign({}, about, claims), 'RS256',
+          null, typ ? { header: { typ: typ } } : {});
+      };
+      const timed = { aud: 'txt-client', exp: now + 120, jti: 'txt-' + now };
+      return [
+        ['a Logout Token', signed(Object.assign({ sid: 's', events: {
+          'http://schemas.openid.net/event/backchannel-logout': {} } },
+        timed), 'logout+jwt')],
+        ['a Command Token', signed(Object.assign({ command: 'suspend' },
+                                                 timed), 'command+jwt')],
+        ['a signed UserInfo response', signed({ aud: 'txt-client',
+          typ: 'UserInfo', username: 'txt-alice' })],
+        ['a software statement', signed({ username: 'txt-alice',
+          azp: 'txt-client', client_name: 'x' }, 'software-statement+jwt')],
+        ['a client assertion for a partner', signed(Object.assign({},
+          timed, { iss: idClaims.sub, aud: 'https://partner.example' }))],
+        ['a statement with every member of an ID Token',
+          signed(Object.assign({ azp: 'txt-client' }, timed),
+            'software-statement+jwt')],
+        ['a groups endpoint answer', signed({ aud: 'txt-client',
+          exp: now + 300, groups: ['g'] })],
+        ['a request object', signed({ aud: 'https://partner.example',
+          client_id: 'txt-client' }, 'oauth-authz-req+jwt')],
+        ['an authorization response', signed({ aud: 'txt-client',
+          exp: now + 60, code: 'c', sub: undefined })]
+      ];
+    };
+    const noMessages = async function (which, own) {
+      for (const one of messages()) {
+        for (const type of ['jwt', 'id_token', 'access_token']) {
+          await refused(which + 'M. ' + one[0] + ' declared ' + type,
+            function () { return exchange(one[1], type); },
+            'is a JWT of another kind');
+        }
+        await refused(which + 'N. ' + one[0] + ' as the actor_token',
+          function () {
+            return exchange(own, 'access_token',
+              { actor_token: one[1], actor_token_type: T + 'jwt' });
+          }, 'actor_token was declared');
+      }
+    };
+    await noMessages('D5', access);
     await refused('D6. dev: our own REFRESH token declared access_token',
       function () { return exchange(refresh, 'access_token'); },
       'is a refresh token');
@@ -207,6 +261,9 @@ function child() {
       await refused('P3. product: an access token declared id_token',
         function () { return exchange(own, 'id_token'); },
         'is an access token');
+      await accepted('P3b. product: an access token declared jwt',
+        function () { return exchange(own, 'jwt'); });
+      await noMessages('P3', own);
       await refused('P4. product: an ID Token as the actor_token declared ' +
         'access_token', function () {
         return exchange(own, 'access_token',

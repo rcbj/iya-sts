@@ -15092,8 +15092,8 @@
     "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una at ang gateway na nagpapalit ng mga token. Kailangan ng 3 ang ahenteng humihiling sa ibang ahente sa pamamagitan ng ganoong gateway. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+    "en": "a9bbded30fb49d2e",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang gateway na dinaraanan ng tawag ng ahente ay isang application, hindi ahente, at hindi ito binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
