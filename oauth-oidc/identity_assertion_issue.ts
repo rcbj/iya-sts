@@ -902,12 +902,17 @@ class IdentityAssertionIssue {
   }
 
   // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
-  // withdrawn or the entry deleted since, as at every exchange.
+  // withdrawn or the entry deleted since, as at every exchange. A SAML
+  // assertion names an entity ID and no client, so it is asked by that name
+  // as well: the entry that has it now may not be the one it was issued to.
   private static ended(opened: Opened | Refused, kind?: string):
       Refused | null {
     log.debug("Entering IdentityAssertionIssue.ended().");
-    const code = opened.ok === true
-      ? dpop.endedTokenCode(opened.claims, kind) : '';
+    const claims: Json = opened.ok === true ? opened.claims : null;
+    const code = !claims ? '' : dpop.endedTokenCode(claims, kind) ||
+      (claims.saml_audience && require('../common/applications')
+        .audienceTokensEnded(claims.saml_audience, claims.origin_at)
+        ? 'STS-OAUTH-1060' : '');
     log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
     // error-code: none — the ended-client slot's own code, carried
     return code ? Object.assign(IdentityAssertionIssue.refusal(code,
