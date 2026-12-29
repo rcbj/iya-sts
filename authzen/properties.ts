@@ -81,7 +81,10 @@ class AuthzenProperties {
   static readonly EXT_AUTHZ_MAX_DEPTH = 64;
   // ext_authz_token.ts: how long past its last use a claim is held, seconds.
   static readonly EXT_AUTHZ_CLAIM_SLACK_S = 60;
-  // ext_authz.ts and authzen.ts: the claim that makes an approved call once.
-  static readonly APPROVED_CALL_SCOPE = 'ext-authz-approved-call';
+  // The claims that make an approved call once: the service's, which uses the
+  // approval up (authzen.ts), and that of a gateway asking by external
+  // authorization (ext_authz.ts, authzen.ts), which does not.
+  static readonly APPROVED_CALL_SCOPE = 'authzen-approved-call';
+  static readonly GATEWAY_CALL_SCOPE = 'ext-authz-approved-call';
 }
 export = AuthzenProperties;

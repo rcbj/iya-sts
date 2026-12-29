@@ -11407,8 +11407,26 @@ class OAuth2Server {
       return null;
     }
     const app = byAudience || byBase;
+    const defines = OAuth2Server.definesNamed(app, resource, action);
+    helpers.log.debug("Leaving OAuth2Server.transactionApplication(). " +
+                      defines);
+    return defines ? app : null;
+  }
+
+  /**
+   * Whether an application's gateway rules (`appExtAuthzRule`) name a
+   * resource that is a name, for an operation. Rules that cannot be read
+   * name nothing.
+   *
+   * @param app - the application's entry
+   * @param resource - the resource's name
+   * @param action - the operation
+   * @returns whether they do
+   */
+  static definesNamed(app: Json, resource: string, action: string): boolean {
+    helpers.log.debug("Entering OAuth2Server.definesNamed().");
     const rules = require('../authzen/ext_authz_rules');
-    const held = rules.listOf((app.fields || {}).appExtAuthzRule);
+    const held = rules.listOf(((app || {}).fields || {}).appExtAuthzRule);
     const name = String(resource);
     // The rule names the resource as external authorization would: its id
     // is the name itself, or `{tool}` on a `tools/call` rule for that tool
@@ -11421,9 +11439,8 @@ class OAuth2Server {
             (one.tool ? String(one.tool) === name
               : rules.TOOL.test(name))));
       });
-    helpers.log.debug("Leaving OAuth2Server.transactionApplication(). " +
-                      defines);
-    return defines ? app : null;
+    helpers.log.debug("Leaving OAuth2Server.definesNamed(). " + defines);
+    return defines;
   }
 
   /**

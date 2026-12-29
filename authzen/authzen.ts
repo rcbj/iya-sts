@@ -142,6 +142,13 @@ interface ItemResult {
   undecided?: boolean;
 }
 
+// What became of the claim on one spent approval: `ok` until a yes is given
+// on it, `used`, or `unread`; and the claim, while it is this request's.
+interface OnceClaim {
+  state: string;
+  handle: any;
+}
+
 // A decision about an AI agent on its way through an evaluation: its id,
 // what decided and what was known, and the denial when it is one.
 interface AgentGate {
@@ -169,6 +176,8 @@ interface SurfaceDeps {
   loadFgaPep(): any;
   // The cluster's once-only claim, for a permit on a spent approval.
   claim(options: any): Promise<any>;
+  // Gives a claim back, where no yes was given on it.
+  release(handle: any): Promise<any>;
   // UMA 2.0's PEP, store and grant (#1196), lazily: an evaluation about a
   // registered UMA resource is decided by UMA's layers.
   loadUma(): any;
@@ -197,7 +206,7 @@ class AuthzenSurface {
   private denialDeferral: any[] | null = null;
 
   // What `claimed()` claimed for the evaluations being run, or null.
-  private onceClaims: Map<string, string> | null = null;
+  private onceClaims: Map<string, OnceClaim> | null = null;
 
   /**
    * Builds the surface over its dependencies.
@@ -246,6 +255,11 @@ class AuthzenSurface {
         log.debug("Entering claim().");
         log.debug("Leaving claim().");
         return require('../cluster/cluster_claims').claim(options);
+      },
+      release: function (handle: any): Promise<any> {
+        log.debug("Entering release().");
+        log.debug("Leaving release().");
+        return require('../cluster/cluster_claims').release(handle);
       },
       loadUma: function (): any {
         log.debug("Entering loadUma().");
@@ -477,13 +491,19 @@ class AuthzenSurface {
    *
    * @param evaluation - the evaluation `authzen_map.ts` read
    * @param caller - the admitted caller
+   * @param application - the application asked about, where the question is
+   *   about a call. An approval of an exchanged token's is looked for only
+   *   then
    * @returns `{ verdict, facts }`, or null
    */
-  private decideAgent(evaluation: any, caller: any): any {
+  private decideAgent(evaluation: any, caller: any,
+                      application?: string): any {
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.decideAgent().");
     log.debug("Leaving AuthzenSurface.decideAgent().");
-    return agentDecision.decide(evaluation, caller);
+    return agentDecision.decide(evaluation, caller, application
+      ? { application: application, own: this.deps.caller.ownNames(caller) }
+      : null);
   }
 
   /**
@@ -625,14 +645,14 @@ class AuthzenSurface {
                     batchId: string, where: string,
                     approvable: boolean): AgentGate | null {
     const self = this;
-    const { log, audit } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AuthzenSurface.agentGate().");
-    const answer = self.decideAgent(evaluation, caller);
+    const answer = self.decideAgent(evaluation, caller,
+                                    approvable ? application : '');
     if (!answer) {
       log.debug("Leaving AuthzenSurface.agentGate(). Not an agent.");
       return null;
     }
-    self.heldOnce(answer);
     const gate: AgentGate = { id: agentExplanations.newId(), answer: answer,
                               denied: null };
     require('../common/agent_metrics').record(
@@ -641,46 +661,57 @@ class AuthzenSurface {
     if (answer.verdict.permit !== true) {
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
       self.keepAgent(gate, 'deny', batchId);
-      const obligations = approvable ? self.approvalAsked(answer,
-        evaluation, caller.name, application) : [];
-      audit.audit({
-        action: 'authzen.decision',
-        actor: caller.name,
-        protocol: 'AuthZEN',
-        errorCode: answer.verdict.code,
-        summary: where + ' decided false (an agent denial) for a ' +
-          evaluation.subject.type + ' to ' + evaluation.action.name +
-          ' a ' + evaluation.resource.type + ', application "' +
-          application + '"' + (batchId ? ', request ' + batchId : '') +
-          (obligations.length ? '; the caller was told that a person can ' +
-            'approve it' : '') + '.',
-        detail: AuthzenSurface.agentDetail(gate)
-      });
-      gate.denied = { status: HttpStatus.OK, decision: false,
-        undecided: answer.verdict.undecided === true,
-        context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
-          gate) }, obligations.length ? { obligations: obligations } : {}) };
+      gate.denied = self.agentDenial(gate, evaluation, caller, application,
+        batchId, where, approvable ? self.approvalAsked(answer, evaluation,
+          caller.name, application) : []);
     }
     log.debug("Leaving AuthzenSurface.agentGate(). " + !gate.denied);
     return gate;
   }
 
-  // A permit on a spent approval counts once. One that `claimed()` did not
-  // claim for this request is a refusal: it was answered before, or whether
-  // it was could not be read.
-  private heldOnce(answer: any): void {
+  // Audits a denial about an agent, and answers it.
+  private agentDenial(gate: AgentGate, evaluation: any, caller: any,
+                      application: string, batchId: string, where: string,
+                      obligations: any[]): ItemResult {
+    const { log, audit } = this.deps;
+    log.debug("Entering AuthzenSurface.agentDenial().");
+    const verdict = gate.answer.verdict;
+    audit.audit({
+      action: 'authzen.decision',
+      actor: caller.name,
+      protocol: 'AuthZEN',
+      errorCode: verdict.code,
+      summary: where + ' decided false (an agent denial) for a ' +
+        evaluation.subject.type + ' to ' + evaluation.action.name +
+        ' a ' + evaluation.resource.type + ', application "' +
+        application + '"' + (batchId ? ', request ' + batchId : '') +
+        (obligations.length ? '; the caller was told that a person can ' +
+          'approve it' : '') + '.',
+      detail: AuthzenSurface.agentDetail(gate)
+    });
+    log.debug("Leaving AuthzenSurface.agentDenial().");
+    return { status: HttpStatus.OK, decision: false,
+      undecided: verdict.undecided === true,
+      context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
+        gate) }, obligations.length ? { obligations: obligations } : {}) };
+  }
+
+  // A yes on a spent approval counts once, so it needs the claim `claimed()`
+  // made for this request. Without it the agent's answer becomes a refusal:
+  // the approval was used before, or whether it was could not be read.
+  // Asked last, once every policy has said yes.
+  private heldOnce(gate: AgentGate | null): boolean {
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.heldOnce().");
-    const id = answer.spends ? String(answer.spends.approvalId) : '';
-    if (!id) {
+    const answer = gate ? gate.answer : null;
+    if (!answer || !answer.spends) {
       log.debug("Leaving AuthzenSurface.heldOnce(). Nothing spent.");
-      return;
+      return true;
     }
-    const state = (this.onceClaims || new Map()).get(id);
-    if (state === 'ok') {
-      // A second item of one batch is a second yes.
-      (this.onceClaims as Map<string, string>).set(id, 'used');
-    } else {
+    const held = (this.onceClaims || new Map())
+      .get(String(answer.spends.approvalId));
+    const state = held ? held.state : 'unread';
+    if (state !== 'ok') {
       const used = state === 'used';
       answer.verdict = Object.assign({}, answer.verdict, { permit: false,
         code: used ? 'STS-AUTHZEN-0201' : 'STS-AUTHZEN-0202',
@@ -692,61 +723,122 @@ class AuthzenSurface {
       answer.spends = null;
     }
     log.debug("Leaving AuthzenSurface.heldOnce(). " + state);
+    return state === 'ok';
+  }
+
+  // A yes was given on a spent approval: its claim is kept, and a second item
+  // of the batch is a second yes.
+  private spentOnce(gate: AgentGate | null): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.spentOnce().");
+    const id = gate && gate.answer.spends
+      ? String(gate.answer.spends.approvalId) : '';
+    if (id && this.onceClaims) {
+      this.onceClaims.set(id, { state: 'used', handle: null });
+    }
+    log.debug("Leaving AuthzenSurface.spentOnce(). " + !!id);
+  }
+
+  // The spent approval a question would be answered yes on, or null: the
+  // agent's policies and the realm's own both say yes. Nothing is recorded.
+  private wouldSpend(body: unknown, caller: any): any {
+    const self = this;
+    const { log } = this.deps;
+    const ar = this.deps.accessRequests;
+    log.debug("Entering AuthzenSurface.wouldSpend().");
+    const read = map.read(body, self.rows());
+    const evaluation = read.refusal ? null : read.evaluation;
+    const application = evaluation ? self.deps.caller.applicationOf(caller,
+      evaluation.application).application : '';
+    const answer = application
+      ? self.decideAgent(evaluation, caller, application) : null;
+    const spends = answer && answer.verdict.permit === true
+      ? answer.spends : null;
+    let yes = false;
+    if (spends) {
+      const presented = evaluation.approval && ar.enabled()
+        ? ar.verify(evaluation.approval, body, caller.name, application)
+        : null;
+      const decided = self.decideEvaluation(evaluation, caller.name,
+        application, accessRequests.factsOf(presented), false);
+      yes = !decided.unusable && !decided.outcome.fault &&
+        decided.outcome.decision === true;
+    }
+    log.debug("Leaving AuthzenSurface.wouldSpend(). " + yes);
+    return yes ? spends : null;
   }
 
   /**
-   * Claims the spent approvals that evaluations will be permitted on, before
-   * they are evaluated. An approval found by its transaction is of a token a
-   * gateway exchanged, and such tokens can be many, so the approval and not
-   * the token is what counts once. The claim is the one external
-   * authorization makes (`ext_authz.ts`), so it is once at both doors. An
-   * evaluation the agent's policies refuse claims nothing. One the realm's
-   * own policy refuses afterwards has claimed: that policy can read facts
-   * that are not known here, and a yes without a claim would not count once.
+   * Claims the spent approvals that evaluations will be answered yes on. An
+   * approval found by its transaction is of a token a gateway exchanged, and
+   * such tokens can be many, so the approval and not the token is what counts
+   * once. A question that any policy refuses claims nothing.
    *
    * @param bodies - the evaluations asked
    * @param caller - the admitted caller
+   * @param scope - whose yes it is: a service's, or a gateway's that asks by
+   *   external authorization, which leaves the service's own to it
    * @returns a promise of what became of each, by the approval's id
    */
-  private async claimed(bodies: unknown[], caller: any):
-      Promise<Map<string, string>> {
+  private async claimed(bodies: unknown[], caller: any, scope: string):
+      Promise<Map<string, OnceClaim>> {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.claimed().");
-    const out = new Map<string, string>();
+    const out = new Map<string, OnceClaim>();
     for (const body of bodies) {
-      const read = map.read(body, self.rows());
-      const evaluation = read.refusal ? null : read.evaluation;
-      const scoped = evaluation ? self.deps.caller.applicationOf(caller,
-        evaluation.application) : {};
-      const answer = scoped.application
-        ? self.decideAgent(evaluation, caller) : null;
-      const spends = answer && answer.verdict.permit === true
-        ? answer.spends : null;
+      let spends: any = null;
+      try {
+        spends = self.wouldSpend(body, caller);
+      } catch (e) {
+        // The evaluation meets the same fault, and answers it.
+        log.debug("Caught in AuthzenSurface.claimed(): " +
+                  ((e && e.message) || e));
+      }
       if (!spends || out.has(spends.approvalId)) {
         continue;
       }
-      let state = 'unread';
+      let held: OnceClaim = { state: 'unread', handle: null };
       try {
         const got = await self.deps.claim({
-          scope: AuthzenProperties.APPROVED_CALL_SCOPE,
+          scope: scope,
           value: JSON.stringify(['approval', spends.approvalId]),
           ttlMs: spends.goodUntil - Date.now() +
             AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
-        state = got.ok === true ? 'ok'
-          : (got.reason === 'used' ? 'used' : 'unread');
+        held = got.ok === true ? { state: 'ok', handle: got.handle }
+          : { state: got.reason === 'used' ? 'used' : 'unread',
+              handle: null };
       } catch (e) {
         log.debug("Caught in AuthzenSurface.claimed(): " +
                   ((e && e.message) || e));
       }
-      out.set(spends.approvalId, state);
+      out.set(spends.approvalId, held);
     }
     log.debug("Leaving AuthzenSurface.claimed(). " + out.size);
     return out;
   }
 
+  // Gives back each claim no yes was given on: an item a batch did not
+  // reach, a policy that changed meanwhile, an answer that was not recorded.
+  // One that cannot be given back stays used, and is never a second yes.
+  private async returned(claims: Map<string, OnceClaim>): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.returned().");
+    for (const held of claims.values()) {
+      if (held.state === 'ok') {
+        try {
+          await this.deps.release(held.handle);
+        } catch (e) {
+          log.debug("Caught in AuthzenSurface.returned(): " +
+                    ((e && e.message) || e));
+        }
+      }
+    }
+    log.debug("Leaving AuthzenSurface.returned().");
+  }
+
   // Runs evaluations at once with what was claimed for them.
-  private withClaims(claims: Map<string, string> | null,
+  private withClaims(claims: Map<string, OnceClaim> | null,
                      run: () => unknown): unknown {
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.withClaims().");
@@ -770,10 +862,12 @@ class AuthzenSurface {
    * @param bodies - the evaluations asked
    * @param caller - the admitted caller
    * @param run - evaluates and answers them
+   * @param scope - the claim's, `claimed()`'s; a service's when absent
    * @returns what `run` returned, or a promise of it
    */
-  private numbered(bodies: unknown[], caller: any,
-                   run: () => unknown): unknown {
+  private numbered(bodies: unknown[], caller: any, run: () => unknown,
+                   scope: string = AuthzenProperties.APPROVED_CALL_SCOPE):
+      unknown {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.numbered().");
@@ -784,9 +878,14 @@ class AuthzenSurface {
     });
     const once = function (): unknown {
       return !naming.length ? run()
-        : self.claimed(naming, caller).then(function (claims): unknown {
-          return self.withClaims(claims, run);
-        });
+        : self.claimed(naming, caller, scope).then(
+          async function (claims): Promise<unknown> {
+            try {
+              return await self.withClaims(claims, run);
+            } finally {
+              await self.returned(claims);
+            }
+          });
     };
     const store = require('../xacml/xacml_store');
     const waits = store.revisionState().pending &&
@@ -905,11 +1004,21 @@ class AuthzenSurface {
     const outcome = decided.outcome;
     const faultCode = decided.faultCode;
     const decidedBy = decided.decidedBy;
+    if (agent && outcome.decision && !outcome.fault &&
+        !self.heldOnce(agent)) {
+      self.keepAgent(agent, 'deny', batchId);
+      log.debug("Leaving AuthzenSurface.evaluateOne(). Used before.");
+      return self.agentDenial(agent, evaluation, caller, scoped.application,
+                              batchId, where, []);
+    }
     if (!self.keepAgent(agent, outcome.fault ? 'error'
       : (outcome.decision ? 'permit' : 'deny'), batchId) &&
         outcome.decision) {
       log.debug("Leaving AuthzenSurface.evaluateOne(). Not recorded.");
       return failed(500, 'STS-AGENT-0447', UNRECORDED_MESSAGE);
+    }
+    if (outcome.decision && !outcome.fault) {
+      self.spentOnce(agent);
     }
     const approvalCodes: any = { approval_unverifiable: 'STS-AUTHZEN-0084',
                                  approval_expired: 'STS-AUTHZEN-0085',
@@ -1034,7 +1143,7 @@ class AuthzenSurface {
     log.debug("Entering AuthzenSurface.evaluateInside().");
     const out = await self.numbered([body], caller, function (): unknown {
       return self.evaluateOne(body, caller, self.rows(), id, where);
-    });
+    }, AuthzenProperties.GATEWAY_CALL_SCOPE);
     log.debug("Leaving AuthzenSurface.evaluateInside().");
     return out as ItemResult;
   }
@@ -1516,10 +1625,10 @@ class AuthzenSurface {
       } else {
         one.action.name = candidate;
       }
+      // No application is given: a yes on an exchanged token's approval is
+      // given once, and a search claims nothing, so it does not list one.
       const agent = self.decideAgent(one, caller);
-      // A yes on a spent approval is given once and is claimed first. A search
-      // claims nothing, so it does not list one.
-      if (agent && (agent.verdict.permit !== true || agent.spends)) {
+      if (agent && agent.verdict.permit !== true) {
         return;
       }
       const decided = self.decideEvaluation(one, caller.name, application);

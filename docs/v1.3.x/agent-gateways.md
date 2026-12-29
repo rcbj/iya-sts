@@ -179,10 +179,30 @@ tokens short. As they are set up here, neither receives
 **A service that asks for the decision itself can wait for a person's
 approval behind such a gateway.** It asks over
 [AuthZEN](authzen.md) and sends the transaction its token carries. Iya-STS
-finds the approval by that transaction, and answers yes to it once. An answer
-to a token that was not exchanged is repeated until the approval's lifetime
-ends, so a service that pays has to keep each `transaction_id` and carry out
-each one once. This works where the gateway is an application only. A gateway
+finds the approval by that transaction when all of this holds:
+
+* **The realm names the service for the gateway.** The gateway's application
+  lists the service's application in `appAllowedToDelegateTo`. Without that,
+  no approval is carried through, and the answer is that a person has to
+  approve the call.
+* **The approved resource is at that service.** An address belongs to the
+  application registered for the nearest address above it. A tool's name
+  belongs to the service whose gateway rules define it, or to the only
+  service listed. Two services that define the same name are neither.
+* **That service asks**: its own application, or an enforcement point that the
+  realm lets ask about it. The gateway's own question does not count.
+
+**The approval is used up by the service's yes, and only by that.** A no from
+any policy leaves it for the next question. A gateway that asks by external
+authorization is answered yes once as well, and leaves the service's yes to
+the service.
+
+**Keep each `transaction_id`, and carry out each one once.** An answer to the
+approved token itself, one that no gateway exchanged, is repeated until the
+approval's lifetime ends. So a service that pays has to recognize a
+`transaction_id` it has already carried out, and not pay again.
+
+This works where the gateway is an application only. A gateway
 [also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
 delegation of its own, and has to ask for its own approval.
 

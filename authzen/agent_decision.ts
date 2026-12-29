@@ -46,7 +46,10 @@
 // from the agent's. A spent approval is then found by its transaction
 // (`spentOn()`), in the session asked about or the one it goes on from, and
 // the answer names it in `spends`: whoever says yes on it claims it first, so
-// one approval is one yes (`authzen.ts`, `claimed()`).
+// one approval is one yes (`authzen.ts`, `claimed()`). A gateway carries an
+// approval to a service with an audience of its own only where the realm names
+// that service for the gateway, and only that service's question finds it
+// (`carries()`).
 //
 // WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
 // transaction an approval is claimed for. Each is looked up, so a wrong one
@@ -127,6 +130,12 @@ interface Spends {
   goodUntil: number;
 }
 
+/** Who asks: the application asked about, and the caller's own names. */
+interface Asker {
+  application: string;
+  own: string[];
+}
+
 /** The registers, each required when a question about an agent arrives. */
 interface DecisionDeps {
   log: typeof helpers.log;
@@ -141,9 +150,12 @@ interface DecisionDeps {
   // Scopes of a token for these audiences, as a delegation spells them.
   spelled(scopes: string[], audiences: string[]): string[];
   approvers(): Json;
-  // Whether two sets of audiences are the one service a resource is at.
-  sameService(resource: string, operation: string, one: string[],
-    other: string[]): boolean;
+  // The one application these audiences are the address of, or ''.
+  applicationAt(audiences: string[]): string;
+  // The applications the realm names behind this one.
+  behind(application: string): string[];
+  // Those of these applications that a transaction's resource is at.
+  servicesOf(resource: string, operation: string, among: string[]): string[];
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
 }
@@ -208,20 +220,9 @@ class AgentDecision {
       approvers: function (): Json {
         return require('../common/agent_approvers');
       },
-      sameService: function (resource: string, operation: string,
-          one: string[], other: string[]): boolean {
-        const server = require('../oauth-oidc/oauth2').OAuth2Server;
-        // An address is its service by itself, and it was compared whole.
-        if (server.addressed(resource)) {
-          return true;
-        }
-        const at = [one, other].map(function (audiences: string[]): string {
-          const app = server.transactionApplication(resource,
-            [].concat(audiences as any).map(String), operation);
-          return app ? String(app.identifier) : '';
-        });
-        return at[0] !== '' && at[0] === at[1];
-      },
+      applicationAt: AgentDecision.applicationAt,
+      behind: AgentDecision.behind,
+      servicesOf: AgentDecision.servicesOf,
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
       }
@@ -463,11 +464,12 @@ class AgentDecision {
    * @param sessionId - the execution session
    * @param named - `context.sts_agent`
    * @param agentId - the agent
+   * @param asker - who asks, or null where a call is not what is asked about
    * @returns the operation and the resource that were approved, with the
    *   spent approval where it was found by its transaction, or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string): { approved: { operation: string, resource: string },
+      agentId: string, asker: Asker | null): { approved: { operation: string, resource: string },
         spends: Spends | null } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
@@ -498,9 +500,9 @@ class AgentDecision {
       this.deps.spelled(scopes, audiences)].some(function (one): boolean {
       return stands(one, audiences, sessionId);
     });
-    const spends = !approved && read && read.transaction
+    const spends = !approved && asker && read && read.transaction
       ? this.spentOn(relationship, sessionId, read.transaction, audiences,
-                     agentId, stands) : null;
+                     agentId, asker, stands) : null;
     const out = approved || spends ? { approved: {
       operation: String(read.transaction.actions[0]),
       resource: String(read.transaction.identifier) }, spends: spends }
@@ -514,21 +516,21 @@ class AgentDecision {
    * approved one for. That token has an audience and scopes of its own, and
    * its session goes on from the agent's. Every member of the transaction is
    * compared, with the agent and the delegation, and the approval has to be
-   * of the session asked about or of the one that goes on from. A resource
-   * that is a name is the same name at another service, so there the
-   * audiences have to be one application's.
+   * of the session asked about or of the one that goes on from. The service
+   * has to be the approved one (`carries()`).
    *
    * @param relationship - the delegation
    * @param sessionId - the session asked about
    * @param transaction - what the question says was approved
    * @param audiences - the audiences the question says the token has
    * @param agentId - the agent
+   * @param asker - who asks
    * @param stands - whether these scopes, audiences and session were
    *   approved with the transaction
    * @returns the approval, or null
    */
   private spentOn(relationship: Json, sessionId: string, transaction: Json,
-      audiences: string[], agentId: string,
+      audiences: string[], agentId: string, asker: Asker,
       stands: (scopes: string[], audiences: string[], session: string) =>
         boolean): Spends | null {
     const { log } = this.deps;
@@ -543,8 +545,9 @@ class AgentDecision {
         relationshipId: String(relationship.id), sessionId: session,
         transactionId: transaction.transaction_id }) : null;
       if (spent && stands(spent.scopes, spent.audiences, session) &&
-          this.deps.sameService(String(transaction.identifier),
-            String(transaction.actions[0]), audiences, spent.audiences)) {
+          this.carries(String(transaction.identifier),
+            String(transaction.actions[0]), spent.audiences, audiences,
+            asker)) {
         out = { approvalId: String(spent.approvalId),
                 goodUntil: Number(spent.goodUntil) };
       }
@@ -554,17 +557,138 @@ class AgentDecision {
   }
 
   /**
+   * Whether an approval given for one application's token counts at the
+   * service that asks. The approved token's one audience is the gateway's, or
+   * the service's own. Where the service is another application, the realm
+   * has to name it for the gateway (`appAllowedToDelegateTo`); nothing is
+   * taken from a likeness of addresses or names. It has to be the service the
+   * approved resource is at: where neither the resource's address nor a
+   * service's gateway rules say which of several that is, it is none. Only
+   * that service's question finds the approval, asked by its own application
+   * or by an enforcement point the realm lets ask about it, and never by the
+   * gateway.
+   *
+   * @param resource - the approved resource
+   * @param operation - the approved operation
+   * @param approvedAt - the approved token's audiences
+   * @param audiences - the audiences the question says the token has
+   * @param asker - who asks
+   * @returns whether it counts
+   */
+  private carries(resource: string, operation: string, approvedAt: string[],
+      audiences: string[], asker: Asker): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.carries().");
+    const gateway = this.deps.applicationAt(approvedAt);
+    const service = this.deps.applicationAt(audiences);
+    const asks = !!gateway && !!service &&
+      (asker.application === service || asker.own.indexOf(service) >= 0) &&
+      (gateway === service || asker.own.indexOf(gateway) < 0);
+    const among = !asks ? []
+      : (gateway === service ? [service] : this.deps.behind(gateway));
+    if (among.indexOf(service) < 0) {
+      log.debug("Leaving AgentDecision.carries(). Not named, or not it.");
+      return false;
+    }
+    const at = this.deps.servicesOf(resource, operation, among)
+      .filter(function (one: string): boolean {
+        return one !== gateway || gateway === service;
+      });
+    const out = at.length ? at.length === 1 && at[0] === service
+      : among.length === 1;
+    log.debug("Leaving AgentDecision.carries(). " + out);
+    return out;
+  }
+
+  /**
+   * The one application that audiences are the address of: its audience, its
+   * client_id or identifier, or its permissions' base.
+   *
+   * @param audiences - the audiences
+   * @returns its identifier, or '' for none and for several
+   */
+  static applicationAt(audiences: string[]): string {
+    helpers.log.debug("Entering AgentDecision.applicationAt().");
+    const policy = require('../common/delegation_policy');
+    const applications = require('../common/applications');
+    const found = ([] as string[]).concat(audiences || [])
+      .map(function (one: string): string {
+        const named = policy.resolveTarget(String(one), 'audience');
+        const based = applications.forPermissionBase(String(one));
+        const base = based ? String(based.identifier) : '';
+        return named && base && named !== base ? '' : named || base;
+      });
+    const out = found.length && found.every(function (one): boolean {
+      return one === found[0];
+    }) ? found[0] : '';
+    helpers.log.debug("Leaving AgentDecision.applicationAt(). " + out);
+    return out;
+  }
+
+  /**
+   * The applications the realm names for a gateway to get tokens for
+   * (`appAllowedToDelegateTo`), each once.
+   *
+   * @param application - the gateway's application
+   * @returns their identifiers
+   */
+  static behind(application: string): string[] {
+    helpers.log.debug("Entering AgentDecision.behind().");
+    const policy = require('../common/delegation_policy');
+    const app = require('../common/applications').get(application);
+    const out: string[] = [];
+    ([] as string[]).concat(((app || {}).fields || {})
+      .appAllowedToDelegateTo || []).forEach(function (one: string): void {
+      const id = String(policy.resolveTarget(String(one), 'audience') ||
+        policy.resolveTarget(String(one), 'appliesTo') || one);
+      if (id && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    });
+    helpers.log.debug("Leaving AgentDecision.behind(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The applications an approved resource is at. An address is at the
+   * application of the nearest address over it, whether that is one of
+   * `among` or not. A name is at each of `among` whose gateway rules give it
+   * that operation.
+   *
+   * @param resource - the approved resource
+   * @param operation - the approved operation
+   * @param among - the applications it may be at
+   * @returns their identifiers
+   */
+  static servicesOf(resource: string, operation: string, among: string[]):
+      string[] {
+    helpers.log.debug("Entering AgentDecision.servicesOf().");
+    const server = require('../oauth-oidc/oauth2').OAuth2Server;
+    const applications = require('../common/applications');
+    const out = server.addressed(resource)
+      ? [AgentDecision.applicationAt([server.transactionService(resource)])]
+        .filter(Boolean)
+      : among.filter(function (one: string): boolean {
+        return server.definesNamed(applications.get(one), resource,
+                                   operation);
+      });
+    helpers.log.debug("Leaving AgentDecision.servicesOf(). " + out.length);
+    return out;
+  }
+
+  /**
    * Reads every register about one question and asks the decision.
    *
    * @param held - the agent's record
    * @param named - `context.sts_agent`
    * @param caller - the authenticated enforcement point
+   * @param asker - who asks, or null
    * @param facts - the question; what is read is added to it, so a refusal
    *   on the way leaves what was known
    * @returns the verdict, and what a person's approval would change
    */
   private ask(held: Json, named: Json, caller: Json,
-      facts: Partial<Facts>):
+      facts: Partial<Facts>, asker: Asker | null):
       Pick<AgentAnswer, 'verdict' | 'approval' | 'spends'> {
     const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
@@ -590,7 +714,7 @@ class AgentDecision {
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined };
     const had = this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId));
+                                String(facts.agentId), asker);
     const about = question.gather(Object.assign({}, asking, {
       approval: had ? had.approved : null }));
     const asked = { operation: facts.operation, resource: facts.resource };
@@ -681,9 +805,12 @@ class AgentDecision {
    *
    * @param evaluation - the evaluation as `authzen_map.ts` read it
    * @param caller - the authenticated enforcement point
+   * @param asker - the application asked about and the caller's own names;
+   *   without it no approval of an exchanged token's is looked for
    * @returns the answer, or null when the subject is not an agent
    */
-  decide(evaluation: Json, caller: Json): AgentAnswer | null {
+  decide(evaluation: Json, caller: Json, asker?: Asker | null):
+      AgentAnswer | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.decide().");
     const facts: Partial<Facts> = {
@@ -702,7 +829,8 @@ class AgentDecision {
       }
       facts.agentId = URN + String(held.identifier).toLowerCase();
       ({ verdict, approval, spends } = this.ask(held, evaluation.agent || {},
-                                                caller, facts));
+                                                caller, facts,
+                                                asker || null));
     } catch (e) {
       log.debug("Caught in AgentDecision.decide(): " +
         ((e && (e as Error).message) || e));
@@ -730,6 +858,6 @@ export = {
   AgentDecision: AgentDecision,
   names: (subject: Json): boolean => shared.names(subject),
   forEdge: (): { held: boolean, personTypes: string[] } => shared.forEdge(),
-  decide: (evaluation: Json, caller: Json): AgentAnswer | null =>
-    shared.decide(evaluation, caller)
+  decide: (evaluation: Json, caller: Json, asker?: Asker | null):
+    AgentAnswer | null => shared.decide(evaluation, caller, asker)
 };
