@@ -5619,6 +5619,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. A256GCM, der Standard, ist AES-256, wie CNSA 1.0 es verlangt; die 128- und 192-Bit-Optionen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_enc). Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Die Clients versiegeln, aus denen ein Token ausgestellt wurde"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "Ein Zugriffstoken, ein ID-Token oder eine Identitätszusicherung, die aus dem Token einer anderen Anwendung ausgestellt werden, führen die Anwendungen auf, von denen sie abstammen, sodass sie enden, wenn eine davon zurückgezogen oder gelöscht wird. Aus, die Voreinstellung, ist die Liste der Klartext-Claim sts_origin_clients, den ein Ressourcenserver oder eine vertrauende Partei, die das Token hält, lesen kann. An ist es stattdessen der Claim sts_oc, die Liste als JWE verschlüsselt unter den Verschlüsselungsschlüsseln für Aktualisierungstoken des Vertrauensbereichs, die nur dieser Dienst lesen kann. Beide Formen werden gelesen, was auch immer hier steht, sodass eine Änderung kein bereits ausgestelltes Token zurücklässt."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Verschlüsselung des Aktualisierungstokens: RSA-Schlüsselgröße (Bits)"

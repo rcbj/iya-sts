@@ -1763,7 +1763,10 @@ const PROTOCOL_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti',
                          'scope', 'cnf', 'typ', 'azp', 'client_id',
                          'sts_agent', 'relationshipId',
                          'relationshipAncestors', 'situation',
-                         'sts_origin', 'sessionId', 'operations'];
+                         'sts_origin', 'sessionId', 'operations',
+                         // The clients a token descends from (#3426),
+                         // which only this service writes.
+                         'sts_oc', 'sts_origin_clients'];
 
 /**
  * Returns an assertion's claims other than `PROTOCOL_CLAIMS`, to carry onto the

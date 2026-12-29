@@ -235,7 +235,7 @@ class AgentPlatformGrant {
     log.debug("Entering AgentPlatformGrant.validated().");
     const platform = AgentPlatformGrant.registered(input);
     const claims = await AgentPlatformGrant.verified(input, platform);
-    AgentPlatformGrant.notEnded(input, claims);
+    const own = AgentPlatformGrant.notEnded(input, claims);
     AgentPlatformGrant.checked(input, platform, claims);
     AgentPlatformGrant.heldBy(input, claims);
     const who = platform.profile === 'wag'
@@ -244,7 +244,8 @@ class AgentPlatformGrant {
     const asked = AgentPlatformGrant.asked(input, platform, claims);
     await AgentPlatformGrant.spend(input, platform, claims);
     log.debug("Leaving AgentPlatformGrant.validated().");
-    return { platform: platform, claims: claims, who: who, asked: asked };
+    return { platform: platform, claims: claims, who: who, asked: asked,
+             own: own };
   }
 
   /**
@@ -260,9 +261,10 @@ class AgentPlatformGrant {
    *
    * @param input - `redeem()`'s
    * @param claims - the verified claims
+   * @returns whether it is this realm's own
    * @throws PlatformRefusal when its client's tokens ended
    */
-  private static notEnded(input: Json, claims: Json): void {
+  private static notEnded(input: Json, claims: Json): boolean {
     log.debug("Entering AgentPlatformGrant.notEnded().");
     let own = false;
     try {
@@ -283,6 +285,7 @@ class AgentPlatformGrant {
         'was withdrawn or its entry deleted, and that ended it.');
     }
     log.debug("Leaving AgentPlatformGrant.notEnded(). " + own);
+    return own;
   }
 
   /**
@@ -1063,7 +1066,10 @@ class AgentPlatformGrant {
       sts_agent: who.agentId, relationshipId: relationshipId,
       sessionId: granted.sessionId,
       // Read by `approved()`, and taken off before the token is issued.
-      asks: granted.asks === true
+      asks: granted.asks === true,
+      // An assertion this realm issued: what is issued from it ends with
+      // its client and with every client it descends from (#3426).
+      origin_sources: valid.own ? [{ claims: claims }] : undefined
     };
   }
 

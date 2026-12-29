@@ -74,6 +74,7 @@ import OauthOidcProperties = require('./properties');
 import authorizationServers = require('./authorization_servers');
 import dpop = require('./dpop');
 import refreshTokenCrypto = require('./refresh_token_crypto');
+import TokenOrigins = require('./token_origins');
 
 type Json = any;
 
@@ -304,6 +305,10 @@ class IdentityAssertionIssue {
     if (Array.isArray(claims.amr) && claims.amr.length) {
       payload.amr = claims.amr;
     }
+    // The other clients the subject_token descends from (#3426), so what is
+    // issued from this assertion ends with them too (`oauth2.ts`'s
+    // `originClientsOf()`). Its own client is this one.
+    TokenOrigins.stamp(payload, TokenOrigins.of(claims));
     // The identity provider's inputs, not an entitlement. Mail and name
     // stay out: a later redemption must not be able to treat them as a
     // subject.

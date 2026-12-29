@@ -190,5 +190,8 @@ class OauthOidcProperties {
   // oauth-oidc/oauth2.ts: the characters of an approved transaction's token
   // `jti` taken from its binding digest, as many as a random one has.
   static readonly APPROVED_JTI_LENGTH = 22;
+  // The most clients a token may descend from besides its own (#3426),
+  // `sts_origin_clients`: each is one keyed read at every use.
+  static readonly ORIGIN_CLIENTS_MAX = 16;
 }
 export = OauthOidcProperties;

@@ -36,6 +36,9 @@
 //       issued before its client's entry was deleted.
 //   D10. one issued before is refused where it is redeemed
 //       (`AgentPlatformGrant.notEnded()`, which `validated()` asks).
+//   D11. what is issued from another client's token ends with that client
+//       (`oauth-oidc/token_origins.ts`): at a door, an identity assertion
+//       that carries it, and a GNAP grant made from an ID Token.
 // ===========================================================================
 
 const fs = require('fs');
@@ -509,7 +512,7 @@ function childMain() {
     });
     const foreignRedeemed = redeemedCode(foreign);
     const validatedAsks =
-      /verified\(input, platform\);\s*AgentPlatformGrant\.notEnded\(/
+      /verified\(input, platform\);\s*const own = AgentPlatformGrant\.notEnded\(/
         .test(require('fs').readFileSync(ROOT_DIR +
           '/oauth-oidc/agent_platform_grant.js', 'utf8'));
     note(oldRedeemed === 'STS-OAUTH-1060' && newRedeemed === '' &&
@@ -526,6 +529,239 @@ function childMain() {
          'before its client\'s entry was deleted, and is from one issued ' +
          'since', [jagMade, jagAgain, jagBefore.ok, jagAfter, jagNow.ok]);
 
+    // --- D11. what is issued from another client's token ends with it ----
+    // (rcbj, 2026-12-28): `sts_origin_clients`, asked at every door.
+    const TokenOrigins = require(ROOT_DIR + '/oauth-oidc/token_origins');
+    const merged = TokenOrigins.from([
+      { origins: [{ client_id: 'wd-x', at: 5 }] },
+      { origins: [{ client_id: 'wd-x', at: 3 }, { client_id: 'wd-y', at: 9 }] }
+    ], stats);
+    const many = [];
+    for (let i = 0; i < 17; i += 1) {
+      many.push({ client_id: 'wd-many-' + i, at: 1 });
+    }
+    const overCap = TokenOrigins.from([{ origins: many }], stats);
+    note(JSON.stringify(merged) === JSON.stringify([
+      { client_id: 'wd-x', at: 3 }, { client_id: 'wd-y', at: 9 }]) &&
+         overCap === null,
+         'D11. a client listed twice keeps its earlier instant, and a list ' +
+         'past the cap is refused rather than cut', [merged, overCap]);
+    const ORIGIN = 'wd-origin-' + stamp;
+    const originMade = make(ORIGIN);
+    const beforeEnd = Date.now();
+    const fromOrigin = function (at) {
+      return [{ client_id: ORIGIN, at: at }];
+    };
+    const jagFrom = function (at) {
+      const idToken = inDefault(function () {
+        const now = Math.floor(Date.now() / 1000);
+        const claims = { iss: base, sub: 'wd-jag-person', aud: [JAG],
+                         azp: JAG, jti: helpers.randomId(8),
+                         iat: now, exp: now + 300 };
+        TokenOrigins.stamp(claims, fromOrigin(at));
+        return helpers.signJwt(claims, { client_id: JAG });
+      });
+      const issued = jag(idToken);
+      const assertion = issued.ok ? issued.response.access_token : '';
+      return { ok: issued.ok, code: issued.code || '', assertion: assertion,
+               carried: assertion ? TokenOrigins.of(claimsOf(assertion))
+                                  : null };
+    };
+    // Issued while the client it descends from stands.
+    const jagPre = jagFrom(beforeEnd);
+    const originAgain = again(ORIGIN);
+    await new Promise(function (r) {
+      setTimeout(r, 20);
+    });
+    const sinceAgain = Date.now();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const atDoor = function (at) {
+      return inDefault(function () {
+        return dpop.endedTokenCode({ client_id: JAG, iat: nowSec,
+          sts_origin_clients: fromOrigin(at) });
+      });
+    };
+    const doorOld = atDoor(beforeEnd);
+    const doorNew = atDoor(sinceAgain);
+    note(originMade && originAgain && doorOld === 'STS-OAUTH-1060' &&
+         doorNew === '',
+         'D11. a token that descends from a client issued before that ' +
+         'client\'s entry was deleted is refused at a door, and one from ' +
+         'a token of the entry made again is not', [doorOld, doorNew]);
+    const jagPreRedeemed = jagPre.assertion ? redeemedCode(jagPre.assertion)
+                                            : 'none';
+    const jagRefused = jagFrom(beforeEnd);
+    const jagNewOrigin = jagFrom(sinceAgain);
+    const jagNewRedeemed = jagNewOrigin.assertion
+      ? redeemedCode(jagNewOrigin.assertion) : 'none';
+    note(jagPre.ok && Array.isArray(jagPre.carried) &&
+         jagPre.carried[0].client_id === ORIGIN &&
+         jagPreRedeemed === 'STS-OAUTH-1060' && jagRefused.ok === false &&
+         jagRefused.code === 'STS-OAUTH-1060' && jagNewOrigin.ok &&
+         jagNewRedeemed === '',
+         'D11. an identity assertion carries the clients its subject_token ' +
+         'descends from, is refused at redemption when one of them ended ' +
+         'since, and is not issued from a subject_token that descends ' +
+         'from one before its end', [jagPre.ok, jagPre.carried,
+           jagPreRedeemed, jagRefused.code, jagNewOrigin.ok,
+           jagNewRedeemed]);
+    const gnapStore = require(ROOT_DIR + '/gnap/gnap_store');
+    const gnapRevocation = require(ROOT_DIR + '/gnap/gnap_revocation');
+    const gnapCode = function (at) {
+      return inDefault(function () {
+        const grant = gnapStore.newGrant({ client: { identifier: JAG,
+          classInstance: true }, sts_origin_clients: fromOrigin(at) });
+        const problem = gnapRevocation.tokenProblem({ grantId: grant.id });
+        return problem ? problem.code : '';
+      });
+    };
+    const gnapOld = gnapCode(beforeEnd);
+    const gnapNew = gnapCode(sinceAgain);
+    note(gnapOld === 'STS-OAUTH-1060' && gnapNew === '',
+         'D11. a GNAP grant made from an ID Token that descends from a ' +
+         'client ends with that client', [gnapOld, gnapNew]);
+
+    // --- D12. nothing beneath the protocol layer names the list -----------
+    // (#3426): a claim set, a resource server or an assertion carrying
+    // `sts_oc` or `sts_origin_clients` copied from another token does not
+    // replace what this token was stamped with, a token carrying both forms
+    // is read as ended, and a sealed list and a refresh token never open as
+    // each other.
+    const refreshCrypto = require(ROOT_DIR +
+      '/oauth-oidc/refresh_token_crypto');
+    const sealedFrom = function (list) {
+      return inDefault(function () {
+        config.setOverride('oauth2.sealOriginClients', true);
+        try {
+          const p = {};
+          TokenOrigins.stamp(p, list);
+          return String(p.sts_oc || '');
+        } finally {
+          config.clearOverride('oauth2.sealOriginClients');
+        }
+      });
+    };
+    const CLEAN = 'wd-clean-' + stamp;
+    const cleanList = [{ client_id: CLEAN, at: Date.now() }];
+    const cleanSealed = sealedFrom(cleanList);
+    const lowerLayer = { sts_oc: cleanSealed, sts_origin_clients: cleanList };
+    const mintedWith = async function (sealed) {
+      if (sealed) {
+        config.setOverride('oauth2.sealOriginClients', true);
+      }
+      try {
+        const token = await mint({ audience: base + '/wd-d12',
+          scope: '', client_id: JAG, sub: 'urn:sts:client:' + JAG,
+          origin_clients: fromOrigin(beforeEnd),
+          assertionClaims: Object.assign({}, lowerLayer) });
+        return claimsOf(token);
+      } finally {
+        config.clearOverride('oauth2.sealOriginClients');
+      }
+    };
+    const plainMinted = await mintedWith(false);
+    const sealedMinted = await mintedWith(true);
+    const listOf = function (claims) {
+      return inDefault(function () {
+        return TokenOrigins.of(claims).map(function (one) {
+          return one.client_id;
+        }).join(',');
+      });
+    };
+    const endedOf = function (claims) {
+      return inDefault(function () {
+        return dpop.endedTokenCode(Object.assign({ client_id: JAG,
+          iat: nowSec }, claims));
+      });
+    };
+    note(plainMinted.sts_oc === undefined &&
+         listOf(plainMinted) === ORIGIN &&
+         endedOf(plainMinted) === 'STS-OAUTH-1060' &&
+         sealedMinted.sts_origin_clients === undefined &&
+         typeof sealedMinted.sts_oc === 'string' &&
+         sealedMinted.sts_oc !== cleanSealed &&
+         listOf(sealedMinted) === ORIGIN &&
+         endedOf(sealedMinted) === 'STS-OAUTH-1060',
+         'D12. an sts_oc or sts_origin_clients an assertion carries onto an ' +
+         'access token does not replace the list it was stamped with, ' +
+         'plain or sealed, and the token still ends with its client',
+         [Object.keys(plainMinted), listOf(plainMinted),
+          endedOf(plainMinted), Object.keys(sealedMinted),
+          listOf(sealedMinted), endedOf(sealedMinted)]);
+    const keptPlain = { sts_oc: 'copied', other: 1 };
+    TokenOrigins.keepStamped(keptPlain, { sts_origin_clients: fromOrigin(1) });
+    const keptSealed = { sts_origin_clients: cleanList };
+    TokenOrigins.keepStamped(keptSealed, { sts_oc: 'stamped' });
+    note(keptPlain.sts_oc === undefined && keptPlain.other === 1 &&
+         keptPlain.sts_origin_clients[0].client_id === ORIGIN &&
+         keptSealed.sts_origin_clients === undefined &&
+         keptSealed.sts_oc === 'stamped',
+         'D12. after the layers are merged, the list is the protocol ' +
+         'layer\'s form alone (the ID Token is merged the same way)',
+         [keptPlain, keptSealed]);
+    const bothCodes = [
+      endedOf({ sts_oc: cleanSealed }),
+      endedOf({ sts_origin_clients: cleanList }),
+      endedOf({ sts_oc: cleanSealed, sts_origin_clients: cleanList }),
+      endedOf({ sts_oc: '' })];
+    note(bothCodes[0] === '' && bothCodes[1] === '' &&
+         bothCodes[2] === 'STS-OAUTH-1060' &&
+         bothCodes[3] === 'STS-OAUTH-1060',
+         'D12. a token carrying both forms of the list is read as ended, ' +
+         'and so is an empty sts_oc, while either form alone is not',
+         bothCodes);
+    const assertionGrant = require(ROOT_DIR + '/oauth-oidc/assertion_grant');
+    const samlAssertionGrant = require(ROOT_DIR +
+      '/oauth-oidc/saml_assertion_grant');
+    const carriedJwt = assertionGrant.extraClaimsFrom({ department: 'x',
+      sts_oc: cleanSealed, sts_origin_clients: cleanList });
+    const carriedSaml = samlAssertionGrant.extraClaimsFrom({
+      department: ['x'], sts_oc: [cleanSealed], sts_origin_clients: [CLEAN] });
+    note(JSON.stringify(Object.keys(carriedJwt)) === '["department"]' &&
+         JSON.stringify(Object.keys(carriedSaml)) === '["department"]',
+         'D12. an RFC 7523 or RFC 7522 assertion\'s other claims never ' +
+         'carry either form of the list', [carriedJwt, carriedSaml]);
+    const claimSetRefused = inDefault(function () {
+      return ['access_token', 'id_token'].map(function (set) {
+        return ['sts_oc', 'sts_origin_clients'].map(function (name) {
+          const done = stats.setClaimSet(set, [{ name: name, value: 'x' }]);
+          return !!done && done.ok === false;
+        }).every(Boolean);
+      });
+    });
+    note(claimSetRefused.every(Boolean),
+         'D12. a JWT claim set refuses either name of the list',
+         claimSetRefused);
+    const crossOpened = inDefault(function () {
+      const refreshToken = refreshCrypto.seal(helpers.signJwt({ iss: base,
+        sub: 'wd-refresh', typ: 'Refresh', iat: nowSec, exp: nowSec + 60 },
+        { client_id: JAG }));
+      const outcome = function (fn) {
+        try {
+          fn();
+          return 'opened';
+        } catch (e) {
+          // The refusal is what is asked about.
+          helpers.log.debug("Caught in crossOpened(): " +
+                            ((e && e.message) || e));
+          return 'refused';
+        }
+      };
+      return [
+        outcome(function () {
+          return refreshCrypto.openValue(refreshToken,
+                                         'sts-origin-clients+json');
+        }),
+        outcome(function () {
+          return refreshCrypto.open(cleanSealed);
+        }),
+        TokenOrigins.unreadable({ sts_oc: refreshToken })];
+    });
+    note(crossOpened[0] === 'refused' && crossOpened[1] === 'refused' &&
+         crossOpened[2] === true,
+         'D12. a refresh token does not open as a sealed list, nor a sealed ' +
+         'list as a refresh token, and a refresh token as sts_oc is read ' +
+         'as ended', crossOpened);
     // --- D13. a name that holds no client is never an entry's (#3426) ----
     const NC_HOLDER = 'wd-nc-holder-' + stamp;
     const ncHolderMade = make(NC_HOLDER);
