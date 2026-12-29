@@ -4182,18 +4182,10 @@ class WsTrust {
                          String(claims && claims.iss) + '", not by this ' +
                          'security token service ("' + issuer + '").' };
       }
-      // A TOKEN OF ANOTHER KIND, signed by this service, is no credential
-      // here (#1559, ASVS 5.0.0 9.2.2).
-      let typ = '';
-      try {
-        typ = String(JSON.parse(Buffer.from(token.split('.')[0] || '',
-          'base64url').toString('utf8')).typ || '');
-      } catch (e) {
-        log.debug("Caught in WsTrust.readOwnJwt(): " +
-                  ((e && e.message) || e));
-      }
-      if (claims.events !== undefined || /logout\+jwt/i.test(typ) ||
-          claims.typ === 'Refresh') {
+      // A DOCUMENT OF ANOTHER KIND, signed by this service, is no credential
+      // here (#1559, ASVS 5.0.0 9.2.2), whoever it names: isOwnToken() is
+      // the one answer, Validate's too.
+      if (!this.isOwnToken(token, claims)) {
         log.debug("Leaving WsTrust.readOwnJwt(). Another kind of token.");
         return { ok: false, errorCode: 'STS-WSTRUST-0026',
                  reason: 'The ' + what + ' is a kind of token this service ' +
@@ -4242,6 +4234,47 @@ class WsTrust {
     log.debug("Leaving WsTrust.readOwnJwt(). " + (subject || 'nobody') + ".");
     return { ok: true, claims: claims, subject: subject,
              isClient: !!application };
+  }
+
+  // WHETHER A JWT THIS REALM SIGNED IS A TOKEN, and not another signed
+  // document. The realm's key signs more than tokens: a Logout Token, a
+  // Command Token, a signed introspection or UserInfo response, a software
+  // statement, a JARM response, a request object, a client assertion for a
+  // partner, a transaction token. Each verifies, and none is a token anybody
+  // is asked to accept as one. A token's header `typ` is an access token's
+  // (RFC 9068's `at+jwt`), a plain `JWT` (an ID Token, and an access token
+  // from before RFC 9068) or `dpop+id_token` (an ID Token bound to a DPoP
+  // key); it has a subject (a JARM response and a software statement name
+  // none), no `events` (a Logout Token or a SET) and no `vc` or `vct` (a
+  // verifiable credential, which is the holder's to present). With a plain
+  // header it says `Bearer`, or it is an ID Token, which always has a `jti`
+  // and names its client in `azp`. A GNAP access token is not one of these:
+  // its `iss` is its grant endpoint and its `typ` `gnap-at+jwt`, and
+  // WS-Trust has never taken one; a token encrypted to a resource server
+  // does not verify here at all.
+  private isOwnToken(token, claims): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.isOwnToken().");
+    let typ = '';
+    try {
+      typ = String(JSON.parse(Buffer.from(token.split('.')[0] || '',
+        'base64url').toString('utf8')).typ || '');
+    } catch (e) {
+      log.debug("Caught in WsTrust.isOwnToken(): " +
+                ((e && e.message) || e));
+      typ = '?';
+    }
+    const kind = typ.trim().toLowerCase().replace(/^application\//, '');
+    const idToken = claims.typ === undefined && !!claims.azp && !!claims.jti;
+    const named = kind === 'at+jwt' ||
+      (['', 'jwt'].indexOf(kind) >= 0 &&
+       (claims.typ === 'Bearer' || idToken)) ||
+      (kind === 'dpop+id_token' && idToken);
+    const answer = named && claims.events === undefined &&
+      claims.vc === undefined && claims.vct === undefined &&
+      !!String(claims.sub || '');
+    log.debug("Leaving WsTrust.isOwnToken(). " + answer);
+    return answer;
   }
 
   // A JWT THIS REALM SIGNED IS A CREDENTIAL ONLY WHILE IT STILL STANDS. A
@@ -4520,39 +4553,12 @@ class WsTrust {
                reason: 'The token does not verify with this security token ' +
                        'service\'s own key, or it has expired.' };
     }
-    // OF THIS REALM'S ISSUER, AND A TOKEN, NOT ANOTHER SIGNED DOCUMENT. The
-    // realm's key signs more than tokens: a Logout Token, a signed
-    // introspection or UserInfo response, a software statement, a JARM
-    // response, a request object, a transaction token. Each verifies, and
-    // none is a token anybody is asked to accept as one, so each is invalid
-    // here: the header's `typ` is an access token's (RFC 9068's `at+jwt`)
-    // or a plain `JWT` (an ID Token, and an access token from before
-    // RFC 9068), or `dpop+id_token` (an ID Token bound to a DPoP key), with
-    // no `events` (a Logout Token or a SET), a subject (a JARM response and
-    // a software statement name none), no `vc` or `vct` (a verifiable
-    // credential, which is the holder's to present, not a token), and no
-    // claim `typ` of a refresh token or a UserInfo response. The `iss` is
-    // what readOwnJwt() asks in product (#480). A GNAP access token is not
-    // one of these: its `iss` is its grant endpoint and its `typ`
-    // `gnap-at+jwt`, and WS-Trust has never taken one; a token encrypted
-    // to a resource server does not verify here at all.
-    let typ = '';
-    try {
-      typ = String(JSON.parse(Buffer.from(token.split('.')[0] || '',
-        'base64url').toString('utf8')).typ || '');
-    } catch (e) {
-      log.debug("Caught in WsTrust.validatedJwtProblem(): " +
-                ((e && e.message) || e));
-      typ = '?';
-    }
-    const kind = typ.trim().toLowerCase().replace(/^application\//, '');
+    // OF THIS REALM'S ISSUER, AND A TOKEN, NOT ANOTHER SIGNED DOCUMENT
+    // (isOwnToken()). The `iss` is what readOwnJwt() asks in product (#480).
     const names = [String(issuer || ''), String(this.oauthIssuer('') || '')];
     const ofThisIssuer = !!claims.iss &&
       names.indexOf(String(claims.iss)) >= 0;
-    const aToken = ['', 'jwt', 'at+jwt', 'dpop+id_token'].indexOf(kind) >= 0 &&
-      claims.events === undefined && claims.vc === undefined &&
-      claims.vct === undefined && !!String(claims.sub || '') &&
-      ['Refresh', 'UserInfo'].indexOf(String(claims.typ || '')) < 0;
+    const aToken = this.isOwnToken(token, claims);
     if (!ofThisIssuer || !aToken) {
       log.debug("Leaving WsTrust.validatedJwtProblem(). " +
                 (ofThisIssuer ? "Not a token." : "Another issuer."));

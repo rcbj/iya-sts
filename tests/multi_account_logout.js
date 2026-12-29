@@ -362,6 +362,22 @@ function childMain() {
     note(liveFor(name('rp-alice')).length === 1,
          '6a-ii. an image naming a verified hint ends nothing (#1443)',
          loaded.status);
+    // The same person, sid and client, signed by this realm as something
+    // else: neither is an ID Token, so neither is a hint.
+    const said = JSON.parse(Buffer.from(aliceHint.split('.')[1], 'base64url')
+      .toString('utf8'));
+    const signJwt = require(ROOT_DIR + '/common/helpers').signJwt;
+    for (const other of [
+      ['a Command Token',
+        signJwt(said, {}, { header: { typ: 'command+jwt' } })],
+      ['an answer that names no client in azp',
+        signJwt(Object.assign({}, said, { azp: undefined }), {})]]) {
+      r = await get(rp, '/oauth2/logout?id_token_hint=' +
+                    encodeURIComponent(other[1]));
+      note(r.status === HttpStatus.BAD_REQUEST &&
+           liveFor(name('rp-alice')).length === 1,
+           '6a-iii. ' + other[0] + ' is no hint, and ends nothing', r.status);
+    }
     r = await get(rp, '/oauth2/logout?id_token_hint=' +
                   encodeURIComponent(aliceHint) +
                   '&post_logout_redirect_uri=' + encodeURIComponent(REDIRECT));

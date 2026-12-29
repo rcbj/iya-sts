@@ -10653,6 +10653,11 @@ class OAuth2Server {
   // CLAIM makes a token an access token, and an ID Token and an opened
   // refresh token are the ones with a plain header. An opaque access token
   // (#501) has no header: the store that holds it is what says so.
+  //
+  // An ID Token is told from the other plain-header JWTs by what `idToken()`
+  // puts in every one: the client in `aud` and in `azp`, a `jti` and an
+  // `exp`. A client assertion for a federation partner and the groups
+  // endpoint's answer have a `sub` and an `aud` and no `azp`.
   /**
    * Tells what a token this realm issued is.
    *
@@ -10686,7 +10691,8 @@ class OAuth2Server {
                 opaqueAccessToken.lookup(raw).kind === 'active')) {
       kind = 'access_token';
     } else if ((plain || typ === 'dpop+id_token') && !c.typ && !c.events &&
-               c.sub && c.aud) {
+               c.sub && c.azp && c.jti && c.exp &&
+               [].concat(c.aud).map(String).indexOf(String(c.azp)) >= 0) {
       kind = 'id_token';
     }
     log.debug("Leaving OAuth2Server.ownTokenKind(). " + kind);
@@ -10694,8 +10700,11 @@ class OAuth2Server {
   }
 
   // Whether a token of `kind` may be exchanged as `declaredType`: '' when it
-  // may, the sentence of an `invalid_request` when not. `jwt` takes any
-  // signed token — a refresh token is an encrypted one, not a JWT.
+  // may, the sentence of an `invalid_request` when not. `jwt` takes an
+  // access token or an ID Token, which are this realm's TOKENS that are JWTs.
+  // What else it signs — a response, a notice, a request, a statement — is a
+  // message to its reader and no security token of the person it names (RFC
+  // 8693 section 1.1), so it is not one to exchange under any type.
   /**
    * Tells whether a token of a kind may be exchanged as the type declared.
    *
@@ -10708,8 +10717,8 @@ class OAuth2Server {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.kindProblem().");
     const declared = EXCHANGE_TOKEN_TYPES[declaredType] || '';
-    const fits = declared === 'jwt' ? kind !== 'refresh_token' :
-      declared === kind;
+    const fits = declared === 'jwt'
+      ? kind === 'access_token' || kind === 'id_token' : declared === kind;
     log.debug("Leaving OAuth2Server.kindProblem(). " + fits);
     return fits ? '' : which + ' was declared ' + declaredType + ' and is ' +
       (kind === 'id_token' ? 'an ID Token' : kind === 'access_token'
@@ -15132,9 +15141,9 @@ class OAuth2Server {
                '".' };
     }
     // ASVS 5.0.0 9.2.2: a Logout Token this realm signed for the same client
-    // is not an ID Token, so its sid may not stand in for one.
-    if (claims.events !== undefined ||
-        /logout\+jwt|at\+jwt/i.test(String(header.typ || ''))) {
+    // is not an ID Token, so its sid may not stand in for one; nor is
+    // anything else `ownTokenKind()` does not call one.
+    if (self.ownTokenKind(String(hint), claims) !== 'id_token') {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Not an ID Token.");
       return { ok: false, reason: 'signature', signatureVerified: true,
                why: 'the id_token_hint is not an ID Token.' };

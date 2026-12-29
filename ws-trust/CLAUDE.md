@@ -621,11 +621,13 @@ it is read: more than one element, or more than one assertion or
 `BinarySecurityToken` anywhere inside, an assertion in another's Advice
 included — the shape of a signature-wrapping attack. **A JWT there is valid
 only as a token of this realm's issuer** (`0091`): its `iss` is the realm's
-(readOwnJwt()'s product check), its header `typ` is `at+jwt`, `JWT`,
-`dpop+id_token` (a DPoP-bound ID Token) or none, it names a subject, and it
-carries no `events`, no `vc` or `vct` and no claim `typ` of `Refresh` or
-`UserInfo` — so a Logout Token, a signed introspection or UserInfo response,
-a software statement, a JARM response, a request object, a verifiable
+(readOwnJwt()'s product check), and it is a token by `isOwnToken()`, which
+product's `readOwnJwt()` asks of a credential, OnBehalfOf and ActAs too: its
+header `typ` is `at+jwt`, or `JWT` or none with a claim `typ` of `Bearer`, or
+it is an ID Token (`JWT`, none or `dpop+id_token`, with `azp` and `jti` and no
+claim `typ`); it names a subject, and it carries no `events`, `vc` or `vct`
+— so a Logout Token, a Command Token, a signed introspection or UserInfo
+response, a software statement, a JARM response, a request object, a verifiable
 credential and a transaction or refresh token, each of which this realm's
 key signs, are invalid. A GNAP access token is invalid too (its `iss` is its
 grant endpoint, `typ` `gnap-at+jwt`; WS-Trust never took one), and a token
