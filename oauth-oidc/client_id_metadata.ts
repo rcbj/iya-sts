@@ -399,6 +399,16 @@ class ClientIdMetadata {
         'authorization server accepts no more clients of this kind.', true),
         'oauth2.clientIdMetadataMaxClients is reached');
     }
+    // AT THE BOUND ON THE RECORD OF ENDS (#3426), as for RFC 7591: this is a
+    // client registering itself, so a new one waits until the sweep has
+    // removed some. One already registered is only made fresh.
+    if (applications().tokenEndsFull() &&
+        applications().clientDocumentStateOf(url) !== 'document') {
+      log.debug("Leaving ClientIdMetadata.fetchAndApply(). The records of " +
+                "ends are full.");
+      return this.refuse('STS-REG-0386', 'This realm takes no new ' +
+                         'registration now. Try again later.', true);
+    }
     const read = await this.read(req, url);
     if (!read.ok) {
       const kept = this.afterFailure(url, row, read,

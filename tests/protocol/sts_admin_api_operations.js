@@ -5538,6 +5538,8 @@ function agentRows() {
       "agent-platforms/resume", "agent-platforms/remove"],
     "sts_agent_session.js": ["agent-sessions/open",
       "agent-sessions/terminate"],
+    "sts_cross_domain_agents.js": ["agent-sessions/continuations/end",
+      "agent-sessions/continuations/revoke"],
     "sts_agent_standing.js": ["agents/setApprovalPolicy",
       "agent-standing/restore", "agent-standing/schedule"],
     "sts_agent_txn_token.js": ["agent-standing/revoke"],

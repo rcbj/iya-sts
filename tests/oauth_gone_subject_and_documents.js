@@ -66,6 +66,16 @@ function childMain() {
     const helpers = require(ROOT_DIR + '/common/helpers');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const oauth2 = require(ROOT_DIR + '/oauth-oidc/oauth2');
+    // The client the tokens below are minted for, registered as product
+    // mode needs it to be: a token of a client nobody registered is ended
+    // there (#3426), whoever its person is.
+    const clientMade = require(ROOT_DIR + '/common/applications')
+      .createApplication({ identifier: 'ugs-client',
+                           protocols: ['oauth2', 'oidc'],
+                           fields: { oauthClientId: 'ugs-client' } });
+    if (!clientMade || clientMade.ok === false) {
+      throw new Error('ugs-client: ' + JSON.stringify(clientMade));
+    }
 
     const server = http.createServer(app);
     await new Promise(function (r) {

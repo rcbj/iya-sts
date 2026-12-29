@@ -208,6 +208,12 @@ async function childBody() {
       return false;
     } });
   await pki.ensureScope(REALM);
+  // A realm's group keys are made in the background, and XML is signed with
+  // the per-algorithm RSA key until they exist: waited for here, or C5 and D3
+  // race them.
+  const groupKeys = await helpers.warmSignerGroups(REALM);
+  t.check(groupKeys.length > 0, 'precondition: the realm holds its group keys',
+          String(groupKeys.length));
   realms.setOverride(REALM, 'saml.signatureAlgorithm', 'ml-dsa-65');
   const inRealm = function (fn) {
     log.debug("Entering inRealm().");

@@ -469,6 +469,27 @@ function childMain() {
     await refusal('one client too many', at('full'), doc('full'),
                   'STS-OAUTH-1113', true);
     set('clientIdMetadataMaxClients', '1000');
+    // A client_id an administrator put on an application of another name.
+    const listing = applications.createApplication({ identifier: 'listed-app',
+      kinds: ['oauth2-client'], fields: { oauthClientId: [at('listed')] },
+      actor: 'admin' });
+    pages[at('listed')] = doc('listed');
+    note(listing.ok && await admit(at('listed')) === null &&
+         dials(at('listed')) === 0 &&
+         applications.clientDocumentStateOf(at('listed')) === 'other' &&
+         applications.register(at('listed'), { client_id: at('listed') },
+                               { document: true }) === null,
+         'C13. a client_id another application lists is never fetched, nor ' +
+         'registered from a document', JSON.stringify(listing.errors));
+    // The record of ends at its bound (#3426), one row held.
+    applications.endTokensSoFar('somebody');
+    config.setOverride('applications.tokenEndsMax', '1');
+    await refusal('a new client while the record of ends is full',
+                  at('ends'), doc('ends'), 'STS-REG-0386', true);
+    note(dials(at('ends')) === 0 && await admit(at('plus')) === null,
+         'C14. which dials nothing, and a client already registered is ' +
+         'served');
+    config.setOverride('applications.tokenEndsMax', '100000');
 
     // --- D. At once ---------------------------------------------------------
     const B = at('busy');
@@ -540,15 +561,22 @@ function childMain() {
            .oauthAllowedScope)) === '["openid"]',
          'F3. a scope an administrator narrowed stays narrowed',
          JSON.stringify(applications.get(A).fields.oauthAllowedScope));
+    note(applications.tokensEnded(A, Date.now()) === false,
+         'F3b. and none of it ends anything');
     pages[A] = { body: keyed(A, kc, {
       redirect_uris: ['https://app.example/new'] }) };
     await expire(A);
+    const beforeChange = Date.now() - 1;
     r = await token(A, ka);
     note(r.status === HttpStatus.UNAUTHORIZED && await active(first) === false,
          'F4. every key replaced: the old key is refused and what the ' +
          'client held is revoked', r.status + ' ' + r.text);
     r = await token(A, kc);
     const second = r.json.access_token;
+    note(applications.tokensEnded(A, beforeChange) === true &&
+         applications.tokensEnded(A, Date.now()) === false,
+         'F4b. what was issued before is refused at use, found by the ' +
+         'revocation or not, and what is issued since is not');
     note(r.status === HttpStatus.OK && await active(second) === true,
          'F5. and the new key is served', r.text);
     const uris = applications.clientConfigOf(A).redirect_uris;

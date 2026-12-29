@@ -135,6 +135,9 @@ interface PushedRequestsDeps {
   config: typeof config;
   errorCodes: typeof errorCodes;
   monitor: typeof monitor;
+  // `applications.tokensEnded()` (#3426), required when first asked: a
+  // request pushed before its client's tokens ended is not resolved.
+  tokensEnded(clientId: string, instantMs: number): boolean;
 }
 
 // Section 2.2: "The authorization server MAY construct the request_uri value
@@ -194,7 +197,11 @@ class PushedRequests {
       log: helpers.log,
       config: config,
       errorCodes: errorCodes,
-      monitor: monitor
+      monitor: monitor,
+      tokensEnded: function (clientId: string, instantMs: number): boolean {
+        return require('../common/applications').tokensEnded(clientId,
+                                                             instantMs);
+      }
     };
   }
 
@@ -559,6 +566,13 @@ class PushedRequests {
         record.authorizationServer + '" authorization server and is being ' +
         'used at "' + server + '". A credential does not cross between the ' +
         'authorization servers this process serves.');
+    }
+    if (this.deps.tokensEnded(client, Number(record.createdAt) || 0)) {
+      log.debug("Leaving PushedRequests.resolve(). Its client's tokens " +
+                "ended.");
+      return refused('STS-OAUTH-1060', 'the request_uri was pushed before ' +
+        'the registration of its client was withdrawn or its entry ' +
+        'deleted, and that ended it. Push the request again.');
     }
     if (record.spentAt) {
       log.debug("Leaving PushedRequests.resolve(). Already spent.");

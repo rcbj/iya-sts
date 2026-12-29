@@ -315,6 +315,10 @@ const SOAP11_NS = WsModel.term('soap.namespace', 'soap11');
 
 const SAML2_TOKEN_TYPE = WsModel.term('wst.tokenType', 'saml2');
 
+// The SAML 2.0 assertion namespace, which tells a SAML 2.0 assertion from a
+// SAML 1.1 one in assertionStandingProblem().
+const SAML2_ASSERTION_NS = WsModel.term('saml2.namespace', 'assertion');
+
 const JWT_TOKEN_TYPE = WsModel.term('wst.tokenType', 'jwt');
 
 // SAML 1.1 (#487): the WS-Security SAML Token Profile 1.1's URI. The
@@ -1155,14 +1159,14 @@ class WsTrust {
   }
 
   // The application a party authenticated as, by the name it presented:
-  // the entry of that identifier, else the one registering it as a
-  // client_id. Null for a person, or a name nothing registers.
+  // the one that answers for it as a client_id, else the entry of that
+  // identifier. Null for a person, or a name nothing registers.
   private applicationOf(name) {
     const { applications, log } = this.deps;
     log.debug("Entering WsTrust.applicationOf().");
     const wanted = String(name || '').trim();
     const found = wanted
-      ? (applications.get(wanted) || applications.forClientId(wanted) || null)
+      ? (applications.forClientId(wanted) || applications.get(wanted) || null)
       : null;
     log.debug("Leaving WsTrust.applicationOf(). " +
               (found ? found.identifier : 'None.'));
@@ -2159,10 +2163,25 @@ class WsTrust {
     // A SAML assertion presented directly as the credential.
     const assertion = this.firstOwnedByRequester(scope, 'Assertion');
     if (assertion) {
-      // PRODUCT: verified, or refused. See checkedAssertion().
+      // PRODUCT: verified, or refused. See checkedAssertion(). AND STILL
+      // STANDING, in both modes, for one that verifies: development believes
+      // an unverified assertion's NameID whole, as it believes an unverified
+      // JWT, and asks of one that verifies what product asks. See
+      // assertionStandingProblem().
+      const checked = this.checkedAssertion(assertion, 'requester\'s ' +
+          'credential');
+      const standing = checked.ok ? this.assertionStandingProblem(assertion,
+        String(checked.subject || ''), jwtIssuer) : null;
+      if (standing) {
+        log.info('wstrust: a SAML assertion presented as a credential was ' +
+                 'refused: ' + standing.reason);
+        log.debug("Leaving WsTrust.messageCredential(). The assertion no " +
+                  "longer stands.");
+        return { ok: false, reason: standing.reason,
+                 errorCode: standing.errorCode,
+                 trustFault: 'FailedAuthentication' };
+      }
       if (mode.verifiesCredentials()) {
-        const checked = this.checkedAssertion(assertion, 'requester\'s ' +
-            'credential');
         if (!checked.ok) {
           log.info('wstrust: a SAML assertion presented as a credential was ' +
                    'refused: ' +
@@ -3924,6 +3943,15 @@ class WsTrust {
       }
       const checked = this.checkedAssertion(inner,
                                        'token inside <wst:' + element + '>');
+      const standing = checked.ok ? this.assertionStandingProblem(inner,
+        String(checked.subject || ''), jwtIssuer) : null;
+      if (standing) {
+        log.debug("Leaving WsTrust.delegatedSubject(). Product: the " +
+                  "delegated assertion no longer stands.");
+        return { subject: '', element: element, tokenId: '',
+                 refused: standing.reason, errorCode: standing.errorCode,
+                 trustFault: 'InvalidRequest' };
+      }
       if (!checked.ok) {
         log.debug("Leaving WsTrust.delegatedSubject(). Product: the " +
                   "delegated token was refused.");
@@ -3949,6 +3977,22 @@ class WsTrust {
                tokenKind: 'assertion',
                audiences: this.delegatedAudiences(inner),
                delegates: this.delegatedDelegates(inner) };
+    }
+    // DEVELOPMENT believes the NameID of an assertion that does not verify,
+    // and asks of one that does what product asks: see
+    // assertionStandingProblem().
+    const devInner = firstByLocal(obo, 'Assertion');
+    const devChecked = devInner ? this.checkedAssertion(devInner,
+      'token inside <wst:' + element + '>') : null;
+    const devStanding = devChecked && devChecked.ok
+      ? this.assertionStandingProblem(devInner,
+          String(devChecked.subject || ''), jwtIssuer) : null;
+    if (devStanding) {
+      log.debug("Leaving WsTrust.delegatedSubject(). The delegated " +
+                "assertion no longer stands.");
+      return { subject: '', element: element, tokenId: '',
+               refused: devStanding.reason, errorCode: devStanding.errorCode,
+               trustFault: 'InvalidRequest' };
     }
     const nameId = firstByLocal(obo, 'NameID') ||
       firstByLocal(obo, 'NameIdentifier');
@@ -4138,18 +4182,10 @@ class WsTrust {
                          String(claims && claims.iss) + '", not by this ' +
                          'security token service ("' + issuer + '").' };
       }
-      // A TOKEN OF ANOTHER KIND, signed by this service, is no credential
-      // here (#1559, ASVS 5.0.0 9.2.2).
-      let typ = '';
-      try {
-        typ = String(JSON.parse(Buffer.from(token.split('.')[0] || '',
-          'base64url').toString('utf8')).typ || '');
-      } catch (e) {
-        log.debug("Caught in WsTrust.readOwnJwt(): " +
-                  ((e && e.message) || e));
-      }
-      if (claims.events !== undefined || /logout\+jwt/i.test(typ) ||
-          claims.typ === 'Refresh') {
+      // A DOCUMENT OF ANOTHER KIND, signed by this service, is no credential
+      // here (#1559, ASVS 5.0.0 9.2.2), whoever it names: isOwnToken() is
+      // the one answer, Validate's too.
+      if (!this.isOwnToken(token, claims)) {
         log.debug("Leaving WsTrust.readOwnJwt(). Another kind of token.");
         return { ok: false, errorCode: 'STS-WSTRUST-0026',
                  reason: 'The ' + what + ' is a kind of token this service ' +
@@ -4176,6 +4212,11 @@ class WsTrust {
                reason: 'The ' + what + ' was issued on a delegation or an ' +
                        'execution session that has ended.' };
     }
+    const standing = this.standingProblem(token, claims, what);
+    if (standing) {
+      log.debug("Leaving WsTrust.readOwnJwt(). It no longer stands.");
+      return standing;
+    }
     // A person by their `urn:uuid:` subject; else (#519) an application by
     // its client subject, which is what an application's own JWT carries.
     const person = this.nameOfSubject(String(claims.sub || ''));
@@ -4193,6 +4234,366 @@ class WsTrust {
     log.debug("Leaving WsTrust.readOwnJwt(). " + (subject || 'nobody') + ".");
     return { ok: true, claims: claims, subject: subject,
              isClient: !!application };
+  }
+
+  // WHETHER A JWT THIS REALM SIGNED IS A TOKEN, and not another signed
+  // document. The realm's key signs more than tokens: a Logout Token, a
+  // Command Token, a signed introspection or UserInfo response, a software
+  // statement, a JARM response, a request object, a client assertion for a
+  // partner, a transaction token. Each verifies, and none is a token anybody
+  // is asked to accept as one. A token's header `typ` is an access token's
+  // (RFC 9068's `at+jwt`), a plain `JWT` (an ID Token, and an access token
+  // from before RFC 9068) or `dpop+id_token` (an ID Token bound to a DPoP
+  // key); it has a subject (a JARM response and a software statement name
+  // none), no `events` (a Logout Token or a SET) and no `vc` or `vct` (a
+  // verifiable credential, which is the holder's to present). With a plain
+  // header it says `Bearer`, or it is an ID Token, which always has a `jti`
+  // and names its client in `azp`. A GNAP access token is not one of these:
+  // its `iss` is its grant endpoint and its `typ` `gnap-at+jwt`, and
+  // WS-Trust has never taken one; a token encrypted to a resource server
+  // does not verify here at all.
+  private isOwnToken(token, claims): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.isOwnToken().");
+    let typ = '';
+    try {
+      typ = String(JSON.parse(Buffer.from(token.split('.')[0] || '',
+        'base64url').toString('utf8')).typ || '');
+    } catch (e) {
+      log.debug("Caught in WsTrust.isOwnToken(): " +
+                ((e && e.message) || e));
+      typ = '?';
+    }
+    const kind = typ.trim().toLowerCase().replace(/^application\//, '');
+    const idToken = claims.typ === undefined && !!claims.azp && !!claims.jti;
+    const named = kind === 'at+jwt' ||
+      (['', 'jwt'].indexOf(kind) >= 0 &&
+       (claims.typ === 'Bearer' || idToken)) ||
+      (kind === 'dpop+id_token' && idToken);
+    const answer = named && claims.events === undefined &&
+      claims.vc === undefined && claims.vct === undefined &&
+      !!String(claims.sub || '');
+    log.debug("Leaving WsTrust.isOwnToken(). " + answer);
+    return answer;
+  }
+
+  // A JWT THIS REALM SIGNED IS A CREDENTIAL ONLY WHILE IT STILL STANDS. A
+  // signature says who issued it and nothing about now: the token may have
+  // been revoked, its person disabled or their registration blocked, or the
+  // sign-on session it was issued on ended. Asked as every other door that
+  // takes this realm's access token asks (`common/token_standing.ts`), in
+  // the realm that signed it, which is this one. Of a token that VERIFIES:
+  // product verified it above; development believes an unverified one
+  // whole, and asks of one that verifies, as the token exchange asks of a
+  // subject_token it verified. What cannot be read is not assumed to stand.
+  // Null where nothing is wrong, else the refusal readOwnJwt() answers.
+  private standingProblem(token, claims, what): any {
+    const { mode, log } = this.deps;
+    log.debug("Entering WsTrust.standingProblem().");
+    const verified = mode.verifiesCredentials() ? claims
+      : this.verifiedClaims(token, null);
+    if (!verified) {
+      log.debug("Leaving WsTrust.standingProblem(). Not verified.");
+      return null;
+    }
+    const TokenStanding = require('../common/token_standing');
+    const reason = TokenStanding.refusal(verified,
+      String(require('../common/realms').currentId()));
+    if (reason === 'unreadable') {
+      log.debug("Leaving WsTrust.standingProblem(). Unreadable.");
+      return { ok: false, errorCode: 'STS-WSTRUST-0090',
+               reason: 'Whether the ' + what + ' still stands could not ' +
+                       'be read.' };
+    }
+    if (reason) {
+      log.debug("Leaving WsTrust.standingProblem(). " + reason + ".");
+      return { ok: false, errorCode: 'STS-WSTRUST-0089',
+               reason: 'The ' + what + ' no longer stands: it was ' +
+                       'revoked, its account is disabled or may not sign ' +
+                       'in, or the session it was issued on has ended.' };
+    }
+    log.debug("Leaving WsTrust.standingProblem(). It stands.");
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // IN A CELLS DEPLOYMENT, WHAT CANNOT BE ASKED HERE IS NOT ASSUMED (#98).
+  // A Validate is served where it arrived, or at its requester's home
+  // (homeNameOf()), and neither is the home of the person the token in the
+  // ValidateTarget is about: a person is RESIDENT in one cell, and the token
+  // register and the sign-on sessions are each cell's own
+  // (`persistence/tiers.js`). Asked of a cell that does not hold them,
+  // "disabled?" answers no and "the session?" has nothing to look up, so
+  // the token would be answered valid on facts nobody read. True where the
+  // token's subject (`sub`, or the assertion's `name`) is neither held here
+  // nor an application: the caller refuses it as unreadable (`0090`), never
+  // as valid. The token register is not asked: this service's own WS-Trust
+  // JWTs are signed without a record there, and a record may have been
+  // evicted, so a missing one would refuse a good token in its own cell.
+  // Always false in a single-cell deployment.
+  // ---------------------------------------------------------------------------
+  private standingElsewhere(sub, name): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.standingElsewhere().");
+    if (!cells.isMulti()) {
+      log.debug("Leaving WsTrust.standingElsewhere(). One cell.");
+      return false;
+    }
+    const subject = String(sub || '');
+    const named = String(name || '');
+    const held = (subject && helpers.nameForSubject(subject)) ||
+      (named && helpers.subjectForName(named)) ||
+      this.applicationNamedBy(subject || named);
+    const out = !held;
+    log.debug("Leaving WsTrust.standingElsewhere(). " + out + ".");
+    return out;
+  }
+
+  // THE REALM'S NAME AT THE CONFIGURED BASE, where one is pinned: a custom
+  // listener's advertised management base or `global.publicBaseUrl`, with
+  // the realm's prefix, as IssuerNames.issuer() names it. An assertion this
+  // realm issued carries the name of the base it was issued at; with a
+  // pinned base that is one name whatever host a request used, and without
+  // one an assertion issued under one host name and presented under
+  // another is refused (`0094`). '' where nothing is pinned. With
+  // `global.publicBaseUrl` set, the name at the request's own base is this
+  // one already (`helpers.baseUrlOf()` pins every base to it), so this adds
+  // a name only where the management API is advertised on a listener of
+  // its own (`wstrust_jwt_standing.js` R4 holds either way).
+  private pinnedIssuer(): string {
+    const { config, log } = this.deps;
+    log.debug("Entering WsTrust.pinnedIssuer().");
+    let pinned = '';
+    try {
+      pinned = String(require('../common/listener_map')
+        .advertisedBase('management-api') || '');
+    } catch (e) {
+      log.debug("Caught in WsTrust.pinnedIssuer(): " +
+                ((e && e.message) || e));
+      pinned = '';
+    }
+    pinned = (pinned || String(config.value('global.publicBaseUrl') || ''))
+      .trim().replace(/\/+$/, '');
+    const out = pinned ? String(IssuerNames.issuer(pinned + String(
+      require('../common/realms').currentPrefix() || '')) || '') : '';
+    log.debug("Leaving WsTrust.pinnedIssuer(). " + (out || 'None.'));
+    return out;
+  }
+
+  // Whether a ValidateTarget holds more than one token: more than one
+  // element in it, or more than one assertion or BinarySecurityToken
+  // anywhere inside it (an assertion in another's Advice is a second one).
+  private severalTokens(target): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.severalTokens().");
+    let elements = 0;
+    const children = target.childNodes || [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] && children[i].nodeType === 1) {
+        elements += 1;
+      }
+    }
+    const out = elements > 1 ||
+      target.getElementsByTagNameNS('*', 'Assertion').length > 1 ||
+      target.getElementsByTagNameNS('*', 'BinarySecurityToken').length > 1;
+    log.debug("Leaving WsTrust.severalTokens(). " + out + ".");
+    return out;
+  }
+
+  // A SAML ASSERTION IN A ValidateTarget IS VALID ONLY WHERE THIS REALM
+  // ISSUED IT AND IT STILL STANDS, in every mode: a Validate that answers
+  // valid for what it did not check misleads a client in development too.
+  //
+  //   1. checkedAssertion(): the signature, over this element, under any
+  //      generation of this realm's XML key; the Conditions within
+  //      `oauth2.clockSkewS`; and a subject (`0093`).
+  //   2. assertionStandingProblem(), as in the other two seats, and with
+  //      the subject's entry asked as well: the Issuer (`0094`), not
+  //      revoked, a SessionIndex session still live, the person not
+  //      disabled and still in the directory (`0089`); unreadable, or in a
+  //      deployment of several cells held in another, `0090`.
+  //
+  // Null where it is valid.
+  private validatedAssertionProblem(assertion, issuer):
+      { errorCode: string, reason: string, unreadable?: boolean } | null {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.validatedAssertionProblem().");
+    const checked = this.checkedAssertion(assertion,
+                                          'assertion in the ValidateTarget');
+    if (!checked.ok) {
+      log.debug("Leaving WsTrust.validatedAssertionProblem(). Unverified.");
+      return { errorCode: 'STS-WSTRUST-0093', reason: checked.reason };
+    }
+    const standing = this.assertionStandingProblem(assertion,
+      String(checked.subject || ''), issuer, true);
+    log.debug("Leaving WsTrust.validatedAssertionProblem(). " +
+              (standing ? standing.errorCode : 'It stands.'));
+    return standing;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT A VERIFIED ASSERTION OF THIS REALM IS ASKED BEFORE ANYTHING IS DONE
+  // WITH IT, in every seat it can be presented in: the requester's
+  // credential (messageCredential()), the subject of OnBehalfOf or ActAs
+  // (delegatedSubject()), and a ValidateTarget (validatedAssertionProblem()).
+  // One method, so a seat cannot ask less than another: a signature says
+  // who issued an assertion and nothing about now.
+  //
+  //   1. The Issuer is this realm's one name (#523), at the request's base or
+  //      at the realm's own, which is what every assertion this service
+  //      issues carries — WS-Trust's, SAML SSO's and WS-Federation's (`0094`).
+  //   2. Not revoked: `admin_stats.isAssertionRevoked()`, one read of the
+  //      register of revocations by assertion ID, which every process and
+  //      node shares (`0089`).
+  //   3. A SessionIndex that names a sign-on session, rather than the
+  //      assertion's own ID (WS-Trust's own), still live (`0089`).
+  //   4. With `entry`, the subject still has an entry — a person or an
+  //      application (`0089`): Validate's question is whether the
+  //      assertion is still good, and one about a deleted person is not.
+  //   5. `common/token_standing.ts`'s facts of the person: not disabled,
+  //      a registration that signs in (`0089`).
+  //
+  // What cannot be read is `0090`, `unreadable`, and never assumed to stand.
+  // `issuer` is the name at the request's base; the realm's own is added.
+  // Null where it stands.
+  // ---------------------------------------------------------------------------
+  private assertionStandingProblem(assertion, subject, issuer, entry?):
+      { errorCode: string, reason: string, unreadable?: boolean } | null {
+    const { firstByLocal, log } = this.deps;
+    log.debug("Entering WsTrust.assertionStandingProblem().");
+    const saml2 = String(assertion.namespaceURI || '') === SAML2_ASSERTION_NS;
+    const issuerEl = saml2 ? firstByLocal(assertion, 'Issuer') : null;
+    const said = String(saml2 ? (issuerEl && issuerEl.textContent) || ''
+      : assertion.getAttribute('Issuer') || '').trim();
+    const ended = { errorCode: 'STS-WSTRUST-0089',
+                    reason: 'The assertion no longer stands: it was ' +
+                            'revoked, its person is disabled, deleted or ' +
+                            'may not sign in, or the session it was issued ' +
+                            'on has ended.' };
+    const unreadable = { errorCode: 'STS-WSTRUST-0090', unreadable: true,
+                         reason: 'Whether the assertion still stands could ' +
+                                 'not be read.' };
+    let gone = false;
+    let sub = '';
+    try {
+      const names = [String(issuer || ''),
+                     String(IssuerNames.issuer('') || ''),
+                     this.pinnedIssuer()].filter(function (one) {
+        return !!one;
+      });
+      if (!said || names.indexOf(said) < 0) {
+        log.debug("Leaving WsTrust.assertionStandingProblem(). Another " +
+                  "issuer.");
+        return { errorCode: 'STS-WSTRUST-0094',
+                 reason: 'The assertion was issued by "' + said + '", not ' +
+                         'by this security token service ("' + issuer +
+                         '").' };
+      }
+      const id = this.assertionIdOf(assertion);
+      gone = !!id && !!stats.isAssertionRevoked(saml2 ? 'SAML 2.0'
+        : 'SAML 1.1', id);
+      const statement = saml2 ? firstByLocal(assertion, 'AuthnStatement')
+        : null;
+      const index = statement
+        ? String(statement.getAttribute('SessionIndex') || '').trim() : '';
+      gone = gone || (!!index && index !== id &&
+        !require('../oauth-oidc/oauth2').sessionIsLive(index, subject));
+      sub = String(helpers.subjectForNameOrThrow(subject) || '');
+      if (entry && this.standingElsewhere('', subject)) {
+        log.debug("Leaving WsTrust.assertionStandingProblem(). Held in " +
+                  "another cell.");
+        return unreadable;
+      }
+      gone = gone || (!!entry && !sub && !this.applicationNamedBy(subject));
+    } catch (e) {
+      log.debug("Caught in WsTrust.assertionStandingProblem(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving WsTrust.assertionStandingProblem(). Unreadable.");
+      return unreadable;
+    }
+    if (gone) {
+      log.debug("Leaving WsTrust.assertionStandingProblem(). Ended.");
+      return ended;
+    }
+    const TokenStanding = require('../common/token_standing');
+    const reason = TokenStanding.refusal({ sub: sub, username: subject },
+      String(require('../common/realms').currentId()));
+    if (reason === 'unreadable') {
+      log.debug("Leaving WsTrust.assertionStandingProblem(). Unreadable.");
+      return unreadable;
+    }
+    log.debug("Leaving WsTrust.assertionStandingProblem(). " +
+              (reason || 'It stands.'));
+    return reason ? ended : null;
+  }
+
+  // A JWT OF THIS SERVICE IN A ValidateTarget IS VALID ONLY WHILE IT STILL
+  // STANDS. It verifies under this realm's own key and is within its exp,
+  // in every mode — Validate is the question whether it does — and then
+  // `common/token_standing.ts` is asked what the other doors ask of it
+  // (as standingProblem() does). The answer to a token that fails is a
+  // wst:Status of invalid; `unreadable` is not an answer about the token,
+  // so the request is refused instead of saying either. Null where it is
+  // valid.
+  private validatedJwtProblem(token, issuer?):
+      { errorCode: string, reason: string, unreadable?: boolean } | null {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.validatedJwtProblem().");
+    let claims: any = null;
+    try {
+      claims = helpers.verifyOwnJws(token);
+    } catch (e) {
+      log.debug("Caught in WsTrust.validatedJwtProblem(): " +
+                ((e && e.message) || e));
+      claims = null;
+    }
+    if (!claims) {
+      log.debug("Leaving WsTrust.validatedJwtProblem(). Not verified.");
+      return { errorCode: 'STS-WSTRUST-0091',
+               reason: 'The token does not verify with this security token ' +
+                       'service\'s own key, or it has expired.' };
+    }
+    // OF THIS REALM'S ISSUER, AND A TOKEN, NOT ANOTHER SIGNED DOCUMENT
+    // (isOwnToken()). The `iss` is what readOwnJwt() asks in product (#480).
+    const names = [String(issuer || ''), String(this.oauthIssuer('') || '')];
+    const ofThisIssuer = !!claims.iss &&
+      names.indexOf(String(claims.iss)) >= 0;
+    const aToken = this.isOwnToken(token, claims);
+    if (!ofThisIssuer || !aToken) {
+      log.debug("Leaving WsTrust.validatedJwtProblem(). " +
+                (ofThisIssuer ? "Not a token." : "Another issuer."));
+      return { errorCode: 'STS-WSTRUST-0091',
+               reason: ofThisIssuer
+                 ? 'The JWT is not a token: it is another kind of document ' +
+                   'this security token service signs.'
+                 : 'The token was issued by "' + String(claims.iss || '') +
+                   '", not by this security token service.' };
+    }
+    let elsewhere = true;
+    try {
+      elsewhere = this.standingElsewhere(claims.sub, '');
+    } catch (e) {
+      log.debug("Caught in WsTrust.validatedJwtProblem(): " +
+                ((e && e.message) || e));
+      elsewhere = true;
+    }
+    const TokenStanding = require('../common/token_standing');
+    const reason = elsewhere ? 'unreadable' : TokenStanding.refusal(claims,
+      String(require('../common/realms').currentId()));
+    if (reason === 'unreadable') {
+      log.debug("Leaving WsTrust.validatedJwtProblem(). Unreadable.");
+      return { errorCode: 'STS-WSTRUST-0090', unreadable: true,
+               reason: 'Whether the token still stands could not be read.' };
+    }
+    if (reason) {
+      log.debug("Leaving WsTrust.validatedJwtProblem(). " + reason + ".");
+      return { errorCode: 'STS-WSTRUST-0089',
+               reason: 'The token no longer stands: it was revoked, its ' +
+                       'account is disabled or may not sign in, or the ' +
+                       'session it was issued on has ended.' };
+    }
+    log.debug("Leaving WsTrust.validatedJwtProblem(). It stands.");
+    return null;
   }
 
   // What is wrong with an agent's JWT inside a ValidateTarget (#3028), or null
@@ -4297,8 +4698,8 @@ class WsTrust {
       .map((sub) => {
         const clientId = /^urn:sts:client:./.test(sub)
           ? sub.slice('urn:sts:client:'.length) : sub;
-        const app: any = applications.get(clientId) ||
-          applications.forClientId(clientId);
+        const app: any = applications.forClientId(clientId) ||
+          applications.get(clientId);
         if (app) {
           return { nameId: String(app.identifier), format: '', instant: '' };
         }
@@ -5594,32 +5995,69 @@ class WsTrust {
                        (firstByLocal(target, 'Assertion') ||
                         firstByLocal(target, 'BinarySecurityToken') ||
                         (target.textContent || '').trim());
+      // ONE TOKEN, OR NONE IS VALIDATED: a ValidateTarget is "the token
+      // to be validated" (WS-Trust 1.4 section 7), and one that holds two
+      // would be answered about whichever was read first — the shape of a
+      // signature-wrapping attack, an assertion beside or inside another.
+      // Asked before anything in it is read.
+      const several = !!target && this.severalTokens(target);
       // #658: a Kerberos token is valid when the acceptor accepted it — which
       // also spent it, as any acceptance does.
-      const kerberosTarget = target ? this.kerberosElementsIn(target)[0] : null;
+      const kerberosTarget = target && !several
+        ? this.kerberosElementsIn(target)[0] : null;
       const kerberosVerdict = kerberosTarget
         ? this.kerberosVerdictFor(kerberosTarget, options.connection) : null;
       // An agent's JWT (#3028) is valid only while its delegation, its agent
       // and its execution session are, and only where this realm signed it.
-      const jwtTarget = target && !kerberosTarget
+      const jwtTarget = target && !several && !kerberosTarget
         ? this.delegatedJwtElement(target) : null;
       const agentToken = jwtTarget ? this.agentTokenProblem(
         String(jwtTarget.textContent || '').trim()) : null;
+      // Any JWT there is valid only while it verifies and stands.
+      const ownJwt = jwtTarget && !agentToken ? this.validatedJwtProblem(
+        String(jwtTarget.textContent || '').trim(), jwtIssuer) : null;
+      // A SAML assertion there is valid only where this realm issued it and
+      // it stands; anything else there is nothing this service verified.
+      const assertionTarget = target && !several && !kerberosTarget &&
+        !jwtTarget ? firstByLocal(target, 'Assertion') : null;
+      const ownAssertion = assertionTarget
+        ? this.validatedAssertionProblem(assertionTarget, jwtIssuer) : null;
+      const problem:
+        { errorCode: string, reason: string, unreadable?: boolean } | null =
+        (several ? { errorCode: 'STS-WSTRUST-0092', unreadable: false,
+                     reason: 'The ValidateTarget holds more than one ' +
+                             'token.' } : null) ||
+        agentToken || ownJwt || ownAssertion ||
+        (hasToken && !kerberosTarget && !jwtTarget && !assertionTarget
+          ? { errorCode: 'STS-WSTRUST-0092', unreadable: false,
+              reason: 'The ValidateTarget holds nothing this security ' +
+                      'token service can verify: no SAML assertion, JWT ' +
+                      'or Kerberos token it issued.' }
+          : null);
+      if (problem && problem.unreadable) {
+        log.debug("Leaving WsTrust.handleRst(). Validate could not read " +
+                  "whether the token stands.");
+        return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+                 errorCode: problem.errorCode,
+                 // error-code: none — carried above: 0090.
+                 body: this.soapFault(version, problem.reason,
+                                      'RequestFailed', trustNs) };
+      }
       const valid = kerberosTarget ? !!(kerberosVerdict && kerberosVerdict.ok)
-                                   : !!hasToken && !agentToken;
+                                   : !!hasToken && !problem;
       const code = valid ? statusValid : statusInvalid;
       // A wst:Status of invalid is this operation's refusal, delivered in a
       // 200.
       const invalidCode = valid ? ''
         : (kerberosTarget ? 'STS-WSTRUST-0068'
-          : (agentToken ? agentToken.errorCode : 'STS-WSTRUST-0014'));
+          : (problem ? problem.errorCode : 'STS-WSTRUST-0014'));
       const reason = kerberosTarget
         ? (valid ? 'The Kerberos token is valid: its ticket was accepted ' +
                    'under this service\'s key.'
                  : (kerberosVerdict ? kerberosVerdict.reason
                      : 'The Kerberos token was not checked: ' +
                        'wstrust.acceptKerberos is off.'))
-        : (agentToken ? agentToken.reason
+        : (problem ? problem.reason
           : (hasToken ? 'The token is valid.' : 'No token to validate.'));
       const rstr = this.response(trustNs, {
         tokenType: '<wst:TokenType>' + statusTokenType + '</wst:TokenType>',
@@ -5888,6 +6326,7 @@ class WsTrust {
       ? { risk: options.doorRisk.facts } : {};
     const roleAnswer = gate.check(Object.assign({
       application: audience,
+      presentsClientId: false,
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
                  authenticated: !nobody },

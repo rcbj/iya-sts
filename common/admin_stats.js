@@ -974,6 +974,13 @@ function recordJwt(payload, signed, context) {
     nums.tokensWithoutJti++;
     key = 'no-jti-' + nums.tokensWithoutJti;
   }
+  // THE SAME TOKEN ANSWERED AGAIN (#3028): an approved transaction's one
+  // token, handed back to a repeat of its exchange, is the token the
+  // register already holds, and is not issued a second time.
+  if (issuedUnder.answeredAgain === true && tokens.has(key)) {
+    log.debug("Leaving recordJwt(). Already held.");
+    return;
+  }
   const record = {
     key: key,
     jti: payload.jti || '',
@@ -1172,6 +1179,11 @@ function recordJwt(payload, signed, context) {
   if (issuedUnder.assertedBy) {
     record.assertedBy = issuedUnder.assertedBy;
   }
+  // THE HOP OF A CONTINUATION CHAIN IT WAS ISSUED FOR (#3513,
+  // `continuation_assertion_issuer.ts`), the same way.
+  if (issuedUnder.continuation) {
+    record.continuation = issuedUnder.continuation;
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -1270,7 +1282,7 @@ async function walkInSlices(realm, map, visit) {
 async function purgeExpiredTokens(nowMs) {
   log.debug("Entering purgeExpiredTokens().");
   const now = Number(nowMs) || Date.now();
-  const out = { records: 0, revocations: 0 };
+  const out = { records: 0, revocations: 0, assertions: 0 };
   for (const r of realms.list()) {
     const setting = realms.run(r, function () {
       return {
@@ -1318,7 +1330,21 @@ async function purgeExpiredTokens(nowMs) {
         }
       });
     }
+    // AND THE REVOCATIONS BY ASSERTION ID whose assertions have expired:
+    // the store's own purge deletes the stored row at its `expiresAt`, and
+    // this drops the copy every process holds of it.
+    const byId = revokedAssertionIds.realmMap(r.id);
+    const deadIds = [];
+    await walkInSlices(r, byId, function (value, key) {
+      const at = Number(value && value.expiresAt);
+      if (at > 0 && at <= now) {
+        deadIds.push(key);
+      }
+    });
     realms.run(r, function () {
+      deadIds.forEach(function (key) {
+        byId.delete(key);
+      });
       deadJtis.forEach(function (jti) {
         revoked.delete(jti);
       });
@@ -1328,6 +1354,7 @@ async function purgeExpiredTokens(nowMs) {
     });
     out.records += gone.length;
     out.revocations += deadJtis.size;
+    out.assertions += deadIds.length;
   }
   log.debug("Leaving purgeExpiredTokens(). " + JSON.stringify(out));
   return out;
@@ -1969,6 +1996,79 @@ const revokedArtifacts =
                  // #1590 P2: a revocation stands, whatever else the
                  // operation did.
                  independent: 'a revoked artifact stays revoked' });
+
+// ---------------------------------------------------------------------------
+// AND THE SAME REVOCATIONS BY ASSERTION ID, FOR THE ONE QUESTION THAT IS
+// ASKED OF A PRESENTED ASSERTION: is this one revoked?
+//
+// `revokedArtifacts` above is keyed by the handle the issued list gave a
+// record, which a presented assertion does not carry; what it carries is its
+// ID. Answering from the issued list meant walking up to MAX_ARTIFACTS rows
+// per process and every other process's copy, sorted, on every request — and
+// a revocation whose record that list had forgotten, or that another node
+// made, answered "not revoked". So the mark is also written here, keyed by
+// the kind and the ID (`'SAML 2.0 ' + id`), and read with one `get()`.
+//
+// Persisted and replicated like `revokedArtifacts`, so every process and
+// every node reads one answer. **ITS EXPIRY IS ITS ASSERTION'S**
+// (`expiresAt`): after it no door accepts the assertion on its Conditions
+// alone, so the minted expiry purge deletes the row, and
+// `purgeExpiredTokens()` drops this process's copy of it. The row's own
+// `expiresAt` is the assertion's plus `oauth2.clockSkewS`, the tolerance
+// every door reads an assertion's Conditions with. Written only for
+// an artifact with an ID of a kind a request can present: SAML 2.0 and 1.1.
+// ---------------------------------------------------------------------------
+const revokedAssertionIds =
+    realms.map({ persist: 'admin_stats.revokedAssertionIds',
+                 // #1590 P2: a revocation stands, whatever else the
+                 // operation did.
+                 independent: 'a revoked assertion stays revoked',
+                 expiresAt: realms.expiryField('expiresAt', 1) });
+
+const ASSERTION_KINDS = ['SAML 2.0', 'SAML 1.1'];
+
+// Writes or clears one artifact's mark in the index by assertion ID; nothing
+// for an artifact no request can present.
+function indexAssertionRevocation(record, revoked) {
+  log.debug("Entering indexAssertionRevocation().");
+  if (!record || !record.id ||
+      ASSERTION_KINDS.indexOf(String(record.kind || '')) < 0) {
+    log.debug("Leaving indexAssertionRevocation(). Not an assertion.");
+    return;
+  }
+  const key = String(record.kind) + ' ' + String(record.id);
+  if (revoked) {
+    // Kept until the assertion stops being accepted, which is its own
+    // expiry plus the clock skew every door allows it (`oauth2.clockSkewS`).
+    const expires = Number(record.expiresAt) || 0;
+    const skewS = Number(config.value('oauth2.clockSkewS'));
+    revokedAssertionIds.set(key, {
+      revoked: true, at: Number(record.revokedAt) || Date.now(),
+      expiresAt: expires > 0
+        ? expires + Math.max(0, isFinite(skewS) ? skewS : 0) * 1000 : 0 });
+  } else {
+    revokedAssertionIds.delete(key);
+  }
+  log.debug("Leaving indexAssertionRevocation(). " +
+            (revoked ? "Marked." : "Cleared."));
+}
+
+/**
+ * Says whether an administrator revoked the SAML assertion of this kind and
+ * ID in the ambient realm: one read of the index by assertion ID.
+ *
+ * @param kind - 'SAML 2.0' or 'SAML 1.1'
+ * @param id - the assertion's ID (AssertionID in SAML 1.1)
+ * @returns true when it is revoked
+ */
+function isAssertionRevoked(kind, id) {
+  log.debug("Entering isAssertionRevoked().");
+  const row = id ? revokedAssertionIds.get(String(kind) + ' ' + String(id))
+    : null;
+  const revoked = !!(row && row.revoked === true);
+  log.debug("Leaving isAssertionRevoked(). " + revoked + ".");
+  return revoked;
+}
 
 // The mark on one artifact, wherever it was made. `null` when nothing has
 // revoked it.
@@ -5347,7 +5447,10 @@ function claimApplicationsOf(ctx) {
     .forEach(function (value) {
       let found = null;
       try {
-        found = (applications.get(value) && { identifier: value }) ||
+        // A client_id names the entry that answers for it (#3426), and any
+        // other audience the entry of that identifier.
+        found = (ctx.client_id ? applications.clientOf(value)
+                               : applications.get(value)) ||
                 applications.forClientId(value) ||
                 applications.forAudience(value) ||
                 applications.forPermissionBase(value) ||
@@ -5384,8 +5487,9 @@ function resolvedRoleClaims(context) {
     // narrowScope() asks the same question the same way.
     let client = null;
     try {
-      client = ctx.client_id ? applications.forClientId(String(ctx.client_id))
-                             : null;
+      client = ctx.client_id
+        ? (applications.clientOf(String(ctx.client_id)) ||
+           applications.forClientId(String(ctx.client_id))) : null;
     } catch (e) {
       log.debug("Caught in resolvedRoleClaims(): " + ((e && e.message) || e));
       client = null;
@@ -5855,10 +5959,13 @@ function setClaimSet(id, entries) {
 // for (`applications.settingFor()`) — the OAuth `client_id` for the three
 // JSON sets and the GNAP client instance identifier for `gnap_access_token`,
 // the audience (a service provider's entityID, a WS-Federation
-// realm) for the two SAML sets — read by identifier, then by client_id or
-// AppliesTo. The rows are held to `checkClaimEntries()` at the write; a row
-// stored by hand that fails it is dropped here with a warning rather than
-// costing the issuance.
+// realm) for the two SAML sets — read by identifier (a client_id by the entry
+// that answers for it, #3426), then by client_id or AppliesTo. The rows are
+// held to `checkClaimEntries()` at the write; a row stored by hand that fails
+// it is dropped here with a warning rather than costing the issuance.
+// The sets issued to a client_id, read on the entry that answers for it.
+const CLIENT_CLAIM_SETS = ['access_token', 'id_token', 'userinfo'];
+
 const APP_CLAIM_ATTRIBUTES = {
   access_token: 'oauthClaimsAccessToken',
   id_token: 'oauthClaimsIdToken',
@@ -5876,10 +5983,12 @@ const APP_CLAIM_ATTRIBUTES = {
  * Finds the application an issuance is for: by identifier, then by OAuth
  * client_id, then by WS-Trust AppliesTo.
  *
+ * @param id - the claim set id; an OAuth or OpenID Connect one is asked by
+ *   client_id, whose answering entry it is (#3426)
  * @param name - the client_id or the audience
  * @returns the application's view, or null
  */
-function applicationForClaims(name) {
+function applicationForClaims(id, name) {
   log.debug("Entering applicationForClaims().");
   const wanted = String(name || '').trim();
   if (!wanted) {
@@ -5888,7 +5997,8 @@ function applicationForClaims(name) {
   }
   let found = null;
   try {
-    found = applications.get(wanted) ||
+    found = (CLIENT_CLAIM_SETS.indexOf(id) >= 0
+      ? applications.clientOf(wanted) : applications.get(wanted)) ||
       (typeof applications.forClientId === 'function'
         ? applications.forClientId(wanted) : null) ||
       (typeof applications.forAppliesTo === 'function'
@@ -5918,7 +6028,7 @@ function applicationClaimSet(id, application) {
   log.debug("Entering applicationClaimSet(). id=" + id);
   const attribute = APP_CLAIM_ATTRIBUTES[id];
   const view = typeof application === 'string'
-    ? applicationForClaims(application) : application;
+    ? applicationForClaims(id, application) : application;
   const raw = attribute && view && view.fields
     ? [].concat(view.fields[attribute] || [])[0] : '';
   if (!raw) {
@@ -5996,7 +6106,7 @@ function claimApplicationNameOf(id, context) {
 function claimApplicationOf(id, context) {
   log.debug("Entering claimApplicationOf(). id=" + id);
   const name = claimApplicationNameOf(id, context);
-  const found = name ? applicationForClaims(name) : null;
+  const found = name ? applicationForClaims(id, name) : null;
   log.debug("Leaving claimApplicationOf(). " + (found ? 'Found.' : 'None.'));
   return found;
 }
@@ -6028,8 +6138,8 @@ function effectiveClaimSet(id, context) {
   // that loads this module only for Kerberos never loads it (which kept it
   // out of the parent project's Kerberos COPY closure until #1280).
   const scopeClaims = require('./scope_claims');
-  const mode = scopeClaims.realmModeOf(id, applicationForClaims(name)) ||
-    'union';
+  const mode = scopeClaims.realmModeOf(id,
+    applicationForClaims(id, name)) || 'union';
   if (mode === 'realm') {
     log.debug("Leaving effectiveClaimSet(). The realm's, as chosen.");
     return realmRows;
@@ -7420,8 +7530,9 @@ function artifactStateOf(record, nowMs) {
 // position on that credential to state.
 // ---------------------------------------------------------------------------
 /**
- * Marks a non-JWT artifact revoked: this service's own position, since nothing
- * consults it when one is presented.
+ * Marks a non-JWT artifact revoked: this service's own position. Its own
+ * WS-Trust endpoint refuses a revoked SAML assertion; nothing else consults
+ * it when one is presented.
  *
  * @param record - the artifact's record
  * @param via - which door marked it
@@ -7430,6 +7541,11 @@ function artifactStateOf(record, nowMs) {
 function revokeArtifact(record, via) {
   log.debug("Entering revokeArtifact(). kind=" + (record && record.kind));
   if (!record || artifactRevocation(record)) {
+    // ALREADY REVOKED: indexed by its ID again, so a revocation made before
+    // `revokedAssertionIds` existed is enforced once it is revoked again.
+    if (record) {
+      indexAssertionRevocation(record, true);
+    }
     log.debug("Leaving revokeArtifact(). It was already revoked or absent.");
     return false;
   }
@@ -7442,12 +7558,13 @@ function revokeArtifact(record, via) {
     revokedArtifacts.set(record.key,
                          { at: record.revokedAt, via: record.revokedVia });
   }
+  indexAssertionRevocation(record, true);
   log.info('admin: the ' + record.kind + ' ' +
            (record.id || '(no identifier)') +
            ' is marked revoked (' + (via || 'unstated') + '). THE HOLDER ' +
-           'CANNOT BE TOLD: nothing consults this service when one is ' +
-           'presented, so this is this service\'s own position and not an ' +
-           'enforcement.');
+           'CANNOT BE TOLD. This service\'s own WS-Trust endpoint refuses ' +
+           'a revoked SAML assertion; no other relying party consults this ' +
+           'service when one is presented.');
   log.debug("Leaving revokeArtifact(). Marked.");
   return true;
 }
@@ -7470,6 +7587,7 @@ function restoreArtifact(record) {
   if (record.key) {
     revokedArtifacts.delete(record.key);
   }
+  indexAssertionRevocation(record, false);
   log.debug("Leaving restoreArtifact(). Restored.");
   return true;
 }
@@ -9491,7 +9609,7 @@ function tokenRecordOf(jti) {
  * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
  *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
  *   whose assertion was redeemed for it with that issuer's own subject, or
- *   null
+ *   null; and `continuation`, the hop it was issued for, or null
  */
 function restsOnOrThrow(jti) {
   log.debug("Entering restsOnOrThrow().");
@@ -9499,7 +9617,8 @@ function restsOnOrThrow(jti) {
   log.debug("Leaving restsOnOrThrow().");
   return { sessionId: String(record.sessionId || ''),
     sessionAuthenticated: record.sessionAuthenticated !== false,
-    assertedBy: record.assertedBy || null };
+    assertedBy: record.assertedBy || null,
+    continuation: record.continuation || null };
 }
 
 /**
@@ -10064,6 +10183,7 @@ module.exports = {
   artifactRevokedByKey: artifactRevokedByKey,
   revokedArtifactKeys: revokedArtifactKeys,
   isRevoked: isRevoked,
+  isAssertionRevoked: isAssertionRevoked,
   revokedCount: revokedCount,
   claimSet: claimSet,
   attributeClaimRows: attributeClaimRows,

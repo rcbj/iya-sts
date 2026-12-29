@@ -1,0 +1,10 @@
+{
+  "lead": "Travail que l'agent d'une application a commencé pour une personne et que d'autres agents poursuivent. Y mettre fin, ou révoquer une étape, empêche la prochaine assertion d'identité. Les jetons déjà émis par un autre serveur d'autorisation restent valables jusqu'à leur expiration ou jusqu'à ce que ce serveur y mette fin.",
+  "page": "Travail poursuivi",
+  "head": "{name, select, person {Personne} began {Commencé par} steps {Étapes} started {Début} until {Jusqu’au} status {État} other {Modifier}}",
+  "state": "{state, select, live {en cours} ended {terminé} other {expiré}}",
+  "act": "{name, select, end {Mettre fin} other {Révoquer cette étape}}",
+  "revoked": "révoquée",
+  "more": "Suite",
+  "empty": "Aucun agent ne poursuit un travail commencé ici."
+}

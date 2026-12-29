@@ -7,18 +7,37 @@
 // (#3271).
 //
 // `/portal/agent-supervision`, for a person in the group that
-// `roles.agentSupervisorGroup` names. Three operations: what waits for
-// somebody, one agent with its delegations and hosts, and one act.
+// `roles.agentSupervisorGroup` names, or whom an agent host names among its
+// own supervisors (#3523). Three operations: what waits for somebody, one
+// agent with its delegations and hosts, and one act.
 //
 // WHO MAY DO WHAT IS THE ACCESS-CONTROL POLICY'S, asked here for each act and
-// again by the register that carries it out (`xacml/agent_admin_rules.ts`, the
-// standing `supervisor`). `may` in an answer is the same question asked as a
-// preview: it decides which buttons are drawn and nothing else.
+// again by the register that carries it out (`xacml/agent_admin_rules.ts`,
+// the relation `supervisor`, which `agent_administration.ts` gathers for the
+// one agent, delegation or hold asked about). `may` in an answer is the same
+// question asked as a preview: it decides which buttons are drawn and
+// nothing else.
 //
 // WHAT WAITS IS READ FROM INDEXES, a page at a time: agents by the word they
 // are filed under (`Agents.waiting()`), and holds by their state. Nothing
 // here walks a register, and so an agent is found by its id or by a person it
 // belongs to, never by a part of its name.
+//
+// A HOST'S OWN SUPERVISORS SEE ITS AGENTS AND NO OTHER'S (#3523), and the
+// realm's no longer see those of a host that names its own. `scopeOf()` says
+// which is whose, from the hosts' index (the hosts that name somebody, and
+// the hosts that name anybody). WHAT KEEPS A PAGE BOUNDED:
+//   * somebody who is only a host's supervisor reads the index of what waits
+//     under a word and runs through the clients and platforms of the hosts
+//     they supervise (`Agents.waitingOn()`), at most `HOSTS_MAX` hosts, a
+//     page of it; and the holds of those hosts, off the holds' own index;
+//   * one of the realm's reads the realm's index a page at a time, as
+//     before, and leaves out of the page an agent no host of it that they
+//     supervise runs, which costs the page's own agents and their hosts. A
+//     page may then hold fewer rows than `PER_PAGE`, and its counts are the
+//     index's; holds at another's hosts are left out of the holds' index.
+//     Where no host names supervisors nothing is left out and nothing more
+//     is read.
 //
 // TWO AT ONCE. An act carries `seen`, a mark of the state its page was drawn
 // from. The acts on one agent or one delegation are done one at a time in the
@@ -83,7 +102,7 @@ const BUSY = 'Somebody else is changing this now. Send it again.';
 const NO_ACT = 'That is not something a supervisor does here.';
 
 const NOT_ONE: [string, string] = ['STS-AGENT-0886',
-  'This is for the Agent Supervisors of the realm.'];
+  'This is for Agent Supervisors.'];
 
 const UNREAD = 'The agents could not be read. Ask again.';
 
@@ -100,6 +119,10 @@ interface SupervisionDeps {
   holds(): Json;
   hosts(): Json;
   hostsOf(id: string): string[] | null;
+  /** Who supervises what (`agent_supervisors.ts`). */
+  supervisors(): Json;
+  /** The outside platforms (`agent_platforms.ts`). */
+  platforms(): Json;
   audit(): Json;
   /** Runs an act while no other of the same name runs in the service. */
   alone(name: string, act: () => Json): Promise<Json>;
@@ -138,6 +161,8 @@ class PortalAgentSupervision {
       hosts: (): Json => require('../common/agent_hosts'),
       hostsOf: (id: string): string[] | null =>
         require('../common/agent_question').hostsOf(id),
+      supervisors: (): Json => require('../common/agent_supervisors'),
+      platforms: (): Json => require('../common/agent_platforms'),
       audit: (): Json => require('../common/audit'),
       alone: (name: string, act: () => Json): Promise<Json> =>
         require('../common/registration_lock').withLock(name,
@@ -356,17 +381,114 @@ class PortalAgentSupervision {
   // THE THREE OPERATIONS.
   // -------------------------------------------------------------------------
   /**
-   * How many there are of each kind.
+   * What of the realm a person supervises (#3523): the hosts that name them,
+   * whether they are the realm's, and the hosts whose own supervisors are
+   * somebody else, each from the hosts' index.
    *
+   * @param person - the caller, as the policy is asked about them
+   * @returns `{ realm, hosts, except, refs }`: `refs` are the clients and
+   *   platforms of `hosts`, read only for one who is not the realm's
+   */
+  scopeOf(person: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.scopeOf().");
+    const supervisors = this.deps.supervisors();
+    const named: string[] = supervisors.hostsSupervisedBy(person || {});
+    const realm = !!person && person.realmSupervisor === true;
+    const except = realm ? this.deps.hosts().withOwnSupervisors()
+      .filter((one: string) => named.indexOf(one) < 0) : [];
+    const hosts = named.slice(0, HOSTS_MAX);
+    const out = { realm: realm, hosts: hosts, except: except,
+      refs: realm ? [] : this.refsOf(hosts) };
+    log.debug("Leaving PortalAgentSupervision.scopeOf(). " + realm + ' ' +
+      hosts.length + ' ' + except.length);
+    return out;
+  }
+
+  // What the agents of some hosts run through: each client of a host's
+  // application and each outside platform registered to run there, as
+  // `mgmt-api/agent_hosts_api.ts` lists the agents on one host.
+  private refsOf(hosts: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.refsOf().");
+    const out = new Set<string>();
+    if (hosts.length) {
+      const register = this.deps.hosts();
+      const agents = this.deps.agents();
+      const platforms = this.deps.platforms();
+      const listed: Json[] = platforms.list();
+      hosts.forEach((id) => {
+        const got = register.get(id, false);
+        if (!got || got.ok !== true) {
+          return;
+        }
+        register.clientIdsOf(got.host).forEach((one: string) =>
+          out.add(agents.clientRef(one)));
+        listed.filter((one: Json) => one.host === id &&
+          platforms.hostFor(one.issuer, one.tenantValue) === id)
+          .forEach((one: Json) => out.add(agents.platformRef(one.issuer,
+            one.tenantValue)));
+      });
+    }
+    log.debug("Leaving PortalAgentSupervision.refsOf(). " + out.size);
+    return Array.from(out);
+  }
+
+  // The holds a scope reads: every held one but those at another's hosts, or
+  // those at the hosts somebody supervises.
+  private static heldIn(scope: Json): Json {
+    helpers.log.debug("Entering PortalAgentSupervision.heldIn().");
+    helpers.log.debug("Leaving PortalAgentSupervision.heldIn().");
+    return { hosts: scope.realm ? null : scope.hosts, userId: '',
+      state: 'held', exceptHosts: scope.realm ? scope.except : [] };
+  }
+
+  // A page of the agents that wait under a word, in a scope.
+  private waitingIn(person: Json, scope: Json, word: string, from: number,
+      per: number): { rows: Json[], total: number } {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.waitingIn(). " + word);
+    const agents = this.deps.agents();
+    let out: { rows: Json[], total: number };
+    if (!scope.realm) {
+      out = agents.waitingOn(word, scope.refs, from, per);
+    } else {
+      out = agents.waiting(word, from, per);
+      if (scope.except.length) {
+        out = { total: out.total, rows: out.rows.filter((one: Json) =>
+          this.supervises(person, one.identifier)) };
+      }
+    }
+    log.debug("Leaving PortalAgentSupervision.waitingIn(). " + out.total);
+    return out;
+  }
+
+  // Whether the person supervises one agent, as the policy is told it.
+  private supervises(person: Json, id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.supervises().");
+    const yes = this.deps.administration().supervision(person, 'agent',
+      id).length > 0;
+    log.debug("Leaving PortalAgentSupervision.supervises(). " + yes);
+    return yes;
+  }
+
+  /**
+   * How many there are of each kind, of what the person supervises.
+   *
+   * @param person - the caller, as the policy is asked about them
+   * @param scope - `scopeOf()`'s, where it was read already
    * @returns `{ show, count }` of each, in the order of the page
    */
-  waiting(): Json[] {
+  waiting(person: Json, scope?: Json): Json[] {
     const { log } = this.deps;
     log.debug("Entering PortalAgentSupervision.waiting().");
-    const held = { hosts: null, userId: '', state: 'held' };
+    const where = scope || this.scopeOf(person);
     const out = WAITING.map((word) => ({ show: word,
-      count: word === 'held' ? this.deps.holds().list(held, 0, 1).total
-        : this.deps.agents().waiting(word, 0, 1).total }));
+      count: word === 'held' ? this.deps.holds()
+        .list(PortalAgentSupervision.heldIn(where), 0, 1).total
+        : (where.realm ? this.deps.agents().waiting(word, 0, 1).total
+          : this.deps.agents().waitingOn(word, where.refs, 0, 1).total) }));
     log.debug("Leaving PortalAgentSupervision.waiting().");
     return out;
   }
@@ -383,11 +505,11 @@ class PortalAgentSupervision {
     const { log } = this.deps;
     log.debug("Entering PortalAgentSupervision.view().");
     const asked = query || {};
-    const agents = this.deps.agents();
     const holds = this.deps.holds();
-    const held = { hosts: null, userId: '', state: 'held' };
+    const scope = this.scopeOf(person);
+    const held = PortalAgentSupervision.heldIn(scope);
     const counts: Record<string, number> = {};
-    const waiting = this.waiting();
+    const waiting = this.waiting(person, scope);
     waiting.forEach(function (one) {
       counts[one.show] = one.count;
     });
@@ -396,7 +518,8 @@ class PortalAgentSupervision {
     const show = find ? 'found' : (WAITING.indexOf(asked.show) >= 0
       ? asked.show : (WAITING.find((word) => counts[word] > 0) ||
         WAITING[0]));
-    const found: Json[] = find ? this.found(find) : [];
+    const found: Json[] = find ? this.found(find).filter((one: Json) =>
+      this.supervises(person, one.identifier)) : [];
     const total = find ? found.length : counts[show];
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     const wanted = Math.floor(Number(asked.page));
@@ -408,7 +531,7 @@ class PortalAgentSupervision {
         .map((one: Json) => this.holdRow(person, one));
     } else {
       rows = (find ? found.slice(from, from + PER_PAGE)
-        : agents.waiting(show, from, PER_PAGE).rows)
+        : this.waitingIn(person, scope, show, from, PER_PAGE).rows)
         .map((one: Json) => Object.assign(this.rowOf(one),
           { stillSuspended: this.stillSuspended(one) }));
     }
@@ -464,8 +587,9 @@ class PortalAgentSupervision {
     const out = { kind: 'agent', agent: Object.assign(this.rowOf(held),
       { purpose: held.purpose || '',
         stillSuspended: this.stillSuspended(held, live) }), may: may,
-    // Theirs in some way: what they stop, somebody else lets go on.
-    own: facts.relations.length > 0,
+    // Theirs in some way: what they stop, somebody else lets go on. That
+    // they supervise it is not that (#3523).
+    own: facts.relations.some((one: string) => one !== 'supervisor'),
     delegations: live.slice(0, DELEGATIONS_MAX).map((row: Json) => {
       const about = this.delegationFacts(person, row);
       const mayResume = row.status === 'suspended' && this.may(person,
@@ -719,9 +843,13 @@ class PortalAgentSupervision {
       id: string): boolean {
     const { log } = this.deps;
     log.debug("Entering PortalAgentSupervision.admitted().");
-    // Not an owner's door: the pages of what is theirs are others.
+    // Not an owner's door: the pages of what is theirs are others. Only
+    // whether they supervise it is told (#3523): the pages themselves for no
+    // id, and that one agent for one.
     const yes = PortalAgentDoor.admit(ctx, res, { kind: 'agent', id: id,
-      act: 'read', caller: person, relations: [], state: [],
+      act: 'read', caller: person,
+      relations: this.deps.administration().supervision(person, 'agent', id),
+      state: [],
       codes: { 'not-theirs': NOT_ONE, 'needs-write': NOT_ONE } });
     log.debug("Leaving PortalAgentSupervision.admitted(). " + yes);
     return yes;

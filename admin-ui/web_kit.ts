@@ -1831,6 +1831,8 @@ class WebKit {
         'consoleKit.grant.preAuthorizedCode',
       'urn:ietf:params:oauth:grant-type:jwt-bearer':
         'consoleKit.grant.jwtBearer',
+      'urn:ietf:params:oauth:grant-type:jwt-dpop':
+        'consoleKit.grant.jwtDpop',
       'urn:ietf:params:oauth:grant-type:saml2-bearer':
         'consoleKit.grant.saml2Bearer',
       'urn:openid:params:grant-type:ciba': 'consoleKit.grant.ciba',

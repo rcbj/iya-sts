@@ -38,5 +38,10 @@ class OidfedProperties {
   static readonly MINT_POLL_MS = 100;
   // oidfed/oidfed_registration.ts
   static readonly REMOVE_SLICE = 25;
+  // oidfed/oidfed_registration.ts: how long a relying party whose chain did
+  // not resolve is answered without resolving it again, and how many a realm
+  // remembers.
+  static readonly REFUSED_FOR_MS = 30000;
+  static readonly MAX_REFUSED = 1000;
 }
 export = OidfedProperties;

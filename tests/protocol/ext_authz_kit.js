@@ -67,7 +67,8 @@ async function realm(root, tag, path) {
                  // One gateway drops a JWK Set with a key it does not know.
                  'keys.signingAlgorithms': 'RS256,ES256' } });
   const w = await exchangeKit.world(base);
-  await kit.classify(base, [CONNECT, LIST, CALL].map(function (one) {
+  await kit.classify(base, [exchangeKit.SCOPE, CONNECT, LIST,
+    CALL].map(function (one) {
     return one + '=read';
   }).join(','));
 
@@ -151,7 +152,8 @@ async function realm(root, tag, path) {
   // Answers that tool and an agent that may call it.
   async function holding() {
     log.debug('Entering holding().');
-    await kit.classify(base, [CONNECT, LIST, CALL].map(function (one) {
+    await kit.classify(base, [exchangeKit.SCOPE, CONNECT, LIST,
+      CALL].map(function (one) {
       return one + '=read';
     }).concat(TRANSFER + '=consequential').join(','));
     await kit.admin(base, '/applications/add', { application: w.tool,

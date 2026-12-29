@@ -1763,7 +1763,8 @@ class GnapGrants {
       // same session and kind. A SAML subject assertion below is a
       // browser kind, so that check already gets the fact.
       const allowed = gate.check({
-        application: grant.client.identifier, kind: gate.ISSUANCE.ACCESS_TOKEN,
+        application: grant.client.identifier,
+        presentsClientId: false, kind: gate.ISSUANCE.ACCESS_TOKEN,
         // GNAP's, not OAuth 2.0's, for the protocol-declaration rule.
         protocolFamilies: ['gnap'],
             subject: username ? { kind: 'user', name: username, authenticated:
@@ -2095,7 +2096,8 @@ class GnapGrants {
       const kind = format === 'id_token' ? gate.ISSUANCE.ID_TOKEN :
                    gate.ISSUANCE.SAML_ASSERTION;
       const answer = gate.check({
-        application: grant.client.identifier, kind: kind,
+        application: grant.client.identifier,
+        presentsClientId: false, kind: kind,
         protocolFamilies: ['gnap'],
         subject: { kind: 'user', name: grant.ro.username,
                    authenticated: true },
@@ -2531,6 +2533,9 @@ class GnapGrants {
       // A user reference resolves only for the client it was issued to
       // (#432 phase 7, gnap_subject.ts).
       client: identifier,
+      // The key this request proved, which an ID Token bound to a key has
+      // to be bound to (OpenID Connect Key Binding).
+      keyIdentity: caller.descriptor.identity,
       // And an assertion only for the client it was issued to (#497, RFC
       // 9635 section 11.13): every name the presenting client goes by.
       clientNames: [identifier].concat(DomainMap.fieldOf('OAuthClient',

@@ -77,6 +77,10 @@ class CommonProperties {
   static readonly ISSUED_NEWEST = 500;
   // common/admin_stats.js
   static readonly REVOKE_BATCH = 500;
+  // common/applications.js: how long after an application's tokens end a
+  // token is still taken to be one issued before (#3426), the margin
+  // `oauth-oidc/properties.ts`'s CHANGE_MARGIN_MS is for the same reason.
+  static readonly TOKEN_END_MARGIN_MS = 60 * 1000;
   // common/app_passwords.ts
   static readonly ID_LENGTH = 4;
   // common/app_passwords.ts
@@ -87,6 +91,12 @@ class CommonProperties {
   static readonly MAX_NAME = 64;
   // common/applications.js
   static readonly MAX_SSF_ALLOWED_ANSWERS = 4096;
+  // common/applications.js: the client_id values a token carries where its
+  // grant had no client (#3426), as oauth2.ts's `namesNoClient()` lists them.
+  static readonly NO_CLIENT_NAMES: string[] =
+    ['urn:sts:oid4vci:anonymous-wallet'];
+  // common/applications.js
+  static readonly NO_CLIENT_PREFIXES: string[] = ['urn:sts:agent-platform:'];
   // common/applications.js
   static readonly ACCESS_TYPE_MAX_LIFETIME_S = 31536000;
   // common/applications.js
@@ -982,5 +992,12 @@ class CommonProperties {
   static readonly NEWEST_CAP = 1000;
   // common/yubiotp_store.ts
   static readonly NONCE_CAP = 10000;
+  // common/dns_over_https.ts: the longest DNS message there is
+  static readonly DNS_MESSAGE_MAX = 65535;
+  // common/public_suffix.ts: fetched again after a day, unusable after 30
+  static readonly PUBLIC_SUFFIX_FRESH_MS = 24 * 60 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_OLDEST_MS = 30 * 24 * 60 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_RETRY_MS = 5 * 60 * 1000;
+  static readonly PUBLIC_SUFFIX_BYTES = 4 * 1024 * 1024;
 }
 export = CommonProperties;

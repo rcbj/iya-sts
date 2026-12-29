@@ -61,7 +61,7 @@ Scope: `admin:read`.
 | `request.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `request.expiresAt` | string |  |  |
 | `request.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `request.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `request.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `request.outcome` | object |  | How the act answered when it ran. |
 | `request.outcome.errors` | list |  |  |
 | `request.outcome.errors[]` | string |  |  |
@@ -82,7 +82,7 @@ Scope: `admin:read`.
 | `requests[].decidedBy` | string |  | Who decided it, or withdrew it. |
 | `requests[].expiresAt` | string |  |  |
 | `requests[].id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `requests[].operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `requests[].operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `requests[].outcome` | object |  | How the act answered when it ran. |
 | `requests[].outcome.errors` | list |  |  |
 | `requests[].outcome.errors[]` | string |  |  |
@@ -148,7 +148,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -180,7 +180,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -212,7 +212,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -244,7 +244,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -276,7 +276,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -308,7 +308,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -340,7 +340,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -398,7 +398,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -430,7 +430,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -462,7 +462,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -494,7 +494,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -526,7 +526,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -584,7 +584,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -616,7 +616,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -648,7 +648,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -680,7 +680,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -712,7 +712,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -1073,7 +1073,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
@@ -1192,7 +1192,7 @@ Scope: `admin:write`.
 | `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `approval.expiresAt` | string |  |  |
 | `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `approval.outcome` | object |  | How the act answered when it ran. |
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |

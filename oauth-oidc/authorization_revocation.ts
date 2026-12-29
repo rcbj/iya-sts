@@ -504,6 +504,8 @@ interface AuthorizationRevocationDeps {
   // in a process without it.
   redecider(): { refusal(record: Json, memo?: Map<string, string>):
                  string } | null;
+  // The application register, which records that a client's tokens ended.
+  applications(): { endTokensSoFar(clientId: string): void };
   // The sessions, for a sign-out's tokens.
   authn(): { endsWithSession(record: Json, session: string,
                              access: boolean): boolean };
@@ -808,15 +810,19 @@ class AuthorizationRevocation {
    * holds (#3516): it names another client, or its key was replaced. Every
    * live access and refresh token of the client is revoked, whatever
    * `oauth2.authorizationChangeRevocation` says, because it is the CLIENT
-   * that changed and not what it was granted.
+   * that changed and not what it was granted. The end is recorded first
+   * (`applications.endTokensSoFar()`), so a token the walk does not reach,
+   * and a code or request made before, is refused where it is used.
    *
    * @param clientId - the client
    * @param why - what changed, for the audit row
    * @returns true when none of its tokens is left live
    */
   clientDocumentChanged(clientId: string, why: string): boolean {
-    const { log, errorCodes: codes, stats: register } = this.deps;
+    const { log, errorCodes: codes, stats: register,
+            applications } = this.deps;
     log.debug("Entering AuthorizationRevocation.clientDocumentChanged().");
+    applications().endTokensSoFar(clientId);
     let failed = '';
     let count = 0;
     try {
@@ -2080,6 +2086,10 @@ class AuthorizationRevocation {
       },
       redecider: function (): Json {
         return require('./token_redecision');
+      },
+      // Lazily: it reaches this module when a scope is taken away.
+      applications: function (): { endTokensSoFar(id: string): void } {
+        return require('../common/applications');
       },
       authn: function (): Json {
         return require('../authn/authn');

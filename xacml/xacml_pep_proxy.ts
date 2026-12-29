@@ -2383,6 +2383,7 @@ class PepProxy {
     const user = helpers.userFor(subject.username);
     const answer = gate.check({
       application: clientId,
+      presentsClientId: true,
       kind: gate.ISSUANCE.ACCESS_TOKEN,
       client: clientId,
       grantType: 'urn:sts:xacml-pep:identity',

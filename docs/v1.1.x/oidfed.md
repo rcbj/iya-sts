@@ -393,6 +393,30 @@ resolved `openid_relying_party` metadata is then checked like any RFC 7591
 registration. The registration lasts until the chain expires, or for at most
 `oidfed.registrationLifetimeS`.
 
+**Withdrawing one.** **Revoke registration** on the application's page ends it
+at once. The client can register again in either way above, as long as its Trust
+Chain is good. To keep it out, also suspend or revoke it as a subordinate, or
+remove the Trust Anchor it is reached through; a chain it already holds is good
+until it expires. Only ending the trust keeps it out: a new registration also
+replaces whatever client metadata carries, a narrower setting of an
+administrator's included. A client whose chain does not resolve is answered
+without a new attempt for 30 seconds.
+
+What the client held ends with the withdrawal, in every mode: its refresh
+tokens and codes are refused, its access tokens are inactive at introspection
+and refused at UserInfo, SCIM, the OpenID4VCI and VC API endpoints, Grant
+Management, the Shared Signals endpoints, UMA, the management, account and
+reports APIs, AuthZEN and the remote PEP's endpoints, and its device codes,
+CIBA requests, pushed requests and UMA persisted claims tokens are refused, and
+so is an exchange of any of its tokens, an ID Token included. They stay ended
+when it registers again with the same entity identifier. A token issued within
+a minute after the withdrawal counts as issued before it, unless the client has
+registered again since.
+
+**An application registered another way is not replaced.** When an
+administrator, an LDAP client or the seeding registered the `client_id`, a
+registration through the federation is refused.
+
 **This service as a federated RP.** Set `fedTrustAnchor` on an OpenID Connect
 federation relationship, with `fedPeer` as the OP's Entity Identifier. The OP
 is then discovered through its Trust Chain and registered with automatically.

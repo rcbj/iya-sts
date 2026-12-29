@@ -1479,6 +1479,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "終止代理程式工作階段"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "接續的工作"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "結束接續的工作"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "撤銷接續工作中的一個步驟"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "代理程式決定"
@@ -2175,6 +2187,14 @@
     "en": "491e9be6d985772a",
     "text": "開發中用戶端的中繼資料文件（#3516）"
   },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "身分斷言簽發者檢查"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "授權許可簽發者信任政策"
+  },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
     "text": "授權端點"
@@ -2594,6 +2614,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "工作階段結束（具名授權伺服器）"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "身分斷言簽發者檢查（具名伺服器）"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "授權許可簽發者信任政策（具名授權伺服器）"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",

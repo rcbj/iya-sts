@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "ACTIVADO (pki.paranoid=auto): common/certificate_trust.ts somete todo certificado — en un protocolo de enlace TLS en cualquiera de los dos sentidos, bajo una firma, como destinatario de cifrado, en una atestación — a una ruta hasta un ancla que este servicio conoce (el almacén de confianza de clientes o de firmantes, la CA del dominio, un ajuste propio de una familia), a la validez en este momento, a la revocación, y a los basicConstraints, keyUsage y extendedKeyUsage que pide su caso de uso; una comprobación que el caso de uso nunca hizo es un rechazo. Una fila pki.paranoid<UseCase> por caso de uso restablece el comportamiento anterior de ese caso de uso cuando está desactivada, y se dibuja en rojo en /admin/pki/trust (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "Una aserción de identidad (ID-JAG) se emite a un cliente que demuestra una clave, y él la canjea, y queda vinculada a ella"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "DESACTIVADO (oauth2.identityAssertionBinding=auto): se emite y se canjea sin clave. Un cliente que demuestra una clave la recibe vinculada. Póngalo en required para probar la regla aquí."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "ACTIVADO (oauth2.identityAssertionBinding=auto): se rechaza una solicitud sin prueba DPoP ni certificado de cliente (STS-AGENT-0940), y también una aserción que no nombra ninguna clave (STS-AGENT-0948). Póngalo en optional para aceptar ambas."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "La credencial de una persona para la superficie de administración (la consola, un alcance admin:*) necesita un dispositivo registrado conforme"

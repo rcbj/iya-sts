@@ -113,6 +113,8 @@ const CONSOLE: Record<string, string> = {
     'agents.html#registering-a-host--adminagent-hostsnew',
   '/admin/agent-platforms': 'agents.html#agent-platforms',
   '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
+  '/admin/agent-continuations':
+    'cross-domain-agents.html#work-that-goes-on',
   '/admin/agent-risk': 'agents.html#agent-risk',
   '/admin/agents/new': 'agents.html#registering-an-agent--adminagentsnew',
   '/admin/devices/new':

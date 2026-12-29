@@ -298,10 +298,11 @@ history can be exported as a signed chain, which is off unless it is switched
 on. [Governance of agents](agent-governance.md) says which of these follow a
 published source.
 
-**Four MCP gateways are tested in front of tools with a realm of this service
-behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
-project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the
-configuration of each and what each one cannot do.
+**Three MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge and ToolHive, each as its project
+ships it.
+[Agent gateways](agent-gateways.md#tested-gateways) has the configuration of
+each and what each one cannot do.
 
 Recording an OAuth client on an agent revokes the access and refresh tokens the
 client already holds, the ones people signed in to it for included, and is

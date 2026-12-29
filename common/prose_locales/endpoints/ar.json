@@ -1479,6 +1479,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "إنهاء جلسة وكيل"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "العمل المتابَع"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "إنهاء العمل المتابَع"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "إبطال خطوة من العمل المتابَع"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "القرارات بشأن الوكلاء"
@@ -2175,6 +2187,14 @@
     "en": "491e9be6d985772a",
     "text": "مستند البيانات الوصفية لعميل قيد التطوير (#3516)"
   },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "فحص مُصدر تأكيد الهوية"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "سياسة الثقة بمُصدري المنح"
+  },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
     "text": "نقطة نهاية التفويض"
@@ -2594,6 +2614,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "إنهاء الجلسة (خادم تفويض مُسمّى)"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "فحص مُصدر تأكيد الهوية (خادم مُسمّى)"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "سياسة الثقة بمُصدري المنح (خادم تفويض مُسمّى)"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",

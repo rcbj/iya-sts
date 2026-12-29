@@ -907,7 +907,8 @@ class RolePermissions {
     let clientApp = '';
     if (ctx.sessionId && ctx.clientId) {
       try {
-        const found = this.deps.applications.forClientId(String(ctx.clientId));
+        const found = this.deps.applications.clientOf(String(ctx.clientId)) ||
+          this.deps.applications.forClientId(String(ctx.clientId));
         clientApp = found && found.identifier ? String(found.identifier)
                                               : String(ctx.clientId);
       } catch (e) {

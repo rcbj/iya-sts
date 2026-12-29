@@ -111,6 +111,21 @@ fail-closed code is still a rule of the document's policy. A bag is not
 wrapped in `one-and-only`: an empty bag with `mustBePresent` false is a
 miss, and `one-and-only` of an empty bag is a missing attribute.
 
+## An application has two names (#3426)
+
+`CaFacts.applicationNames()` says which: the identifier of the entry the gate
+resolved (`applicationEntry`, the one the roles and credentials come from) and
+the client_id the request presented, where that entry lists it. A simulation
+resolves the same way, from the protocol or the kind its context names.
+
+**A client_id that is another entry's identifier counts only towards
+refusing.** The request carries two bags, every name and the ones that are the
+application's own (`ATTR_APPLICATION`, `ATTR_APPLICATION_OWN`), and
+`CaCompile.nameAttribute()` picks one for each condition: all of them where a
+match refuses or asks for something (`asks()`), its own where a match permits,
+and the other way round under `negate`. A permit that carries a step-up or a
+restriction asks for something.
+
 ## What a document may say
 
 `ca_document.ts` checks a document at save and at import. The sentences
@@ -160,14 +175,20 @@ until then it read only `allowed` and dropped the caps. **In product a throw whi
 issuance** (`STS-CA-0002`, `oauth2.ts`'s `caFault()`); development logs
 and issues what was computed.
 
-**A session cap is stored, keyed `entryUUID|kind|app:<id>` or
-`…|sid:<sid>`** (`restrictionKeyOf()`), with the ids and revisions of the
-policies that decided it. By entryUUID, so a person deleted and made again
-under the name inherits nothing, and only for a `user` subject — an
-application is never resolved to an entry, so a client `Alice` and a
-person `alice` cannot share one. It is read only for the same
-application or session, and only while every policy it names still
-exists at the same revision, enabled and enforcing
+**A session cap is stored, keyed `entryUUID|kind|app:<identifier>` or
+`…|sid:<sid>`** (`restrictionKeysOf()`), with the ids and revisions of the
+policies that decided it. **One key per application, its identifier's
+(#3426)**: a cap an older build stored under the client_id presented is read
+for one release, the shorter of the two holds, and a new cap or a lift lifts
+it. A new cap is stored before the old key is lifted, and of two lifts the old
+key's is first, so a write that fails between them leaves a cap in force and
+is `STS-CA-0002`. The old key is read and never lifted where another
+application has that name as its identifier: it is that one's cap. By
+entryUUID, so a person deleted and made again under the name inherits
+nothing, and only for a `user` subject — an application is never resolved
+to an entry, so a client `Alice` and a person `alice` cannot share one. It
+is read only for the same application or session, and only while every
+policy it names still exists at the same revision, enabled and enforcing
 (`restrictionValid()`); saving, removing or importing a policy lifts the
 caps it stored (`liftNaming()`). A new cap the session already exceeds is
 `STS-CA-0015` and the previous cap stays. Simulation stores nothing.

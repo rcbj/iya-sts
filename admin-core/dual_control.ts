@@ -370,6 +370,41 @@ function newGroupIn(body: Json): string {
   return String((body || {}).group || (body || {}).displayName || '').trim();
 }
 
+// THE AGENT SUPERVISORS AN AGENT HOST NAMES (#3523), which replace the
+// realm's for its agents and so release them from quarantine, as a change to
+// `roles.agentSupervisorGroup` does. The names a body gives, each as the
+// directory resolves it (the door does the same before the register reads
+// them), in the directory's comparison.
+function hostSupervisorsIn(body: Json): string[] {
+  log.debug("Entering hostSupervisorsIn().");
+  const given = (body || {}).supervisors;
+  const agents = require('../common/agents');
+  const out = [].concat(given === undefined || given === null ? []
+    : given).map(function (one: unknown): string {
+    const text = String(one === undefined || one === null ? '' : one).trim();
+    const found = text ? agents.principal(text) : null;
+    return String((found && found.dn) || text).toLowerCase()
+      .replace(/\s*,\s*/g, ',');
+  }).filter(Boolean);
+  log.debug("Leaving hostSupervisorsIn(). " + out.length);
+  return Array.from(new Set(out)).sort();
+}
+
+// The supervisors the host a body names has now, in the same form; null for
+// no such host.
+function hostSupervisorsNow(body: Json): string[] | null {
+  log.debug("Entering hostSupervisorsNow().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const held: string[] | null = require('../common/agent_hosts')
+    .supervisorsOf(id);
+  log.debug("Leaving hostSupervisorsNow(). " + !!held);
+  return held === null ? null : Array.from(new Set(held.map(
+    function (dn: string): string {
+      return String(dn).toLowerCase().replace(/\s*,\s*/g, ',');
+    }))).sort();
+}
+
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
   'administrator role or supervises agents, or switch off the protection ' +
@@ -507,6 +542,28 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       } },
     alsoIn: function (): string {
       return realms.DEFAULT_ID;
+    } },
+  // WHO SUPERVISES AN AGENT HOST'S AGENTS (#3523): a host created with
+  // supervisors of its own, and an update that changes them. A body that
+  // sends them back as they are is not held, so the console's form, which
+  // sends every field, holds only what it changes.
+  { operationId: 'createAgentHost',
+    what: 'Create an agent host with Agent Supervisors of its own',
+    when: function (body: Json): boolean {
+      return hostSupervisorsIn(body).length > 0;
+    } },
+  { operationId: 'updateAgentHost',
+    what: 'Change the Agent Supervisors of an agent host',
+    when: function (body: Json): boolean {
+      if (!Object.prototype.hasOwnProperty.call(body || {}, 'supervisors')) {
+        return false;
+      }
+      const now = hostSupervisorsNow(body);
+      return now === null ||
+        JSON.stringify(now) !== JSON.stringify(hostSupervisorsIn(body));
+    },
+    basis: function (body: Json): string {
+      return JSON.stringify(hostSupervisorsNow(body));
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group

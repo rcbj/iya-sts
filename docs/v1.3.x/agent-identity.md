@@ -25,21 +25,22 @@ exceptions, and may do nothing else.
 
 [![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks this service over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
 
-This works with each of the four
+This works with both
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
-in two places. agentgateway asks for the decision itself, and with the others
-the tool asks. agentgateway and ContextForge exchange the assistant's token for the
-tool's. With Bifrost and Obot, Alice signs in once for the tool and delegates
-to the gateway's agent, and the tool's token does not name the assistant.
+in one place: agentgateway asks for the decision itself, and with ContextForge
+the tool asks. Both exchange the assistant's token for the tool's. With both,
+Alice delegates to the assistant alone, and the
+gateway is an application, not an agent.
 
 Each arrow that crosses between parties is an open specification:
 
 | Step | Specification |
 |---|---|
 | Alice signs in to the application | OAuth 2.0 authorization code ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) with PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) |
-| The assistant and the gateway get their tokens | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Its `act` claim names who acts for whom |
+| The assistant gets its token | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Where the tool has a Resource Authorization Server, an identity assertion ([ID-JAG](agent-tokens.md#a-person-from-an-outside-identity-provider), a draft) redeemed there with the JWT bearer grant ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)) |
+| The gateway gets the tool's token | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) of the assistant's token. Its `act` claim names who acts for whom |
 | The tokens themselves | JWT access tokens ([RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)), checked with the realm's JWK Set ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) |
-| The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)) |
+| The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)), or a token bound to the agent's key with a DPoP proof ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) |
 | "May it?" | [AuthZEN Authorization API 1.0](authzen.md), decided with [XACML 3.0](xacml.md) |
 
 No published standard covers registering an agent, or the delegation, the holds
@@ -47,20 +48,25 @@ and the reviews that go with it. Those are this service's own records.
 
 Two of the boxes are easy to mix up. A **delegation** is given ahead of time
 and covers a kind of work until a date. An **[approval](agent-approvals.md)**
-is given at the moment and covers one action. None of the four gateways can
-have a call wait for an approval in the set-up above, so with it an action
-that needs one is refused. A gateway that asks by
-[external authorization](external-authorization.md#a-call-that-waits) can:
-with `authzen.extAuthzHoldCalls` on, Iya-STS asks the person, and the
-agent sends the same call again with the `requestState` it was given.
+is given at the moment and covers one action. **The approval belongs to the
+agent's delegation, not to the gateway.** The agent asks the realm for a token
+that carries the one action, the person approves it in the user portal, and
+the agent then calls through the gateway with that token
+([Agent approvals](agent-approvals.md#through-a-gateway)). A gateway that asks by
+[external authorization](external-authorization.md#a-call-that-waits) can
+also have a call wait: with `authzen.extAuthzHoldCalls` on, Iya-STS asks the
+person, and the agent sends the same call again with the `requestState` it
+was given. The gateway holds nothing either way.
 
 ## The pages
 
 | Page | What it covers |
 |---|---|
+| [Agent use cases](agent-use-cases.md) | Eleven things an agent is asked to do, each with what is issued, decided and refused |
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
+| [Cross-domain agent delegation](cross-domain-agents.md) | Work that goes on to another authorization server |
 | [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
@@ -107,6 +113,49 @@ A resource server has to be able to tell these apart. The token and its
 | An agent acts for a person | the person | the agent |
 | An agent acts for its sponsor, with no person involved | the agent | none, or the sponsor |
 | An agent acts for another agent | the original subject | each agent in the chain, nested |
+
+## The kinds of agent delegation
+
+Two questions tell one use of agent delegation from another: whose authority
+the agent uses, and where it is used. These pages, the release notes and the
+tickets use the names below. They are Iya-STS's names, not a standard's, and
+none of them is sent in a request or a token.
+
+**Whose authority.** Each delegation is one of these, and the token says which
+in `situation`:
+
+| Name | The agent uses | `situation` | Example |
+|---|---|---|---|
+| **Person-to-agent delegation** | Part of what a person holds | `agent-for-person` | Alice's assistant reads her payroll exceptions |
+| **Sponsor-to-agent delegation** | Part of what its sponsor holds, for work that is about no person | `agent-for-sponsor` | An agent closes the ledger every night |
+| **Agent-to-agent delegation** | Part of what another agent was given | `agent-for-agent` | Alice's assistant has a second agent look up one record |
+
+**Where.** A domain here is one authorization server and the APIs that take its
+tokens. Two authorization servers of one realm are two domains.
+
+| Name | The work goes | Carried by |
+|---|---|---|
+| **Single-domain agent delegation** | Nowhere else: one authorization server issues every token | Token exchange, GNAP or WS-Trust |
+| **Cross-domain agent delegation** | To another authorization server | One of the three below |
+| &nbsp;&nbsp;**Direct** | To a server that trusts the person's identity provider too | An identity assertion (ID-JAG) |
+| &nbsp;&nbsp;**Continued** | From that server on to a further one, under the same sign-in | An identity continuation assertion, and then a new ID-JAG |
+| &nbsp;&nbsp;**Chained** | To a server that shares no identity provider with the first | The JWT authorization grant of RFC 10092 |
+
+So Alice's assistant that uses a tool at another company is a person-to-agent
+delegation, and a direct cross-domain one. When that tool calls a third
+company's, the work is continued. See
+[Agent delegation](agent-delegation.md) for the first table and
+[Cross-domain agent delegation](cross-domain-agents.md) for the second.
+
+These are something else, and keep their own names:
+
+| Name | What it is |
+|---|---|
+| Unattended | A term of a delegation: the agent may run with nobody present. Only its sponsor can allow it |
+| [Approval](agent-approvals.md) | A person's agreement to one action, or to one recurring activity. It passes on no authority |
+| Agent from an outside platform | An agent whose identity another domain vouches for, with a Workload Authorization Grant. Its authority is a delegation made here |
+| Delegated permission grant | An API permission an administrator gave to an application |
+| [Delegation and impersonation](delegation.md) | One application acting for a user or another application, with no agent |
 
 ## What stops an agent
 

@@ -41,7 +41,12 @@ const log = require('bunyan').createLogger({ name: 'console_live_fields',
 
 const SETTINGS = ['delegation.protectedGroups', 'delegation.actorRole',
   'xacml.accessPolicy', 'xacml.issuancePolicy', 'xacml.riskResponsePolicy',
-  'xacml.signalResponsePolicy'];
+  'xacml.signalResponsePolicy',
+  // A group by its name (#3524).
+  'roles.agentSupervisorGroup', 'roles.remotePepGroup',
+  'roles.xacmlUserGroup', 'roles.authzenPepGroup',
+  'roles.pivKeyRecoveryGroup', 'admin.readGroup', 'admin.writeGroup',
+  'admin.securityGroup', 'selfService.defaultGroups'];
 const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555555';
 const writer = Object.assign({}, WebKit.context({}, true),
                              { security: true });

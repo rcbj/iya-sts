@@ -5,7 +5,9 @@ title: "Agent approvals"
 # Agent approvals
 
 > **Draft for 1.3.0.** Approval of one transaction and standing approvals are
-> in place for token exchange and for GNAP. A call through a gateway that asks
+> in place for token exchange and for GNAP. Approval of one transaction is also
+> in place for an identity assertion redeemed at a Resource Authorization
+> Server ([through a gateway](#through-a-gateway)). A call through a gateway that asks
 > by external authorization can also wait for an approval
 > ([a call that waits](external-authorization.md#a-call-that-waits)).
 > [Agent identity](agent-identity.md#status) lists the state of each part.
@@ -32,7 +34,7 @@ exchange, waits while a person decides, and then gets one token for it.
 3. The person signs in to the user portal and opens **Agents**, tab **Approvals**. The
    page has two parts. *Checked by this service* is what the service knows
    itself: the agent that acts for the person, the agents the request came
-   through, such as a gateway, the operation and the resource, the
+   through, the operation and the resource, the
    permissions, the risk and the time left. *What the agent says* is what
    the agent wrote: the transaction's id, every detail as it was sent and,
    for a payment, its payee, amount and currency.
@@ -113,6 +115,82 @@ when that happened. A client of the account API sends `endSession` with a
 Approving does not widen the delegation. An action outside it stays refused.
 An approval is for one operation on one resource, and it counts for no other,
 at an enforcement point too.
+
+### What the token is for
+
+The token issued on an approval is for the service the transaction's
+resource is, or is under. That service is the nearest address over the
+resource, from the resource itself up to its origin, that an application
+names as its audience or as its permission base. A resource whose path has
+more than 32 segments is not looked through: asked for with no audience,
+it gets a token for the resource itself.
+
+Of the scopes that name an operation, the token keeps the approved one and
+those the realm classes only `read`. The approved operation's scope is kept
+in one of two forms:
+
+* its bare name (`pay`), where every audience of the token is that service;
+* the permission's whole identifier, where the permission's base is that
+  service or an address over the resource.
+
+A permission is the operation of its own name. A permission
+`orders.send` is the operation `orders.send`, not `send`: a transaction
+approved for `send` does not keep it. **Name the operation in the
+transaction (`actions`) and in `agents.operationClasses` as the permission
+is named**, or name the permission after its operation.
+
+An application's permission is not kept by its whole identifier when its
+permission base is another address than the one it serves. That
+identifier names the base as the token's audience, and the token is for
+the transaction's service alone. The token is still issued, with its
+operation and its transaction. **Give an application that agents are
+approved for a permission base under its resource address**, or have the
+agent ask for the bare name with the application's audience as the
+`resource`. Over CIBA, a request whose only operation scopes are such
+identifiers leaves nothing to approve, and is refused before anybody is
+asked (`STS-AGENT-0490`).
+
+A transaction's resource can be a name rather than an address (anything
+but an `http` or `https` URL, `urn:` names included), such as the
+MCP tool `pay` in [a call that needs an approval](external-authorization.md#a-call-that-needs-an-approval).
+A name is under no address, so the token is for the application the
+request names: its one `resource` (or `audience`) must be the address of
+one application whose gateway rules name that tool for the transaction's
+operation. The token is for that application alone, with only its
+scopes. A request with no audience, with several, with an address no
+application answers to, or with an application whose rules do not name
+the tool, is refused with `invalid_target` (`STS-AGENT-0985`). The name
+itself is never the token's audience.
+
+### Through a gateway
+
+The approval belongs to the agent's delegation, and the agent asks for it. A
+gateway in front of the agent is an application. It is not asked, and it asks
+for nothing.
+
+Over agentgateway, the assistant gets its token from the payroll service's
+Resource Authorization Server:
+
+1. The assistant asks the realm for an identity assertion (ID-JAG) that
+   carries the one transaction: an `agent_transaction` entry in
+   `authorization_details`
+   ([An assertion that carries one transaction](agent-tokens.md#an-assertion-that-carries-one-transaction)).
+2. It redeems the assertion at the Resource Authorization Server. While the
+   person has not answered, the redemption answers `authorization_pending`.
+   The draft defines no such wait: it is an extension of Iya-STS's
+   ([how it differs from an ordinary exchange](agent-tokens.md#how-it-differs-from-an-ordinary-token-exchange)).
+3. The person signs in to the user portal, with a passkey or any other MFA
+   method the realm allows, and approves it on the **Approvals** tab, as above.
+4. The assistant presents the assertion again and gets its token, bound to
+   its own key. It calls through agentgateway with that token, and the
+   gateway makes its ordinary token exchange for the tool, decided on the
+   assistant's delegation.
+
+On each call agentgateway asks Iya-STS by
+[external authorization](external-authorization.md) and passes on the
+`Authorization` header and the DPoP proof. Because the token is bound to the
+assistant's key, Iya-STS checks the proof, so a copy of the token gets nobody
+a tool. The approved call is made once.
 
 ## A recurring activity
 

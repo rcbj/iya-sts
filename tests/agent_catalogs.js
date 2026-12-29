@@ -267,10 +267,12 @@ const VIEWS = {
       { name: 'deputy', required: false },
       { name: 'expiresAt', required: false }] }],
   '/admin/agent-hosts/new': [
+    // `admin-core/create_forms.ts`'s agentHosts: an application, and no
+    // client id box, since #3521.
     { createFields: [{ name: 'displayName', required: true },
       { name: 'owners', required: true },
+      { name: 'application', required: true },
       { name: 'operators', required: false },
-      { name: 'clientId', required: false },
       { name: 'spiffeIds', required: false },
       { name: 'roles', required: false }] }],
   '/admin/agent-hosts': [
@@ -371,6 +373,17 @@ const VIEWS = {
       return Object.assign({}, STANDING, { state: state });
     }), paging: PAGING },
     { standing: [] }],
+  '/admin/agent-continuations': [
+    { continuations: ['live', 'ended', 'expired'].map(function (state) {
+      return { id: '1', state: state, username: '2', client: '3',
+        audience: '4', startedBy: { iss: '5', sub: '6' }, createdAt: '7',
+        expiresAt: '8', steps: [false, true].map(function (revoked) {
+          return { id: '9', after: '', client: '3', audience: '4',
+            actor: { iss: '5', sub: '6' }, createdAt: '7',
+            revoked: revoked };
+        }) };
+    }), next: '10' },
+    { continuations: [], next: '' }],
   '/admin/agent-risk': [
     { risk: RISK },
     { risk: Object.assign({}, RISK, { compromised: false, unassessed: true,

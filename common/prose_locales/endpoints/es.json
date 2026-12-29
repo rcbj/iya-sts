@@ -1479,6 +1479,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "Terminar una sesión de agente"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "Trabajo continuado"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "Terminar un trabajo continuado"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "Revocar un paso de un trabajo continuado"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "Decisiones sobre agentes"
@@ -2175,6 +2187,14 @@
     "en": "491e9be6d985772a",
     "text": "El documento de metadatos de un cliente en desarrollo (#3516)"
   },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "Comprobación del emisor de aserciones de identidad"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "Política de confianza de emisores de concesiones"
+  },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
     "text": "Endpoint de autorización"
@@ -2594,6 +2614,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "Fin de sesión (un servidor de autorización con nombre)"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "Comprobación del emisor de aserciones de identidad (servidor con nombre)"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "Política de confianza de emisores de concesiones (un servidor de autorización con nombre)"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",

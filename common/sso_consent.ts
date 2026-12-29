@@ -77,7 +77,7 @@ class SsoConsent {
                why: 'The person declined to sign in to this application.' };
     }
     const decision = consent.outstanding({
-      username: username, clientId: application,
+      username: username, clientId: application, byIdentifier: true,
       scope: consent.SSO_SIGN_IN_SCOPE, required: true });
     if (!decision || !decision.outstanding || !decision.outstanding.length) {
       log.debug("Leaving SsoConsent.check(). Already agreed.");

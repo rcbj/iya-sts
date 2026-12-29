@@ -1479,6 +1479,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "एजेंट सत्र समाप्त करें"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "आगे बढ़ाया गया कार्य"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "आगे बढ़ाया गया कार्य समाप्त करें"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "आगे बढ़ाए गए कार्य का एक चरण निरस्त करें"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "एजेंट निर्णय"
@@ -2175,6 +2187,14 @@
     "en": "491e9be6d985772a",
     "text": "विकासाधीन क्लाइंट का मेटाडेटा दस्तावेज़ (#3516)"
   },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "पहचान अभिकथन जारीकर्ता जाँच"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "अनुदान जारीकर्ता विश्वास नीति"
+  },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
     "text": "प्राधिकरण एंडपॉइंट"
@@ -2594,6 +2614,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "सत्र समाप्ति (एक नामित प्राधिकरण सर्वर)"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "पहचान अभिकथन जारीकर्ता जाँच (नामित सर्वर)"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "अनुदान जारीकर्ता विश्वास नीति (एक नामित प्राधिकरण सर्वर)"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",

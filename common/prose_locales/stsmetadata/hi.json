@@ -432,8 +432,32 @@
     "text": "partial: टोकन एंडपॉइंट पर उस प्रमाणित क्लाइंट के लिए जारी और प्रतिस्थापित, जिसे विश्वास क्षेत्र की नीति अनुमति देती है, इस विश्वास क्षेत्र के एक्सेस टोकन या किसी Transaction Token से। विषय के रूप में रीफ़्रेश टोकन, ID Token, SAML अभिकथन और unsigned_json अस्वीकार किए जाते हैं। विश्वास डोमेन इस विश्वास क्षेत्र का जारीकर्ता है।"
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial: पहचान प्रदाता requested_token_type id-jag के साथ टोकन विनिमय द्वारा एक पहचान अभिकथन (typ oauth-id-jag+jwt) जारी करता है, किसी ID Token या refresh token से जो उसने प्रमाणित क्लाइंट को जारी किया हो, एक संसाधन प्राधिकरण सर्वर के लिए, अधिकतम पाँच मिनट के लिए। एक नामित संसाधन प्राधिकरण सर्वर उसे किसी एजेंट के क्लाइंट के लिए jwt-bearer grant के रूप में भुनाता है, और कोई refresh token जारी नहीं करता।"
+    "en": "8db5476dcc2c7841",
+    "text": "partial: पहचान प्रदाता token exchange द्वारा, प्रमाणित क्लाइंट के ID Token, रिफ्रेश टोकन या SAML 2.0 अभिकथन से, एक पहचान अभिकथन (typ oauth-id-jag+jwt) जारी करता है, एक प्राधिकरण सर्वर के लिए, अधिकतम पाँच मिनट के लिए, क्लाइंट की कुंजी से बँधा हुआ। एक नामित Resource Authorization Server किसी एजेंट के क्लाइंट या साधारण क्लाइंट के लिए उसे भुनाता है, और कोई रिफ्रेश टोकन जारी नहीं करता।"
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full: जो JWT प्राधिकरण अनुदान cnf.jkt में किसी DPoP कुंजी का नाम लेता है, वह उस कुंजी के प्रमाण के साथ jwt-dpop अनुदान के अंतर्गत भुनाया जाता है, और jwt-bearer के अंतर्गत अस्वीकार किया जाता है।"
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial: डिफ़ॉल्ट रूप से बंद (oauth2.actorProfile)। actor_token बताता है कि पहचान अभिकथन में कौन कार्य करता है, और श्रृंखला एक्सेस टोकन, introspection और Transaction Token में पूरी रखी जाती है। श्रृंखला से कभी कोई ऐक्टर हटाया नहीं जाता, क्योंकि यहाँ कोई विश्वास समझौता इसकी अनुमति नहीं देता।"
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial: Actor Profile चालू होने पर, sub_profile और client_profile बताते हैं कि कोई विषय, ऐक्टर और क्लाइंट क्या है, और मेटाडेटा मानों को सूचीबद्ध करता है। जिस मान को यह सेवा नहीं जानती, उसे रखा जाता है।"
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial: डिफ़ॉल्ट रूप से बंद (oauth2.identityContinuation)। दोनों सिरे: Resource Authorization Server प्रमाणित करता है कि उसने एक पहचान अभिकथन स्वीकार किया, और पहचान प्रदाता पहले प्राधिकरण के अंतर्गत अगला अभिकथन जारी करता है। व्यवस्थापक चरणों को सूचीबद्ध, समाप्त और निरस्त करता है।"
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial: डिफ़ॉल्ट रूप से बंद (oauth2.identityAssertionTrustPolicy)। Resource Authorization Server उन जारीकर्ताओं पर विश्वास करता है जिन्हें वह सूचीबद्ध करता है, या जिनकी पुष्टि किसी पते का डोमेन, या OpenID Federation, करता है। जो नीति पढ़ी न जा सके वह अस्वीकार करती है।"
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full: क्लाइंट एक एक्सेस टोकन, ID Token या रिफ्रेश टोकन के बदले एक JWT प्राधिकरण अनुदान लेता है, जिसे किसी एक अन्य डोमेन का प्राधिकरण सर्वर RFC 7523 के अनुसार भुनाता है। केवल उन सर्वरों के लिए जिन्हें उसका अनुप्रयोग सूचीबद्ध करता है, और कभी ऐसे scope के लिए नहीं जो एक्सेस टोकन में न हो।"
   },
   "stsmetadata.specs.wag.coverage": {
     "en": "9589b5387bcfaa57",
@@ -2607,6 +2631,30 @@
     "en": "5fb5eac9209277bf",
     "text": "एक निष्पादन सत्र समाप्त करता है"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC (#3513)। वह कार्य जिसे किसी एजेंट ने एक व्यक्ति के लिए शुरू किया और अन्य आगे बढ़ाते हैं, प्रत्येक अपने चरणों के साथ, एक बार में एक पृष्ठ। कोई हैंडल उत्तर में नहीं दिया जाता। GET /admin/agent-continuations को प्रतिबिंबित करता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "पढ़ता है कि एजेंट एक-दूसरे से कौन-सा कार्य आगे बढ़ाते हैं"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC (#3513)। किसी अन्य प्राधिकरण सर्वर द्वारा पहले ही जारी टोकन वापस नहीं लिए जाते। POST /admin/agent-continuations को प्रतिबिंबित करता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "किसी एक कार्य के आगे के पहचान अभिकथन रोकता है"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC (#3513)। कार्य के अन्य चरण चलते रहते हैं। POST /admin/agent-continuations को प्रतिबिंबित करता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "एक चरण और उसके बाद के हर चरण को रोकता है"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028). अपनी आईडी से एक निर्णय, या किसी एजेंट, सत्र या विश्वास क्षेत्र के सबसे नए निर्णय: प्रश्न, प्रत्यायोजन, सत्र, तथ्य, संशोधन और डाइजेस्ट सहित नीति, और कारण। हर निर्णय agents.decisionRetentionDays दिन रखा जाता है, जो सेट न होने पर 30 है। GET /admin/agent-decisions को दर्शाता है।"
@@ -3547,6 +3595,14 @@
     "en": "49f667cb5be00030",
     "text": "वह दस्तावेज़ जिसे व्यवस्थापक ने ऐसे क्लाइंट के लिए प्रकाशित किया जिसका अभी अपना सार्वजनिक पता नहीं है (अनुभाग 10.13)। उसका URL ही client_id है, वह oauth2.clientIdMetadataServiceDays के बाद समाप्त होता है, और केवल यह क्षेत्र उसे पढ़ता है। oauth2.clientIdMetadataService बंद रहने पर 404, जो डिफ़ॉल्ट है।"
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "प्रमाणित होने वाले क्लाइंट को बताता है कि क्या यह प्राधिकरण सर्वर उससे किसी एक जारीकर्ता का पहचान अभिकथन स्वीकार करेगा। यह केवल वहीं है जहाँ सर्वर उन्हें स्वीकार करता है।"
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "इस प्राधिकरण सर्वर द्वारा किसी पहचान प्रदाता के पहचान अभिकथन स्वीकार करने से पहले उसे क्या पूरा करना होगा। यह केवल वहीं है जहाँ सर्वर की विश्वास नीति है, और उसके सूचीबद्ध जारीकर्ता इसमें नहीं हैं।"
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET, या POST जिसमें अनुरोध form-serialized हो (OIDC Core section 3.1.2.1, #118 से)। जब कोई सत्र न हो तो प्रमाणीकरण सेवा पर रीडायरेक्ट करता है — या, RFC 9470 से, जब सत्र अनुरोध के acr_values या max_age को पूरा न करे, unmet_authentication_requirements से अस्वीकार करते हुए यदि साइन-इन ने भी उन्हें पूरा न किया हो — और दूसरी बार तब प्रवेश होता है जब व्यक्ति साइन इन करके लौटता है — वही अनुरोध फिर से, यही कारण है कि यह एंडपॉइंट दोनों के बीच कोई अवस्था नहीं रखता। फिर response_type के अनुसार code, token और/या id_token जारी करता है। PKCE, nonce, authorization_details और OID4VCI issuer_state, response_mode रखता है (query, fragment और form_post — अंतिम एक स्वयं जमा होने वाले फ़ॉर्म से उत्तर देता है ताकि उत्तर किसी URL में, किसी इतिहास प्रविष्टि में और किसी Referer में न हो, त्रुटियाँ सहित; कोई मोड जिसका विज्ञापन यह प्राधिकरण सर्वर नहीं करता, रीडायरेक्ट से उत्तर दिए जाने के बजाय अस्वीकार होता है, क्योंकि `web_message` का चुपचाप 302 से उत्तर किसी क्लाइंट को ऐसे postMessage की प्रतीक्षा में छोड़ देता है जो कभी नहीं आता), और RFC 8707 `resource` — जो access token का audience बनता है, resource सर्वरों के एक छोटे समूह के लिए दोहराया जा सकता है, और बिना fragment के एक निरपेक्ष URI होना चाहिए। 2026-08-26 से यह OIDC Core section 5.5 का `claims` पैरामीटर भी पढ़ता है — उसके userinfo और id_token सदस्य, essential/value/values के साथ — विकृत पैरामीटर को यहीं invalid_request से अस्वीकार करता है (यही अंतिम बिंदु है जहाँ क्लाइंट से अभी भी बात हो रही है), उसे authorization code पर और access token के भीतर लेकर चलता है, और उसका उत्तर व्यक्ति की ou=users के नीचे की प्रविष्टि से देता है। 2026-09-13 से यह RFC 9101 request object स्वीकार करता है — मान के रूप में `request`, `request_uri` केवल उस पते से लाया गया जिसे क्लाइंट ने पंजीकृत किया, हस्ताक्षरित और वैकल्पिक रूप से एन्क्रिप्टेड — और किसी भी अन्य जाँच से पहले एक को सत्यापित करता है, ताकि नीचे की हर जाँच query के बजाय हस्ताक्षरित पैरामीटरों पर चले। RFC 9700 मोड में (oauth2.rfc9700, डिफ़ॉल्ट रूप से बंद) यह वह भी अस्वीकार करता है जिसे वह BCP अस्वीकार करने को कहता है: एक redirect_uri जो पंजीकृत नहीं — यहीं 400 के रूप में उत्तर, रीडायरेक्ट नहीं, क्योंकि किसी असत्यापित URI पर त्रुटि रीडायरेक्ट करना वह ओपन रीडायरेक्टर है जिसे section 2.1 मना करता है — loopback से बाहर एक http रीडायरेक्ट URI, PKCE रहित public क्लाइंट, code_challenge_method=plain, nonce रहित id_token, और कोई भी response type जो यहाँ से access token जारी करे। Section 4.11.2 ओपन-रीडायरेक्टर प्रश्न का शेष बंद करता है: कोई अनुरोध जो कोई client_id नहीं बताता, रीडायरेक्ट के बजाय यहीं उत्तर दिया जाता है (RFC 6749 section 4.1.2.1), और कोई त्रुटि केवल तभी स्वतः रीडायरेक्ट होती है जब कोई साइन इन हो — अन्यथा व्यक्ति को क्लाइंट, गंतव्य और त्रुटि दिखाए जाते हैं और वे चाहें तो एक लिंक का अनुसरण करते हैं, क्योंकि एक प्राधिकरण सर्वर जो किसी अप्रमाणित ब्राउज़र को किसी वैध क्लाइंट के पंजीकृत URI पर उछाल देता है, एक ऐसी कड़ी है जिससे हमलावर किसी पीड़ित को बिना किसी बातचीत के भेज सकता है। prompt=none और साइन-इन स्क्रीन से लौटती एक अस्वीकृति दो अपवाद हैं, दोनों विनिर्देश से।"
@@ -4098,6 +4154,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "सत्र इस प्रक्रिया के हर प्राधिकरण सर्वर में एक ही सत्र है, क्योंकि यह एक ब्राउज़र और एक cookie है।"
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "प्रमाणित होने वाले क्लाइंट को बताता है कि क्या यह प्राधिकरण सर्वर उससे किसी एक जारीकर्ता का पहचान अभिकथन स्वीकार करेगा। यह केवल वहीं है जहाँ सर्वर उन्हें स्वीकार करता है।"
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "उस प्राधिकरण सर्वर की विश्वास नीति, जहाँ उसकी कोई है।"
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

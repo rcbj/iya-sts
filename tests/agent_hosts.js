@@ -278,7 +278,8 @@ function administration(t) {
     '1r. an unknown host is not a record');
   const selfOwned = store.create(admin(), {
     displayName: 'Admin owned',
-    owners: [ADMIN, ADMIN]
+    owners: [ADMIN, ADMIN],
+    application: 'admin-owned'
   });
   t.check(selfOwned && selfOwned.ok === true &&
     selfOwned.host.owners.length === 1 &&
@@ -486,7 +487,7 @@ function listCap(t) {
     String(store.find('').length));
   owners.pop();
   const made = store.create(admin(), {
-    displayName: 'Wide', owners: owners
+    displayName: 'Wide', owners: owners, application: 'wide'
   });
   t.check(made.ok === true && made.host.owners.length === 64,
     '5c. 64 owners are stored',

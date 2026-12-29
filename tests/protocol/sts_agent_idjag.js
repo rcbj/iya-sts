@@ -120,8 +120,10 @@ async function setUp() {
 function grant(claims, header) {
   log.debug('Entering grant().');
   log.debug('Leaving grant().');
+  // Bound to the agent's key, which product mode requires (#3513).
   return state.outside.sign(Object.assign({ aud: state.issuer,
-    sub: SUBJECT, client_id: state.agent.client }, claims),
+    sub: SUBJECT, client_id: state.agent.client,
+    cnf: { jkt: state.holder.jkt } }, claims),
   Object.assign({ typ: platforms.ID_JAG }, header));
 }
 
@@ -130,7 +132,7 @@ function redeem(claims, form, client) {
   log.debug('Entering redeem().');
   log.debug('Leaving redeem().');
   return state.world.token(client || state.agent.client, Object.assign({
-    grant_type: platforms.GRANT, scope: state.world.scope,
+    grant_type: platforms.DPOP_GRANT, scope: state.world.scope,
     resource: state.world.audience, assertion: grant(claims) }, form),
   undefined, { DPoP: state.holder.proof(TARGET) });
 }
@@ -169,7 +171,7 @@ async function refusals() {
       { act: { sub: state.other.client } }],
     ['STS-AGENT-0623', 'naming the agent by its local identifier',
       { act: { sub: state.agent.urn } }],
-    ['STS-AGENT-0617', 'bound to another key',
+    ['STS-AGENT-0946', 'bound to another key',
       { cnf: { jkt: 'B'.repeat(43) } }]
   ];
   for (const one of cases) {
@@ -337,8 +339,8 @@ async function tenants() {
     user: state.world.username, relationship: link, subject: SUBJECT });
   const from = function (org) {
     return redeem({}, { assertion: shared.sign({ aud: state.issuer,
-      sub: SUBJECT, client_id: state.agent.client, org: org },
-    { typ: platforms.ID_JAG }) });
+      sub: SUBJECT, client_id: state.agent.client, org: org,
+      cnf: { jkt: state.holder.jkt } }, { typ: platforms.ID_JAG }) });
   };
   const origin = { iss: shared.issuer, sub: SUBJECT, tenant: 'north' };
   const got = await from('north');
@@ -383,7 +385,8 @@ async function fromHere() {
     return state.world.token(web, { grant_type: exchanges.EXCHANGE,
       requested_token_type: exchanges.TYPE + 'id-jag',
       subject_token: token, subject_token_type: exchanges.TYPE + type,
-      audience: to || audience });
+      audience: to || audience }, undefined,
+    { DPoP: state.holder.proof(TARGET) });
   };
   await kit.refusedAs(BASE, 'STS-AGENT-0908', function () {
     return ask(signed.refresh_token, 'refresh_token',

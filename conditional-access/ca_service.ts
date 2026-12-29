@@ -922,7 +922,7 @@ class CaService {
     const decision = this.assess(context, prior);
     const name = this.subject(context);
     const age = this.age(decision.facts);
-    const key = this.restrictionKeyOf(context);
+    const keys = this.restrictionKeysOf(context, decision.applicationNames);
     const roleAllows = !prior || prior.allowed !== false;
     const allow = decision.matched && decision.enforced &&
       decision.allowed === true;
@@ -931,12 +931,12 @@ class CaService {
         log.debug('Leaving CaService.enforce(). The new cap refuses.');
         return this.remember(name, this.aged(decision));
       }
-      if (key) {
-        this.storeCap(key, decision);
+      if (keys.current) {
+        this.storeCap(keys, decision);
       }
     } else if (roleAllows && (!decision.matched ||
                               decision.allowed === true)) {
-      if (this.tooOld(age, this.storedCap(key))) {
+      if (this.tooOld(age, this.storedCap(keys))) {
         log.debug('Leaving CaService.enforce(). The stored cap refuses.');
         return this.remember(name, this.aged(decision));
       }
@@ -954,12 +954,20 @@ class CaService {
   // The session cap an enforcing allow carries, stored for this subject
   // and this application with the revisions it came from; an allow with
   // no session cap lifts the one stored before.
-  private storeCap(key: string, decision: Json): void {
+  //
+  // THE KEY AN OLDER BUILD STORED UNDER (#3426): a new cap is stored before
+  // the old one is lifted, and of two lifts the old key's is the first. Both
+  // are read, so a write that fails between them leaves the person under a
+  // cap, and it throws, which `fault()` reports.
+  private storeCap(keys: Json, decision: Json): void {
     log.debug('Entering CaService.storeCap().');
     const now = this.deps.now();
     const cap = decision.restrictions && decision.restrictions.maxAgeSeconds;
     if (typeof cap !== 'number' || !(cap > 0)) {
-      CaStore.liftRestriction(key, now);
+      if (keys.lifted) {
+        CaStore.liftRestriction(keys.lifted, now);
+      }
+      CaStore.liftRestriction(keys.current, now);
       log.debug('Leaving CaService.storeCap(). No cap; lifted.');
       return;
     }
@@ -970,36 +978,60 @@ class CaService {
       const doc = CaStore.policy(row.id);
       return { id: row.id, revision: doc ? doc.revision : '' };
     });
-    CaStore.setRestriction(key, { maxAgeSeconds: cap, policies: policies },
-                           now);
+    CaStore.setRestriction(keys.current,
+                           { maxAgeSeconds: cap, policies: policies }, now);
+    if (keys.lifted) {
+      CaStore.liftRestriction(keys.lifted, now);
+    }
     log.debug('Leaving CaService.storeCap().');
   }
 
-  private storedCap(key: string): Json {
+  // The stored cap that still stands; the shorter where there are two.
+  private storedCap(keys: Json): Json {
     log.debug('Entering CaService.storedCap().');
-    const row = key ? CaStore.restriction(key) : null;
-    const valid = !!row && this.restrictionValid(row);
-    log.debug('Leaving CaService.storedCap(). ' + valid);
-    return valid ? row : null;
+    const self = this;
+    const rows = [keys.current, keys.before].filter(Boolean)
+      .map(function (key: string) {
+        return CaStore.restriction(key);
+      }).filter(function (row: Json) {
+        return !!row && self.restrictionValid(row);
+      }).sort(function (a: Json, b: Json) {
+        return a.maxAgeSeconds - b.maxAgeSeconds;
+      });
+    log.debug('Leaving CaService.storedCap(). ' + rows.length);
+    return rows[0] || null;
   }
 
-  // `entryUUID|kind|app:<application>`, or `sid:<session>` when no
-  // application was named. Empty, and nothing is stored, for a subject
-  // with no entry or a decision about nothing.
-  private restrictionKeyOf(context: Json): string {
-    log.debug('Entering CaService.restrictionKeyOf().');
+  // `current` is `entryUUID|kind|app:<the application's identifier>`, or
+  // `sid:<session>` when no application was named. Empty, and nothing is
+  // stored, for a subject with no entry or a decision about nothing.
+  //
+  // `before` is the key a build before #3426 stored under, the client_id the
+  // request presented, READ FOR ONE RELEASE. `lifted` is the same key where
+  // it may be lifted: not where another application has that name as its
+  // identifier, whose own cap that is.
+  private restrictionKeysOf(context: Json, names: Json): Json {
+    log.debug('Entering CaService.restrictionKeysOf().');
     const subject = context && context.subject;
     const uuid = subject && typeof subject === 'object' ?
       String(subject.uuid || '') : '';
     const kind = subject && typeof subject === 'object' ?
       String(subject.kind || 'user') : 'user';
-    const app = typeof context.application === 'string' ?
-      context.application : String((context.application &&
-                                    context.application.id) || '');
+    const app = names.identifier;
     const sid = String(context.sessionId || '');
-    const scope = app ? 'app:' + app : (sid ? 'sid:' + sid : '');
-    log.debug('Leaving CaService.restrictionKeyOf().');
-    return uuid && scope ? CaStore.restrictionKey(uuid, kind, scope) : '';
+    const keyOf = function (scope: string) {
+      log.debug('Entering keyOf().');
+      log.debug('Leaving keyOf().');
+      return uuid && scope ? CaStore.restrictionKey(uuid, kind, scope) : '';
+    };
+    const before = app !== names.presented ?
+      keyOf('app:' + names.presented) : '';
+    log.debug('Leaving CaService.restrictionKeysOf().');
+    return {
+      current: keyOf(app ? 'app:' + app : (sid ? 'sid:' + sid : '')),
+      before: before,
+      lifted: names.own.indexOf(names.presented) >= 0 ? before : ''
+    };
   }
 
   private assess(context: Json, prior: Json): Json {
@@ -1017,8 +1049,11 @@ class CaService {
     const signals = kind === 'user' && uuid ?
       CaStore.signals(uuid, this.deps.now(), this.signalTtlMs()) :
       { types: [] };
-    const prepared = CaContext.prepare(context, docs, signals);
+    const names = CaFacts.applicationNames(context);
+    const prepared = CaContext.prepare(
+      Object.assign({}, context, { applicationNames: names }), docs, signals);
     const decision = CaEvaluate.assess(prepared, docs);
+    decision.applicationNames = names;
     decision.facts = prepared.facts;
     decision.priorAllowed = !prior || prior.allowed !== false;
     log.debug('Leaving CaService.assess().');

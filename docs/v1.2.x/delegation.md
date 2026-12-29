@@ -417,11 +417,16 @@ The grant type is `urn:ietf:params:oauth:grant-type:token-exchange`, at
 | `urn:ietf:params:oauth:token-type:access_token` | an access token this realm issued |
 | `urn:ietf:params:oauth:token-type:refresh_token` | a refresh token this realm issued (it is opened and verified like any other) |
 | `urn:ietf:params:oauth:token-type:id_token` | an ID Token this realm issued |
-| `urn:ietf:params:oauth:token-type:jwt` | any other JWT this realm signed (a WS-Trust JWT, for one), or an RFC 7523 assertion from a declared issuer |
+| `urn:ietf:params:oauth:token-type:jwt` | an access token (a WS-Trust JWT is one) or an ID Token of this realm, or an RFC 7523 assertion from a declared issuer. Nothing else this realm signs is a token to exchange: not a Logout Token, a Command Token, a signed UserInfo response or a software statement |
 | `urn:ietf:params:oauth:token-type:saml2` | an RFC 7522 SAML 2.0 assertion from a declared issuer, base64url-encoded |
 | `urn:ietf:params:oauth:token-type:saml1` | a SAML 1.1 assertion from a declared issuer, base64url-encoded |
 | `http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1#GSS_Kerberosv5_AP_REQ`, and the profile's five other ValueTypes | a Kerberos ticket for this service's own SPN in an AP-REQ, base64url: as the subject, obtained by Kerberos delegation (S4U2Proxy naming the client last, or a forwarded TGT); as the actor, the client's own. `oauth2.tokenExchangeKerberosInput` |
 | `urn:openid:params:token-type:device-secret` | as `actor_token_type` only, beside an `id_token` subject: OpenID Connect Native SSO, which is not a delegation ([OpenID Connect flows](configure-oidc-flows.md#native-sso)) |
+
+A token about a client (a client credentials token) is exchanged for a token
+about that client. It carries no `username`, and roles and issuance are decided
+for the application. UserInfo answers a token about a client with its
+subject and the application's own claims, and with no person's.
 
 Anything else is `invalid_request` (`STS-OAUTH-0627`).
 
@@ -1620,6 +1625,7 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
 | What happened | Error | Code |
 |---|---|---|
 | A user assertion issued to another client | `unknown_user` | `STS-GNAP-0073` |
+| A user assertion bound to a key that did not sign the request | `unknown_user` | `STS-GNAP-0074` |
 | A trusted client's impersonation refused by the policy | `request_denied` (403) | `STS-GNAP-0770` to `0775` |
 | Token derivation turned off (`gnap.tokenDerivation`) | `request_denied` (403) | `STS-GNAP-0510` |
 | `existing_access_token` malformed / not active / not issued for this resource server | `invalid_request` / `invalid_request` / `request_denied` | `STS-GNAP-0056` / `0511` / `0512` |
