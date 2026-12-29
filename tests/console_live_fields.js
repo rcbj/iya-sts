@@ -52,7 +52,10 @@ const SETTINGS = ['delegation.protectedGroups', 'delegation.actorRole',
   'roles.agentSupervisorGroup', 'roles.remotePepGroup',
   'roles.xacmlUserGroup', 'roles.authzenPepGroup',
   'roles.pivKeyRecoveryGroup', 'admin.readGroup', 'admin.writeGroup',
-  'admin.securityGroup', 'selfService.defaultGroups'];
+  'admin.securityGroup', 'selfService.defaultGroups',
+  'pki.sshGroupPrincipals', 'selfService.defaultRoles',
+  'agents.accountablePerson', 'agents.registrationSponsor',
+  'oid4vci.offerUsername'];
 const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555555';
 // What a name that is nobody's is said to be.
 const NONE = 'Nothing in this realm has this id.';
@@ -206,8 +209,11 @@ async function values(t) {
   };
   same(t, [await offered('sProtected'), await offered('sActorRole'),
            await offered('sAccess'), await offered('sSignal'),
-           await offered('lUser'), await offered('lSubject.one')],
-       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann'],
+           await offered('lUser'), await offered('lSubject.one'),
+           await offered('sSshPrincipals'), await offered('sDefaultRoles'),
+           await offered('sSponsor'), await offered('eRotate.entry.2.key')],
+       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann',
+        'Payers', 'readers', 'ann ghost', 'client-1'],
        'B. each field is offered what it is compared with');
   const at = cellOf('sProtected', 'typed');
   const rt = runtimeOf(lists);
@@ -216,6 +222,15 @@ async function values(t) {
        'B. a group is added to the list in the box');
   await pressed(rt, at, 'sProtected', { fgadd: 'sProtected|payers' });
   same(t, at.box.value.match(/payers/gi).length, 1, 'B. once');
+  const pair = cellOf('eRotate.entry.2.key', 'typed');
+  await pressed(rt, pair, 'eRotate.entry.2.key',
+                { fgadd: 'eRotate.entry.2.key|client-1' });
+  same(t, [pair.box.value, AgentPeople.nameOf('eRotate.entry.2.key'),
+           Fields.ofEntryKey('oauth2.clientSecretAutoRotate', 2),
+           Fields.ofEntryKey('risk.signalFactors', 1)],
+       ['client-1', 'oauth2.clientSecretAutoRotate.entry.2.key',
+        'eRotate.entry.2.key', ''],
+       'B. a pair\'s key is the client chosen, in that line\'s box alone');
   log.debug('Leaving values().');
 }
 
@@ -310,6 +325,10 @@ async function names(t) {
        'E. a subject has a name beside it, or is said to be nobody\'s');
   same(t, [await said('lSubject.one', '{"format":', lists)].map((one) =>
     one === 'ann'), [false], 'E. and a text that is not finished names no one');
+  same(t, [await said('sAccountable', 'ann', lists),
+           await said('eRotate.entry.1.key', 'client-1', lists)],
+       ['Ann Ames', 'Orders'],
+       'E. and so has a setting\'s person, and a pair\'s client (#3524)');
   log.debug('Leaving names().');
 }
 
