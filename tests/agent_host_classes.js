@@ -56,6 +56,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const world = require('./tools/agent_authz_world');
@@ -348,7 +349,7 @@ function readied(k, owner, it) {
 function pepHost(k, owner, list) {
   log.debug('Entering pepHost().');
   const client = 'hc-pep-' + Date.now() + '-' +
-    Math.random().toString(16).slice(2, 8);
+    crypto.randomBytes(3).toString('hex');
   world.application(k, client);
   const id = world.must(k.hosts.create(ADMIN, { displayName: 'pep',
     owners: [owner.dn], clientId: client }), 'pep host').host.id;
