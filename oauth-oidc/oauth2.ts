@@ -989,6 +989,9 @@ const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 // "at most N" and this refusal cannot disagree.
 const MAX_REQUESTED_CLAIMS = OauthOidcProperties.MAX_REQUESTED_CLAIMS;
 
+// A client's own subject in RFC 9700 mode (section 4.13).
+const CLIENT_SUBJECT_PREFIX = 'urn:sts:client:';
+
 // The six claims this service invents from the username, in userFor(). They are
 // the FALLBACK for a requested name the LDAP catalogue cannot produce, and the
 // list is written out rather than derived from that object because `userFor()`
@@ -4990,7 +4993,8 @@ class OAuth2Server {
     // roles claim for a person named after the client — was misled. The
     // client is `sub` (the client_id, or `urn:sts:client:<id>` in RFC 9700
     // mode) and `client_id`; the token registry files it under the client.
-    if (opts.grant !== 'client_credentials') {
+    // Nor is one an exchange made of such a token (`exchangedUser()`).
+    if (opts.grant !== 'client_credentials' && user.username) {
       payload.username = user.username;
     }
     // Section 2.2.3: the scope claim describes what was granted, so a token
@@ -6358,6 +6362,14 @@ class OAuth2Server {
                 "the subject.");
       return { kind: 'application', name: String(opts.client_id || username),
                authenticated: opts.clientAuthenticated === true };
+    }
+    // A token about no person that names a client of this realm is judged as
+    // that application's, and never as a person nobody named.
+    const about = username ? '' : this.clientNamedBy(
+      opts.sub || (opts.user && opts.user.sub));
+    if (about) {
+      log.debug("Leaving OAuth2Server.issuanceSubjectOf(). About a client.");
+      return { kind: 'application', name: about, authenticated: true };
     }
     // `!== false` rather than `=== true`: a code minted by a process that did
     // not carry the field, or a grant that never had a session, must go on
@@ -8130,6 +8142,45 @@ class OAuth2Server {
     return user;
   }
 
+  // WHO AN EXCHANGED TOKEN IS ABOUT. The subject_token's `sub` is kept as it
+  // is, and its `username` names the person. With none it is about nobody
+  // this service can name (a client credentials token's client, for one), and
+  // the answer has no `username`: `userFor()`'s default is an invented person,
+  // whose groups and roles are no part of this token. A client has no name of
+  // a person's whatever stands beside its subject: a Kerberos ticket about an
+  // application gives the application's identifier there.
+  /**
+   * Returns the user a token exchange issues about.
+   *
+   * @param claims - the presented token's claims
+   * @returns `{ sub, username, ... }`, with no `username` where the token
+   *   names nobody
+   */
+  exchangedUser(claims: Json): Json {
+    const { log, userFor } = this.deps;
+    log.debug("Entering OAuth2Server.exchangedUser().");
+    const sub = claims.sub;
+    if (!claims.username || this.clientNamedBy(sub)) {
+      log.debug("Leaving OAuth2Server.exchangedUser(). Nobody named.");
+      return { sub: sub || 'urn:sts:exchanged' };
+    }
+    log.debug("Leaving OAuth2Server.exchangedUser().");
+    return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
+  }
+
+  // The client of this realm a subject names: `urn:sts:client:<id>`, or a
+  // registered client_id. '' for anything else.
+  private clientNamedBy(subject: Json): string {
+    const { log, applications } = this.deps;
+    log.debug("Entering OAuth2Server.clientNamedBy().");
+    const value = String(subject || '');
+    const id = value.indexOf(CLIENT_SUBJECT_PREFIX) === 0
+      ? value.slice(CLIENT_SUBJECT_PREFIX.length) : value;
+    const found = id ? applications.forClientId(id) : null;
+    log.debug("Leaving OAuth2Server.clientNamedBy(). " + !!found);
+    return found ? id : '';
+  }
+
   // The person a refresh token's next generation is minted for, taken from the
   // token's SUBJECT and not from the username beside it: a person renamed since
   // the grant is found under their new name, and one deleted since it — or
@@ -8153,7 +8204,10 @@ class OAuth2Server {
     if (!personal || !hasSubjectResolver()) {
       log.debug("Leaving OAuth2Server.refreshedPerson(). Not a person's " +
                 "subject.");
-      return userFor(claims.username);
+      // A client has no name of a person's, whatever name stands beside its
+      // subject.
+      return claims.username && !this.clientNamedBy(sub)
+        ? userFor(claims.username) : { sub: sub || 'urn:sts:exchanged' };
     }
     const name = nameForSubject(sub);
     const user = name ? userFor(name) : null;
@@ -18136,9 +18190,14 @@ class OAuth2Server {
       return challenge(401, 'invalid_token',
         'The person this access token was issued for no longer exists.');
     }
-    const user = self.personFromDirectory(userFor(nameForSubject(claims.sub) ||
-                                             claims.username));
-    const username = String(user.username || claims.username || '');
+    // A TOKEN ABOUT A CLIENT, OR ABOUT NOBODY THIS SERVICE CAN NAME, is
+    // answered with its subject and no person's claims (`exchangedUser()`).
+    const named = String(nameForSubject(claims.sub) ||
+      (self.clientNamedBy(claims.sub) ? '' : claims.username) || '');
+    const user: Json = named ? self.personFromDirectory(userFor(named))
+      : { sub: claims.sub };
+    const username = String(user.username || '');
+    const told = Object.assign({}, claims, { username: named || undefined });
 
     // -----------------------------------------------------------------------
     // WHAT THE RESPONSE CARRIES, IN FOUR LAYERS. LATER WINS, and every step up
@@ -18182,7 +18241,7 @@ class OAuth2Server {
     // the OpenID Connect scopes on its scope claim (RFC 9068's plan).
     const configured = scopeClaims.gate(
       stats.jwtClaims('userinfo', self.customClaimContext(
-        base, claims, user, undefined,
+        base, told, user, undefined,
         // Not for a token of a grant with no browser in it (#1072), a
         // refresh judged by where it came from; a refresh whose origin the
         // register does not hold carries none (`grantOfJti()` argues it).
@@ -18199,7 +18258,9 @@ class OAuth2Server {
     // scopes since #118 — see scopeClaimsOf().
     Object.assign(body, self.scopeClaimsOf(user, claims.scope));
 
-    const request = self.mergedUserinfoRequest(claims.claims, direct.request);
+    // Nobody named, nobody to ask about: a claims request is not answered.
+    const request = named
+      ? self.mergedUserinfoRequest(claims.claims, direct.request) : {};
     const asked = self.requestedClaimsOf(request, 'userinfo', username, user);
     if (asked.names.length || asked.verified.length) {
       logArtifact('UserInfo claims request', 'as understood (OIDC Core 5.5)',
@@ -18218,7 +18279,7 @@ class OAuth2Server {
       // not, and a layer that skipped it would be the hole the release list
       // exists to close.
       Object.assign(body, stats.applyClaimRelease(
-        asked.claims, self.customClaimContext(base, claims, user),
+        asked.claims, self.customClaimContext(base, told, user),
         'requested claim(s)'));
     }
 
@@ -24285,8 +24346,7 @@ class OAuth2Server {
             }
             mayMint({
               jkt: dpopJkt, sub: subject.sub || 'urn:sts:exchanged',
-              user: Object.assign(userFor(subject.username),
-                                  subject.sub ? { sub: subject.sub } : {}),
+              user: self.exchangedUser(subject),
               client_id: client.client_id, scope: finished.scope,
               audience: self.audienceClaim(finished.audiences), act: act,
               relationshipId: finished.relationshipId,
@@ -24390,8 +24450,7 @@ class OAuth2Server {
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
-          user: Object.assign(userFor(subject.username),
-                              subject.sub ? { sub: subject.sub } : {}),
+          user: self.exchangedUser(subject),
           client_id: client.client_id,
           // AN EXCHANGE THAT NAMES NO `scope` CARRIES THE SUBJECT'S FORWARD
           // (#156). RFC 8693 section 2.1 leaves the scope of the new token to
@@ -24420,7 +24479,7 @@ class OAuth2Server {
           // the token carries on (`carriedApproval()`).
           authorization_details: grantIdentifiers(
             projected.carriedDetails || requestedDetails,
-            userFor(subject.username)),
+            self.exchangedUser(subject)),
           // Section 2.2.1's `refresh_token` member — and this flag is the ONLY
           // thing this branch decides about it. It is minted by the same
           // refreshToken(), through the same tokenSet(), as the token every
