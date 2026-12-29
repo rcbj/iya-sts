@@ -54,6 +54,11 @@
 //    refused under two-person approval (53) and need the role where writes
 //    are authorized (50); and a held delete's basis names its GNAP instance
 //    identifiers, so an approval does not outlive a change of them.
+// 16. An entry with no appIdentifier is the application of its cn, so that
+//    name is checked as an identifier is: an LDAP add of one whose cn is
+//    another application's instance identifier, and a rename moving one in
+//    whose cn is another's client id, are constraintViolation (19); one with
+//    a cn nobody has is added.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -996,6 +1001,37 @@ async function movedIn(t, k, s, operator) {
   log.debug('Leaving movedIn().');
 }
 
+// --- an entry with no appIdentifier ---------------------------------------
+async function namedByCn(t, k, s, operator) {
+  log.debug('Entering namedByCn().');
+  const a = apps(k);
+  const bare = function (cn) {
+    return { objectclass: ['top', 'applicationProcess'], cn: [cn],
+             description: ['aan no identifier'] };
+  };
+  const added = await s.add(operator, 'cn=' + a.instance + ',' +
+    k.ldap.applicationsDn(), bare(a.instance));
+  t.check(added.code === LDAP_CONSTRAINT &&
+    added.diagnostic.indexOf('already names') >= 0,
+  '16. an LDAP add with no appIdentifier whose cn is another\'s instance ' +
+    'identifier is constraintViolation (19)', JSON.stringify(added));
+  const outside = 'cn=' + a.client + ',' + k.ldap.groupsDn();
+  kit.must({ ok: (await s.add(operator, outside, bare(a.client))).code ===
+    LDAP_SUCCESS }, 'an entry outside ou=applications');
+  const moved = await s.rename(operator, outside, 'cn=' + a.client + ',' +
+    k.ldap.applicationsDn());
+  t.check(moved.code === LDAP_CONSTRAINT &&
+    moved.diagnostic.indexOf('already names') >= 0,
+  '16. a rename moving one in whose cn is another\'s client id is ' +
+    'constraintViolation (19)', JSON.stringify(moved));
+  const fresh = 'aan-cn-' + hex();
+  const plain = await s.add(operator, 'cn=' + fresh + ',' +
+    k.ldap.applicationsDn(), bare(fresh));
+  t.check(plain.code === LDAP_SUCCESS, '16. and one with a cn nobody has ' +
+    'is added', JSON.stringify(plain));
+  log.debug('Leaving namedByCn().');
+}
+
 async function inside(t) {
   log.debug('Entering inside().');
   require('../common/protocol_stack');
@@ -1048,6 +1084,9 @@ async function inside(t) {
       },
       function intoTheContainer() {
         return movedIn(t, k, s, operator.dn);
+      },
+      function byCn() {
+        return namedByCn(t, k, s, operator.dn);
       }
     ];
     try {
@@ -1068,7 +1107,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 63);
+  ownProcess(t, __filename, 66);
   log.debug('Leaving run().');
 }
 

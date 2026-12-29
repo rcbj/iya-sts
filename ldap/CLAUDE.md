@@ -3470,7 +3470,10 @@ application as cn=<identifier> and `applicationEntry()` finds it there first.
 An add with no appIdentifier is therefore held as the application of its cn,
 not refused: it is that application to every reader of the registry, and
 refusing it here alone would leave the console and LDAP disagreeing about
-what the entry is. Both checks
+what the entry is. **The collision check reads the same identifier**
+(`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move
+in with no appIdentifier is refused (STS-AGENT-1030) when its cn is a name
+another application answers to. Both checks
 run after the role-holder refusal, whose text says where the change is made.
 `tests/agent_application_names.js` holds every door.
 

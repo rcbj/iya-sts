@@ -22044,7 +22044,7 @@ function claimingTheAdd(handler) {
       });
       const named = normalizeDn(parentDn(dn)) ===
         normalizeDn(applicationsDn())
-        ? applicationNamesBrought({}, given).map(function (one) {
+        ? applicationNamesBrought({}, given, dn, dn).map(function (one) {
           return one.name;
         }) : [];
       return claimCreate({ dn: dn, uids: uids, applicationNames: named });
@@ -25359,8 +25359,29 @@ function applicationClientNames() {
 
 // The names a write brings: `[{ attribute, name }]`, the attribute
 // lower-cased. `before` and `after` are attributes of any case.
-function applicationNamesBrought(before, after) {
+//
+// `beforeDn` and `afterDn`, where given, are where the entry is and will be:
+// an entry there with no appIdentifier is the application of its cn, as the
+// registry files it (`entryApplicationIdentifier()`), so that identifier is
+// one of its names too. An empty `before` is an entry that is not there yet
+// (an add, a move in), which holds no name at all.
+function applicationNamesBrought(before, after, beforeDn, afterDn) {
   log.debug('Entering applicationNamesBrought().');
+  const derived = function (dn, attributes) {
+    if (!dn || !Object.keys(attributes || {}).length ||
+        Object.keys(attributes).some(function (key) {
+          return key.split(';')[0].toLowerCase() === 'appidentifier' &&
+            valuesOf(attributes[key]).length > 0;
+        })) {
+      return attributes;
+    }
+    const identifier = entryApplicationIdentifier(dn, attributes);
+    return identifier
+      ? Object.assign({}, attributes, { appidentifier: [identifier] })
+      : attributes;
+  };
+  before = derived(beforeDn, before);
+  after = derived(afterDn, after);
   const lower = function (attributes) {
     const out = {};
     Object.keys(attributes || {}).forEach(function (key) {
@@ -25392,10 +25413,12 @@ function applicationNamesBrought(before, after) {
 
 // Another application holding a name the write brings: `{ name, holder }`,
 // the holder's identifier, `{ unreadable }` where the registry could not be
-// read, or null. `self` is the DN the entry has now.
-function applicationNameClash(self, before, after) {
+// read, or null. `self` is the DN the entry has now, `afterDn` the one it
+// will have (a rename's target; `self` otherwise).
+function applicationNameClash(self, before, after, afterDn) {
   log.debug('Entering applicationNameClash(). ' + self);
-  const brought = applicationNamesBrought(before, after);
+  const brought = applicationNamesBrought(before, after, self,
+                                          afterDn || self);
   const mine = normalizeDn(self);
   let clash = null;
   try {
@@ -26769,7 +26792,8 @@ function ldapModifyNow(req, res, next) {
   if (isUnder(stored.dn, applicationsDn()) &&
       normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     const claiming = withApplicationNamesClaimed(req, res, next, 'modify', dn,
-      applicationNamesBrought(stored.attributes, working), function (then) {
+      applicationNamesBrought(stored.attributes, working, stored.dn,
+        stored.dn), function (then) {
         return ldapModifyNow(req, res, then);
       });
     if (claiming) {
@@ -27256,14 +27280,16 @@ function ldapModifyDnNow(req, res, next) {
     const renameWas = normalizeDn(parentDn(dn)) ===
       normalizeDn(applicationsDn()) ? stored.attributes : {};
     const claiming = withApplicationNamesClaimed(req, res, next, 'rename', dn,
-      applicationNamesBrought(renameWas, renameNames), function (then) {
+      applicationNamesBrought(renameWas, renameNames, dn, target),
+      function (then) {
         return ldapModifyDnNow(req, res, then);
       });
     if (claiming) {
       log.debug('Leaving the LDAP modifyDN handler. Claiming its names.');
       return claiming;
     }
-    const renameClash = applicationNameClash(dn, renameWas, renameNames);
+    const renameClash = applicationNameClash(dn, renameWas, renameNames,
+                                             target);
     if (renameClash) {
       log.debug('Leaving the LDAP modifyDN handler. A name of another.');
       return next(refuseApplicationClash(req, 'rename', dn, renameClash));
