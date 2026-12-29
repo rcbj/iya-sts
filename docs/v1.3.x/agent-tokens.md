@@ -602,6 +602,13 @@ asked for is left, or nobody may approve the operation
 (`agents.neverOperations`), the request is refused with `access_denied`
 (`STS-AGENT-0942`).
 
+An agent that calls a service through a gateway asks for the gateway's scope,
+while the transaction is at the service. The gateway's scope for that
+operation is carried when the gateway's application lists the service's
+application in `appAllowedToDelegateTo`, the transaction's resource is at that
+service, and both applications define a permission with the operation's name.
+The gateway's other permissions are left out, reading ones too.
+
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in
 the agent's execution session. Until they answer, the redemption is refused
