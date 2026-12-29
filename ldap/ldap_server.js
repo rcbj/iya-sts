@@ -25579,6 +25579,56 @@ function entryApplicationIdentifier(dn, attributes) {
   return cn ? String(unescapeDnValue(cn.value)).trim() : '';
 }
 
+// AN APPLICATION IS A DIRECT CHILD OF ou=applications (#3586).
+// `applicationDn()` files one as cn=<identifier> there, and every check of
+// an application's names and hosts above asks only of those children. The
+// registry reads the whole subtree (`entriesUnder()`, applicationEntry()'s
+// fallback by appIdentifier), so an entry one level further down that
+// carries an application's names would be an application to every reader
+// and to none of the checks. So an add, a modify or a rename that would put
+// an appIdentifier, a GNAP instance identifier or an OAuth client id below
+// an application is refused, namingViolation (RFC 4511 section 4.1.9: the
+// name violates the tree's naming rules). An entry below one that carries
+// none of them answers to no name and finds no host, and stays allowed:
+// `tests/ldap_application_registration.js` R4 adds one and asserts it is
+// not stamped as a registration.
+function nestedUnderApplications(dn) {
+  log.debug('Entering nestedUnderApplications().');
+  const container = normalizeDn(applicationsDn());
+  const at = normalizeDn(dn);
+  const out = at !== container && isUnder(at, container) &&
+    normalizeDn(parentDn(dn)) !== container;
+  log.debug('Leaving nestedUnderApplications(). ' + out);
+  return out;
+}
+
+// Whether attributes of any case carry one of an application's names.
+function carriesApplicationName(attributes) {
+  log.debug('Entering carriesApplicationName().');
+  const names = applicationOwnNames().concat(applicationClientNames());
+  const out = Object.keys(attributes || {}).some(function (key) {
+    return names.indexOf(key.split(';')[0].toLowerCase()) >= 0 &&
+      valuesOf(attributes[key]).some(function (one) {
+        return String(one).trim() !== '';
+      });
+  });
+  log.debug('Leaving carriesApplicationName(). ' + out);
+  return out;
+}
+
+function refuseNestedApplication(req, operation, dn) {
+  log.debug('Entering refuseNestedApplication().');
+  log.debug('Leaving refuseNestedApplication().');
+  return ldapRefusal(req, 'STS-AGENT-1034', (operation === 'add' ? 'an '
+    : 'a ') + operation + ' to ' + dn + ' would put an entry below an ' +
+    'application carrying an application\'s names, not directly under ' +
+    'ou=applications',
+  coded('STS-AGENT-1034', new ldap.NamingViolationError('An application ' +
+    'entry is a direct child of ou=applications; no entry below one may ' +
+    'carry an appIdentifier, a GNAP instance identifier or an OAuth client ' +
+    'id.')), dn);
+}
+
 function ownRuleHostsOfEntry(stored) {
   log.debug('Entering ownRuleHostsOfEntry().');
   let out = [];
@@ -25696,6 +25746,15 @@ function ldapAddNow(req, res, next) {
   if (addRefusal) {
     log.debug('Leaving the LDAP add handler. Not authorized.');
     return next(addRefusal);
+  }
+  // Below an application (#3586): see nestedUnderApplications().
+  if (nestedUnderApplications(dn) &&
+      carriesApplicationName(ldapValuesByType((req.attributes || [])
+        .map(function (attr) {
+          return { type: attr.type, values: attr.values };
+        })))) {
+    log.debug('Leaving the LDAP add handler. Below an application.');
+    return next(refuseNestedApplication(req, 'add', dn));
   }
   const addOperationalRefusal = operationalWriteRefusal(req, 'add', dn,
     (req.attributes || []).map(function (attr) {
@@ -26789,6 +26848,12 @@ function ldapModifyNow(req, res, next) {
   // store, and the modify made again inside the claim; nothing above has
   // changed anything. After the role's refusal, which says where that is
   // done.
+  // Below an application (#3586): see nestedUnderApplications().
+  if (nestedUnderApplications(stored.dn) && carriesApplicationName(working) &&
+      applicationNamesBrought(stored.attributes, working).length) {
+    log.debug('Leaving the LDAP modify handler. Below an application.');
+    return next(refuseNestedApplication(req, 'modify', stored.dn));
+  }
   if (isUnder(stored.dn, applicationsDn()) &&
       normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     const claiming = withApplicationNamesClaimed(req, res, next, 'modify', dn,
@@ -27134,6 +27199,22 @@ function ldapModifyDnNow(req, res, next) {
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
+  }
+  // Below an application (#3586): see nestedUnderApplications(). What the
+  // entry would hold there: what it holds, and its new RDN.
+  const renamedNames = (function () {
+    const held = getEntry(dn);
+    const out = held ? attributeSnapshot(held) : {};
+    rdnPairs(splitRdns(target)[0] || '').forEach(function (pair) {
+      out[pair.attribute] = valuesOf(out[pair.attribute])
+        .concat(unescapeDnValue(pair.value));
+    });
+    return out;
+  })();
+  if (nestedUnderApplications(target) &&
+      carriesApplicationName(renamedNames)) {
+    log.debug('Leaving the LDAP modifyDN handler. Below an application.');
+    return next(refuseNestedApplication(req, 'rename', target));
   }
   // A RENAME CHANGES THE NAMING ATTRIBUTE (#2971): where the entry's RDN
   // attribute is a protected field, the rename is an update of it, asked as

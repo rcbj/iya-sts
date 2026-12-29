@@ -28769,6 +28769,13 @@ const CODES = [
     spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
       'invalid_client_metadata for a name too long' },
   // ===== HWTOKEN ===========================================================
+  { code: 'STS-AGENT-1034',
+    summary: 'An LDAP add, modify or rename would have put an ' +
+      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
+      'an entry below an application entry, not directly under ' +
+      'ou=applications, where every check of an application\'s names and ' +
+      'agent hosts is made; it was refused (#3586).',
+    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
       'source that is not attestation (the FIDO enterprise ' +

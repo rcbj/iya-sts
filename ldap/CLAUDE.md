@@ -3473,7 +3473,15 @@ refusing it here alone would leave the console and LDAP disagreeing about
 what the entry is. **The collision check reads the same identifier**
 (`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move
 in with no appIdentifier is refused (STS-AGENT-1030) when its cn is a name
-another application answers to. Both checks
+another application answers to. **And an application is a direct child of
+ou=applications** (`nestedUnderApplications()`): every one of these checks
+asks of those children, while the registry reads the whole subtree. So an
+LDAP add, modify or rename that would put an appIdentifier, a GNAP instance
+identifier or an OAuth client id on an entry below an application is
+refused, namingViolation (64, STS-AGENT-1034). An entry below one that
+carries none of them is still allowed. It answers to no name and finds no
+host, and `tests/ldap_application_registration.js` R4 adds one on purpose.
+No seed or code path writes one. Both checks
 run after the role-holder refusal, whose text says where the change is made.
 `tests/agent_application_names.js` holds every door.
 

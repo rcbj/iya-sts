@@ -907,7 +907,10 @@ leads to [the page that registers one](#registering-a-host--adminagent-hostsnew)
 **An application's names are its own.** A write that gives an application
 an identifier, an instance identifier or a client id that another
 application in the realm already goes by, as any of the three, is refused
-(`STS-AGENT-1030`), at every door: the console, `/admin-api`, an LDIF
+(`STS-AGENT-1030`), at every door, and an application entry is always a
+direct child of `ou=applications`: an LDAP add, modify or rename that puts
+an identifier, an instance identifier or a client id on an entry below one
+is refused (`namingViolation`, `STS-AGENT-1034`). The doors are the console, `/admin-api`, an LDIF
 import, an LDAP add, modify or rename (`constraintViolation`), and an OpenID
 Federation registration. An application's client id may be its own
 identifier. **Two applications can rarely share one OAuth client id now**:

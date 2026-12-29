@@ -59,6 +59,12 @@
 //    another application's instance identifier, and a rename moving one in
 //    whose cn is another's client id, are constraintViolation (19); one with
 //    a cn nobody has is added.
+// 17. An application is a direct child of ou=applications: an LDAP add, a
+//    modify and a rename that would put an application's names on an entry
+//    below one are namingViolation (64, STS-AGENT-1034) and write nothing,
+//    so no entry the registry would read as an application escapes the
+//    checks above; an add of a direct child, and of a nameless entry below
+//    one, is not refused.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -80,6 +86,7 @@ const LDAP_INSUFFICIENT_ACCESS = 50;
 const LDAP_UNAVAILABLE = 52;
 const LDAP_UNWILLING = 53;
 const LDAP_CONSTRAINT = 19;
+const LDAP_NAMING = 64;
 
 function hex() {
   log.debug('Entering hex().');
@@ -1032,6 +1039,50 @@ async function namedByCn(t, k, s, operator) {
   log.debug('Leaving namedByCn().');
 }
 
+// --- below an application ----------------------------------------------------
+async function nested(t, k, s, operator) {
+  log.debug('Entering nested().');
+  const a = bound(k, true);
+  kit.must(k.applications.deleteApplication(a.gnap, { actor: 'the-admin' }),
+    'the application forgotten');
+  const nest = 'aan-nest-' + hex();
+  const nestDn = 'cn=' + nest + ',' + k.ldap.applicationsDn();
+  const direct = await s.add(operator, nestDn, { objectclass: ['top',
+    'applicationProcess'], cn: [nest], appIdentifier: [nest] });
+  t.check(direct.code === LDAP_SUCCESS && !!k.applications.get(nest),
+    '17. an LDAP add of a direct child of ou=applications is not refused',
+    JSON.stringify(direct));
+  const entry = { objectclass: ['top', 'applicationProcess'], cn: [a.gnap],
+                  appIdentifier: [a.gnap],
+                  gnapInstanceId: ['aan-deep-' + hex()] };
+  const below = 'cn=' + a.gnap + ',' + nestDn;
+  const added = await s.add(operator, below, entry);
+  t.check(added.code === LDAP_NAMING && !k.applications.get(a.gnap),
+    '17. an add below an application is namingViolation (64) and adds ' +
+    'nothing', JSON.stringify(added));
+  const outside = 'cn=' + a.gnap + ',' + k.ldap.groupsDn();
+  kit.must({ ok: (await s.add(operator, outside, entry)).code ===
+    LDAP_SUCCESS }, 'an entry outside ou=applications');
+  const moved = await s.rename(operator, outside, below);
+  t.check(moved.code === LDAP_NAMING && !k.applications.get(a.gnap),
+    '17. and so is a rename moving an entry below one, which stays where ' +
+    'it was', JSON.stringify(moved));
+  const nameless = 'cn=aan-nameless-' + hex() + ',' + nestDn;
+  const plain = await s.add(operator, nameless, { objectclass: ['top'],
+    cn: [nameless.split(',')[0].slice(3)] });
+  t.check(plain.code === LDAP_SUCCESS, '17. an entry below one that ' +
+    'carries none of an application\'s names is not refused',
+  JSON.stringify(plain));
+  const named = await s.modify(operator, nameless, 'add',
+    'objectclass', ['applicationProcess']);
+  const given = await s.modify(operator, nameless, 'add', 'appIdentifier',
+    [a.gnap]);
+  t.check(named.code === LDAP_SUCCESS && given.code === LDAP_NAMING &&
+    !k.applications.get(a.gnap), '17. and a modify giving it one is ' +
+    'namingViolation (64)', JSON.stringify([named, given]));
+  log.debug('Leaving nested().');
+}
+
 async function inside(t) {
   log.debug('Entering inside().');
   require('../common/protocol_stack');
@@ -1087,6 +1138,9 @@ async function inside(t) {
       },
       function byCn() {
         return namedByCn(t, k, s, operator.dn);
+      },
+      function belowOne() {
+        return nested(t, k, s, operator.dn);
       }
     ];
     try {
@@ -1107,7 +1161,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 66);
+  ownProcess(t, __filename, 71);
   log.debug('Leaving run().');
 }
 
