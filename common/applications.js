@@ -11389,7 +11389,8 @@ function register(clientId, registration, options) {
     return null;
   }
   if (!registeredBefore) {
-    noteRegisteredAgain(tokenNamesOf(clientId, record), now);
+    noteRegisteredAgain(tokenNamesOf(clientId, record)
+      .concat(audienceEndNamesOf(record)), now);
   }
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
@@ -11666,6 +11667,55 @@ function tokenNamesOf(identifier, record) {
   return out;
 }
 
+// THE NAMES AN ASSERTION THIS REALM ISSUED AN ENTRY IS ADDRESSED TO (#3426):
+// its SAML entityID, its WS-Trust AppliesTo values and its WS-Federation
+// realms. An end is recorded under each as well, so that an assertion whose
+// audience another entry answers to later is still placed — but in a
+// keyspace of its own, `aud:<name>`: a client_id and an entityID are
+// separate namespaces nothing keeps apart, and an entityID that is another
+// live entry's client_id must not end that entry's tokens. Only
+// `audienceTokensEnded()` asks these rows; no token is walked under them
+// (`revokeEndedTokens()`), and a registration again clears them as it
+// clears the client_ids. They count against `applications.tokenEndsMax`
+// like every other row.
+const AUDIENCE_NAME_FIELDS = ['samlEntityId', 'wstrustAppliesTo',
+                              'wsfedRealm'];
+const AUDIENCE_END_PREFIX = 'aud:';
+
+function audienceEndNamesOf(record) {
+  log.debug("Entering audienceEndNamesOf().");
+  const out = [];
+  const fields = (record && record.fields) || {};
+  AUDIENCE_NAME_FIELDS.forEach(function (field) {
+    valuesOf(fields[field]).forEach(function (one) {
+      const name = String(one || '').trim();
+      if (name && out.indexOf(AUDIENCE_END_PREFIX + name) < 0) {
+        out.push(AUDIENCE_END_PREFIX + name);
+      }
+    });
+  });
+  log.debug("Leaving audienceEndNamesOf(). " + out.length);
+  return out;
+}
+
+/**
+ * Whether an assertion addressed to an audience name (an entityID, an
+ * AppliesTo or a WS-Federation realm), issued at an instant, was issued
+ * before the end of the entry that answered to that name then (#3426).
+ *
+ * @param audience - the audience name, as the assertion states it
+ * @param instantMs - when the assertion was issued, ms
+ * @returns true when it ended
+ */
+function audienceTokensEnded(audience, instantMs) {
+  log.debug("Entering audienceTokensEnded().");
+  const name = String(audience == null ? '' : audience).trim();
+  const ended = !!name &&
+    tokensEnded(AUDIENCE_END_PREFIX + name, instantMs);
+  log.debug("Leaving audienceTokensEnded(). " + ended);
+  return ended;
+}
+
 // THE NAMES WHOSE TOKENS END with an entry: every name it answers to, its
 // identifier and every client_id it lists, whichever entry answers for that
 // name now or later. Which entry answers for a client_id that two entries
@@ -11869,7 +11919,8 @@ function forgetRegistration(clientId) {
   // Every name the entry answers to ends, whichever entry answers for it
   // (endedNamesOf()).
   const names = endedNamesOf(clientId, record);
-  writeTokenEnd(names, record.lastAt);
+  // The audience names' rows too, never walked (audienceEndNamesOf()).
+  writeTokenEnd(names.concat(audienceEndNamesOf(record)), record.lastAt);
   if (!save(record)) {
     log.debug("Leaving forgetRegistration(). It was not stored.");
     return false;
@@ -13137,7 +13188,8 @@ function createApplication(detail) {
   }
   // An entry made again under a name whose tokens ended is registered again
   // (#3426): what is issued from now on is its own.
-  noteRegisteredAgain(tokenNamesOf(identifier, record), now);
+  noteRegisteredAgain(tokenNamesOf(identifier, record)
+    .concat(audienceEndNamesOf(record)), now);
   audit.audit({
     action: 'application.create', actor: info.actor || '', protocol: 'console',
     channel: 'internal', target: identifier,
@@ -16620,7 +16672,9 @@ function deleteApplication(identifier, options) {
   // after it, so an entry made again under the name does not bring them back.
   const tokenNames = endedNamesOf(identifier, loaded.record);
   const endedAt = Date.now();
-  writeTokenEnd(tokenNames, endedAt);
+  // The audience names' rows too, never walked (audienceEndNamesOf()).
+  writeTokenEnd(tokenNames.concat(audienceEndNamesOf(loaded.record)),
+                endedAt);
   const gone = backing.deleteApplication(String(identifier));
   if (!gone) {
     log.debug("Leaving deleteApplication().");
@@ -22437,6 +22491,7 @@ module.exports = {
   softwareStatementFactsOf: softwareStatementFactsOf,
   forgetRegistration: forgetRegistration,
   tokensEnded: tokensEnded,
+  audienceTokensEnded: audienceTokensEnded,
   tokenEndsFull: tokenEndsFull,
   // The scheduler job that removes the rows behind it, and its body (#3426).
   installTokenEndSweep: installTokenEndSweep,
