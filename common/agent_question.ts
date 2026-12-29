@@ -122,6 +122,8 @@ interface AgentFacts {
   // a person delegates.
   delegatorLifecycle: string;
   hostIds: string[];
+  // Carried from `hosts()` to `gather()`, which takes it off the facts.
+  credentialHosts?: string[];
   hostCount: number;
   holds: number;
   // The holds in force for this person at the hosts of every agent ABOVE
@@ -244,7 +246,9 @@ interface Asking {
   repeat?: Repeat | null;
 }
 
-type Gathered = { ok: true, facts: AgentFacts } |
+// `credentialHosts` are the hosts the agent's own credentials map to now,
+// which an issuance writes down (`agent_bound_hosts.ts`); not a fact.
+type Gathered = { ok: true, facts: AgentFacts, credentialHosts?: string[] } |
   { ok: false, reason: string, code: string, why: string,
     facts: Partial<AgentFacts> };
 
@@ -257,6 +261,8 @@ interface QuestionDeps {
   sessions(): Json;
   hosts(): Json;
   holds(): Json;
+  /** The hosts each agent was issued on (`agent_bound_hosts.ts`). */
+  bound(): Json;
   risk(): Json;
   // The realm's never list and classes.
   limits(): ReturnType<typeof operations.ofRealm>;
@@ -276,6 +282,9 @@ class Unanswered extends Error {
 }
 
 const HELD_CODE = 'STS-AGENT-0223';
+
+// The host register's "no such host".
+const NO_HOST_CODE = 'STS-AGENT-0248';
 
 // A credential that works, or works again once somebody activates it.
 const STANDING = ['active', 'suspended'];
@@ -316,6 +325,9 @@ class AgentQuestion {
       },
       holds: function (): Json {
         return require('./agent_holds');
+      },
+      bound: function (): Json {
+        return require('./agent_bound_hosts');
       },
       risk: function (): Json {
         return require('../risk/agent_facts');
@@ -598,8 +610,17 @@ class AgentQuestion {
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
-    facts.holds = this.heldAt(String(facts.agentId || ''), facts.hostIds,
-                              String(facts.principal || ''));
+    // A hold is asked at every host the agent was issued on as well, so an
+    // application deleted, or a client id or a platform's host changed,
+    // does not take a token out of a hold (`agent_bound_hosts.ts`).
+    // What the agent's own credentials map to, which an issuance writes
+    // down; a host the door names is the door's, and is not.
+    facts.credentialHosts = ids(own.concat(...refs.map(
+      (one): string[] => hosts.hostsOfClient(one))));
+    const agentId = String(facts.agentId || '');
+    const issued = this.issuedOn(agentId);
+    facts.holds = this.heldAt(agentId, ids(facts.hostIds.concat(issued)),
+      String(facts.principal || ''), issued);
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
   }
 
@@ -625,8 +646,10 @@ class AgentQuestion {
     for (const party of upper) {
       const urn = 'urn:uuid:' + party.slice('agent:'.length);
       const credentials = this.credentialsOf(party);
+      const issued = this.issuedOn(urn);
       facts.holdsAbove += this.heldAt(urn, AgentQuestion.unique(
-        this.clientHosts(credentials)), String(facts.principal || ''));
+        this.clientHosts(credentials).concat(issued)),
+      String(facts.principal || ''), issued);
       facts.compromisedAbove = facts.compromisedAbove ||
         this.markedAbove(urn);
     }
@@ -671,6 +694,24 @@ class AgentQuestion {
     return out;
   }
 
+  // The hosts an agent was issued on, whatever its credentials map to now.
+  // What cannot be read refuses.
+  private issuedOn(agentId: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.issuedOn().");
+    let out: string[];
+    try {
+      out = this.deps.bound().hostsOf(agentId);
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.issuedOn(): " +
+        ((e && (e as Error).message) || e));
+      throw new Unanswered('unreadable', 'the hosts an agent was issued on ' +
+        'could not be read');
+    }
+    log.debug("Leaving AgentQuestion.issuedOn(). " + out.length);
+    return out;
+  }
+
   // Each name once, and no empty one.
   private static unique(names: unknown[]): string[] {
     helpers.log.debug("Entering AgentQuestion.unique().");
@@ -686,9 +727,11 @@ class AgentQuestion {
    * @param agentId - the agent asked about, by its urn
    * @param ids - the hosts
    * @param principal - the person
+   * @param written - hosts the agent was issued on, which may be gone
    * @returns the number of hosts with a hold in force
    */
-  private heldAt(agentId: string, ids: string[], principal: string): number {
+  private heldAt(agentId: string, ids: string[], principal: string,
+      written: string[] = []): number {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.heldAt(). " + ids.length);
     const hosts = this.deps.hosts();
@@ -696,10 +739,15 @@ class AgentQuestion {
     for (const id of ids) {
       // Without its counters, which are read from every session it has.
       const got = hosts.get(id, false);
-      if (!got || got.ok !== true) {
+      // A host the agent was issued on that is gone is asked by its id: a
+      // hold that still names it holds. Any other unknown host refuses.
+      const gone = !!got && got.ok !== true &&
+        written.indexOf(id) >= 0 &&
+        this.deps.errorCodes.codeOf(got) === NO_HOST_CODE;
+      if (!gone && (!got || got.ok !== true)) {
         throw this.refusedBy(got, 'unreadable');
       }
-      const known = String(got.host.id);
+      const known = gone ? id : String(got.host.id);
       const answer = this.deps.holds().check({ agentId: agentId,
         userId: principal, hostId: known, hosts: [{ id: known }] });
       if (!answer || answer.ok !== true) {
@@ -996,8 +1044,12 @@ class AgentQuestion {
     try {
       this.read(asking, facts);
       facts.holders = (facts.holders || []).concat(asking.limits || []);
-      out = { ok: true, facts: facts as AgentFacts };
+      const credentialHosts = facts.credentialHosts || [];
+      delete facts.credentialHosts;
+      out = { ok: true, facts: facts as AgentFacts,
+              credentialHosts: credentialHosts };
     } catch (e) {
+      delete facts.credentialHosts;
       log.debug("Caught in AgentQuestion.gather(): " +
         ((e && (e as Error).message) || e));
       out = { ok: false, facts: facts,

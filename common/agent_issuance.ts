@@ -32,6 +32,7 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import agentQuestion = require('./agent_question');
+import agentBoundHosts = require('./agent_bound_hosts');
 import verdicts = require('../xacml/agent_verdicts');
 
 type Json = any;
@@ -77,6 +78,8 @@ interface IssuanceDeps {
   delegations(): Json;
   correlation(): Json;
   explanations(): Json;
+  /** The hosts each agent was issued on (`agent_bound_hosts.ts`). */
+  bound(): { record(agentId: string, hostIds: string[]): void };
 }
 
 const EMPTY = 'The intersection of the request and the relationship ' +
@@ -127,6 +130,9 @@ class AgentIssuance {
       },
       correlation: function (): Json {
         return require('./agent_correlation');
+      },
+      bound: function () {
+        return agentBoundHosts;
       },
       explanations: function (): Json {
         return require('../xacml/agent_explanations');
@@ -230,6 +236,13 @@ class AgentIssuance {
     { permit: verdict.ok, code: why.code, why: why.why,
       policy: verdict.policy },
     verdict.ok ? 'permit' : 'deny', '');
+    // A permit is issued on the hosts the agent's credentials map to, and a
+    // hold at any of them stops what it issued, wherever they map
+    // afterwards.
+    if (verdict.ok && about.ok === true) {
+      this.deps.bound().record(String(facts.agentId || ''),
+        about.credentialHosts || []);
+    }
     log.debug("Leaving AgentIssuance.record().");
   }
 

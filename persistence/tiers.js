@@ -292,6 +292,9 @@ const GLOBAL_MINTED = {
   // carries nothing else of theirs.
   'agents.hosts': 'the agent hosts of a realm',
   'agents.holds': 'the restriction holds on a realm\'s agent hosts',
+  // The hosts each agent was issued on, which a hold at any of them stops,
+  // is asked at every cell for the same reason. It names hosts only.
+  'agents.boundHosts': 'the agent hosts each agent was issued on',
   // A notice about one, for the person and the administrators, each of whom
   // reads it in the cell they are homed in and not where the hold was
   // placed. It carries what the hold does, and who acted.

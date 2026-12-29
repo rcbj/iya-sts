@@ -39,7 +39,9 @@
 // in this realm's register, and `hosts` on the body is not read: a
 // caller who supplied the list could name any host. The user has to be
 // a person in this realm's directory, because a hold on a name nobody
-// has holds nobody, and would answer that it did.
+// has holds nobody, and would answer that it did. The one exception is the
+// restore of a hold in force whose host was deleted while it was placed:
+// the hold's own row names the host, and it is lifted there.
 //
 // A request that presents no token, where the management API asks for none,
 // is development's open API. The store still refuses the act when that
@@ -311,6 +313,26 @@ class AgentHoldsApi {
   }
 
   /**
+   * The host a restore is of: the register's, or, for a host deleted while
+   * the hold was being placed, the id the hold itself names, so a hold that
+   * outlived its host can still be lifted. The hold is this realm's row, so
+   * no caller chose the id.
+   *
+   * @param held - the stored hold, as `get()` answers it
+   * @returns the list the store matches the id against
+   */
+  restoreList(held: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.restoreList().");
+    const hostId = held && held.ok === true ? held.hold.hostId : '';
+    const listed = this.hostList(hostId);
+    const gone = !listed.length && typeof hostId === 'string' &&
+      !!hostId.trim() && held.hold.status === 'held';
+    log.debug("Leaving AgentHoldsApi.restoreList(). " + gone);
+    return gone ? [{ id: hostId.trim() }] : listed;
+  }
+
+  /**
    * Places a hold on a person this realm's directory holds. A body
    * that names no user is the store's refusal.
    *
@@ -364,7 +386,7 @@ class AgentHoldsApi {
       const held = holds.get(body.holdId);
       result = held && held.ok !== true ? held : holds.restore({
         holdId: body.holdId,
-        hosts: this.hostList(held && held.hold.hostId),
+        hosts: this.restoreList(held),
         reason: AgentDoor.reasonOf(body)
       }, actor);
     } else {

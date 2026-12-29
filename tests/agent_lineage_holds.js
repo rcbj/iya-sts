@@ -537,6 +537,70 @@ function childMain() {
       '9. the hold lifted, the host may be deleted',
       JSON.stringify(deletedNow));
 
+    // --- 10. The worker's application deleted under a hold: the hosts the
+    // worker was issued on still hold its tokens and those below it.
+    const ten = await lineage('app-gone');
+    const hold10 = await held(ten.worker.host);
+    const appGone = applications.deleteApplication(ten.worker.client);
+    note(appGone && appGone.ok !== false && !hosts.hostsOfClient(
+      ten.worker.client).length,
+    'fixture: the worker\'s application is deleted, and its client is on ' +
+      'no host', JSON.stringify(appGone));
+    await doors(ten, '10. the worker\'s application deleted under a hold',
+      false, 'STS-AGENT-0986');
+    note(!(await active(ten.own)), '10. the worker\'s own token is not ' +
+      'active');
+    await lift(hold10);
+
+    // --- 11. The worker's client id taken off its application, and only
+    // then a hold on the host: the host it was issued on still counts.
+    const eleven = await lineage('client-gone');
+    const off11 = applications.updateApplication(eleven.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: eleven.worker.client, actor: 'alh' });
+    note(off11 && off11.ok !== false && !hosts.hostsOfClient(
+      eleven.worker.client).length,
+    'fixture: the worker\'s client id is off its application, and on no host',
+    JSON.stringify(off11));
+    const hold11 = await held(eleven.worker.host);
+    await doors(eleven, '11. a hold placed after the client id was taken ' +
+      'off', false, 'STS-AGENT-0986');
+    note(!(await active(eleven.own)), '11. the worker\'s own token is not ' +
+      'active');
+    await lift(hold11);
+    await doors(eleven, '11. the hold lifted', true);
+
+    // --- 12. A hold that reaches a host after the delete has asked: the
+    // delete answers, the hold is kept, still holds, and can be lifted.
+    const twelve = await lineage('race');
+    const hold12 = await held(twelve.worker.host);
+    const unaware = new hosts.constructor({ heldAt: function () {
+      return false;
+    } });
+    const raced = unaware.delete(ADMIN, twelve.worker.host);
+    const kept12 = holds.forgetHost(twelve.worker.host);
+    const still = holds.get(hold12);
+    note(raced.ok === true && kept12 === 1 && still.ok === true &&
+      still.hold.status === 'held', '12. a hold in force at a host deleted ' +
+      'under it is kept', JSON.stringify([raced, kept12, still]));
+    await doors(twelve, '12. the host deleted under the hold', false,
+      'STS-AGENT-0986');
+    note(!(await active(twelve.own)), '12. the worker\'s own token is not ' +
+      'active');
+    const holdsApi = require(ROOT_DIR + '/mgmt-api/agent_holds_api');
+    const door = new holdsApi.AgentHoldsApi(
+      holdsApi.AgentHoldsApi.defaultDeps());
+    const where = door.restoreList(still);
+    const lifted12 = await holds.restore({ holdId: hold12, hosts: where },
+      'alh-admin');
+    note(where.length === 1 && where[0].id === twelve.worker.host &&
+      lifted12.ok === true, '12. the hold whose host is gone is lifted ' +
+      'where it stands', JSON.stringify([where, lifted12]));
+    await doors(twelve, '12. that hold lifted', true);
+    const cleared12 = holds.forgetHost(twelve.worker.host);
+    note(cleared12 === 0 && holds.get(hold12).ok === false,
+      '12. a cleared hold of a deleted host is dropped');
+
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -588,6 +652,7 @@ module.exports = {
   describe: 'A hold, a suspension, a revocation and a compromise above an ' +
     'agent stop every token down its delegation lineage, a gateway\'s kept ' +
     'token included, at introspection, exchange and AuthZEN, and a held ' +
-    'host is neither deleted nor moved to another application (#3028)',
+    'host is neither deleted nor moved to another application; the hosts an ' +
+    'agent was issued on hold it whatever its application says (#3028)',
   run: require('./tools/operation_classes').during('read=read', run)
 };

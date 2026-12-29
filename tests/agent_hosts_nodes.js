@@ -26,6 +26,7 @@
 //   E  an evidence link's row holds no token, and one spent at the other
 //      node is spent here
 //   F  a deleted host does not come back with the other node's late edit
+//   A  (too) the hosts an agent was issued on merge as their union
 //
 // The stores are declared when the service loads, which is what makes
 // persistence restore them after a restart (G).
@@ -39,9 +40,10 @@ const log = require('bunyan').createLogger({ name: 'agent_hosts_nodes',
 const HOSTS = 'agents.hosts';
 const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
+const BOUND = 'agents.boundHosts';
 const LINKS = 'agents.evidence';
 const NOTICES = 'agents.notices';
-const ASSERTIONS = 31;
+const ASSERTIONS = 33;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
@@ -344,7 +346,7 @@ async function body(t, node) {
     .map(function (row) {
       return row.handle;
     });
-  [HOSTS, SESSIONS, HOLDS, LINKS, NOTICES].forEach(function (handle) {
+  [HOSTS, SESSIONS, HOLDS, LINKS, NOTICES, BOUND].forEach(function (handle) {
     t.check(declared.indexOf(handle) >= 0, 'G. ' + handle +
             ' is declared when the service loads, so a restart restores it');
   });
@@ -353,6 +355,13 @@ async function body(t, node) {
   await holdCases(t, node, id);
   await noticeCases(t, node, id);
   await linkCases(t, node);
+  // A. The hosts an agent was issued on only grow, from either node.
+  const Bound = require('../common/agent_bound_hosts').constructor;
+  const one = { agent: 'urn:uuid:a', hosts: ['h1', 'h2'] };
+  settles(t, Bound.BOUND_ROWS.mergeRow, [one,
+    { agent: 'urn:uuid:a', hosts: ['h3'] },
+    { agent: 'urn:uuid:a', hosts: ['h2', 'h1', 'h4'] }],
+  'two bound-host rows');
 
   // F.
   const hosts = require('../common/agent_hosts');

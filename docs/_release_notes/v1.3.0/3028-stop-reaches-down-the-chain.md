@@ -17,6 +17,9 @@ same way. Each refusal is recorded under a code of its own
 stored for the delegation the token was issued on. A host with a hold in
 force at it is not deleted and is not given another application or client
 id until every hold at it is lifted (`STS-AGENT-0988`, `STS-AGENT-0989`).
+The hosts of an agent include every host it was issued a token on, so a
+hold there still stops it after its application is deleted, its client id
+is taken off the application, or a platform names another host.
 See
 [Restriction holds](agents.md#restriction-holds).
 

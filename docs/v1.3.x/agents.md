@@ -1075,6 +1075,10 @@ directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
+**The hosts of an agent include every host it was issued a token on**, so a
+hold there still stops it after its application is deleted, after its
+client id is taken off the application, or after a platform names another
+host, whether the hold was placed before or after that change.
 **A hold also stops every agent below it on its delegation chain**, for the
 same person, wherever that agent runs: a gateway registered as an agent
 below the calling agent's delegation, and the token it already holds, are
@@ -1087,7 +1091,8 @@ every chain through the first. An agent above it that is marked as
 compromised stops it too. **A host with a hold in force at it, for anybody,
 is not deleted, and is not given another application or client id**
 (`STS-AGENT-0988`, `STS-AGENT-0989`), at `/admin-api` and in the console
-alike; once every hold at it is lifted, it may be.
+alike; once every hold at it is lifted, it may be. A hold placed at the
+moment its host is deleted stays in force and is lifted where it stands.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
 once one succeeds. `check` answers whether an agent may proceed on the host
