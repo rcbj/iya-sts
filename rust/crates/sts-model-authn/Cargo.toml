@@ -9,7 +9,7 @@
 [package]
 name = "sts-model-authn"
 version = "0.1.0"
-description = "The requests and answers of the IYA STS Sign-in API (#444, D15)."
+description = "The requests and answers of the Iya-STS Sign-in API (#444, D15)."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

@@ -6,7 +6,7 @@
 // tests/tools/regenerate-model-docs.sh. tests/model_domain.js fails when
 // this differs.
 
-//! The requests and answers of the IYA STS GNAP interaction transactions (#444,
+//! The requests and answers of the Iya-STS GNAP interaction transactions (#444,
 //! D15).
 //!
 //! One of the crates `sts_model::api` is split across (the plan is

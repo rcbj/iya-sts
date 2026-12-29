@@ -737,7 +737,7 @@ impl Application {
             on: None,
             key: None,
             transform: None,
-            secret: false,
+            secret: true,
             derived: false,
             embedded: false,
         },
@@ -5573,6 +5573,8 @@ pub struct OAuthClient {
     pub confidential: Option<String>,
     #[serde(rename = "accessTokenTtlS", default, skip_serializing_if = "Option::is_none")]
     pub access_token_ttl_s: Option<String>,
+    #[serde(rename = "accessTokenFormat", default, skip_serializing_if = "Option::is_none")]
+    pub access_token_format: Option<String>,
     #[serde(rename = "idTokenTtlS", default, skip_serializing_if = "Option::is_none")]
     pub id_token_ttl_s: Option<String>,
     #[serde(rename = "refreshTokenTtlS", default, skip_serializing_if = "Option::is_none")]
@@ -6553,6 +6555,16 @@ impl OAuthClient {
             embedded: false,
         },
         FieldSource {
+            name: "accessTokenFormat",
+            attribute: Some("oauthAccessTokenFormat"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "idTokenTtlS",
             attribute: Some("oauthIdTokenTtlS"),
             on: None,
@@ -6949,6 +6961,8 @@ pub struct PasskeyPolicy {
     pub cred_protect: Option<String>,
     #[serde(rename = "enforceCredProtect", default, skip_serializing_if = "Option::is_none")]
     pub enforce_cred_protect: Option<String>,
+    #[serde(rename = "allowSharedDevices", default, skip_serializing_if = "Option::is_none")]
+    pub allow_shared_devices: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precedence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7237,6 +7251,16 @@ impl PasskeyPolicy {
         FieldSource {
             name: "enforceCredProtect",
             attribute: Some("stsPasskeyEnforceCredProtect"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "allowSharedDevices",
+            attribute: Some("stsPasskeyAllowSharedDevices"),
             on: None,
             key: None,
             transform: None,

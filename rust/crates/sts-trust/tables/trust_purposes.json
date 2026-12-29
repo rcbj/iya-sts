@@ -633,6 +633,31 @@
    "phase": 5
   },
   {
+   "id": "openpgp-attestation",
+   "setting": "pki.paranoidOpenpgpAttestation",
+   "title": "A YubiKey OpenPGP key attestation chain",
+   "covers": "The attestation statements and the device's attestation certificate sent with an OpenPGP key.",
+   "adds": "The validity window at now; the path to the realm's OpenPGP attestation anchors (Yubico's roots by default) through the shipped intermediates; revocation where the chain names a list.",
+   "sites": [
+    "common/openpgp_attestation.ts verify"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-OPENPGP-0049",
+   "phase": 5
+  },
+  {
    "id": "piv-card",
    "setting": "pki.paranoidPivCard",
    "title": "An outside PIV or CAC card's certificate mapped by its card UUID",

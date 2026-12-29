@@ -186,6 +186,19 @@
    "description": "How many connections an HTTP listener holds open at once; one more is closed as it arrives. 0, the default, is no limit (node's own)."
   },
   {
+   "key": "http.maxHeaderBytes",
+   "group": "HTTP connections",
+   "label": "Request headers at most (bytes)",
+   "env": "STS_HTTP_MAX_HEADER_BYTES",
+   "type": "int",
+   "dflt": 65536,
+   "min": 8192,
+   "max": 65536,
+   "runtime": true,
+   "perProcess": true,
+   "description": "How many bytes the request line and all the headers of one request may take together, cookies included; a larger HTTP/1.1 request is answered 431. 65536, the default, leaves room for an access token and a DPoP proof signed with ML-DSA-87, which are about 18 KB together. An HTTP/2 request is held to the same limit, counted with 32 more bytes for each header, and its stream is refused past it. Until this is set, a --max-http-header-size in NODE_OPTIONS decides instead, and may be larger. A proxy or load balancer in front has a limit of its own, often 8 KB. A new connection follows a change at once."
+  },
+  {
    "key": "http.http2",
    "group": "HTTP connections",
    "label": "Offer HTTP/2",
@@ -2463,7 +2476,7 @@
    "path": "webauthn.rpName",
    "env": "STS_WEBAUTHN_RP_NAME",
    "type": "string",
-   "dflt": "IYA STS",
+   "dflt": "Iya-STS",
    "runtime": true,
    "description": "The `rp.name` handed to `navigator.credentials.create()`. It is what a browser and a password manager show the person while they decide whether to create a credential, and it is stored with the credential on a platform authenticator — so this is the string somebody sees in their key list a month later. It has NO security meaning: WebAuthn binds a credential to the RP ID below and to nothing else, and two services sharing an RP ID share credentials however differently they name themselves."
   },
@@ -4865,7 +4878,7 @@
    ],
    "dflt": "jwt",
    "runtime": true,
-   "description": "Whether a new access token is an RFC 9068 JWT (jwt, the default) or a 256-bit opaque handle (opaque). The claims of an opaque token stay in this realm; refresh tokens stay nested JWTs and ID tokens stay JWTs. A token already issued keeps the shape it was minted with."
+   "description": "Whether a new access token is an RFC 9068 JWT (jwt, the default) or a 256-bit opaque handle (opaque). The claims of an opaque token stay in this realm; refresh tokens stay nested JWTs and ID tokens stay JWTs. A token already issued keeps the shape it was minted with. An application's oauthAccessTokenFormat decides before this: the resource server's, then the client's."
   },
   {
    "key": "oauth2.jarmResponseLifetimeS",
@@ -5659,7 +5672,7 @@
    "min": 16,
    "max": 1000000,
    "runtime": true,
-   "description": "How many opaque access tokens this realm remembers. When it is full, expired rows are dropped and a further mint is refused (STS-OAUTH-0979) rather than evicting a live token. Applies when oauth2.accessTokenFormat is opaque."
+   "description": "How many opaque access tokens this realm remembers. When it is full, expired rows are dropped and a further mint is refused (STS-OAUTH-0979) rather than evicting a live token. Applies when oauth2.accessTokenFormat, or an application's oauthAccessTokenFormat, is opaque."
   },
   {
    "key": "oauth2.allowUndeclaredGrants",
@@ -6141,6 +6154,27 @@
     }
    },
    "description": "The OpenPGP algorithms a key may use, in preference order. RFC 9980 post-quantum algorithms first: ML-DSA-65+Ed25519 and ML-DSA-87+Ed448 sign, as do SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256s on a v6 key; ML-KEM-768+X25519 and ML-KEM-1024+X448 encrypt. Then the classical names: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa on nistP256, nistP384 and nistP521, rsaSign and rsaEncryptSign, x25519, x448, ecdh on curve25519Legacy and the same NIST curves, and rsaEncrypt. A name absent from this list is refused at registration and at verification (STS-OPENPGP-0004). The default names every one of these."
+  },
+  {
+   "key": "openpgp.requireAttestation",
+   "group": "OpenPGP",
+   "label": "Require a device attestation for OpenPGP keys",
+   "env": "STS_OPENPGP_REQUIRE_ATTESTATION",
+   "type": "bool",
+   "dflt": false,
+   "runtime": true,
+   "description": "On, an OpenPGP key is registered only with a YubiKey attestation of every key of it that signs or is encrypted to (STS-OPENPGP-0047), so only a key generated on such a device can be registered. Off, the default, a key without one is registered with no hardware evidence; an attestation that is sent and does not verify is refused either way. A key already registered is not judged again."
+  },
+  {
+   "key": "openpgp.attestationAnchors",
+   "group": "OpenPGP",
+   "label": "OpenPGP attestation roots (PEM)",
+   "env": "STS_OPENPGP_ATTESTATION_ANCHORS",
+   "type": "string",
+   "dflt": "",
+   "maxLength": 262144,
+   "runtime": true,
+   "description": "The roots a YubiKey OpenPGP key attestation must chain to, as a PEM bundle. Empty uses the two Yubico publishes (Yubico OpenPGP Attestation CA, and Yubico Attestation Root 1 for firmware 5.7.4 and later), shipped in common/pki_openpgp_anchors.json and pinned there by SHA-256. A certificate here replaces the shipped roots."
   },
   {
    "key": "openpgp.pqcOnly",
@@ -7878,6 +7912,16 @@
    "dflt": true,
    "runtime": true,
    "description": "Use case `piv-attestation` (#1955): the slot attestation certificate and the f9 attestation certificate of a PIV enrolment. Paranoid asks the validity window at now, the path to piv.attestationAnchors and revocation where the chain names a list. Off, this use case alone runs the path check without the field checks, while every other row and the master are untouched; off in product mode it is logged once (STS-PKI-0239) and drawn red on /admin/pki/trust."
+  },
+  {
+   "key": "pki.paranoidOpenpgpAttestation",
+   "group": "PKI",
+   "label": "Paranoid: a YubiKey OpenPGP key attestation chain",
+   "env": "STS_PKI_PARANOID_OPENPGP_ATTESTATION",
+   "type": "bool",
+   "dflt": true,
+   "runtime": true,
+   "description": "Use case `openpgp-attestation` (#3148): the attestation statements and the device's attestation certificate sent with an OpenPGP key. Paranoid asks the validity window at now, the path to openpgp.attestationAnchors and revocation where the chain names a list. Off, this use case alone runs the path check without the field checks, while every other row and the master are untouched; off in product mode it is logged once (STS-PKI-0239) and drawn red on /admin/pki/trust."
   },
   {
    "key": "pki.paranoidPivCard",
@@ -9691,7 +9735,7 @@
    "type": "string",
    "dflt": "",
    "runtime": true,
-   "description": "Put in front of the name a `link-at-first-sign-in` confirm looks up, and the name `any-existing` matches, after that value is chosen and reduced to the part before the last `@`. EMPTY by default, so a partner subject `alice@partner.example` confirms the local `alice`. Set it (for example `fed-`) when that lookup must not meet a local person. An entry a sign-in creates under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way, and this prefix is not part of that name."
+   "description": "Put in front of the name a `link-at-first-sign-in` confirm looks up, and the name `any-existing` matches, after that value is chosen and reduced to the part before the last `@`. A value that an entry here holds whole is not reduced. EMPTY by default, so a partner subject `alice@partner.example` confirms the local `alice`. Set it (for example `fed-`) when that lookup must not meet a local person. An entry a sign-in creates under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way, and this prefix is not part of that name."
   },
   {
    "key": "federation.loginButtons",
@@ -12117,7 +12161,7 @@
    "label": "Issuer display name",
    "env": "OID4VCI_ISSUER_DISPLAY_NAME",
    "type": "string",
-   "dflt": "Iya STS Credential Issuer",
+   "dflt": "Iya-STS Credential Issuer",
    "runtime": true,
    "description": "The `display.name` of the credential issuer metadata — what a wallet shows as who is offering the credential. The credential configurations' own display names and colours are part of the catalogue in oid4vc/vc_issuer.ts and are not settings."
   },
@@ -15928,7 +15972,7 @@
    "min": 10,
    "max": 100000,
    "runtime": true,
-   "description": "The most Security Event Tokens from federation partners kept per realm, the oldest dropped first. What is kept is also what a replayed jti is recognised by."
+   "description": "The most Security Event Tokens from federation partners kept per realm, the oldest dropped first."
   },
   {
    "key": "ssf.foreignTimeoutMs",
@@ -16336,7 +16380,7 @@
    "type": "bool",
    "dflt": false,
    "runtime": true,
-   "description": "OFF BY DEFAULT (#62 P6). On, the sign-in screen runs one script, FingerprintJS (MIT; it sends nothing anywhere), which computes an identifier from what the browser exposes and puts it in the form; the service keeps only a keyed digest, and a browser this person has never signed in from is the signal new-device (x2). A browser fingerprint is personal data: complete the privacy impact assessment in docs/v1.2.x/risk-scoring.md, and tell the people who sign in, before turning it on. Per realm, like every setting."
+   "description": "OFF BY DEFAULT (#62 P6). On, the sign-in screen runs one script, FingerprintJS (MIT; it sends nothing anywhere), which computes an identifier from what the browser exposes and puts it in the form; the service keeps only a keyed digest, and a browser this person has never signed in from is the signal new-device (x2). A browser fingerprint is personal data: complete the privacy impact assessment in docs/v1.3.x/risk-scoring.md, and tell the people who sign in, before turning it on. Per realm, like every setting."
   },
   {
    "key": "risk.breachCheck",
@@ -17418,7 +17462,7 @@
    "type": "bool",
    "dflt": true,
    "runtime": true,
-   "description": "Whether logging somebody out stamps a SIGN-OUT INSTANT on their Kerberos principal, after which a TGS-REQ carrying a ticket whose authtime is EARLIER is refused KDC_ERR_TGT_REVOKED (20). It is the only thing a KDC can honestly do about a credential it handed out and cannot recall. KDC_ERR_TGT_REVOKED is a REGISTERED code whose text says what is meant (RFC 4120 section 7.5.9) — but the specification defines no mechanism that emits it, and Kerberos has no logout, no session and no revocation at all, so this instant is an invention rather than a spec'd behaviour. It is the same lever a real KDC has: the TGS exchange is the one moment the KDC is back in the loop. What it does NOT do is stop a service ticket already in a cache from working against the service that accepts it — nothing contacts the KDC on that exchange — which is a fact about Kerberos rather than a gap here, and /logout says so on the row. An AS-REQ still succeeds: signing out is not disabling an account. It does NOT lift the instant (#111): its new ticket is accepted, while every ticket from before the sign-out, a renewal included, stays refused until the latest one could still be valid. Turning it OFF leaves the KDC behaving exactly as it did before this feature existed."
+   "description": "Whether logging somebody out stamps a SIGN-OUT INSTANT on their Kerberos principal, after which a TGS-REQ carrying a ticket whose authtime is EARLIER is refused KDC_ERR_TGT_REVOKED (20). It is the only thing a KDC can honestly do about a credential it handed out and cannot recall. KDC_ERR_TGT_REVOKED is a REGISTERED code whose text says what is meant (RFC 4120 section 7.5.9) — but the specification defines no mechanism that emits it, and Kerberos has no logout, no session and no revocation at all, so this instant is an invention rather than a spec'd behaviour. It is the same lever a real KDC has: the TGS exchange is the one moment the KDC is back in the loop. What it does NOT do is stop a service ticket already in a cache from working against the service that accepts it — nothing contacts the KDC on that exchange — which is a fact about Kerberos rather than a gap here, and /logout says so on the row. An AS-REQ still succeeds: signing out is not disabling an account. It does NOT lift the instant (#111): its new ticket is accepted, while every ticket from before the sign-out, a renewal included, stays refused until the latest one could still be valid. Turning it OFF leaves the KDC behaving exactly as it did before this feature existed. While it is on, this service's own Kerberos sign-in refuses a service ticket from before the sign-out too."
   },
   {
    "key": "logout.ldapDisconnect",
@@ -19815,7 +19859,7 @@
    "type": "string",
    "dflt": "",
    "runtime": true,
-   "description": "The address every message is sent from. Empty means `no-reply@` the realm's DNS domain. The provider must be allowed to send as it: a verified identity in SES, a MailFrom address of a connected domain in Azure, the impersonated mailbox (or one of its send-as aliases) for Gmail — and SPF, DKIM and DMARC for its domain are docs/v1.2.x/mail.md's subject."
+   "description": "The address every message is sent from. Empty means `no-reply@` the realm's DNS domain. The provider must be allowed to send as it: a verified identity in SES, a MailFrom address of a connected domain in Azure, the impersonated mailbox (or one of its send-as aliases) for Gmail — and SPF, DKIM and DMARC for its domain are docs/v1.3.x/mail.md's subject."
   },
   {
    "key": "mail.fromName",
@@ -20014,7 +20058,7 @@
    ],
    "dflt": "rsa-sha256",
    "runtime": true,
-   "description": "`rsa-sha256` (RFC 6376; a 2048-bit key or larger, per RFC 8301) or `ed25519-sha256` (RFC 8463). Many receivers still verify only RSA, so a domain moving to Ed25519 publishes both and signs twice elsewhere. DKIM has no post-quantum algorithm registered yet; docs/v1.2.x/mail.md says so."
+   "description": "`rsa-sha256` (RFC 6376; a 2048-bit key or larger, per RFC 8301) or `ed25519-sha256` (RFC 8463). Many receivers still verify only RSA, so a domain moving to Ed25519 publishes both and signs twice elsewhere. DKIM has no post-quantum algorithm registered yet; docs/v1.3.x/mail.md says so."
   },
   {
    "key": "mail.dkimKeyProvider",
@@ -20401,7 +20445,7 @@
    "type": "bool",
    "dflt": true,
    "runtime": true,
-   "description": "Mail a self-service reset link only to an address the person has VERIFIED (a link they followed from it). On by default, because the link is the account: an address an import or a provisioning feed wrote, and nobody ever proved, is not somewhere to send it. **Turning it off is a weaker setting**, for a directory whose addresses are trusted as written; docs/v1.2.x/mail.md carries the warning."
+   "description": "Mail a self-service reset link only to an address the person has VERIFIED (a link they followed from it). On by default, because the link is the account: an address an import or a provisioning feed wrote, and nobody ever proved, is not somewhere to send it. **Turning it off is a weaker setting**, for a directory whose addresses are trusted as written; docs/v1.3.x/mail.md carries the warning."
   },
   {
    "key": "mail.resetRequiresBackupCode",
@@ -20411,7 +20455,7 @@
    "type": "bool",
    "dflt": true,
    "runtime": true,
-   "description": "The forgot-password form asks for the USERNAME, the verified ADDRESS on the account and one of the person's RECOVERY CODES, and mails a reset link only when all three are right — the code is spent then. Every combination is answered with the same sentence. **Turning it off is a weaker setting**: the form goes back to one field (a username or the address), and a reset is then as strong as the mailbox it goes to — which NIST SP 800-63B-4 allows for recovery, and which docs/v1.2.x/mail.md warns about. A person who holds no recovery codes cannot reset their password themselves while it is on; an administrator can."
+   "description": "The forgot-password form asks for the USERNAME, the verified ADDRESS on the account and one of the person's RECOVERY CODES, and mails a reset link only when all three are right — the code is spent then. Every combination is answered with the same sentence. **Turning it off is a weaker setting**: the form goes back to one field (a username or the address), and a reset is then as strong as the mailbox it goes to — which NIST SP 800-63B-4 allows for recovery, and which docs/v1.3.x/mail.md warns about. A person who holds no recovery codes cannot reset their password themselves while it is on; an administrator can."
   },
   {
    "key": "mail.verificationTtlMinutes",
@@ -23210,6 +23254,45 @@
    "perProcess": true,
    "env": "STS_LISTENER_REVOCATION_MAX_CONNECTIONS",
    "description": "For the Revocation (plain HTTP) listener alone: http.maxConnections. -1, the default, follows http.maxConnections; anything else decides for this listener only. How many connections an HTTP listener holds open at once; one more is closed as it arrives. 0, the default, is no limit (node's own)."
+  },
+  {
+   "key": "listenerMain.maxHeaderBytes",
+   "group": "Listener: Main port",
+   "label": "Main port: request headers at most (bytes)",
+   "runtime": true,
+   "type": "int",
+   "dflt": -1,
+   "min": -1,
+   "max": 65536,
+   "perProcess": true,
+   "env": "STS_LISTENER_MAIN_MAX_HEADER_BYTES",
+   "description": "For the Main port listener alone: http.maxHeaderBytes. -1, the default, follows http.maxHeaderBytes; anything else decides for this listener only. How many bytes the request line and all the headers of one request may take together, cookies included; a larger HTTP/1.1 request is answered 431. 65536, the default, leaves room for an access token and a DPoP proof signed with ML-DSA-87, which are about 18 KB together. An HTTP/2 request is held to the same limit, counted with 32 more bytes for each header, and its stream is refused past it. Until this is set, a --max-http-header-size in NODE_OPTIONS decides instead, and may be larger. A proxy or load balancer in front has a limit of its own, often 8 KB. A new connection follows a change at once."
+  },
+  {
+   "key": "listenerDebugger.maxHeaderBytes",
+   "group": "Listener: Protocol debugger",
+   "label": "Protocol debugger: request headers at most (bytes)",
+   "runtime": true,
+   "type": "int",
+   "dflt": -1,
+   "min": -1,
+   "max": 65536,
+   "perProcess": true,
+   "env": "STS_LISTENER_DEBUGGER_MAX_HEADER_BYTES",
+   "description": "For the Protocol debugger listener alone: http.maxHeaderBytes. -1, the default, follows http.maxHeaderBytes; anything else decides for this listener only. How many bytes the request line and all the headers of one request may take together, cookies included; a larger HTTP/1.1 request is answered 431. 65536, the default, leaves room for an access token and a DPoP proof signed with ML-DSA-87, which are about 18 KB together. An HTTP/2 request is held to the same limit, counted with 32 more bytes for each header, and its stream is refused past it. Until this is set, a --max-http-header-size in NODE_OPTIONS decides instead, and may be larger. A proxy or load balancer in front has a limit of its own, often 8 KB. A new connection follows a change at once."
+  },
+  {
+   "key": "listenerRevocation.maxHeaderBytes",
+   "group": "Listener: Revocation (plain HTTP)",
+   "label": "Revocation (plain HTTP): request headers at most (bytes)",
+   "runtime": true,
+   "type": "int",
+   "dflt": -1,
+   "min": -1,
+   "max": 65536,
+   "perProcess": true,
+   "env": "STS_LISTENER_REVOCATION_MAX_HEADER_BYTES",
+   "description": "For the Revocation (plain HTTP) listener alone: http.maxHeaderBytes. -1, the default, follows http.maxHeaderBytes; anything else decides for this listener only. How many bytes the request line and all the headers of one request may take together, cookies included; a larger HTTP/1.1 request is answered 431. 65536, the default, leaves room for an access token and a DPoP proof signed with ML-DSA-87, which are about 18 KB together. An HTTP/2 request is held to the same limit, counted with 32 more bytes for each header, and its stream is refused past it. Until this is set, a --max-http-header-size in NODE_OPTIONS decides instead, and may be larger. A proxy or load balancer in front has a limit of its own, often 8 KB. A new connection follows a change at once."
   },
   {
    "key": "listenerMain.http2",

@@ -1016,6 +1016,8 @@ pub enum Operation {
     UnassignTruststores,
     /// `POST /admin-api/truststores/set-keys`
     SetTruststoreKeys,
+    /// `GET /admin-api/pki/run`
+    GetPkiRun,
     /// `POST /admin-api/pki/build`
     BuildPkiChain,
     /// `POST /admin-api/pki/issue`
@@ -1452,12 +1454,20 @@ pub enum Operation {
     GetHardwareTokens,
     /// `POST /admin-api/hardware-tokens/lost`
     ReportHardwareTokenLost,
+    /// `POST /admin-api/hardware-tokens/unblock`
+    UnblockHardwareToken,
+    /// `POST /admin-api/hardware-tokens/merge`
+    MergeHardwareTokens,
     /// `GET /admin-api/hardware-tokens/oath`
     GetOathTokens,
     /// `POST /admin-api/hardware-tokens/import-pskc`
     ImportPskcSeedFile,
     /// `POST /admin-api/hardware-tokens/assign-oath`
     AssignOathToken,
+    /// `POST /admin-api/hardware-tokens/name-maker`
+    NameHardwareTokenMaker,
+    /// `POST /admin-api/hardware-tokens/name-oath-maker`
+    NameOathTokenMaker,
     /// `POST /admin-api/hardware-tokens/remove-oath`
     RemoveOathToken,
     /// `POST /admin-api/hardware-tokens/import-yubiotp`
@@ -1476,6 +1486,8 @@ pub enum Operation {
     IssueOpenPgpChallenge,
     /// `POST /admin-api/openpgp/register`
     RegisterOpenPgpKey,
+    /// `POST /admin-api/openpgp/attest`
+    AttestOpenPgpKey,
     /// `POST /admin-api/openpgp/remove`
     RemoveOpenPgpKey,
     /// `POST /admin-api/openpgp/publish`
@@ -2170,6 +2182,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::AssignTruststores, id: "assignTruststores", method: "POST", path: "/admin-api/truststores/assign", kind: Kind::Management },
     OperationRow { operation: Operation::UnassignTruststores, id: "unassignTruststores", method: "POST", path: "/admin-api/truststores/unassign", kind: Kind::Management },
     OperationRow { operation: Operation::SetTruststoreKeys, id: "setTruststoreKeys", method: "POST", path: "/admin-api/truststores/set-keys", kind: Kind::Management },
+    OperationRow { operation: Operation::GetPkiRun, id: "getPkiRun", method: "GET", path: "/admin-api/pki/run", kind: Kind::Management },
     OperationRow { operation: Operation::BuildPkiChain, id: "buildPkiChain", method: "POST", path: "/admin-api/pki/build", kind: Kind::Management },
     OperationRow { operation: Operation::IssuePkiKeyPair, id: "issuePkiKeyPair", method: "POST", path: "/admin-api/pki/issue", kind: Kind::Management },
     OperationRow { operation: Operation::RevokePkiKeyPair, id: "revokePkiKeyPair", method: "POST", path: "/admin-api/pki/revoke", kind: Kind::Management },
@@ -2388,9 +2401,13 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RecountPasskeyReport, id: "recountPasskeyReport", method: "POST", path: "/admin-api/passkey-report/recount", kind: Kind::Management },
     OperationRow { operation: Operation::GetHardwareTokens, id: "getHardwareTokens", method: "GET", path: "/admin-api/hardware-tokens", kind: Kind::Management },
     OperationRow { operation: Operation::ReportHardwareTokenLost, id: "reportHardwareTokenLost", method: "POST", path: "/admin-api/hardware-tokens/lost", kind: Kind::Management },
+    OperationRow { operation: Operation::UnblockHardwareToken, id: "unblockHardwareToken", method: "POST", path: "/admin-api/hardware-tokens/unblock", kind: Kind::Management },
+    OperationRow { operation: Operation::MergeHardwareTokens, id: "mergeHardwareTokens", method: "POST", path: "/admin-api/hardware-tokens/merge", kind: Kind::Management },
     OperationRow { operation: Operation::GetOathTokens, id: "getOathTokens", method: "GET", path: "/admin-api/hardware-tokens/oath", kind: Kind::Management },
     OperationRow { operation: Operation::ImportPskcSeedFile, id: "importPskcSeedFile", method: "POST", path: "/admin-api/hardware-tokens/import-pskc", kind: Kind::Management },
     OperationRow { operation: Operation::AssignOathToken, id: "assignOathToken", method: "POST", path: "/admin-api/hardware-tokens/assign-oath", kind: Kind::Management },
+    OperationRow { operation: Operation::NameHardwareTokenMaker, id: "nameHardwareTokenMaker", method: "POST", path: "/admin-api/hardware-tokens/name-maker", kind: Kind::Management },
+    OperationRow { operation: Operation::NameOathTokenMaker, id: "nameOathTokenMaker", method: "POST", path: "/admin-api/hardware-tokens/name-oath-maker", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveOathToken, id: "removeOathToken", method: "POST", path: "/admin-api/hardware-tokens/remove-oath", kind: Kind::Management },
     OperationRow { operation: Operation::ImportYubiOtpCsv, id: "importYubiOtpCsv", method: "POST", path: "/admin-api/hardware-tokens/import-yubiotp", kind: Kind::Management },
     OperationRow { operation: Operation::AssignYubiOtp, id: "assignYubiOtp", method: "POST", path: "/admin-api/hardware-tokens/assign-yubiotp", kind: Kind::Management },
@@ -2400,6 +2417,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetOpenPgpKeys, id: "getOpenPgpKeys", method: "GET", path: "/admin-api/openpgp", kind: Kind::Management },
     OperationRow { operation: Operation::IssueOpenPgpChallenge, id: "issueOpenPgpChallenge", method: "POST", path: "/admin-api/openpgp/challenge", kind: Kind::Management },
     OperationRow { operation: Operation::RegisterOpenPgpKey, id: "registerOpenPgpKey", method: "POST", path: "/admin-api/openpgp/register", kind: Kind::Management },
+    OperationRow { operation: Operation::AttestOpenPgpKey, id: "attestOpenPgpKey", method: "POST", path: "/admin-api/openpgp/attest", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveOpenPgpKey, id: "removeOpenPgpKey", method: "POST", path: "/admin-api/openpgp/remove", kind: Kind::Management },
     OperationRow { operation: Operation::PublishOpenPgpKey, id: "publishOpenPgpKey", method: "POST", path: "/admin-api/openpgp/publish", kind: Kind::Management },
     OperationRow { operation: Operation::WithdrawOpenPgpKey, id: "withdrawOpenPgpKey", method: "POST", path: "/admin-api/openpgp/withdraw", kind: Kind::Management },

@@ -4955,6 +4955,14 @@
    "tag": "PKI"
   },
   {
+   "path": "/admin-api/pki/run",
+   "operationId": "getPkiRun",
+   "mirrors": "GET /admin/pki while an act it queued runs",
+   "method": "GET",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
    "path": "/admin-api/pki/build",
    "operationId": "buildPkiChain",
    "mirrors": "POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person",
@@ -7178,6 +7186,36 @@
    "tag": "Directory"
   },
   {
+   "path": "/admin-api/hardware-tokens/unblock",
+   "operationId": "unblockHardwareToken",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "unblock",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/merge",
+   "operationId": "mergeHardwareTokens",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "merge",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/name-maker",
+   "operationId": "nameHardwareTokenMaker",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "name-maker",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
    "path": "/admin-api/hardware-tokens/import-pskc",
    "operationId": "importPskcSeedFile",
    "mirrors": "POST /admin/hardware-tokens",
@@ -7193,6 +7231,16 @@
    "mirrors": "POST /admin/hardware-tokens",
    "route": "/admin-api/hardware-tokens/:action",
    "action": "assign-oath",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/name-oath-maker",
+   "operationId": "nameOathTokenMaker",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "name-oath-maker",
    "method": "POST",
    "kind": "management",
    "tag": "Directory"
@@ -7391,6 +7439,16 @@
    "mirrors": "POST /admin/openpgp",
    "route": "/admin-api/openpgp/:action",
    "action": "register",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/attest",
+   "operationId": "attestOpenPgpKey",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "attest",
    "method": "POST",
    "kind": "management",
    "tag": "Directory"
@@ -9007,8 +9065,12 @@
    "kind": "management",
    "actions": [
     "lost",
+    "unblock",
+    "merge",
+    "name-maker",
     "import-pskc",
     "assign-oath",
+    "name-oath-maker",
     "remove-oath",
     "import-yubiotp",
     "assign-yubiotp",
@@ -9045,6 +9107,7 @@
    "actions": [
     "challenge",
     "register",
+    "attest",
     "remove",
     "publish",
     "withdraw",
@@ -9148,9 +9211,9 @@
    "on": {
     "openapi": "3.1.0",
     "info": {
-     "title": "IYA STS management API",
+     "title": "Iya-STS management API",
      "version": "@@VERSION@@",
-     "description": "The management API of IYA STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
+     "description": "The management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
      "license": {
       "name": "MIT"
      }
@@ -12509,6 +12572,12 @@
       ]
      },
      {
+      "path": "/admin-api/pki/run",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/pki/build",
       "methods": [
        "post"
@@ -13859,6 +13928,24 @@
       ]
      },
      {
+      "path": "/admin-api/hardware-tokens/unblock",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/merge",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/name-maker",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/hardware-tokens/import-pskc",
       "methods": [
        "post"
@@ -13866,6 +13953,12 @@
      },
      {
       "path": "/admin-api/hardware-tokens/assign-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/name-oath-maker",
       "methods": [
        "post"
       ]
@@ -13992,6 +14085,12 @@
      },
      {
       "path": "/admin-api/openpgp/register",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/attest",
       "methods": [
        "post"
       ]
@@ -14280,9 +14379,9 @@
    "off": {
     "openapi": "3.1.0",
     "info": {
-     "title": "IYA STS management API",
+     "title": "Iya-STS management API",
      "version": "@@VERSION@@",
-     "description": "The management API of IYA STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Nothing here is protected, and that is a decision rather than an oversight.** This service checks no end-user password anywhere — the username typed at its sign-in screen simply becomes the identity in every token it issues — so a console or an API with a credential on it would be a surface a test would have to hold a secret for, in a service whose premise is that it authenticates nobody. Several surfaces are the exception and none of them is this one. THREE ARE TURNSTILES — anybody can get the credential — and each exists so that a client's refusal paths can be exercised at all: the SCIM endpoints, which create and delete accounts; the SPIRE Server API, whose callers present an X509-SVID over mutual TLS; and the admin console, which needs a sign-on session and one of two directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE and is worth knowing about before driving it: all eight /xacml endpoints require a client certificate this service VERIFIED against an anchor in its own truststore, whose subject DN resolves to a directory entry holding a role — XACML_USER for the four endpoints proper and REMOTE_PEPS for the three a remote enforcement point uses plus POST /xacml/pip. xacml.enforceAccess is the one way past it, and it is settable HERE. What follows is worth stating plainly: anyone who can reach this port can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
+     "description": "The management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Nothing here is protected, and that is a decision rather than an oversight.** This service checks no end-user password anywhere — the username typed at its sign-in screen simply becomes the identity in every token it issues — so a console or an API with a credential on it would be a surface a test would have to hold a secret for, in a service whose premise is that it authenticates nobody. Several surfaces are the exception and none of them is this one. THREE ARE TURNSTILES — anybody can get the credential — and each exists so that a client's refusal paths can be exercised at all: the SCIM endpoints, which create and delete accounts; the SPIRE Server API, whose callers present an X509-SVID over mutual TLS; and the admin console, which needs a sign-on session and one of two directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE and is worth knowing about before driving it: all eight /xacml endpoints require a client certificate this service VERIFIED against an anchor in its own truststore, whose subject DN resolves to a directory entry holding a role — XACML_USER for the four endpoints proper and REMOTE_PEPS for the three a remote enforcement point uses plus POST /xacml/pip. xacml.enforceAccess is the one way past it, and it is settable HERE. What follows is worth stating plainly: anyone who can reach this port can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
      "license": {
       "name": "MIT"
      }
@@ -17630,6 +17729,12 @@
       ]
      },
      {
+      "path": "/admin-api/pki/run",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/pki/build",
       "methods": [
        "post"
@@ -18980,6 +19085,24 @@
       ]
      },
      {
+      "path": "/admin-api/hardware-tokens/unblock",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/merge",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/name-maker",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/hardware-tokens/import-pskc",
       "methods": [
        "post"
@@ -18987,6 +19110,12 @@
      },
      {
       "path": "/admin-api/hardware-tokens/assign-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/name-oath-maker",
       "methods": [
        "post"
       ]
@@ -19113,6 +19242,12 @@
      },
      {
       "path": "/admin-api/openpgp/register",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/attest",
       "methods": [
        "post"
       ]
@@ -19377,9 +19512,9 @@
    "on": {
     "openapi": "3.1.0",
     "info": {
-     "title": "IYA STS admin console operations",
+     "title": "Iya-STS admin console operations",
      "version": "@@VERSION@@",
-     "description": "**These are the admin console's own operations, not the management API.** They exist to draw the static console at /admin — its frame, its drawings and its form helpers — and answer in the shape its pages want, which changes when a page does. They take `admin:console`, issued only to the console's client through the ADMIN_CONSOLE role it confers, and a page that shows realm data takes ADMIN_READ too. Every control the console has is a management operation, described by /admin-api/openapi.json.\n\nThe management API of IYA STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
+     "description": "**These are the admin console's own operations, not the management API.** They exist to draw the static console at /admin — its frame, its drawings and its form helpers — and answer in the shape its pages want, which changes when a page does. They take `admin:console`, issued only to the console's client through the ADMIN_CONSOLE role it confers, and a page that shows realm data takes ADMIN_READ too. Every control the console has is a management operation, described by /admin-api/openapi.json.\n\nThe management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
      "license": {
       "name": "MIT"
      }
@@ -19593,9 +19728,9 @@
    "off": {
     "openapi": "3.1.0",
     "info": {
-     "title": "IYA STS admin console operations",
+     "title": "Iya-STS admin console operations",
      "version": "@@VERSION@@",
-     "description": "**These are the admin console's own operations, not the management API.** They exist to draw the static console at /admin — its frame, its drawings and its form helpers — and answer in the shape its pages want, which changes when a page does. They take `admin:console`, issued only to the console's client through the ADMIN_CONSOLE role it confers, and a page that shows realm data takes ADMIN_READ too. Every control the console has is a management operation, described by /admin-api/openapi.json.\n\nThe management API of IYA STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Nothing here is protected, and that is a decision rather than an oversight.** This service checks no end-user password anywhere — the username typed at its sign-in screen simply becomes the identity in every token it issues — so a console or an API with a credential on it would be a surface a test would have to hold a secret for, in a service whose premise is that it authenticates nobody. Several surfaces are the exception and none of them is this one. THREE ARE TURNSTILES — anybody can get the credential — and each exists so that a client's refusal paths can be exercised at all: the SCIM endpoints, which create and delete accounts; the SPIRE Server API, whose callers present an X509-SVID over mutual TLS; and the admin console, which needs a sign-on session and one of two directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE and is worth knowing about before driving it: all eight /xacml endpoints require a client certificate this service VERIFIED against an anchor in its own truststore, whose subject DN resolves to a directory entry holding a role — XACML_USER for the four endpoints proper and REMOTE_PEPS for the three a remote enforcement point uses plus POST /xacml/pip. xacml.enforceAccess is the one way past it, and it is settable HERE. What follows is worth stating plainly: anyone who can reach this port can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
+     "description": "**These are the admin console's own operations, not the management API.** They exist to draw the static console at /admin — its frame, its drawings and its form helpers — and answer in the shape its pages want, which changes when a page does. They take `admin:console`, issued only to the console's client through the ADMIN_CONSOLE role it confers, and a page that shows realm data takes ADMIN_READ too. Every control the console has is a management operation, described by /admin-api/openapi.json.\n\nThe management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Nothing here is protected, and that is a decision rather than an oversight.** This service checks no end-user password anywhere — the username typed at its sign-in screen simply becomes the identity in every token it issues — so a console or an API with a credential on it would be a surface a test would have to hold a secret for, in a service whose premise is that it authenticates nobody. Several surfaces are the exception and none of them is this one. THREE ARE TURNSTILES — anybody can get the credential — and each exists so that a client's refusal paths can be exercised at all: the SCIM endpoints, which create and delete accounts; the SPIRE Server API, whose callers present an X509-SVID over mutual TLS; and the admin console, which needs a sign-on session and one of two directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE and is worth knowing about before driving it: all eight /xacml endpoints require a client certificate this service VERIFIED against an anchor in its own truststore, whose subject DN resolves to a directory entry holding a role — XACML_USER for the four endpoints proper and REMOTE_PEPS for the three a remote enforcement point uses plus POST /xacml/pip. xacml.enforceAccess is the one way past it, and it is settable HERE. What follows is worth stating plainly: anyone who can reach this port can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
      "license": {
       "name": "MIT"
      }
@@ -31322,6 +31457,11 @@
     "sensitive": false
    },
    {
+    "name": "oauthAccessTokenFormat",
+    "mode": "set",
+    "sensitive": false
+   },
+   {
     "name": "oauthIdTokenTtlS",
     "mode": "set",
     "sensitive": false
@@ -35063,6 +35203,34 @@
     "choices": null,
     "example": "3600",
     "what": "HOW LONG AN ACCESS TOKEN ISSUED TO THIS CLIENT LIVES, in seconds, overriding oauth2.accessTokenTtlS for it alone. It becomes the token's `exp`, so it is stamped in at signing time and nothing here can shorten a token already issued. Set it to 30 on one client to watch that client refresh while every other client carries on.",
+    "families": [
+     "oauth2",
+     "oidc",
+     "oid4vci"
+    ],
+    "everyFamily": false,
+    "declaration": false,
+    "primaryName": false,
+    "simple": false,
+    "group": "oauth",
+    "section": "",
+    "sectionLabel": "",
+    "described": null,
+    "inSimple": true
+   },
+   {
+    "attribute": "oauthAccessTokenFormat",
+    "type": "enum",
+    "long": false,
+    "editable": "set",
+    "sensitive": false,
+    "overrides": "oauth2.accessTokenFormat",
+    "choices": [
+     "jwt",
+     "opaque"
+    ],
+    "example": "opaque",
+    "what": "Whether an access token for this application is an RFC 9068 JWT (`jwt`) or an opaque handle (`opaque`), overriding oauth2.accessTokenFormat. It is read on the resource server the token is for, found by its audience, and then on the client; with neither set, the realm's setting decides. Where a token is for several resource servers that disagree, it is opaque. The resource server reads an opaque token at the introspection endpoint. It decides at issuance, so tokens already issued keep their format.",
     "families": [
      "oauth2",
      "oidc",
@@ -39793,7 +39961,7 @@
     "<strong>A card-authentication key works without a PIN</strong>, for physical access, so whether a <code>piv-card-auth</code> (9e) certificate signs anybody in — over TLS or at PKINIT — is the <a href=\"/admin/policies#authn\">authentication policy</a>'s PIV card authentication key row (#2031), which follows <code>piv.cardAuthSignIn</code> only while the policy stores no value for it. It never earns <code>hwk</code> or <code>sc</code>.",
     "<strong>Escrow is the one place this service keeps a card key.</strong> With <code>piv.keyEscrow</code> on, EST <code>/serverkeygen</code> for <code>piv-key-management</code> keeps the generated key sealed under the key-encryption key, so old mail can be decrypted after a card is lost; an escrowed key is never hardware evidence. Off, the default, that profile is refused there and the 9d key is generated on the card.",
     "<strong>An outside PIV or CAC card is mapped by its FIPS 201 card UUID, never by a name.</strong> A client certificate an issuer in <code>piv.externalIssuers</code> issued, asserting a policy in <code>piv.externalPolicyOids</code>, signs in the one person whose <code>stsPivCardUuid</code> holds that UUID. No entry is created, and the CA must also be in a client truststore.",
-    "<strong>Setting up a smart-card sign-in.</strong> (1) Put the card's CA in the <a href=\"/admin/tls/trust\">client truststore</a>. (2) Add a certificate sign-in profile for it under <em>Certificate sign-in</em> below — the CA picked from the truststore, the purposes, the policy and how a card names its holder — and record each person's binding on their Credentials → Certificate sign-in tab (<a href=\"/admin/users\">Directory → Users</a>). (3) Decide revocation: <code>certSignIn.requireRevocation</code> below, and <code>pki.revocationCheck</code> on <a href=\"/admin/pki\">PKI</a>. (4) To ask for the card on a listener of its own, turn on <code>certSignIn.handoff</code>, map the <code>certificate-sign-in</code> application to a <a href=\"/admin/listeners#tab-custom\">custom listener</a> whose <code>clientAuth</code> asks for a certificate, and stop the main port asking with <code>tls.mainPortDisableOptionalClientCertificate</code> (<a href=\"/admin/listeners#tab-main\">Listeners → Main port</a>). (5) Allow the sign-in: the <a href=\"/admin/policies#authn\">authentication policy</a>'s smart card row. The whole walk-through is <a href=\"https://rcbj.github.io/iya-sts/v1.2.x/configure-tls.html#smart-card-and-certificate-sign-in\">Smart-card and certificate sign-in</a>."
+    "<strong>Setting up a smart-card sign-in.</strong> (1) Put the card's CA in the <a href=\"/admin/tls/trust\">client truststore</a>. (2) Add a certificate sign-in profile for it under <em>Certificate sign-in</em> below — the CA picked from the truststore, the purposes, the policy and how a card names its holder — and record each person's binding on their Credentials → Certificate sign-in tab (<a href=\"/admin/users\">Directory → Users</a>). (3) Decide revocation: <code>certSignIn.requireRevocation</code> below, and <code>pki.revocationCheck</code> on <a href=\"/admin/pki\">PKI</a>. (4) To ask for the card on a listener of its own, turn on <code>certSignIn.handoff</code>, map the <code>certificate-sign-in</code> application to a <a href=\"/admin/listeners#tab-custom\">custom listener</a> whose <code>clientAuth</code> asks for a certificate, and stop the main port asking with <code>tls.mainPortDisableOptionalClientCertificate</code> (<a href=\"/admin/listeners#tab-main\">Listeners → Main port</a>). (5) Allow the sign-in: the <a href=\"/admin/policies#authn\">authentication policy</a>'s smart card row. The whole walk-through is <a href=\"https://rcbj.github.io/iya-sts/v1.3.x/configure-tls.html#smart-card-and-certificate-sign-in\">Smart-card and certificate sign-in</a>."
    ],
    "settingsPage": "/admin/piv",
    "settingsGroups": [
@@ -41568,6 +41736,14 @@
       "from": "by hand",
       "overrides": "oauth2.accessTokenTtlS",
       "what": "HOW LONG AN ACCESS TOKEN ISSUED TO THIS CLIENT LIVES, in seconds, overriding oauth2.accessTokenTtlS for it alone. It becomes the token's `exp`, so it is stamped in at signing time and nothing here can shorten a token already issued. Set it to 30 on one client to watch that client refresh while every other client carries on.",
+      "editable": "set"
+     },
+     {
+      "name": "oauthAccessTokenFormat",
+      "kind": "single",
+      "from": "the console, the management API, or by hand",
+      "overrides": "oauth2.accessTokenFormat",
+      "what": "Whether an access token for this application is an RFC 9068 JWT (`jwt`) or an opaque handle (`opaque`), overriding oauth2.accessTokenFormat. It is read on the resource server the token is for, found by its audience, and then on the client; with neither set, the realm's setting decides. Where a token is for several resource servers that disagree, it is opaque. The resource server reads an opaque token at the introspection endpoint. It decides at issuance, so tokens already issued keep their format.",
       "editable": "set"
      },
      {

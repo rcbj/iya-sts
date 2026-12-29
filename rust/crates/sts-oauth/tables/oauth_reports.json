@@ -2044,7 +2044,7 @@
      "level": "guidance",
      "enforced": "deployment",
      "title": "Non-repudiation: keys and records kept",
-     "note": "Retired signing keys stay published for their grace period and every issuance is audited; docs/v1.2.x/oauth-security.md says what a deployment keeps and for how long."
+     "note": "Retired signing keys stay published for their grace period and every issuance is audited; docs/v1.3.x/oauth-security.md says what a deployment keeps and for how long."
     },
     {
      "id": "ciba-confidential",

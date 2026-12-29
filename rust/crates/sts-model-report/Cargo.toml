@@ -9,7 +9,7 @@
 [package]
 name = "sts-model-report"
 version = "0.1.0"
-description = "The requests and answers of the IYA STS reports (#444, D15)."
+description = "The requests and answers of the Iya-STS reports (#444, D15)."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

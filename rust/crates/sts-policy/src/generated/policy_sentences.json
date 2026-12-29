@@ -58,8 +58,8 @@
    "postQuantumEverywhere": "only a post-quantum (ML-DSA) passkey is registered or signs a person in",
    "attestationAlgorithms": "a passkey registers only with a trusted attestation whose statement and certificate chain are signed with {{algorithms}}",
    "recoveryAny": "an account recovery restores access at once, whatever passkey the person holds",
-   "recoveryNotWeaker": "after an account recovery, a person who holds a passkey reaches no application until a passkey satisfying this policy has signed them in",
-   "recoveryOperatorOnly": "a person who holds a passkey recovers their account only through an administrator, and then reaches no application until a passkey satisfying this policy has signed them in",
+   "recoveryNotWeaker": "after an account recovery, a person who holds a passkey reaches no application until a passkey satisfying this policy has signed them in (a PIV card counts as a passkey)",
+   "recoveryOperatorOnly": "a person who holds a passkey recovers their account only through an administrator, and then reaches no application until a passkey satisfying this policy has signed them in (a PIV card counts as a passkey)",
    "registrationList": "a passkey registration offers {{algorithms}}, in that order, in place of the realm's list",
    "registrationPqOnly": "a passkey registration offers only post-quantum (ML-DSA) algorithms, from {{algorithms}}, and no classical retry",
    "registrationPqFirst": "a passkey registration offers post-quantum (ML-DSA) algorithms first and the classical ones after them, from {{algorithms}}",
@@ -68,6 +68,7 @@
    "lanesBoth": "a person may hold a classical and a post-quantum passkey side by side, each under its own user handle",
    "lanesOne": "a person holds their passkeys in one lane, whatever the realm's webauthn.pqcAlongsideClassical says",
    "adminEnrolment": "an administrator may enrol a passkey for a person, in the administrator's own browser, verified as the person's own is",
+   "allowSharedDevices": "one hardware device may hold the credentials of several people",
    "clientRules": "a passkey registration from {{rules}} offers no ML-DSA, where a classical passkey is allowed"
   },
   "locale": {

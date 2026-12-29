@@ -7498,6 +7498,39 @@ pub mod get_open_pgp {
     pub const PATH: &str = "/account-api/openpgp";
     pub const OPERATION_ID: &str = "getOpenPgp";
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200KeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200KeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200KeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -7537,6 +7570,9 @@ pub mod get_open_pgp {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200KeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -7673,6 +7709,8 @@ pub mod act_on_open_pgp {
         Challenge,
         #[serde(rename = "register")]
         Register,
+        #[serde(rename = "attest")]
+        Attest,
         #[serde(rename = "remove")]
         Remove,
         #[serde(rename = "publish")]
@@ -7701,6 +7739,12 @@ pub mod act_on_open_pgp {
         /// `register`: the challenge signed with `gpg --clearsign`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub signed: Option<String>,
+        /// `register`, optional, and `attest`: a YubiKey's attestation of the key
+        /// (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for
+        /// each key of it, and the device's own (`ykman openpgp certificates export
+        /// att`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attestation: Option<String>,
         /// `mail-encryption`: `none`, `openpgp` or `smime`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub choice: Option<String>,
@@ -7711,6 +7755,39 @@ pub mod act_on_open_pgp {
         /// hex or base64.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub secret: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200V1ViewKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200V1ViewKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200V1ViewKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
     }
 
     /// The person's registered OpenPGP public key (#1955).
@@ -7752,6 +7829,9 @@ pub mod act_on_open_pgp {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200V1ViewKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -11697,6 +11777,15 @@ pub mod get_tokens {
         /// When it was reported lost, or empty.
         #[serde(rename = "lostAt")]
         pub lost_at: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
         #[serde(rename = "registeredAt")]
         pub registered_at: String,
         /// The caller's own credentials on it.
@@ -11862,6 +11951,15 @@ pub mod act_on_tokens {
     pub const PATH: &str = "/account-api/tokens";
     pub const OPERATION_ID: &str = "actOnTokens";
 
+    /// `lost`: what happened to it; `lost` where none is given.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyReason {
+        #[serde(rename = "lost")]
+        Lost,
+        #[serde(rename = "stolen")]
+        Stolen,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -11874,6 +11972,13 @@ pub mod act_on_tokens {
         /// id>`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub key: Option<String>,
+        /// `lost`: what happened to it; `lost` where none is given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub reason: Option<BodyReason>,
+        /// `lost`, with no `key`: one of your passkeys whose device gave no serial,
+        /// by its credential id.
+        #[serde(rename = "credentialId", default, skip_serializing_if = "Option::is_none")]
+        pub credential_id: Option<String>,
         /// `claim`: the serial printed on the token. `recover-key` and
         /// `attach-key`: the escrowed certificate's serial, hex.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11938,6 +12043,15 @@ pub mod act_on_tokens {
         /// When it was reported lost, or empty.
         #[serde(rename = "lostAt")]
         pub lost_at: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
         #[serde(rename = "registeredAt")]
         pub registered_at: String,
         /// The caller's own credentials on it.
@@ -12184,6 +12298,15 @@ pub mod get_tokens_and_keys {
         /// When it was reported lost, or empty.
         #[serde(rename = "lostAt")]
         pub lost_at: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
         #[serde(rename = "registeredAt")]
         pub registered_at: String,
         /// The caller's own credentials on it.

@@ -2895,6 +2895,8 @@ pub mod set_application_attribute {
         Saml2EncryptLogoutNameId,
         #[serde(rename = "oauthAccessTokenTtlS")]
         OauthAccessTokenTtlS,
+        #[serde(rename = "oauthAccessTokenFormat")]
+        OauthAccessTokenFormat,
         #[serde(rename = "oauthIdTokenTtlS")]
         OauthIdTokenTtlS,
         #[serde(rename = "oauthRefreshTokenTtlS")]
@@ -4167,6 +4169,12 @@ pub mod get_audit {
         HardwareTokenHolderChange,
         #[serde(rename = "hardware-token.lost")]
         HardwareTokenLost,
+        #[serde(rename = "hardware-token.unblock")]
+        HardwareTokenUnblock,
+        #[serde(rename = "hardware-token.merge")]
+        HardwareTokenMerge,
+        #[serde(rename = "hardware-token.name-maker")]
+        HardwareTokenNameMaker,
         #[serde(rename = "hardware-token.entry-removed")]
         HardwareTokenEntryRemoved,
         #[serde(rename = "hardware-token.entry-refused")]
@@ -4175,6 +4183,8 @@ pub mod get_audit {
         OathTokenImport,
         #[serde(rename = "oath-token.assign")]
         OathTokenAssign,
+        #[serde(rename = "oath-token.name-maker")]
+        OathTokenNameMaker,
         #[serde(rename = "oath-token.claim")]
         OathTokenClaim,
         #[serde(rename = "oath-token.remove")]
@@ -4205,6 +4215,8 @@ pub mod get_audit {
         OpenpgpKeyRegistered,
         #[serde(rename = "openpgp.key-refused")]
         OpenpgpKeyRefused,
+        #[serde(rename = "openpgp.key-attested")]
+        OpenpgpKeyAttested,
         #[serde(rename = "openpgp.key-removed")]
         OpenpgpKeyRemoved,
         #[serde(rename = "openpgp.publication")]
@@ -5985,6 +5997,331 @@ pub mod get_caep_sessions {
     pub type Answer200 = sts_model_management_components_1::Caep;
 }
 
+/// The custom claims every new token and assertion will carry
+pub mod get_claims {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/claims";
+    pub const OPERATION_ID: &str = "getClaims";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_1::ClaimSets;
+}
+
+/// Add one claim to one set
+pub mod add_claim {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/add";
+    pub const OPERATION_ID: &str = "addClaim";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to string;
+    /// ignored by the other sets.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "string")]
+        String,
+        #[serde(rename = "int64")]
+        Int64,
+        #[serde(rename = "uint64")]
+        Uint64,
+        #[serde(rename = "boolean")]
+        Boolean,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+        /// May carry a ${...} placeholder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub value: Option<String>,
+        /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to
+        /// string; ignored by the other sets.
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        pub type_: Option<BodyType>,
+        /// The SAML 2.0 set only.
+        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
+        pub name_format: Option<String>,
+        /// The SAML 1.1 set only. Defaults to the WS-Federation claim namespace,
+        /// which is what every relying party already reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub namespace: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Add one claim carrying a directory attribute
+pub mod add_attribute_claim {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/add-attribute-claim";
+    pub const OPERATION_ID: &str = "addAttributeClaim";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML
+    /// sets.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "string")]
+        String,
+        #[serde(rename = "number")]
+        Number,
+        #[serde(rename = "boolean")]
+        Boolean,
+        #[serde(rename = "json")]
+        Json,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+        /// The directory attribute.
+        pub attribute: String,
+        /// Every value rather than the first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub multi: Option<bool>,
+        /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the
+        /// SAML sets.
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        pub type_: Option<BodyType>,
+        /// The SAML 2.0 set only.
+        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
+        pub name_format: Option<String>,
+        /// The SAML 1.1 set only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub namespace: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Set which LDAP attributes one set carries
+pub mod set_claim_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/attributes";
+    pub const OPERATION_ID: &str = "setClaimAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        /// LDAP attribute type names, from `attributeCatalogue`. An EMPTY array
+        /// clears the selection — and so does an ABSENT one, so a misspelt field
+        /// name empties the set rather than being refused. The reply names
+        /// everything it `removed` and the audit log keeps a row saying the same,
+        /// and `attributes-clear` is how a caller that means it says so.
+        pub attributes: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Put every catalogued attribute in one set
+pub mod select_all_claim_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/attributes-all";
+    pub const OPERATION_ID: &str = "selectAllClaimAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Take every directory attribute out of one set
+pub mod clear_claim_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/attributes-clear";
+    pub const OPERATION_ID: &str = "clearClaimAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Empty one set
+pub mod clear_claims {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/clear";
+    pub const OPERATION_ID: &str = "clearClaims";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Remove one claim from one set
+pub mod remove_claim {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/remove";
+    pub const OPERATION_ID: &str = "removeClaim";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Set a whole claim set at once
+pub mod replace_claims {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/claims/replace";
+    pub const OPERATION_ID: &str = "replaceClaims";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "access_token")]
+        AccessToken,
+        #[serde(rename = "id_token")]
+        IdToken,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub claims: Vec<sts_model_management_components_1::ClaimEntry>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
 /// Whether several nodes against one store behave as one service, and what
 /// active-active mode still waits for
 pub mod get_cluster_settings {
@@ -6952,6 +7289,492 @@ pub mod revoke_admin_role {
     pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
+/// The custom attributes every new SAML assertion will carry
+pub mod get_saml_attributes {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/saml-attributes";
+    pub const OPERATION_ID: &str = "getSamlAttributes";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200SetsItemAttributeClaimPreviewItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attribute: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub carried: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub value: Option<sts_model_management_components_1::ClaimValueWouldIssued>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200SetsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub claims: Option<sts_model_management_components_4::WithOkMessageErrors73>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attributes: Option<Vec<String>>,
+        /// The claims one person would be issued, keyed and nested by the claim
+        /// names the catalogue and an administrator chose.
+        #[serde(rename = "attributeClaims", default, skip_serializing_if = "Option::is_none")]
+        pub attribute_claims: Option<serde_json::Value>,
+        #[serde(rename = "attributeReport", default, skip_serializing_if = "Option::is_none")]
+        pub attribute_report: Option<Vec<sts_model_management_components_4::WithLdapClaimValue2>>,
+        #[serde(rename = "attributeClaimPreview", default, skip_serializing_if = "Option::is_none")]
+        pub attribute_claim_preview: Option<Vec<Answer200SetsItemAttributeClaimPreviewItem>>,
+        /// Partners withholding it, by claim.
+        #[serde(rename = "withheldFrom", default, skip_serializing_if = "Option::is_none")]
+        pub withheld_from: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200AttributeChoicesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attribute: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub from: Option<Vec<String>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Preview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(rename = "byLdap", default, skip_serializing_if = "Option::is_none")]
+        pub by_ldap: Option<sts_model_management_components_2::DirectoryAttribute>,
+        #[serde(rename = "entryFound", default, skip_serializing_if = "Option::is_none")]
+        pub entry_found: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200GroupsPreviewGroupsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub cn: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub dn: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub rule: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub via: Option<Vec<String>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200GroupsPreview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub key: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub application: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub loaded: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub claim: Option<Option<String>>,
+        #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub value_form: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub dn: Option<Option<String>>,
+        #[serde(rename = "entryFound", default, skip_serializing_if = "Option::is_none")]
+        pub entry_found: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub groups: Option<Vec<Answer200GroupsPreviewGroupsItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub values: Option<Vec<String>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Groups {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub loaded: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub claim: Option<Option<String>>,
+        #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub value_form: Option<Option<String>>,
+        #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+        pub max_bytes: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sets: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub problem: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub grants: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub precedence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub settings: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub preview: Option<Answer200GroupsPreview>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200WithholdingItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub names: Option<Vec<String>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(rename = "protocolEndpoints", default, skip_serializing_if = "Option::is_none")]
+        pub protocol_endpoints: Option<sts_model_management_components_4::WithParamsDescriptionParams>,
+        #[serde(rename = "defaultSaml11Namespace", default, skip_serializing_if = "Option::is_none")]
+        pub default_saml11_namespace: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub placeholders: Option<Vec<String>>,
+        #[serde(rename = "attributeCatalogue", default, skip_serializing_if = "Option::is_none")]
+        pub attribute_catalogue: Option<sts_model_management_components_3::WithDescriptionLdapClaim>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub precedence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sets: Option<Vec<Answer200SetsItem>>,
+        #[serde(rename = "attributeChoices", default, skip_serializing_if = "Option::is_none")]
+        pub attribute_choices: Option<Vec<Answer200AttributeChoicesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub preview: Option<Answer200Preview>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub groups: Option<Answer200Groups>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub withholding: Option<Vec<Answer200WithholdingItem>>,
+    }
+}
+
+/// Add one attribute to one set
+pub mod add_saml_attribute {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/add";
+    pub const OPERATION_ID: &str = "addSamlAttribute";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to string;
+    /// ignored by the other sets.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "string")]
+        String,
+        #[serde(rename = "int64")]
+        Int64,
+        #[serde(rename = "uint64")]
+        Uint64,
+        #[serde(rename = "boolean")]
+        Boolean,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+        /// May carry a ${...} placeholder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub value: Option<String>,
+        /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to
+        /// string; ignored by the other sets.
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        pub type_: Option<BodyType>,
+        /// The SAML 2.0 set only.
+        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
+        pub name_format: Option<String>,
+        /// The SAML 1.1 set only. Defaults to the WS-Federation claim namespace,
+        /// which is what every relying party already reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub namespace: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Add one attribute carrying a directory attribute
+pub mod add_saml_directory_attribute_claim {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/add-attribute-claim";
+    pub const OPERATION_ID: &str = "addSamlDirectoryAttributeClaim";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML
+    /// sets.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "string")]
+        String,
+        #[serde(rename = "number")]
+        Number,
+        #[serde(rename = "boolean")]
+        Boolean,
+        #[serde(rename = "json")]
+        Json,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+        /// The directory attribute. A directory attribute name: a letter, then
+        /// letters, digits or hyphens. Names starting with sts, app, pwd or hoba
+        /// (any case), and userPassword, audio, jpegPhoto, photo, userCertificate,
+        /// userPKCS12 and userSMIMECertificate, are refused.
+        pub attribute: String,
+        /// Every value rather than the first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub multi: Option<bool>,
+        /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the
+        /// SAML sets.
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        pub type_: Option<BodyType>,
+        /// The SAML 2.0 set only.
+        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
+        pub name_format: Option<String>,
+        /// The SAML 1.1 set only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub namespace: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Set which LDAP attributes one set carries
+pub mod set_saml_directory_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/attributes";
+    pub const OPERATION_ID: &str = "setSamlDirectoryAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        /// LDAP attribute type names, from `attributeCatalogue`. An EMPTY array
+        /// clears the selection — and so does an ABSENT one, so a misspelt field
+        /// name empties the set rather than being refused. The reply names
+        /// everything it `removed` and the audit log keeps a row saying the same,
+        /// and `attributes-clear` is how a caller that means it says so.
+        pub attributes: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Put every catalogued attribute in one set
+pub mod select_all_saml_directory_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/attributes-all";
+    pub const OPERATION_ID: &str = "selectAllSamlDirectoryAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Take every directory attribute out of one set
+pub mod clear_saml_directory_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/attributes-clear";
+    pub const OPERATION_ID: &str = "clearSamlDirectoryAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Empty one set
+pub mod clear_saml_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/clear";
+    pub const OPERATION_ID: &str = "clearSamlAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Remove one attribute from one set
+pub mod remove_saml_attribute {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/remove";
+    pub const OPERATION_ID: &str = "removeSamlAttribute";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub name: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
+/// Set a whole attribute set at once
+pub mod replace_saml_attributes {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/saml-attributes/replace";
+    pub const OPERATION_ID: &str = "replaceSamlAttributes";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySet {
+        #[serde(rename = "saml2")]
+        Saml2,
+        #[serde(rename = "saml11")]
+        Saml11,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub set: BodySet,
+        pub claims: Vec<sts_model_management_components_1::ClaimEntry>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
+}
+
 /// This realm's credential status lists
 pub mod get_credential_status {
     pub const METHOD: &str = "GET";
@@ -7235,6 +8058,14 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "clearCaepSessions" => Some(serde_json::from_value::<clear_caep_sessions::Body>(value.clone()).map(|_| ())),
         "emitCaepEvent" => Some(serde_json::from_value::<emit_caep_event::Body>(value.clone()).map(|_| ())),
         "resetCaepSession" => Some(serde_json::from_value::<reset_caep_session::Body>(value.clone()).map(|_| ())),
+        "addClaim" => Some(serde_json::from_value::<add_claim::Body>(value.clone()).map(|_| ())),
+        "addAttributeClaim" => Some(serde_json::from_value::<add_attribute_claim::Body>(value.clone()).map(|_| ())),
+        "setClaimAttributes" => Some(serde_json::from_value::<set_claim_attributes::Body>(value.clone()).map(|_| ())),
+        "selectAllClaimAttributes" => Some(serde_json::from_value::<select_all_claim_attributes::Body>(value.clone()).map(|_| ())),
+        "clearClaimAttributes" => Some(serde_json::from_value::<clear_claim_attributes::Body>(value.clone()).map(|_| ())),
+        "clearClaims" => Some(serde_json::from_value::<clear_claims::Body>(value.clone()).map(|_| ())),
+        "removeClaim" => Some(serde_json::from_value::<remove_claim::Body>(value.clone()).map(|_| ())),
+        "replaceClaims" => Some(serde_json::from_value::<replace_claims::Body>(value.clone()).map(|_| ())),
         "resetSetting" => Some(serde_json::from_value::<reset_setting::Body>(value.clone()).map(|_| ())),
         "resetAllSettings" => Some(serde_json::from_value::<reset_all_settings::Body>(value.clone()).map(|_| ())),
         "setSetting" => Some(serde_json::from_value::<set_setting::Body>(value.clone()).map(|_| ())),
@@ -7246,6 +8077,14 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "selectCredentialClaims" => Some(serde_json::from_value::<select_credential_claims::Body>(value.clone()).map(|_| ())),
         "grantAdminRole" => Some(serde_json::from_value::<grant_admin_role::Body>(value.clone()).map(|_| ())),
         "revokeAdminRole" => Some(serde_json::from_value::<revoke_admin_role::Body>(value.clone()).map(|_| ())),
+        "addSamlAttribute" => Some(serde_json::from_value::<add_saml_attribute::Body>(value.clone()).map(|_| ())),
+        "addSamlDirectoryAttributeClaim" => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Body>(value.clone()).map(|_| ())),
+        "setSamlDirectoryAttributes" => Some(serde_json::from_value::<set_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
+        "selectAllSamlDirectoryAttributes" => Some(serde_json::from_value::<select_all_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
+        "clearSamlDirectoryAttributes" => Some(serde_json::from_value::<clear_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
+        "clearSamlAttributes" => Some(serde_json::from_value::<clear_saml_attributes::Body>(value.clone()).map(|_| ())),
+        "removeSamlAttribute" => Some(serde_json::from_value::<remove_saml_attribute::Body>(value.clone()).map(|_| ())),
+        "replaceSamlAttributes" => Some(serde_json::from_value::<replace_saml_attributes::Body>(value.clone()).map(|_| ())),
         "publishStatusList" => Some(serde_json::from_value::<publish_status_list::Body>(value.clone()).map(|_| ())),
         "reinstateCredential" => Some(serde_json::from_value::<reinstate_credential::Body>(value.clone()).map(|_| ())),
         "revokeCredential" => Some(serde_json::from_value::<revoke_credential::Body>(value.clone()).map(|_| ())),
@@ -7339,6 +8178,15 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("emitCaepEvent", 200) => Some(serde_json::from_value::<emit_caep_event::Answer200>(value.clone()).map(|_| ())),
         ("resetCaepSession", 200) => Some(serde_json::from_value::<reset_caep_session::Answer200>(value.clone()).map(|_| ())),
         ("getCaepSessions", 200) => Some(serde_json::from_value::<get_caep_sessions::Answer200>(value.clone()).map(|_| ())),
+        ("getClaims", 200) => Some(serde_json::from_value::<get_claims::Answer200>(value.clone()).map(|_| ())),
+        ("addClaim", 200) => Some(serde_json::from_value::<add_claim::Answer200>(value.clone()).map(|_| ())),
+        ("addAttributeClaim", 200) => Some(serde_json::from_value::<add_attribute_claim::Answer200>(value.clone()).map(|_| ())),
+        ("setClaimAttributes", 200) => Some(serde_json::from_value::<set_claim_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("selectAllClaimAttributes", 200) => Some(serde_json::from_value::<select_all_claim_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("clearClaimAttributes", 200) => Some(serde_json::from_value::<clear_claim_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("clearClaims", 200) => Some(serde_json::from_value::<clear_claims::Answer200>(value.clone()).map(|_| ())),
+        ("removeClaim", 200) => Some(serde_json::from_value::<remove_claim::Answer200>(value.clone()).map(|_| ())),
+        ("replaceClaims", 200) => Some(serde_json::from_value::<replace_claims::Answer200>(value.clone()).map(|_| ())),
         ("getClusterSettings", 200) => Some(serde_json::from_value::<get_cluster_settings::Answer200>(value.clone()).map(|_| ())),
         ("getConfig", 200) => Some(serde_json::from_value::<get_config::Answer200>(value.clone()).map(|_| ())),
         ("getConfigDump", 200) => Some(serde_json::from_value::<get_config_dump::Answer200>(value.clone()).map(|_| ())),
@@ -7362,6 +8210,15 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("grantAdminRole", 202) => Some(serde_json::from_value::<grant_admin_role::Answer202>(value.clone()).map(|_| ())),
         ("revokeAdminRole", 200) => Some(serde_json::from_value::<revoke_admin_role::Answer200>(value.clone()).map(|_| ())),
         ("revokeAdminRole", 202) => Some(serde_json::from_value::<revoke_admin_role::Answer202>(value.clone()).map(|_| ())),
+        ("getSamlAttributes", 200) => Some(serde_json::from_value::<get_saml_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("addSamlAttribute", 200) => Some(serde_json::from_value::<add_saml_attribute::Answer200>(value.clone()).map(|_| ())),
+        ("addSamlDirectoryAttributeClaim", 200) => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Answer200>(value.clone()).map(|_| ())),
+        ("setSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<set_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("selectAllSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<select_all_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("clearSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<clear_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("clearSamlAttributes", 200) => Some(serde_json::from_value::<clear_saml_attributes::Answer200>(value.clone()).map(|_| ())),
+        ("removeSamlAttribute", 200) => Some(serde_json::from_value::<remove_saml_attribute::Answer200>(value.clone()).map(|_| ())),
+        ("replaceSamlAttributes", 200) => Some(serde_json::from_value::<replace_saml_attributes::Answer200>(value.clone()).map(|_| ())),
         ("getCredentialStatus", 200) => Some(serde_json::from_value::<get_credential_status::Answer200>(value.clone()).map(|_| ())),
         ("publishStatusList", 200) => Some(serde_json::from_value::<publish_status_list::Answer200>(value.clone()).map(|_| ())),
         ("reinstateCredential", 200) => Some(serde_json::from_value::<reinstate_credential::Answer200>(value.clone()).map(|_| ())),

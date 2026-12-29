@@ -290,6 +290,23 @@
   "purpose": "piv-attestation"
  },
  {
+  "id": "openpgp-attestation",
+  "scope": "realm",
+  "kind": "x509",
+  "direction": "inbound",
+  "title": "A YubiKey OpenPGP key attestation",
+  "sites": [
+   "common/openpgp_attestation.ts"
+  ],
+  "defaults": [
+   "setting:openpgp.attestationAnchors"
+  ],
+  "fallback": [
+   "yubico-openpgp"
+  ],
+  "purpose": "openpgp-attestation"
+ },
+ {
   "id": "piv-card",
   "scope": "realm",
   "kind": "x509",

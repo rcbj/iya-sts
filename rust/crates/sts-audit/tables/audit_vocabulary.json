@@ -205,7 +205,7 @@
   {
    "action": "authn.recovery.completed",
    "category": "authentication",
-   "label": "A passkey signed somebody in after an account recovery"
+   "label": "A passkey or a PIV card signed somebody in after an account recovery"
   },
   {
    "action": "authn.sign-in.started-over",
@@ -683,6 +683,21 @@
    "label": "A hardware token was reported lost and its credentials retired"
   },
   {
+   "action": "hardware-token.unblock",
+   "category": "directory",
+   "label": "A lost or stolen hardware token was unblocked by an administrator"
+  },
+  {
+   "action": "hardware-token.merge",
+   "category": "directory",
+   "label": "Two hardware token records of one device were merged by an administrator"
+  },
+  {
+   "action": "hardware-token.name-maker",
+   "category": "directory",
+   "label": "The maker of a hardware token was named by an administrator"
+  },
+  {
    "action": "hardware-token.entry-removed",
    "category": "directory",
    "label": "A hardware token was removed from a person's entry, and their credentials on it left the register"
@@ -701,6 +716,11 @@
    "action": "oath-token.assign",
    "category": "directory",
    "label": "An imported OATH token was assigned to, or claimed by, a person"
+  },
+  {
+   "action": "oath-token.name-maker",
+   "category": "directory",
+   "label": "The maker of an imported OATH token was named by an administrator"
   },
   {
    "action": "oath-token.claim",
@@ -776,6 +796,11 @@
    "action": "openpgp.key-refused",
    "category": "directory",
    "label": "An OpenPGP key was not registered"
+  },
+  {
+   "action": "openpgp.key-attested",
+   "category": "directory",
+   "label": "A device's attestation of an OpenPGP key was recorded"
   },
   {
    "action": "openpgp.key-removed",

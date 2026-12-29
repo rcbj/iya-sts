@@ -5362,9 +5362,10 @@ pub struct DualControlHeld {
     pub approval: crate::DualControlRequest,
 }
 
-/// `pending` until somebody decides it; then `done` (approved and run),
-/// `failed` (approved, and the act was refused when it ran, or its requester no
-/// longer held the authority), `refused`, `withdrawn` or `expired`.
+/// `pending` until somebody decides it; then `done` (approved and run, or
+/// queued as the run `outcome.run` names), `failed` (approved, and the act was
+/// refused when it ran, or its requester no longer held the authority),
+/// `refused`, `withdrawn` or `expired`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DualControlRequestStatus {
     #[serde(rename = "pending")]
@@ -5452,6 +5453,10 @@ pub struct DualControlRequestOutcome {
     pub ok: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub errors: Option<Vec<String>>,
+    /// The run the act was queued as, when it answered before it ran (#1651):
+    /// the act is over when that run is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 /// An administrator act held for a second administrator (#2166), as the console
@@ -5463,10 +5468,10 @@ pub struct DualControlRequestOutcome {
 pub struct DualControlRequest {
     /// The held act's id, `dc_` and 22 characters.
     pub id: String,
-    /// `pending` until somebody decides it; then `done` (approved and run),
-    /// `failed` (approved, and the act was refused when it ran, or its
-    /// requester no longer held the authority), `refused`, `withdrawn` or
-    /// `expired`.
+    /// `pending` until somebody decides it; then `done` (approved and run, or
+    /// queued as the run `outcome.run` names), `failed` (approved, and the act
+    /// was refused when it ran, or its requester no longer held the authority),
+    /// `refused`, `withdrawn` or `expired`.
     pub status: DualControlRequestStatus,
     /// The /admin-api operation that was asked for.
     #[serde(rename = "operationId")]
@@ -13059,6 +13064,15 @@ pub enum PasskeyPolicyRowEnforceCredProtect {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PasskeyPolicyRowAllowSharedDevices {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PasskeyPolicyRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -13137,6 +13151,74 @@ pub struct PasskeyPolicyRow {
     pub cred_protect: Option<Option<PasskeyPolicyRowCredProtect>>,
     #[serde(rename = "enforceCredProtect", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub enforce_cred_protect: Option<Option<PasskeyPolicyRowEnforceCredProtect>>,
+    #[serde(rename = "allowSharedDevices", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub allow_shared_devices: Option<Option<PasskeyPolicyRowAllowSharedDevices>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PkiRunState {
+    #[serde(rename = "queued")]
+    Queued,
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "failed")]
+    Failed,
+}
+
+/// What the act answered, once it is `done` or `failed`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PkiRunAnswer {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<sts_model_management_components_1::ChainValue>,
+}
+
+/// One hierarchy act that runs after its answer (#1651).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PkiRun {
+    pub ok: bool,
+    #[serde(rename = "runId")]
+    pub run_id: String,
+    /// The act: `build`, `build-scope` or `recertify`.
+    pub action: String,
+    pub state: PkiRunState,
+    #[serde(rename = "queuedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub queued_at: Option<Option<String>>,
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub started_at: Option<Option<String>>,
+    #[serde(rename = "endedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub ended_at: Option<Option<String>>,
+    /// What the act answered, once it is `done` or `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<PkiRunAnswer>,
+}
+
+/// A hierarchy act queued as a run of the scheduler's (#1651): nothing has
+/// changed yet.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PkiRunQueued {
+    pub ok: bool,
+    /// Always true: the act runs after this answer.
+    pub accepted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The run, for GET /admin-api/pki/run.
+    #[serde(rename = "runId")]
+    pub run_id: String,
+    /// The same act was already queued, and this is that run.
+    #[serde(rename = "alreadyQueued", default, skip_serializing_if = "Option::is_none")]
+    pub already_queued: Option<bool>,
+    /// The address to follow the run at.
+    pub run: String,
 }
 
 /// The service Root the chain ends at, which every realm of this service

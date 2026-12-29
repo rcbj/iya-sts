@@ -328,6 +328,7 @@
    "oauthclientsecret",
    "appregistrationaccesstoken",
    "fedclientsecret",
+   "appregistrationjson",
    "oauthassertionprivatekey",
    "oauthsamlassertionprivatekey",
    "didprivatekeys",
@@ -341,6 +342,8 @@
    "ststotpcredential",
    "stsbackupcodes",
    "stsactivationtoken",
+   "stshotpcredential",
+   "stsyubiotpcredential",
    "stsapppassword",
    "stsidaverification",
    "stsselfissuedsubject",
@@ -2354,6 +2357,14 @@
      "editable": "set"
     },
     {
+     "name": "oauthAccessTokenFormat",
+     "kind": "single",
+     "from": "the console, the management API, or by hand",
+     "overrides": "oauth2.accessTokenFormat",
+     "what": "Whether an access token for this application is an RFC 9068 JWT (`jwt`) or an opaque handle (`opaque`), overriding oauth2.accessTokenFormat. It is read on the resource server the token is for, found by its audience, and then on the client; with neither set, the realm's setting decides. Where a token is for several resource servers that disagree, it is opaque. The resource server reads an opaque token at the introspection endpoint. It decides at issuance, so tokens already issued keep their format.",
+     "editable": "set"
+    },
+    {
      "name": "oauthIdTokenTtlS",
      "kind": "single",
      "from": "by hand",
@@ -4321,7 +4332,7 @@
   },
   "attributeSource": {
    "container": "ou=attributesources",
-   "section": "docs/v1.2.x/ldap-schema.md Attribute sources",
+   "section": "docs/v1.3.x/ldap-schema.md Attribute sources",
    "note": "The source is one JSON value, stsAttributeSourceData.",
    "objectClasses": [
     {
@@ -4360,7 +4371,7 @@
   },
   "claimProvider": {
    "container": "ou=claimproviders",
-   "section": "docs/v1.2.x/ldap-schema.md Claims providers",
+   "section": "docs/v1.3.x/ldap-schema.md Claims providers",
    "note": "The record is one JSON value, stsClaimProviderData.",
    "objectClasses": [
     {
@@ -5463,7 +5474,7 @@
   },
   "group": {
    "container": "ou=groups",
-   "section": "docs/v1.2.x/ldap-schema.md Groups",
+   "section": "docs/v1.3.x/ldap-schema.md Groups",
    "note": "No SCHEMA export. A group grants nothing by being a group.",
    "objectClasses": [
     {
@@ -5623,7 +5634,7 @@
   },
   "oidfed": {
    "container": "ou=oidfed",
-   "section": "docs/v1.2.x/ldap-schema.md OpenID Federation",
+   "section": "docs/v1.3.x/ldap-schema.md OpenID Federation",
    "note": "One entry per federation key, subordinate, anchor or mark.",
    "objectClasses": [
     {
@@ -5667,7 +5678,7 @@
   },
   "operational": {
    "container": "",
-   "section": "docs/v1.2.x/ldap-schema.md Operational attributes",
+   "section": "docs/v1.3.x/ldap-schema.md Operational attributes",
    "note": "Returned or computed for an entry. Not a container.",
    "objectClasses": [],
    "attributes": [
@@ -5711,7 +5722,7 @@
   },
   "person": {
    "container": "ou=users",
-   "section": "docs/v1.2.x/ldap-schema.md People",
+   "section": "docs/v1.3.x/ldap-schema.md People",
    "note": "No SCHEMA export. One person is one entry, RDN uid.",
    "objectClasses": [
     {
@@ -6794,7 +6805,7 @@
     {
      "name": "stsPasskeyRecoveryAssurance",
      "kind": "single",
-     "what": "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept."
+     "what": "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept. A PIV card counts as a passkey does here."
     },
     {
      "name": "stsPasskeyAttestationAlgorithms",
@@ -6822,6 +6833,11 @@
      "what": "OFF BY DEFAULT. On, the browser is asked to enforce the row above (enforceCredentialProtectionPolicy), and a registration whose authenticator reports a lower level than the row above asks for is refused; a key that reports nothing is at level 1. Needs the row above set to a level other than none. Left out of a save, the built-in default is kept."
     },
     {
+     "name": "stsPasskeyAllowSharedDevices",
+     "kind": "single",
+     "what": "OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept."
+    },
+    {
      "name": "stsPasskeyPrecedence",
      "kind": "single",
      "what": "Which named passkey policy wins where several match: the lowest, from 1 to 1000."
@@ -6835,7 +6851,7 @@
     {
      "name": "stsRecoveryPending",
      "kind": "single",
-     "what": "A recovery restored access to this person, who holds a passkey, and no passkey has signed them in since: the door and when, as `<door> <ISO 8601 instant>`. While the passkey policy's recoveryAssurance is not-weaker or operator-only, a sign-in that is not a passkey reaches no application. Maintained by this service."
+     "what": "A recovery restored access to this person, who holds a passkey, and no passkey has signed them in since: the door and when, as `<door> <ISO 8601 instant>`. While the passkey policy's recoveryAssurance is not-weaker or operator-only, a sign-in that is not a passkey reaches no application. Maintained by this service. A PIV card counts as a passkey does here."
     },
     {
      "name": "stsPasswordResetSource",
@@ -7337,7 +7353,7 @@
   },
   "signerTrustAnchor": {
    "container": "ou=signerTrustAnchors",
-   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "section": "docs/v1.3.x/ldap-schema.md Trust anchors",
    "note": "One entry per signer truststore anchor.",
    "objectClasses": [
     {
@@ -7623,7 +7639,7 @@
   },
   "trustAnchor": {
    "container": "ou=trustAnchors",
-   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "section": "docs/v1.3.x/ldap-schema.md Trust anchors",
    "note": "One entry per client truststore anchor, in the default realm.",
    "objectClasses": [
     {
@@ -7657,7 +7673,7 @@
   },
   "truststore": {
    "container": "ou=truststores",
-   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "section": "docs/v1.3.x/ldap-schema.md Trust anchors",
    "note": "One entry per named truststore; its certificates are stsSignerTrustAnchor entries beneath it.",
    "objectClasses": [
     {
@@ -7710,7 +7726,7 @@
    ]
   },
   "truststoreAssignments": {
-   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "section": "docs/v1.3.x/ldap-schema.md Trust anchors",
    "note": "One entry, cn=assignments: the truststores each use case of this realm trusts.",
    "objectClasses": [
     {
@@ -8031,7 +8047,7 @@
   },
   "xacmlPolicyRepository": {
    "container": "ou=policies",
-   "section": "docs/v1.2.x/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
+   "section": "docs/v1.3.x/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
    "note": "The ou=policies container itself, which carries the repository's revision (#2352). Not a policy.",
    "objectClasses": [
     {
@@ -8398,7 +8414,7 @@
      "optional": true,
      "label": "Account recovery for a person who holds a passkey",
      "attribute": "stsPasskeyRecoveryAssurance",
-     "what": "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept."
+     "what": "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept. A PIV card counts as a passkey does here."
     },
     {
      "key": "attestationAlgorithms",
@@ -8443,6 +8459,15 @@
      "label": "Refuse a key that does not apply that protection",
      "attribute": "stsPasskeyEnforceCredProtect",
      "what": "OFF BY DEFAULT. On, the browser is asked to enforce the row above (enforceCredentialProtectionPolicy), and a registration whose authenticator reports a lower level than the row above asks for is refused; a key that reports nothing is at level 1. Needs the row above set to a level other than none. Left out of a save, the built-in default is kept."
+    },
+    {
+     "key": "allowSharedDevices",
+     "type": "bool",
+     "dflt": false,
+     "optional": true,
+     "label": "Allow one hardware device to be shared between people",
+     "attribute": "stsPasskeyAllowSharedDevices",
+     "what": "OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept."
     }
    ],
    "selectors": [
@@ -9403,7 +9428,8 @@
      "optional": true,
      "type": "string",
      "from": {
-      "attr": "appRegistrationJson"
+      "attr": "appRegistrationJson",
+      "secret": true
      }
     },
     {
@@ -13442,6 +13468,14 @@
      }
     },
     {
+     "name": "accessTokenFormat",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "oauthAccessTokenFormat"
+     }
+    },
+    {
      "name": "idTokenTtlS",
      "optional": true,
      "type": "string",
@@ -13935,6 +13969,14 @@
      "type": "string",
      "from": {
       "attr": "stsPasskeyEnforceCredProtect"
+     }
+    },
+    {
+     "name": "allowSharedDevices",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPasskeyAllowSharedDevices"
      }
     },
     {

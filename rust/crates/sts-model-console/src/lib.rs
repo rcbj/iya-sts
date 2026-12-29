@@ -6,7 +6,7 @@
 // tests/tools/regenerate-model-docs.sh. tests/model_domain.js fails when
 // this differs.
 
-//! Operations of the IYA STS admin console operations (#444, D15).
+//! Operations of the Iya-STS admin console operations (#444, D15).
 //!
 //! One of the crates `sts_model::api` is split across (the plan is
 //! `planCrates()` in models/lib/rust_lib.mjs), so that no one rustc

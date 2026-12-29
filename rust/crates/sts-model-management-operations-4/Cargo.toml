@@ -9,7 +9,7 @@
 [package]
 name = "sts-model-management-operations-4"
 version = "0.1.0"
-description = "Operations of the IYA STS management API (#444, D15)."
+description = "Operations of the Iya-STS management API (#444, D15)."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

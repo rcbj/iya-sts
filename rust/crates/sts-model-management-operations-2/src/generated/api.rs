@@ -663,331 +663,6 @@ pub mod update_attribute_source {
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors176;
 }
 
-/// The custom claims every new token and assertion will carry
-pub mod get_claims {
-    pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/claims";
-    pub const OPERATION_ID: &str = "getClaims";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_1::ClaimSets;
-}
-
-/// Add one claim to one set
-pub mod add_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/add";
-    pub const OPERATION_ID: &str = "addClaim";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to string;
-    /// ignored by the other sets.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyType {
-        #[serde(rename = "string")]
-        String,
-        #[serde(rename = "int64")]
-        Int64,
-        #[serde(rename = "uint64")]
-        Uint64,
-        #[serde(rename = "boolean")]
-        Boolean,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-        /// May carry a ${...} placeholder.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub value: Option<String>,
-        /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to
-        /// string; ignored by the other sets.
-        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-        pub type_: Option<BodyType>,
-        /// The SAML 2.0 set only.
-        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
-        pub name_format: Option<String>,
-        /// The SAML 1.1 set only. Defaults to the WS-Federation claim namespace,
-        /// which is what every relying party already reads.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub namespace: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Add one claim carrying a directory attribute
-pub mod add_attribute_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/add-attribute-claim";
-    pub const OPERATION_ID: &str = "addAttributeClaim";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML
-    /// sets.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyType {
-        #[serde(rename = "string")]
-        String,
-        #[serde(rename = "number")]
-        Number,
-        #[serde(rename = "boolean")]
-        Boolean,
-        #[serde(rename = "json")]
-        Json,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-        /// The directory attribute.
-        pub attribute: String,
-        /// Every value rather than the first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub multi: Option<bool>,
-        /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the
-        /// SAML sets.
-        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-        pub type_: Option<BodyType>,
-        /// The SAML 2.0 set only.
-        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
-        pub name_format: Option<String>,
-        /// The SAML 1.1 set only.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub namespace: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Set which LDAP attributes one set carries
-pub mod set_claim_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/attributes";
-    pub const OPERATION_ID: &str = "setClaimAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        /// LDAP attribute type names, from `attributeCatalogue`. An EMPTY array
-        /// clears the selection — and so does an ABSENT one, so a misspelt field
-        /// name empties the set rather than being refused. The reply names
-        /// everything it `removed` and the audit log keeps a row saying the same,
-        /// and `attributes-clear` is how a caller that means it says so.
-        pub attributes: Vec<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Put every catalogued attribute in one set
-pub mod select_all_claim_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/attributes-all";
-    pub const OPERATION_ID: &str = "selectAllClaimAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Take every directory attribute out of one set
-pub mod clear_claim_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/attributes-clear";
-    pub const OPERATION_ID: &str = "clearClaimAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Empty one set
-pub mod clear_claims {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/clear";
-    pub const OPERATION_ID: &str = "clearClaims";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Remove one claim from one set
-pub mod remove_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/remove";
-    pub const OPERATION_ID: &str = "removeClaim";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Set a whole claim set at once
-pub mod replace_claims {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/claims/replace";
-    pub const OPERATION_ID: &str = "replaceClaims";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "access_token")]
-        AccessToken,
-        #[serde(rename = "id_token")]
-        IdToken,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub claims: Vec<sts_model_management_components_1::ClaimEntry>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
 /// What people agreed applications may ask for on their behalf
 pub mod get_consent {
     pub const METHOD: &str = "GET";
@@ -3149,6 +2824,10 @@ pub mod get_hardware_tokens {
         Active,
         #[serde(rename = "lost")]
         Lost,
+        #[serde(rename = "shared")]
+        Shared,
+        #[serde(rename = "duplicate")]
+        Duplicate,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3164,6 +2843,33 @@ pub mod get_hardware_tokens {
         pub per: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200BlockCheckWhy {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "switched-off")]
+        SwitchedOff,
+        #[serde(rename = "behind")]
+        Behind,
+    }
+
+    /// Whether the process that answered can tell which devices were reported lost
+    /// or stolen on other nodes (#3147). `refusing` true: it cannot, and the realm
+    /// is in product mode, so it refuses sign-ins and enrolments with a passkey,
+    /// client certificate or imported code token. In development mode `refusing` is
+    /// always false and `why` still says so. `why` is `switched-off` (its
+    /// change-log pull is switched off in the scheduler), `behind` (no pull has
+    /// completed for a minute) or empty. `lastHeardAt` is when it last read the
+    /// others' changes, null where it does not coordinate.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200BlockCheck {
+        pub refusing: bool,
+        pub why: Answer200BlockCheckWhy,
+        #[serde(rename = "lastHeardAt")]
+        pub last_heard_at: Option<String>,
     }
 
     /// What the PIV enrolment form may issue here (#1955 P2).
@@ -3228,6 +2934,19 @@ pub mod get_hardware_tokens {
         pub revoked_at: String,
     }
 
+    /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+    /// number is on more records than were read, `unchecked` where the register
+    /// could not be read just now.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TokensItemSameSerialCheck {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "more")]
+        More,
+        #[serde(rename = "unchecked")]
+        Unchecked,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200TokensItemCredentialsItem {
@@ -3270,10 +2989,14 @@ pub mod get_hardware_tokens {
         pub form_factor: String,
         /// Who holds it, by username; empty for an entry since deleted.
         pub holder: String,
+        /// Whether more than one person has a credential on it (#3168). In product
+        /// mode, with `allowSharedDevices` off in the default passkey policy, such
+        /// a device keeps working for them and takes no new holder.
+        pub shared: bool,
         pub attested: bool,
         /// Where its serial came from: `fido-enterprise-attestation`,
-        /// `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`,
-        /// `ssh-security-key-attestation`.
+        /// `piv-attestation`, `openpgp-attestation`, `vendor-import`,
+        /// `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`.
         #[serde(rename = "evidenceSources")]
         pub evidence_sources: Vec<String>,
         /// `active` or `lost`.
@@ -3282,6 +3005,45 @@ pub mod get_hardware_tokens {
         pub lost_at: String,
         #[serde(rename = "lostBy")]
         pub lost_by: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
+        /// Who unblocked it, or empty.
+        #[serde(rename = "unblockedBy")]
+        pub unblocked_by: String,
+        /// The reason they gave, or empty.
+        #[serde(rename = "unblockReason")]
+        pub unblock_reason: String,
+        /// For a blocked token, the tokens in use that have the same serial number
+        /// under another maker (#3182), by `key`. They are not blocked: two makers
+        /// can use one number. If one is the same device, report it too.
+        #[serde(rename = "sameSerial")]
+        pub same_serial: Vec<String>,
+        /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+        /// number is on more records than were read, `unchecked` where the register
+        /// could not be read just now.
+        #[serde(rename = "sameSerialCheck")]
+        pub same_serial_check: Answer200TokensItemSameSerialCheck,
+        /// Whether the device may have a second record in this realm (#3195): the
+        /// same serial number, and one of the two names no maker, or their makers'
+        /// names are spellings of one. A few minutes pass before a new record says
+        /// so.
+        #[serde(rename = "possibleDuplicate")]
+        pub possible_duplicate: bool,
+        /// Those records, by `key`, for `mergeHardwareTokens`. Filled only in a
+        /// list asked for with `status` `duplicate`.
+        #[serde(rename = "duplicateOf")]
+        pub duplicate_of: Vec<String>,
+        /// Whether the record names the device's maker (#3195). One from a seed
+        /// file that named none does not: name it with `nameHardwareTokenMaker`.
+        #[serde(rename = "namesMaker")]
+        pub names_maker: bool,
         #[serde(rename = "registeredAt")]
         pub registered_at: String,
         #[serde(rename = "updatedAt")]
@@ -3313,6 +3075,17 @@ pub mod get_hardware_tokens {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200 {
+        /// Whether the process that answered can tell which devices were reported
+        /// lost or stolen on other nodes (#3147). `refusing` true: it cannot, and
+        /// the realm is in product mode, so it refuses sign-ins and enrolments with
+        /// a passkey, client certificate or imported code token. In development
+        /// mode `refusing` is always false and `why` still says so. `why` is
+        /// `switched-off` (its change-log pull is switched off in the scheduler),
+        /// `behind` (no pull has completed for a minute) or empty. `lastHeardAt` is
+        /// when it last read the others' changes, null where it does not
+        /// coordinate.
+        #[serde(rename = "blockCheck")]
+        pub block_check: Answer200BlockCheck,
         /// What the PIV enrolment form may issue here (#1955 P2).
         pub piv: Answer200Piv,
         /// The escrowed piv-key-management certificates of the person `q` names;
@@ -3573,6 +3346,10 @@ pub mod import_pskc_seed_file {
         /// The password, for a file protected by one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub password: Option<String>,
+        /// The maker of the keys whose package names none (#3195). A key that names
+        /// one keeps it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub manufacturer: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3641,6 +3418,9 @@ pub mod import_pskc_seed_file {
     pub struct Answer200 {
         pub ok: bool,
         pub message: String,
+        /// The imported tokens with no maker, by `key` (#3195).
+        #[serde(rename = "noMaker")]
+        pub no_maker: Vec<String>,
         /// `none`, `pre-shared` or `pbe`.
         pub protection: String,
         pub imported: Vec<Answer200ImportedItem>,
@@ -3776,18 +3556,37 @@ pub mod issue_user_ssh_certificate {
     }
 }
 
-/// Report a hardware token lost (#1955)
+/// Report a hardware token lost or stolen (#1955, #3147)
 pub mod report_hardware_token_lost {
     pub const METHOD: &str = "POST";
     pub const PATH: &str = "/admin-api/hardware-tokens/lost";
     pub const OPERATION_ID: &str = "reportHardwareTokenLost";
+
+    /// What happened to it; `lost` where none is given.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyReason {
+        #[serde(rename = "lost")]
+        Lost,
+        #[serde(rename = "stolen")]
+        Stolen,
+    }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
         /// The token: its `<vendor>/<serial>`, or the `key` the PSKC import
         /// answered for an OATH token on it (`<vendor>/<serial>/<key id>`).
-        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub key: Option<String>,
+        /// What happened to it; `lost` where none is given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub reason: Option<BodyReason>,
+        /// With `credentialId` and no `key`: whose passkey it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub username: Option<String>,
+        /// A passkey whose device gave no serial, by its credential id (base64url).
+        #[serde(rename = "credentialId", default, skip_serializing_if = "Option::is_none")]
+        pub credential_id: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3795,6 +3594,214 @@ pub mod report_hardware_token_lost {
     pub struct Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cell: Option<String>,
+    }
+
+    /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+    /// number is on more records than were read, `unchecked` where the register
+    /// could not be read just now.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TokenSameSerialCheck {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "more")]
+        More,
+        #[serde(rename = "unchecked")]
+        Unchecked,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TokenCredentialsItem {
+        /// `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH
+        /// token), and since P5 `yubico-otp` (later `ssh`, `openpgp`).
+        pub kind: String,
+        /// The credential id, the certificate's serial in lower-case hex, or an
+        /// imported OATH token's inventory key.
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        pub label: String,
+        /// Who registered it, by username.
+        pub holder: String,
+        #[serde(rename = "addedAt")]
+        pub added_at: String,
+        /// The evidence source it was recorded from.
+        pub source: String,
+        /// Whether the evidence says its key is on a smart card.
+        #[serde(rename = "smartCard")]
+        pub smart_card: bool,
+        /// Whether the lost-key act retired it.
+        pub retired: bool,
+        /// The signature algorithm recorded for it, when the door that wrote it
+        /// named one (an ML-DSA passkey's COSE algorithm). Absent where the
+        /// credential has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub algorithm: Option<String>,
+    }
+
+    /// The token as it now is. For a passkey whose device gave no serial, the same
+    /// members with `key`, `vendor` and `serial` empty: the passkey is refused
+    /// while `blocked` is true, and a new one made on that device cannot be
+    /// recognized. `blocked` is false where too many such passkeys of one person
+    /// were reported in a year: the passkey is removed, and its key is not refused
+    /// (#3147).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>`, what `reportHardwareTokenLost` names.
+        pub key: String,
+        pub vendor: String,
+        pub serial: String,
+        pub model: String,
+        pub firmware: String,
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Who holds it, by username; empty for an entry since deleted.
+        pub holder: String,
+        /// Whether more than one person has a credential on it (#3168). In product
+        /// mode, with `allowSharedDevices` off in the default passkey policy, such
+        /// a device keeps working for them and takes no new holder.
+        pub shared: bool,
+        pub attested: bool,
+        /// Where its serial came from: `fido-enterprise-attestation`,
+        /// `piv-attestation`, `openpgp-attestation`, `vendor-import`,
+        /// `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`.
+        #[serde(rename = "evidenceSources")]
+        pub evidence_sources: Vec<String>,
+        /// `active` or `lost`.
+        pub status: String,
+        #[serde(rename = "lostAt")]
+        pub lost_at: String,
+        #[serde(rename = "lostBy")]
+        pub lost_by: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
+        /// Who unblocked it, or empty.
+        #[serde(rename = "unblockedBy")]
+        pub unblocked_by: String,
+        /// The reason they gave, or empty.
+        #[serde(rename = "unblockReason")]
+        pub unblock_reason: String,
+        /// For a blocked token, the tokens in use that have the same serial number
+        /// under another maker (#3182), by `key`. They are not blocked: two makers
+        /// can use one number. If one is the same device, report it too.
+        #[serde(rename = "sameSerial")]
+        pub same_serial: Vec<String>,
+        /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+        /// number is on more records than were read, `unchecked` where the register
+        /// could not be read just now.
+        #[serde(rename = "sameSerialCheck")]
+        pub same_serial_check: Answer200TokenSameSerialCheck,
+        /// Whether the device may have a second record in this realm (#3195): the
+        /// same serial number, and one of the two names no maker, or their makers'
+        /// names are spellings of one. A few minutes pass before a new record says
+        /// so.
+        #[serde(rename = "possibleDuplicate")]
+        pub possible_duplicate: bool,
+        /// Those records, by `key`, for `mergeHardwareTokens`. Filled only in a
+        /// list asked for with `status` `duplicate`.
+        #[serde(rename = "duplicateOf")]
+        pub duplicate_of: Vec<String>,
+        /// Whether the record names the device's maker (#3195). One from a seed
+        /// file that named none does not: name it with `nameHardwareTokenMaker`.
+        #[serde(rename = "namesMaker")]
+        pub names_maker: bool,
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        #[serde(rename = "updatedAt")]
+        pub updated_at: String,
+        pub credentials: Vec<Answer200TokenCredentialsItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200RetiredItem {
+        pub kind: String,
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        /// Why it was not retired, in English; empty where it was.
+        pub why: String,
+        #[serde(rename = "sessionsEnded", default, skip_serializing_if = "Option::is_none")]
+        pub sessions_ended: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200NotRetiredItem {
+        pub kind: String,
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        /// Why it was not retired, in English; empty where it was.
+        pub why: String,
+        #[serde(rename = "sessionsEnded", default, skip_serializing_if = "Option::is_none")]
+        pub sessions_ended: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// The token as it now is. For a passkey whose device gave no serial, the
+        /// same members with `key`, `vendor` and `serial` empty: the passkey is
+        /// refused while `blocked` is true, and a new one made on that device
+        /// cannot be recognized. `blocked` is false where too many such passkeys of
+        /// one person were reported in a year: the passkey is removed, and its key
+        /// is not refused (#3147).
+        pub token: Answer200Token,
+        pub retired: Vec<Answer200RetiredItem>,
+        #[serde(rename = "notRetired")]
+        pub not_retired: Vec<Answer200NotRetiredItem>,
+    }
+}
+
+/// Merge two records of one hardware token (#3195)
+pub mod merge_hardware_tokens {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/merge";
+    pub const OPERATION_ID: &str = "mergeHardwareTokens";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The record that stays, `<vendor>/<serial>`.
+        pub key: String,
+        /// The record that is merged into it and removed.
+        pub duplicate: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+    /// number is on more records than were read, `unchecked` where the register
+    /// could not be read just now.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TokenSameSerialCheck {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "more")]
+        More,
+        #[serde(rename = "unchecked")]
+        Unchecked,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3839,10 +3846,14 @@ pub mod report_hardware_token_lost {
         pub form_factor: String,
         /// Who holds it, by username; empty for an entry since deleted.
         pub holder: String,
+        /// Whether more than one person has a credential on it (#3168). In product
+        /// mode, with `allowSharedDevices` off in the default passkey policy, such
+        /// a device keeps working for them and takes no new holder.
+        pub shared: bool,
         pub attested: bool,
         /// Where its serial came from: `fido-enterprise-attestation`,
-        /// `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`,
-        /// `ssh-security-key-attestation`.
+        /// `piv-attestation`, `openpgp-attestation`, `vendor-import`,
+        /// `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`.
         #[serde(rename = "evidenceSources")]
         pub evidence_sources: Vec<String>,
         /// `active` or `lost`.
@@ -3851,6 +3862,45 @@ pub mod report_hardware_token_lost {
         pub lost_at: String,
         #[serde(rename = "lostBy")]
         pub lost_by: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
+        /// Who unblocked it, or empty.
+        #[serde(rename = "unblockedBy")]
+        pub unblocked_by: String,
+        /// The reason they gave, or empty.
+        #[serde(rename = "unblockReason")]
+        pub unblock_reason: String,
+        /// For a blocked token, the tokens in use that have the same serial number
+        /// under another maker (#3182), by `key`. They are not blocked: two makers
+        /// can use one number. If one is the same device, report it too.
+        #[serde(rename = "sameSerial")]
+        pub same_serial: Vec<String>,
+        /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+        /// number is on more records than were read, `unchecked` where the register
+        /// could not be read just now.
+        #[serde(rename = "sameSerialCheck")]
+        pub same_serial_check: Answer200TokenSameSerialCheck,
+        /// Whether the device may have a second record in this realm (#3195): the
+        /// same serial number, and one of the two names no maker, or their makers'
+        /// names are spellings of one. A few minutes pass before a new record says
+        /// so.
+        #[serde(rename = "possibleDuplicate")]
+        pub possible_duplicate: bool,
+        /// Those records, by `key`, for `mergeHardwareTokens`. Filled only in a
+        /// list asked for with `status` `duplicate`.
+        #[serde(rename = "duplicateOf")]
+        pub duplicate_of: Vec<String>,
+        /// Whether the record names the device's maker (#3195). One from a seed
+        /// file that named none does not: name it with `nameHardwareTokenMaker`.
+        #[serde(rename = "namesMaker")]
+        pub names_maker: bool,
         #[serde(rename = "registeredAt")]
         pub registered_at: String,
         #[serde(rename = "updatedAt")]
@@ -3896,9 +3946,233 @@ pub mod report_hardware_token_lost {
         pub ok: bool,
         pub message: String,
         pub token: Answer200Token,
+        /// The credentials retired because the device was reported lost under the
+        /// other record.
         pub retired: Vec<Answer200RetiredItem>,
+        /// The ones that could not be retired: each is still live.
         #[serde(rename = "notRetired")]
         pub not_retired: Vec<Answer200NotRetiredItem>,
+    }
+}
+
+/// Name the maker of a hardware token (#3195)
+pub mod name_hardware_token_maker {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/name-maker";
+    pub const OPERATION_ID: &str = "nameHardwareTokenMaker";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token, `unknown/<serial>`.
+        pub key: String,
+        /// The maker's name.
+        pub manufacturer: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+    /// number is on more records than were read, `unchecked` where the register
+    /// could not be read just now.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TokenSameSerialCheck {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "more")]
+        More,
+        #[serde(rename = "unchecked")]
+        Unchecked,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TokenCredentialsItem {
+        /// `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH
+        /// token), and since P5 `yubico-otp` (later `ssh`, `openpgp`).
+        pub kind: String,
+        /// The credential id, the certificate's serial in lower-case hex, or an
+        /// imported OATH token's inventory key.
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        pub label: String,
+        /// Who registered it, by username.
+        pub holder: String,
+        #[serde(rename = "addedAt")]
+        pub added_at: String,
+        /// The evidence source it was recorded from.
+        pub source: String,
+        /// Whether the evidence says its key is on a smart card.
+        #[serde(rename = "smartCard")]
+        pub smart_card: bool,
+        /// Whether the lost-key act retired it.
+        pub retired: bool,
+        /// The signature algorithm recorded for it, when the door that wrote it
+        /// named one (an ML-DSA passkey's COSE algorithm). Absent where the
+        /// credential has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub algorithm: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>`, what `reportHardwareTokenLost` names.
+        pub key: String,
+        pub vendor: String,
+        pub serial: String,
+        pub model: String,
+        pub firmware: String,
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Who holds it, by username; empty for an entry since deleted.
+        pub holder: String,
+        /// Whether more than one person has a credential on it (#3168). In product
+        /// mode, with `allowSharedDevices` off in the default passkey policy, such
+        /// a device keeps working for them and takes no new holder.
+        pub shared: bool,
+        pub attested: bool,
+        /// Where its serial came from: `fido-enterprise-attestation`,
+        /// `piv-attestation`, `openpgp-attestation`, `vendor-import`,
+        /// `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`.
+        #[serde(rename = "evidenceSources")]
+        pub evidence_sources: Vec<String>,
+        /// `active` or `lost`.
+        pub status: String,
+        #[serde(rename = "lostAt")]
+        pub lost_at: String,
+        #[serde(rename = "lostBy")]
+        pub lost_by: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
+        /// Who unblocked it, or empty.
+        #[serde(rename = "unblockedBy")]
+        pub unblocked_by: String,
+        /// The reason they gave, or empty.
+        #[serde(rename = "unblockReason")]
+        pub unblock_reason: String,
+        /// For a blocked token, the tokens in use that have the same serial number
+        /// under another maker (#3182), by `key`. They are not blocked: two makers
+        /// can use one number. If one is the same device, report it too.
+        #[serde(rename = "sameSerial")]
+        pub same_serial: Vec<String>,
+        /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+        /// number is on more records than were read, `unchecked` where the register
+        /// could not be read just now.
+        #[serde(rename = "sameSerialCheck")]
+        pub same_serial_check: Answer200TokenSameSerialCheck,
+        /// Whether the device may have a second record in this realm (#3195): the
+        /// same serial number, and one of the two names no maker, or their makers'
+        /// names are spellings of one. A few minutes pass before a new record says
+        /// so.
+        #[serde(rename = "possibleDuplicate")]
+        pub possible_duplicate: bool,
+        /// Those records, by `key`, for `mergeHardwareTokens`. Filled only in a
+        /// list asked for with `status` `duplicate`.
+        #[serde(rename = "duplicateOf")]
+        pub duplicate_of: Vec<String>,
+        /// Whether the record names the device's maker (#3195). One from a seed
+        /// file that named none does not: name it with `nameHardwareTokenMaker`.
+        #[serde(rename = "namesMaker")]
+        pub names_maker: bool,
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        #[serde(rename = "updatedAt")]
+        pub updated_at: String,
+        pub credentials: Vec<Answer200TokenCredentialsItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
+    }
+}
+
+/// Name the maker of an imported OATH token (#3195)
+pub mod name_oath_token_maker {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/name-oath-maker";
+    pub const OPERATION_ID: &str = "nameOathTokenMaker";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token, `unknown/<serial>/<key id>`.
+        pub key: String,
+        /// The maker's name.
+        pub manufacturer: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>/<key id>`, what `assignOathToken` and
+        /// `removeOathToken` name.
+        pub key: String,
+        /// `hotp` or `totp`.
+        pub kind: String,
+        pub vendor: String,
+        /// The device serial the seed file's DeviceInfo names: what is printed on
+        /// the token, and what a person claims it by.
+        pub serial: String,
+        pub model: String,
+        /// The key's Id in the seed file.
+        #[serde(rename = "keyId")]
+        pub key_id: String,
+        pub issuer: String,
+        pub digits: i64,
+        /// The HMAC: `SHA1`, `SHA256` or `SHA512`.
+        pub algorithm: String,
+        /// A TOTP token's time step in seconds; 0 for HOTP.
+        pub period: i64,
+        /// `unassigned`, `assigned` or `retired` (its hardware token was reported
+        /// lost).
+        pub status: String,
+        /// Who it is assigned to, by username; empty while unassigned.
+        pub holder: String,
+        #[serde(rename = "importedAt")]
+        pub imported_at: String,
+        #[serde(rename = "importedBy")]
+        pub imported_by: String,
+        /// How the seed file protected it: `none`, `pre-shared` or `pbe`.
+        pub protection: String,
+        #[serde(rename = "assignedAt")]
+        pub assigned_at: String,
+        /// `api`, `console` or `claim` (the person took it on the portal).
+        #[serde(rename = "assignedVia")]
+        pub assigned_via: String,
+        #[serde(rename = "retiredAt")]
+        pub retired_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
     }
 }
 
@@ -4189,6 +4463,155 @@ pub mod get_user_ssh_certificates {
     }
 }
 
+/// Unblock a recovered hardware token (#3147)
+pub mod unblock_hardware_token {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/unblock";
+    pub const OPERATION_ID: &str = "unblockHardwareToken";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token: its `<vendor>/<serial>`, or the `key` the PSKC import
+        /// answered for an OATH token on it (`<vendor>/<serial>/<key id>`).
+        pub key: String,
+        /// Why it is unblocked.
+        pub reason: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+    /// number is on more records than were read, `unchecked` where the register
+    /// could not be read just now.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TokenSameSerialCheck {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "more")]
+        More,
+        #[serde(rename = "unchecked")]
+        Unchecked,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TokenCredentialsItem {
+        /// `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH
+        /// token), and since P5 `yubico-otp` (later `ssh`, `openpgp`).
+        pub kind: String,
+        /// The credential id, the certificate's serial in lower-case hex, or an
+        /// imported OATH token's inventory key.
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        pub label: String,
+        /// Who registered it, by username.
+        pub holder: String,
+        #[serde(rename = "addedAt")]
+        pub added_at: String,
+        /// The evidence source it was recorded from.
+        pub source: String,
+        /// Whether the evidence says its key is on a smart card.
+        #[serde(rename = "smartCard")]
+        pub smart_card: bool,
+        /// Whether the lost-key act retired it.
+        pub retired: bool,
+        /// The signature algorithm recorded for it, when the door that wrote it
+        /// named one (an ML-DSA passkey's COSE algorithm). Absent where the
+        /// credential has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub algorithm: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>`, what `reportHardwareTokenLost` names.
+        pub key: String,
+        pub vendor: String,
+        pub serial: String,
+        pub model: String,
+        pub firmware: String,
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Who holds it, by username; empty for an entry since deleted.
+        pub holder: String,
+        /// Whether more than one person has a credential on it (#3168). In product
+        /// mode, with `allowSharedDevices` off in the default passkey policy, such
+        /// a device keeps working for them and takes no new holder.
+        pub shared: bool,
+        pub attested: bool,
+        /// Where its serial came from: `fido-enterprise-attestation`,
+        /// `piv-attestation`, `openpgp-attestation`, `vendor-import`,
+        /// `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`.
+        #[serde(rename = "evidenceSources")]
+        pub evidence_sources: Vec<String>,
+        /// `active` or `lost`.
+        pub status: String,
+        #[serde(rename = "lostAt")]
+        pub lost_at: String,
+        #[serde(rename = "lostBy")]
+        pub lost_by: String,
+        /// What was reported: `lost` or `stolen`; empty where nothing was (#3147).
+        #[serde(rename = "lossReason")]
+        pub loss_reason: String,
+        /// Whether the device is refused in this realm now: reported lost or
+        /// stolen, and not unblocked since.
+        pub blocked: bool,
+        /// When an administrator unblocked it, or empty.
+        #[serde(rename = "unblockedAt")]
+        pub unblocked_at: String,
+        /// Who unblocked it, or empty.
+        #[serde(rename = "unblockedBy")]
+        pub unblocked_by: String,
+        /// The reason they gave, or empty.
+        #[serde(rename = "unblockReason")]
+        pub unblock_reason: String,
+        /// For a blocked token, the tokens in use that have the same serial number
+        /// under another maker (#3182), by `key`. They are not blocked: two makers
+        /// can use one number. If one is the same device, report it too.
+        #[serde(rename = "sameSerial")]
+        pub same_serial: Vec<String>,
+        /// What `sameSerial` leaves out: empty for nothing, `more` where the serial
+        /// number is on more records than were read, `unchecked` where the register
+        /// could not be read just now.
+        #[serde(rename = "sameSerialCheck")]
+        pub same_serial_check: Answer200TokenSameSerialCheck,
+        /// Whether the device may have a second record in this realm (#3195): the
+        /// same serial number, and one of the two names no maker, or their makers'
+        /// names are spellings of one. A few minutes pass before a new record says
+        /// so.
+        #[serde(rename = "possibleDuplicate")]
+        pub possible_duplicate: bool,
+        /// Those records, by `key`, for `mergeHardwareTokens`. Filled only in a
+        /// list asked for with `status` `duplicate`.
+        #[serde(rename = "duplicateOf")]
+        pub duplicate_of: Vec<String>,
+        /// Whether the record names the device's maker (#3195). One from a seed
+        /// file that named none does not: name it with `nameHardwareTokenMaker`.
+        #[serde(rename = "namesMaker")]
+        pub names_maker: bool,
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        #[serde(rename = "updatedAt")]
+        pub updated_at: String,
+        pub credentials: Vec<Answer200TokenCredentialsItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
+    }
+}
+
 /// Create a YK-VAL client (#1955)
 pub mod add_ykval_client {
     pub const METHOD: &str = "POST";
@@ -4351,6 +4774,39 @@ pub mod get_open_pgp_keys {
         pub cell: Option<String>,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200PersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -4390,6 +4846,9 @@ pub mod get_open_pgp_keys {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200PersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -4493,17 +4952,21 @@ pub mod get_open_pgp_keys {
     }
 }
 
-/// Issue a person an OpenPGP registration challenge (#1955)
-pub mod issue_open_pgp_challenge {
+/// Record the device that holds a person's OpenPGP key (#3148)
+pub mod attest_open_pgp_key {
     pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/openpgp/challenge";
-    pub const OPERATION_ID: &str = "issueOpenPgpChallenge";
+    pub const PATH: &str = "/admin-api/openpgp/attest";
+    pub const OPERATION_ID: &str = "attestOpenPgpKey";
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
         /// The person, by username.
         pub user: String,
+        /// A YubiKey's attestation of the key (#3148), as PEM: the certificate
+        /// `ykman openpgp keys attest` writes for each key of it, and the device's
+        /// own (`ykman openpgp certificates export att`).
+        pub attestation: String,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4522,6 +4985,39 @@ pub mod issue_open_pgp_challenge {
         /// When it lapses, ISO 8601.
         #[serde(rename = "expiresAt")]
         pub expires_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
     }
 
     /// The person's registered OpenPGP public key (#1955).
@@ -4563,6 +5059,229 @@ pub mod issue_open_pgp_challenge {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Issue a person an OpenPGP registration challenge (#1955)
+pub mod issue_open_pgp_challenge {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/challenge";
+    pub const OPERATION_ID: &str = "issueOpenPgpChallenge";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -4710,6 +5429,39 @@ pub mod set_mail_encryption {
         pub expires_at: String,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -4749,6 +5501,9 @@ pub mod set_mail_encryption {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -4894,6 +5649,39 @@ pub mod publish_open_pgp_key {
         pub expires_at: String,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -4933,6 +5721,9 @@ pub mod publish_open_pgp_key {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -5063,6 +5854,11 @@ pub mod register_open_pgp_key {
         pub public_key: String,
         /// The person's challenge, signed with gpg --clearsign.
         pub signed: String,
+        /// A YubiKey's attestation of the key (#3148), as PEM: the certificate
+        /// `ykman openpgp keys attest` writes for each key of it, and the device's
+        /// own (`ykman openpgp certificates export att`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attestation: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5081,6 +5877,39 @@ pub mod register_open_pgp_key {
         /// When it lapses, ISO 8601.
         #[serde(rename = "expiresAt")]
         pub expires_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
     }
 
     /// The person's registered OpenPGP public key (#1955).
@@ -5122,6 +5951,9 @@ pub mod register_open_pgp_key {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -5267,6 +6099,39 @@ pub mod remove_open_pgp_key {
         pub expires_at: String,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -5306,6 +6171,9 @@ pub mod remove_open_pgp_key {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -5453,6 +6321,39 @@ pub mod set_smime_certificate {
         pub expires_at: String,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -5492,6 +6393,9 @@ pub mod set_smime_certificate {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -5637,6 +6541,39 @@ pub mod withdraw_open_pgp_key {
         pub expires_at: String,
     }
 
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttestedKeysItem {
+        pub fingerprint: String,
+        pub slot: String,
+        #[serde(rename = "touchPolicy")]
+        pub touch_policy: String,
+    }
+
+    /// What a YubiKey's verified attestation said of an OpenPGP key (#3148).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKeyAttested {
+        /// The device's serial number, as in the hardware token register.
+        pub serial: String,
+        /// Its firmware version; empty when not stated.
+        pub firmware: String,
+        /// Its form factor; empty when not stated.
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Whether every key of it that signs or is encrypted to was attested.
+        pub whole: bool,
+        /// The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or
+        /// `AUT`) and its touch policy (`never`, `cached` or `always`).
+        pub keys: Vec<Answer200ViewPersonKeyAttestedKeysItem>,
+        /// The fingerprints of the keys that sign or are encrypted to and were not
+        /// attested.
+        pub missing: Vec<String>,
+        /// When it was verified, ISO 8601.
+        #[serde(rename = "verifiedAt")]
+        pub verified_at: String,
+    }
+
     /// The person's registered OpenPGP public key (#1955).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -5676,6 +6613,9 @@ pub mod withdraw_open_pgp_key {
         /// (CFB with a modification detection code). A newer OpenPGP key can enable
         /// it.
         pub aead: bool,
+        /// The device that holds the key, as its attestation said (#3148); null
+        /// when no device attested it.
+        pub attested: Option<Answer200ViewPersonKeyAttested>,
     }
 
     /// The person's outstanding registration challenge (#1955): the text to sign
@@ -6576,492 +7516,6 @@ pub mod post_registration_reject {
     }
 }
 
-/// The custom attributes every new SAML assertion will carry
-pub mod get_saml_attributes {
-    pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/saml-attributes";
-    pub const OPERATION_ID: &str = "getSamlAttributes";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200SetsItemAttributeClaimPreviewItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attribute: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub carried: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub value: Option<sts_model_management_components_1::ClaimValueWouldIssued>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200SetsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub claims: Option<sts_model_management_components_4::WithOkMessageErrors73>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attributes: Option<Vec<String>>,
-        /// The claims one person would be issued, keyed and nested by the claim
-        /// names the catalogue and an administrator chose.
-        #[serde(rename = "attributeClaims", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_claims: Option<serde_json::Value>,
-        #[serde(rename = "attributeReport", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_report: Option<Vec<sts_model_management_components_4::WithLdapClaimValue2>>,
-        #[serde(rename = "attributeClaimPreview", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_claim_preview: Option<Vec<Answer200SetsItemAttributeClaimPreviewItem>>,
-        /// Partners withholding it, by claim.
-        #[serde(rename = "withheldFrom", default, skip_serializing_if = "Option::is_none")]
-        pub withheld_from: Option<serde_json::Map<String, serde_json::Value>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200AttributeChoicesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attribute: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub from: Option<Vec<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200Preview {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(rename = "byLdap", default, skip_serializing_if = "Option::is_none")]
-        pub by_ldap: Option<sts_model_management_components_2::DirectoryAttribute>,
-        #[serde(rename = "entryFound", default, skip_serializing_if = "Option::is_none")]
-        pub entry_found: Option<bool>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200GroupsPreviewGroupsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub cn: Option<Option<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub dn: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub rule: Option<Option<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub via: Option<Vec<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200GroupsPreview {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub key: Option<Option<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub application: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub enabled: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub loaded: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub claim: Option<Option<String>>,
-        #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub value_form: Option<Option<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub reason: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub dn: Option<Option<String>>,
-        #[serde(rename = "entryFound", default, skip_serializing_if = "Option::is_none")]
-        pub entry_found: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub groups: Option<Vec<Answer200GroupsPreviewGroupsItem>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub values: Option<Vec<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200Groups {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub enabled: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub loaded: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub claim: Option<Option<String>>,
-        #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub value_form: Option<Option<String>>,
-        #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
-        pub max_bytes: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub sets: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub problem: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub precedence: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub settings: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub preview: Option<Answer200GroupsPreview>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200WithholdingItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub names: Option<Vec<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        #[serde(rename = "protocolEndpoints", default, skip_serializing_if = "Option::is_none")]
-        pub protocol_endpoints: Option<sts_model_management_components_4::WithParamsDescriptionParams>,
-        #[serde(rename = "defaultSaml11Namespace", default, skip_serializing_if = "Option::is_none")]
-        pub default_saml11_namespace: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub placeholders: Option<Vec<String>>,
-        #[serde(rename = "attributeCatalogue", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_catalogue: Option<sts_model_management_components_3::WithDescriptionLdapClaim>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub precedence: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub sets: Option<Vec<Answer200SetsItem>>,
-        #[serde(rename = "attributeChoices", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_choices: Option<Vec<Answer200AttributeChoicesItem>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub preview: Option<Answer200Preview>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub groups: Option<Answer200Groups>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub withholding: Option<Vec<Answer200WithholdingItem>>,
-    }
-}
-
-/// Add one attribute to one set
-pub mod add_saml_attribute {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/add";
-    pub const OPERATION_ID: &str = "addSamlAttribute";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to string;
-    /// ignored by the other sets.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyType {
-        #[serde(rename = "string")]
-        String,
-        #[serde(rename = "int64")]
-        Int64,
-        #[serde(rename = "uint64")]
-        Uint64,
-        #[serde(rename = "boolean")]
-        Boolean,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-        /// May carry a ${...} placeholder.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub value: Option<String>,
-        /// The Kerberos PAC set only (#493): the PAC claim type. Defaults to
-        /// string; ignored by the other sets.
-        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-        pub type_: Option<BodyType>,
-        /// The SAML 2.0 set only.
-        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
-        pub name_format: Option<String>,
-        /// The SAML 1.1 set only. Defaults to the WS-Federation claim namespace,
-        /// which is what every relying party already reads.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub namespace: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Add one attribute carrying a directory attribute
-pub mod add_saml_directory_attribute_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/add-attribute-claim";
-    pub const OPERATION_ID: &str = "addSamlDirectoryAttributeClaim";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML
-    /// sets.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyType {
-        #[serde(rename = "string")]
-        String,
-        #[serde(rename = "number")]
-        Number,
-        #[serde(rename = "boolean")]
-        Boolean,
-        #[serde(rename = "json")]
-        Json,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-        /// The directory attribute. A directory attribute name: a letter, then
-        /// letters, digits or hyphens. Names starting with sts, app, pwd or hoba
-        /// (any case), and userPassword, audio, jpegPhoto, photo, userCertificate,
-        /// userPKCS12 and userSMIMECertificate, are refused.
-        pub attribute: String,
-        /// Every value rather than the first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub multi: Option<bool>,
-        /// The JSON type of each value, in a JWT or UserInfo set. Ignored by the
-        /// SAML sets.
-        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-        pub type_: Option<BodyType>,
-        /// The SAML 2.0 set only.
-        #[serde(rename = "nameFormat", default, skip_serializing_if = "Option::is_none")]
-        pub name_format: Option<String>,
-        /// The SAML 1.1 set only.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub namespace: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Set which LDAP attributes one set carries
-pub mod set_saml_directory_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/attributes";
-    pub const OPERATION_ID: &str = "setSamlDirectoryAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        /// LDAP attribute type names, from `attributeCatalogue`. An EMPTY array
-        /// clears the selection — and so does an ABSENT one, so a misspelt field
-        /// name empties the set rather than being refused. The reply names
-        /// everything it `removed` and the audit log keeps a row saying the same,
-        /// and `attributes-clear` is how a caller that means it says so.
-        pub attributes: Vec<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Put every catalogued attribute in one set
-pub mod select_all_saml_directory_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/attributes-all";
-    pub const OPERATION_ID: &str = "selectAllSamlDirectoryAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Take every directory attribute out of one set
-pub mod clear_saml_directory_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/attributes-clear";
-    pub const OPERATION_ID: &str = "clearSamlDirectoryAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Empty one set
-pub mod clear_saml_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/clear";
-    pub const OPERATION_ID: &str = "clearSamlAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Remove one attribute from one set
-pub mod remove_saml_attribute {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/remove";
-    pub const OPERATION_ID: &str = "removeSamlAttribute";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub name: String,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
-/// Set a whole attribute set at once
-pub mod replace_saml_attributes {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/saml-attributes/replace";
-    pub const OPERATION_ID: &str = "replaceSamlAttributes";
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodySet {
-        #[serde(rename = "saml2")]
-        Saml2,
-        #[serde(rename = "saml11")]
-        Saml11,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        pub set: BodySet,
-        pub claims: Vec<sts_model_management_components_1::ClaimEntry>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors74;
-}
-
 /// Where this realm pushes service accounts' rotated passwords (#221)
 pub mod get_secret_destinations {
     pub const METHOD: &str = "GET";
@@ -7381,14 +7835,6 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "removeAttributeSource" => Some(serde_json::from_value::<remove_attribute_source::Body>(value.clone()).map(|_| ())),
         "testAttributeSource" => Some(serde_json::from_value::<test_attribute_source::Body>(value.clone()).map(|_| ())),
         "updateAttributeSource" => Some(serde_json::from_value::<update_attribute_source::Body>(value.clone()).map(|_| ())),
-        "addClaim" => Some(serde_json::from_value::<add_claim::Body>(value.clone()).map(|_| ())),
-        "addAttributeClaim" => Some(serde_json::from_value::<add_attribute_claim::Body>(value.clone()).map(|_| ())),
-        "setClaimAttributes" => Some(serde_json::from_value::<set_claim_attributes::Body>(value.clone()).map(|_| ())),
-        "selectAllClaimAttributes" => Some(serde_json::from_value::<select_all_claim_attributes::Body>(value.clone()).map(|_| ())),
-        "clearClaimAttributes" => Some(serde_json::from_value::<clear_claim_attributes::Body>(value.clone()).map(|_| ())),
-        "clearClaims" => Some(serde_json::from_value::<clear_claims::Body>(value.clone()).map(|_| ())),
-        "removeClaim" => Some(serde_json::from_value::<remove_claim::Body>(value.clone()).map(|_| ())),
-        "replaceClaims" => Some(serde_json::from_value::<replace_claims::Body>(value.clone()).map(|_| ())),
         "forgetUserConsent" => Some(serde_json::from_value::<forget_user_consent::Body>(value.clone()).map(|_| ())),
         "grantGlobalConsent" => Some(serde_json::from_value::<grant_global_consent::Body>(value.clone()).map(|_| ())),
         "revokeApplicationConsent" => Some(serde_json::from_value::<revoke_application_consent::Body>(value.clone()).map(|_| ())),
@@ -7409,12 +7855,17 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "importYubiOtpCsv" => Some(serde_json::from_value::<import_yubi_otp_csv::Body>(value.clone()).map(|_| ())),
         "issueUserSshCertificate" => Some(serde_json::from_value::<issue_user_ssh_certificate::Body>(value.clone()).map(|_| ())),
         "reportHardwareTokenLost" => Some(serde_json::from_value::<report_hardware_token_lost::Body>(value.clone()).map(|_| ())),
+        "mergeHardwareTokens" => Some(serde_json::from_value::<merge_hardware_tokens::Body>(value.clone()).map(|_| ())),
+        "nameHardwareTokenMaker" => Some(serde_json::from_value::<name_hardware_token_maker::Body>(value.clone()).map(|_| ())),
+        "nameOathTokenMaker" => Some(serde_json::from_value::<name_oath_token_maker::Body>(value.clone()).map(|_| ())),
         "recoverEscrowedPivKey" => Some(serde_json::from_value::<recover_escrowed_piv_key::Body>(value.clone()).map(|_| ())),
         "removeOathToken" => Some(serde_json::from_value::<remove_oath_token::Body>(value.clone()).map(|_| ())),
         "removeYubiOtp" => Some(serde_json::from_value::<remove_yubi_otp::Body>(value.clone()).map(|_| ())),
         "revokeUserSshCertificate" => Some(serde_json::from_value::<revoke_user_ssh_certificate::Body>(value.clone()).map(|_| ())),
+        "unblockHardwareToken" => Some(serde_json::from_value::<unblock_hardware_token::Body>(value.clone()).map(|_| ())),
         "addYkvalClient" => Some(serde_json::from_value::<add_ykval_client::Body>(value.clone()).map(|_| ())),
         "removeYkvalClient" => Some(serde_json::from_value::<remove_ykval_client::Body>(value.clone()).map(|_| ())),
+        "attestOpenPgpKey" => Some(serde_json::from_value::<attest_open_pgp_key::Body>(value.clone()).map(|_| ())),
         "issueOpenPgpChallenge" => Some(serde_json::from_value::<issue_open_pgp_challenge::Body>(value.clone()).map(|_| ())),
         "setMailEncryption" => Some(serde_json::from_value::<set_mail_encryption::Body>(value.clone()).map(|_| ())),
         "publishOpenPgpKey" => Some(serde_json::from_value::<publish_open_pgp_key::Body>(value.clone()).map(|_| ())),
@@ -7434,14 +7885,6 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "postRegistrationApprove" => Some(serde_json::from_value::<post_registration_approve::Body>(value.clone()).map(|_| ())),
         "postRegistrationLinksRevoke" => Some(serde_json::from_value::<post_registration_links_revoke::Body>(value.clone()).map(|_| ())),
         "postRegistrationReject" => Some(serde_json::from_value::<post_registration_reject::Body>(value.clone()).map(|_| ())),
-        "addSamlAttribute" => Some(serde_json::from_value::<add_saml_attribute::Body>(value.clone()).map(|_| ())),
-        "addSamlDirectoryAttributeClaim" => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Body>(value.clone()).map(|_| ())),
-        "setSamlDirectoryAttributes" => Some(serde_json::from_value::<set_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
-        "selectAllSamlDirectoryAttributes" => Some(serde_json::from_value::<select_all_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
-        "clearSamlDirectoryAttributes" => Some(serde_json::from_value::<clear_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
-        "clearSamlAttributes" => Some(serde_json::from_value::<clear_saml_attributes::Body>(value.clone()).map(|_| ())),
-        "removeSamlAttribute" => Some(serde_json::from_value::<remove_saml_attribute::Body>(value.clone()).map(|_| ())),
-        "replaceSamlAttributes" => Some(serde_json::from_value::<replace_saml_attributes::Body>(value.clone()).map(|_| ())),
         "addSecretDestination" => Some(serde_json::from_value::<add_secret_destination::Body>(value.clone()).map(|_| ())),
         "removeSecretDestination" => Some(serde_json::from_value::<remove_secret_destination::Body>(value.clone()).map(|_| ())),
         "testSecretDestination" => Some(serde_json::from_value::<test_secret_destination::Body>(value.clone()).map(|_| ())),
@@ -7464,15 +7907,6 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("removeAttributeSource", 200) => Some(serde_json::from_value::<remove_attribute_source::Answer200>(value.clone()).map(|_| ())),
         ("testAttributeSource", 200) => Some(serde_json::from_value::<test_attribute_source::Answer200>(value.clone()).map(|_| ())),
         ("updateAttributeSource", 200) => Some(serde_json::from_value::<update_attribute_source::Answer200>(value.clone()).map(|_| ())),
-        ("getClaims", 200) => Some(serde_json::from_value::<get_claims::Answer200>(value.clone()).map(|_| ())),
-        ("addClaim", 200) => Some(serde_json::from_value::<add_claim::Answer200>(value.clone()).map(|_| ())),
-        ("addAttributeClaim", 200) => Some(serde_json::from_value::<add_attribute_claim::Answer200>(value.clone()).map(|_| ())),
-        ("setClaimAttributes", 200) => Some(serde_json::from_value::<set_claim_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("selectAllClaimAttributes", 200) => Some(serde_json::from_value::<select_all_claim_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("clearClaimAttributes", 200) => Some(serde_json::from_value::<clear_claim_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("clearClaims", 200) => Some(serde_json::from_value::<clear_claims::Answer200>(value.clone()).map(|_| ())),
-        ("removeClaim", 200) => Some(serde_json::from_value::<remove_claim::Answer200>(value.clone()).map(|_| ())),
-        ("replaceClaims", 200) => Some(serde_json::from_value::<replace_claims::Answer200>(value.clone()).map(|_| ())),
         ("getConsent", 200) => Some(serde_json::from_value::<get_consent::Answer200>(value.clone()).map(|_| ())),
         ("forgetUserConsent", 200) => Some(serde_json::from_value::<forget_user_consent::Answer200>(value.clone()).map(|_| ())),
         ("grantGlobalConsent", 200) => Some(serde_json::from_value::<grant_global_consent::Answer200>(value.clone()).map(|_| ())),
@@ -7504,16 +7938,21 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("importYubiOtpCsv", 200) => Some(serde_json::from_value::<import_yubi_otp_csv::Answer200>(value.clone()).map(|_| ())),
         ("issueUserSshCertificate", 200) => Some(serde_json::from_value::<issue_user_ssh_certificate::Answer200>(value.clone()).map(|_| ())),
         ("reportHardwareTokenLost", 200) => Some(serde_json::from_value::<report_hardware_token_lost::Answer200>(value.clone()).map(|_| ())),
+        ("mergeHardwareTokens", 200) => Some(serde_json::from_value::<merge_hardware_tokens::Answer200>(value.clone()).map(|_| ())),
+        ("nameHardwareTokenMaker", 200) => Some(serde_json::from_value::<name_hardware_token_maker::Answer200>(value.clone()).map(|_| ())),
+        ("nameOathTokenMaker", 200) => Some(serde_json::from_value::<name_oath_token_maker::Answer200>(value.clone()).map(|_| ())),
         ("getOathTokens", 200) => Some(serde_json::from_value::<get_oath_tokens::Answer200>(value.clone()).map(|_| ())),
         ("recoverEscrowedPivKey", 200) => Some(serde_json::from_value::<recover_escrowed_piv_key::Answer200>(value.clone()).map(|_| ())),
         ("removeOathToken", 200) => Some(serde_json::from_value::<remove_oath_token::Answer200>(value.clone()).map(|_| ())),
         ("removeYubiOtp", 200) => Some(serde_json::from_value::<remove_yubi_otp::Answer200>(value.clone()).map(|_| ())),
         ("revokeUserSshCertificate", 200) => Some(serde_json::from_value::<revoke_user_ssh_certificate::Answer200>(value.clone()).map(|_| ())),
         ("getUserSshCertificates", 200) => Some(serde_json::from_value::<get_user_ssh_certificates::Answer200>(value.clone()).map(|_| ())),
+        ("unblockHardwareToken", 200) => Some(serde_json::from_value::<unblock_hardware_token::Answer200>(value.clone()).map(|_| ())),
         ("addYkvalClient", 200) => Some(serde_json::from_value::<add_ykval_client::Answer200>(value.clone()).map(|_| ())),
         ("removeYkvalClient", 200) => Some(serde_json::from_value::<remove_ykval_client::Answer200>(value.clone()).map(|_| ())),
         ("getYubiOtpTokens", 200) => Some(serde_json::from_value::<get_yubi_otp_tokens::Answer200>(value.clone()).map(|_| ())),
         ("getOpenPgpKeys", 200) => Some(serde_json::from_value::<get_open_pgp_keys::Answer200>(value.clone()).map(|_| ())),
+        ("attestOpenPgpKey", 200) => Some(serde_json::from_value::<attest_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
         ("issueOpenPgpChallenge", 200) => Some(serde_json::from_value::<issue_open_pgp_challenge::Answer200>(value.clone()).map(|_| ())),
         ("setMailEncryption", 200) => Some(serde_json::from_value::<set_mail_encryption::Answer200>(value.clone()).map(|_| ())),
         ("publishOpenPgpKey", 200) => Some(serde_json::from_value::<publish_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
@@ -7538,15 +7977,6 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("postRegistrationLinksRevoke", 200) => Some(serde_json::from_value::<post_registration_links_revoke::Answer200>(value.clone()).map(|_| ())),
         ("getRegistrationPending", 200) => Some(serde_json::from_value::<get_registration_pending::Answer200>(value.clone()).map(|_| ())),
         ("postRegistrationReject", 200) => Some(serde_json::from_value::<post_registration_reject::Answer200>(value.clone()).map(|_| ())),
-        ("getSamlAttributes", 200) => Some(serde_json::from_value::<get_saml_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("addSamlAttribute", 200) => Some(serde_json::from_value::<add_saml_attribute::Answer200>(value.clone()).map(|_| ())),
-        ("addSamlDirectoryAttributeClaim", 200) => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Answer200>(value.clone()).map(|_| ())),
-        ("setSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<set_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("selectAllSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<select_all_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("clearSamlDirectoryAttributes", 200) => Some(serde_json::from_value::<clear_saml_directory_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("clearSamlAttributes", 200) => Some(serde_json::from_value::<clear_saml_attributes::Answer200>(value.clone()).map(|_| ())),
-        ("removeSamlAttribute", 200) => Some(serde_json::from_value::<remove_saml_attribute::Answer200>(value.clone()).map(|_| ())),
-        ("replaceSamlAttributes", 200) => Some(serde_json::from_value::<replace_saml_attributes::Answer200>(value.clone()).map(|_| ())),
         ("getSecretDestinations", 200) => Some(serde_json::from_value::<get_secret_destinations::Answer200>(value.clone()).map(|_| ())),
         ("addSecretDestination", 200) => Some(serde_json::from_value::<add_secret_destination::Answer200>(value.clone()).map(|_| ())),
         ("getNewSecretDestinationForm", 200) => Some(serde_json::from_value::<get_new_secret_destination_form::Answer200>(value.clone()).map(|_| ())),

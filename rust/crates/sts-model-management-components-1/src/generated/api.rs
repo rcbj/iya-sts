@@ -6286,7 +6286,7 @@ pub struct AuditEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<AuditEventOutcome>,
     /// Which failure condition this row is about — `STS-<SUBSYSTEM>-<NNNN>`,
-    /// listed in docs/v1.2.x/error-codes.md — or empty for a row that is not a
+    /// listed in docs/v1.3.x/error-codes.md — or empty for a row that is not a
     /// failure. Every refused or failed request carries one. It is an
     /// operator's name for the condition and is never sent to the client whose
     /// request produced it.
@@ -9214,6 +9214,8 @@ pub struct ComplianceChangeValue {
     pub actor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(rename = "beforeCompromise", default, skip_serializing_if = "Option::is_none")]
+    pub before_compromise: Option<String>,
 }
 
 /// Who and what a conditional access policy is limited to. Every list is
