@@ -253,6 +253,38 @@ refresh token lets the client ask again without another sign-in. The answer
 has `token_type` `N_A` and no refresh token. An assertion lives for at most
 five minutes, and no longer than the token it was made from.
 
+### How it differs from an ordinary token exchange
+
+Both are a token exchange (RFC 8693) at a token endpoint, with
+`grant_type=urn:ietf:params:oauth:grant-type:token-exchange`. The ID-JAG
+profile narrows it to one purpose: a grant to present at **another**
+authorization server, not a token to use at once.
+
+| | An ordinary token exchange | An ID-JAG exchange |
+|---|---|---|
+| **Asked of** | The authorization server the resource trusts | The person's identity provider: the realm's default authorization server |
+| **`requested_token_type`** | Usually `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:id-jag` |
+| **`subject_token`** | A token that server accepts, often an access token | An ID Token or a refresh token the identity provider issued to the client |
+| **`audience`** | The resource, or what the server understands | One Resource Authorization Server's issuer |
+| **`resource`, `scope`** | What the issued token is good for | What the Resource Authorization Server is asked to grant |
+| **The answer** | A token used at once: `token_type` `Bearer` or `DPoP` | A signed JWT with header `typ` `oauth-id-jag+jwt`, `issued_token_type` `urn:ietf:params:oauth:token-type:id-jag` and `token_type` `N_A`. It is no access token, and comes with no refresh token |
+| **Its claims** | The server's access token claims | `iss` (the identity provider), `sub`, `aud` (the Resource Authorization Server), `client_id` (the client's id **at that server**), `jti`, `iat`, `exp`, and where asked `resource`, `scope` and `authorization_details` |
+| **Next** | Nothing: the token goes to the resource | It is **redeemed** at the Resource Authorization Server with the JWT bearer grant (RFC 7523), which issues the access token, bound to the client's DPoP key where it sends a proof |
+
+In the [agentgateway tutorial](agentgateway-tutorial-video.md) the assistant
+makes the ID-JAG exchange: its ID Token in, an identity assertion out,
+redeemed at the payroll Resource Authorization Server for its own token. For
+a payment its request also carries an `agent_transaction` in
+`authorization_details` ([below](#an-assertion-that-carries-one-transaction)).
+The gateway, an application, makes an ordinary exchange: the assistant's
+token in as `subject_token`, a token for the payroll service out.
+
+**`authorization_pending` at a redemption is this service's own.** The draft
+lets a server answer any OAuth error at either step and defines no wait.
+Iya-STS answers `authorization_pending` while a person has not yet approved
+the transaction an assertion carries, and the client presents the same
+assertion again.
+
 An ID Token used this way has to be an ID Token: an identity assertion, a
 Logout Token or a signed UserInfo response is refused. It needs an `exp`,
 is refused once revoked, needs a DPoP proof from its key when it is bound

@@ -189,6 +189,7 @@ function childMain() {
     const gnapSubject = require(ROOT + '/gnap/gnap_subject');
     const idToken = helpers.signJwt({ iss: 'https://sts.example',
       sub: 'urn:uuid:00000000-0000-4000-8000-000000000001', aud: 'client-f',
+      azp: 'client-f', jti: 'f-id-token',
       iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
       preferred_username: 'alice' }, {});
     const asId = gnapSubject.resolveUser({ assertions: [
@@ -205,6 +206,28 @@ function childMain() {
     note(!asAccess.ok,
          'F. while an access token presented as one is refused',
          JSON.stringify(asAccess));
+
+    // What else this realm signs to the presenting client vouches for
+    // nobody, even with every member an ID Token has.
+    ['logout+jwt', 'command+jwt', 'software-statement+jwt']
+      .forEach(function (typ) {
+        const other = helpers.signJwt({ iss: 'https://sts.example',
+          sub: 'urn:uuid:00000000-0000-4000-8000-000000000001',
+          aud: 'client-f', azp: 'client-f', jti: 'f-' + typ,
+          iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
+          preferred_username: 'alice' }, {}, { header: { typ: typ } });
+        const asOther = gnapSubject.resolveUser({ assertions: [
+          { format: 'id_token', value: other }] }, {});
+        note(!asOther.ok, 'F. and so is a ' + typ,
+             JSON.stringify(asOther));
+      });
+    const bare = helpers.signJwt({ iss: 'https://sts.example',
+      sub: 'urn:uuid:00000000-0000-4000-8000-000000000001', aud: 'client-f',
+      iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
+      preferred_username: 'alice' }, {});
+    note(!gnapSubject.resolveUser({ assertions: [
+      { format: 'id_token', value: bare }] }, {}).ok,
+         'F. and a signed answer that names no client in azp');
 
     // --- G ----------------------------------------------------------------
     const adminStats = require(ROOT + '/common/admin_stats');

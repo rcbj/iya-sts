@@ -1771,6 +1771,18 @@ so must `admin-ui/admin.ts`.
    section 5's `intendedFor()` hides them with everything else from a caller
    the token is not for. `tests/rfc9701_introspection.js` 4m–4p.
 
+   **IT ANSWERS ABOUT ACCESS TOKENS AND REFRESH TOKENS (2026-12-28)**, RFC
+   7662 section 2: `introspectionOf()` asks `ownTokenKind()` of every JWT it
+   verified, so an ID Token and anything else signed here is inactive, at the
+   endpoint, at the remote PEP's introspection and identity doors and in the
+   UMA answer, which all read through it. A GNAP access token is inactive too:
+   `/gnap/introspect` knows its grant and this does not. **That
+   function reads the protected HEADER, and no claim makes a token an access
+   token**: a software statement carries members its requester wrote
+   (`software_statement.ts` refuses a token's own claims in one). A new kind
+   of access token has to be one it calls that.
+   `tests/introspection_token_kinds.js`.
+
    **A JWT ONLY WHERE THE MEDIA TYPE IS NAMED.** `wantsJwt()` parses the Accept
    header with q-values rather than using `req.accepts()`, which answers "which
    would you send" — the wrong question once a wildcard is involved. No
@@ -4953,7 +4965,13 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   `ownTokenKind()`, `kindProblem()`): `subject_token_type` required,
   `actor_token_type` exactly with an `actor_token`, each one of access_token,
   refresh_token, id_token or jwt (0626, 0627); a token this realm VERIFIED
-  must be its declared type (0628). A foreign token development exchanges
+  must be its declared type (0628). **`jwt` is an access token or an ID Token
+  of this realm, and nothing else it signs**: a Logout Token, a Command
+  Token, a UserInfo response, a client assertion for a partner are messages
+  to their reader. An ID Token is known by `azp` in `aud`, `jti` and `exp`,
+  which `idToken()` always writes; a new plain-header JWT owes a header
+  `typ` of its own. WS-Trust asks the same through `isOwnToken()`. A foreign
+  token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.
 

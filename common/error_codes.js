@@ -15225,6 +15225,55 @@ const CODES = [
       'a SOAP request cannot prove.',
     spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
       'section 11' },
+  { code: 'STS-WSTRUST-0089',
+    summary: 'A JWT this realm signed or a SAML assertion it issued, ' +
+      'presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, no longer stands: it was ' +
+      'revoked, its account is disabled or its registration does not let ' +
+      'it sign in, or the sign-on session it was issued on has ended ' +
+      '(common/token_standing.ts); in a ValidateTarget, an assertion ' +
+      'whose subject has no entry. Asked of a token that verifies, in ' +
+      'every mode. In a ValidateTarget, the token is answered invalid.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s (HTTP 500); in a ' +
+      'Validate, wst:Status invalid (HTTP 200). WS-Trust 1.4 sections 7 ' +
+      'and 11' },
+  { code: 'STS-WSTRUST-0090',
+    summary: 'Whether a JWT this realm signed or a SAML assertion it ' +
+      'issued, presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, still stands ' +
+      'could not be read (the token register, or the realm, could not ' +
+      'answer; in a deployment of several cells, a ValidateTarget whose ' +
+      'subject is held in another cell). Nothing is assumed: it is ' +
+      'refused, in a ValidateTarget too.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s, wst:RequestFailed ' +
+      'for a Validate (HTTP 500), WS-Trust 1.4 section 11' },
+  { code: 'STS-WSTRUST-0091',
+    summary: 'A JWT in a WS-Trust ValidateTarget does not verify with this ' +
+      'realm\'s own key, or has expired, or is not a token of this ' +
+      'realm\'s issuer (another iss; a Logout Token, a signed response, ' +
+      'a software statement, a JARM response, a request object, a ' +
+      'verifiable credential, a GNAP, transaction or refresh token), in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0092',
+    summary: 'A WS-Trust ValidateTarget holds something that is neither a ' +
+      'SAML assertion, a JWT nor a Kerberos token (text, or a ' +
+      'BinarySecurityToken of another value type), or holds more than ' +
+      'one token, so nothing was verified, in every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0093',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget does not verify ' +
+      'with any generation of this realm\'s XML signing key, is unsigned, ' +
+      'is outside its Conditions (oauth2.clockSkewS), or names nobody, in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0094',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget verifies, but ' +
+      'its Issuer is not this realm\'s one name at the request\'s base ' +
+      '(#523).',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -28286,6 +28335,35 @@ const CODES = [
       'not be read, or what the other nodes wrote could not be, so ' +
       'the call was refused and nobody was asked (#3328).',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AGENT-0982',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction, and a token for that transaction was ' +
+      'already issued by another exchange, the first exchange had not ' +
+      'finished yet (temporarily_unavailable: try again), or whether it ' +
+      'was could not be read (#3028). The same exchange again, by the ' +
+      'same client with the same token for the same audience and the ' +
+      'same DPoP key or client certificate, is answered the same token ' +
+      'until it expires or is revoked.',
+    spec: 'RFC 8693 section 2.2.2: invalid_grant, or ' +
+      'temporarily_unavailable' },
+  { code: 'STS-AGENT-0983',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction that has no exp or no jti, so it is not ' +
+      'exchanged (#3028).',
+    spec: 'RFC 8693 section 2.2.2: invalid_grant' },
+  { code: 'STS-AGENT-0984',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction and asked for an audience other than the ' +
+      'token\'s own or the transaction\'s resource (#3028).',
+    spec: 'RFC 8693 section 2.2.2: invalid_target' },
+  { code: 'STS-AGENT-0985',
+    summary: 'A token was asked for on a person\'s approval of one ' +
+      'transaction, at the token exchange, over CIBA or by an agent ' +
+      'alone, and none of the audiences it was for is the service the ' +
+      'transaction\'s resource is, or is under, so none was issued ' +
+      '(#3028). A token issued on an approval is for that service alone, ' +
+      'and one that asked for no audience is issued for it.',
+    spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
