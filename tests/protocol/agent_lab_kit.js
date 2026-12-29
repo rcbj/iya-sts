@@ -275,8 +275,9 @@ async function lab(root, realm) {
                  'authzen.callerAuthentication': 'bearer' } });
   // Every tool's operation runs alone here: which ones ask a person is the
   // delegation's word in these jobs, and not the class's. A permission is the
-  // operation of its name, and is `read` for every tool: a token approved for
-  // `send` keeps no other operation's scope, and the tool asks for `agl.send`.
+  // operation of its name. `agl.send` and `agl.open` are `read` until the
+  // service keeps an approved operation's permission that has another name on
+  // the token (a follow-up to #3547), and are `reversible` after that.
   await kit.classify(base, Array.from(new Set(tools.map(function (one) {
     return one.operation;
   }))).filter(function (one) {
