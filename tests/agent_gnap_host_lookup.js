@@ -28,6 +28,9 @@
 // 6. Where it ran that cannot be written refuses the change, and the
 //    application deleted refuses too.
 // 7. An agent on an OAuth client is found and held as before.
+// 8. A client id taken off an application whose identifier is the same name
+//    has not left it: with where it ran unable to be written, the change
+//    goes through, and the agent is still held at every door.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -342,13 +345,61 @@ async function oauth(t, k) {
   log.debug('Leaving oauth().');
 }
 
+async function sameName(t, k) {
+  log.debug('Entering sameName().');
+  const bound = require('../common/agent_bound_hosts');
+  const w = kit.ready(k);
+  const client = w.agent.client;
+  t.check(!!k.applications.get(client), '8. fixture: the application is ' +
+    'named like its client id');
+  const hold = await place(k, { owner: w.owner }, w.agent.host);
+  const real = bound.keepClients;
+  let asked = 0;
+  bound.keepClients = function (names) {
+    asked += (names || []).length;
+    throw new Error('the store is away');
+  };
+  let off = null;
+  try {
+    off = k.applications.updateApplication(client, { attribute:
+      'oauthClientId', mode: 'remove', value: client, actor: 'the-admin' });
+  } finally {
+    bound.keepClients = real;
+  }
+  t.check(off && off.ok === true && asked === 0, '8. the client id taken ' +
+    'off goes through, and nothing had to be kept',
+  JSON.stringify(off).slice(0, 300) + ' ' + asked);
+  const app = k.applications.get(client);
+  t.check(!!app && ![].concat((app.fields || {}).oauthClientId || [])
+    .length, '8. fixture: the application lists no client id now',
+  JSON.stringify(app && app.fields));
+  t.check(same(k.hosts.hostsOfClient(client), [w.agent.host]),
+    '8. the name is still on the host, through the identifier',
+    JSON.stringify(k.hosts.hostsOfClient(client)));
+  const doors = kit.doorsOf(w);
+  for (const name of ['refresh', 'use']) {
+    t.equal(await doors[name](), HELD, '8. the agent\'s token is still ' +
+      'held: ' + name);
+  }
+  const said = kit.ask(k, w.agent.urn, { named: { session: w.session,
+    delegation: w.relationship } });
+  t.check(!!said && said.permit === false && said.code === HELD,
+    '8. and the AuthZEN decision is a denial as held', JSON.stringify(said));
+  for (const name of ['token exchange', 'GNAP', 'WS-Trust']) {
+    const got = await doors[name]();
+    t.check(!!got, '8. and ' + name + ' refuses', got);
+  }
+  await lift(k, hold, w.agent.host);
+  log.debug('Leaving sameName().');
+}
+
 async function inside(t) {
   log.debug('Entering inside().');
   require('../common/protocol_stack');
   const k = kit.registers();
   await kit.inRealm(k, 'gnaphost', async function () {
     for (const part of [found, supervised, held, shared, moved, notKept,
-                        oauth]) {
+                        oauth, sameName]) {
       try {
         await part(t, k);
       } catch (e) {
