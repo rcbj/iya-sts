@@ -36,4 +36,6 @@ stops the agent afterwards; where that cannot be recorded, the change is
 refused (`STS-AGENT-1006`). An entry below an application that already
 carries an application's identifier, GNAP instance identifier or client id
 is left as it is stored, and no such name can be written below an
-application now (`STS-AGENT-1034`).
+application now (`STS-AGENT-1034`). A node still on the older version
+accepts such a name until it is upgraded, so finish the upgrade of every
+node before relying on the refusal.
