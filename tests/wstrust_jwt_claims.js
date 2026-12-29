@@ -112,6 +112,9 @@ const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
 require('../common/app');
+// The ended-client check the composition root installs (#3426), so this
+// file's product rows do not depend on another file having loaded the root.
+require('./tools/ended_check');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
 const helpers = require('../common/helpers');

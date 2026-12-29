@@ -343,6 +343,11 @@ const GLOBAL_MINTED = {
   'admin_stats.revokedJtis': 'revoked token ids',
   'admin_stats.revokedArtifacts': 'revoked artifacts',
   'admin_stats.revokedAssertionIds': 'revoked assertion ids',
+  // When a withdrawn or deleted application's tokens ended (#3426), for the
+  // same reason: a token used in another cell is refused there too. A row
+  // is a client_id and two instants.
+  'applications.tokenEnds': 'when withdrawn or deleted applications\' ' +
+    'tokens ended',
   // Client-chosen replay keys — see the block above.
   'dpop.seenJtis': 'DPoP proof ids already seen',
   'krb5.replayCache': 'Kerberos authenticators already seen',
@@ -537,6 +542,9 @@ const GLOBAL_JOBS = [
   // a job of its own every cell's leader purged the one global sts_minted.
   // The cell's half, persistence.minted-expiry-purge, runs in every cell.
   'persistence.minted-expiry-purge-global',
+  // The record that an application's tokens ended is global (#3426), so
+  // one cell sweeps it.
+  'applications.token-ends-sweep',
   // And the global tier's tombstone sweep, for the same reason (#1313);
   // the cell's half, persistence.tombstone-purge, runs in every cell.
   'persistence.tombstone-purge-global'

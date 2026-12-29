@@ -184,6 +184,14 @@ class ProtocolStack {
                       'revoked: oauth-oidc/grant_management.ts did not fill ' +
                       'admin_stats.js\'s setEndedGrantCheck()');
     }
+    // And whether a token's client's tokens ended (#3426): unfilled, every
+    // resource server refuses in product and none asks in development.
+    if (!require('../oauth-oidc/dpop').hasEndedCheck()) {
+      helpers.log.debug("Leaving ProtocolStack.checkOrigins(). A slot.");
+      throw new Error('nothing answers whether a token\'s client\'s tokens ' +
+                      'ended: oauth-oidc/oauth2.ts did not fill dpop.ts\'s ' +
+                      'setEndedCheck()');
+    }
     helpers.log.debug("Leaving ProtocolStack.checkOrigins().");
   }
 
@@ -1330,6 +1338,10 @@ class ProtocolStack {
     // same for its three sweeps at its own load; these two are called from
     // here because requiring them from there could close a load cycle.
     const jobScheduler = require('../cluster/scheduler');
+    // #3426: the record that an application's tokens ended, removed once
+    // nothing issued before the end can be good. `applications.js` is
+    // loaded long before; it does not require the scheduler at load.
+    require('./applications').installTokenEndSweep(jobScheduler);
     require('./admin_stats').ensureTokenPurgeJob(jobScheduler);
     require('../persistence/persistence_minted')
       .ensureTombstoneJob(jobScheduler);

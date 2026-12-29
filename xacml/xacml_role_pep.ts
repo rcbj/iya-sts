@@ -151,6 +151,9 @@ const { AuthorizationRequest } = xacmlRequest;
 // The question an issuance site asks, through `common/issuance_gate.js`.
 interface IssuanceQuestion {
   application?: any;
+  // The entry whose requirements are read, where it is not the one of that
+  // name (#3426): the gate resolves a client_id the request presents.
+  applicationEntry?: string;
   kind?: string;
   subject?: any;
   claims?: any;
@@ -1140,16 +1143,18 @@ class XacmlRolePep {
     // A WAIVED ROLE QUESTION requires nothing, which the policy's "requires
     // nothing" arm permits — and a Deny that is not about risk is set aside
     // below, for a policy written without that arm.
+    // The application is the entry the gate found for the name (#3426).
+    const entry = String(asked.applicationEntry || asked.application || '');
     const required = asked.rolesWaived ? []
-      : applications.requiredRolesOf(asked.application);
+      : applications.requiredRolesOf(entry);
     // THE ROLES HELD FOR THIS APPLICATION (#310): realm-wide roles by name,
     // and this application's own roles by their name inside it — which is
     // what its `appRequiredRole` names. Another application's role is not
     // held here, so it can never satisfy this one's requirement.
     const held = roles.rolesOf(Object.assign({}, subject,
-      { application: String(asked.application || '') }));
+      { application: entry }));
     const fromToken = roles.rolesInClaims(asked.claims);
-    const narrowed = applications.requiresNarrowedRoles(asked.application);
+    const narrowed = applications.requiresNarrowedRoles(entry);
 
     const loaded = this.issuancePolicy();
     if (!loaded.policy) {

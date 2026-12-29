@@ -1,4 +1,12 @@
 {
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "समाप्त अनुप्रयोग टोकन की सफ़ाई"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "किसी अनुप्रयोग के टोकन समाप्त होने का अभिलेख (उसका पंजीकरण वापस लिया गया या उसकी प्रविष्टि हटाई गई) तब हटाता है जब समाप्ति से पहले जारी कुछ भी अब मान्य न रह सके: किसी टोकन या अनुरोध का अधिकतम जीवनकाल, और एक मिनट।"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "विशेषता स्रोत: निर्धारित ताज़ाकरण"

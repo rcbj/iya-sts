@@ -97,6 +97,9 @@ interface DelegationPolicyDeps {
 // What a door asks (#186).
 interface DecideQuestion {
   protocol: string;
+  // The parties are named by their client_id (#3426), as the token exchange
+  // names them; otherwise by an application's identifier.
+  presentsClientId?: boolean;
   // The semantics the REQUEST asked for: the token exchange's extension
   // parameter, the WS-Trust element, the Kerberos mechanism; '' for none.
   requested?: '' | DelegationMode;
@@ -279,9 +282,11 @@ class DelegationPolicy {
    * (`urn:sts:client:<id>`) belongs to.
    *
    * @param name - an application identifier, client_id or client subject
+   * @param presentsClientId - true where the party is named by its client_id,
+   *   which names the entry that answers for it (#3426)
    * @returns the application view, or null
    */
-  applicationFor(name: string): Json {
+  applicationFor(name: string, presentsClientId?: boolean): Json {
     const { log, applications } = this.deps;
     log.debug("Entering DelegationPolicy.applicationFor(). name=" + name);
     const wanted = String(name || '').trim();
@@ -293,7 +298,8 @@ class DelegationPolicy {
     // begin with the prefix is still found by it.
     const clientId = /^urn:sts:client:./.test(wanted)
       ? wanted.slice('urn:sts:client:'.length) : '';
-    const found = applications.get(wanted) ||
+    const found = (presentsClientId ? applications.clientOf(wanted)
+                                    : applications.get(wanted)) ||
       applications.forClientId(wanted) ||
       (clientId ? applications.forClientId(clientId) : null) || null;
     log.debug("Leaving DelegationPolicy.applicationFor(). " +
@@ -523,10 +529,12 @@ class DelegationPolicy {
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
+   * @param presentsClientId - true where the party is named by its client_id,
+   *   which names the entry that answers for it (#3426)
    * @returns `{ id, kind, registered, roles, notDelegated, ownFlag, groups,
    *   semantics, defaultSemantics, delegatesTo, subjectGroups, mayAct }`
    */
-  partyFacts(name: string): Json {
+  partyFacts(name: string, presentsClientId?: boolean): Json {
     const { log, credentials, roles } = this.deps;
     log.debug("Entering DelegationPolicy.partyFacts().");
     const wanted = String(name || '').trim();
@@ -540,7 +548,7 @@ class DelegationPolicy {
         return [];
       }
     };
-    const application = this.applicationFor(wanted);
+    const application = this.applicationFor(wanted, presentsClientId);
     if (application) {
       const id = String(application.identifier);
       const held = DelegationPolicy.delegationOf(application);
@@ -640,8 +648,9 @@ class DelegationPolicy {
     const self = this;
     log.debug("Entering DelegationPolicy.decide(). " + question.protocol +
               " by " + question.actor + " for " + question.subject);
-    const subject = this.partyFacts(question.subject);
-    const actor = this.partyFacts(question.actor);
+    const byClientId = question.presentsClientId === true;
+    const subject = this.partyFacts(question.subject, byClientId);
+    const actor = this.partyFacts(question.actor, byClientId);
     // S: the first candidate that resolves to an application — AND IS NOT AN
     // API RESOURCE OBJECT (#1139). A token's audience comes first among the
     // candidates, and since #1139 this service's own APIs are application
@@ -666,7 +675,8 @@ class DelegationPolicy {
     };
     (question.source || []).some(function (one) {
       sourceId = self.resolveTarget(String(one || ''), question.targetKind) ||
-        (self.applicationFor(String(one || '')) || { identifier: '' })
+        (self.applicationFor(String(one || ''), byClientId) ||
+          { identifier: '' })
           .identifier || '';
       if (resourceOnly(sourceId)) {
         sourceId = '';

@@ -190,13 +190,15 @@ const FAPI_OFF = {
 function registryStub(entries) {
   log.debug("Entering registryStub().");
   log.debug("Leaving registryStub().");
+  const get = function (identifier) {
+    log.debug("Entering get().");
+    log.debug("Leaving get().");
+    return entries[identifier] ? { identifier: identifier,
+                                   fields: entries[identifier] } : null;
+  };
   return Object.assign({}, applications, {
-    get: function (identifier) {
-      log.debug("Entering get().");
-      log.debug("Leaving get().");
-      return entries[identifier] ? { identifier: identifier,
-                                     fields: entries[identifier] } : null;
-    },
+    get: get,
+    clientOf: get,
     forPermission: function () {
       log.debug("Entering forPermission().");
       log.debug("Leaving forPermission().");

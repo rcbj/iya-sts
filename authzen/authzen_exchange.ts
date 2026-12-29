@@ -764,8 +764,8 @@ class AuthzenTokenExchange {
         (group.party ? AuthzenTokenExchange.partyName(group.party.id) : '');
       let ttl = 0;
       try {
-        ttl = Number(applications.settingFor(client, 'oauth2.accessTokenTtlS',
-                                             config)) || 0;
+        ttl = Number(applications.settingForClient(client,
+          'oauth2.accessTokenTtlS', config)) || 0;
       } catch (e) {
         log.debug("Caught in AuthzenTokenExchange.issuance(): " +
                   ((e && e.message) || e));
