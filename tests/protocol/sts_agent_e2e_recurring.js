@@ -180,8 +180,11 @@ async function approvedOnce(s, grant) {
 
   const ran = await runs(s, 'week-2', WEEKLY,
                          'the next is paid and does not wait');
+  // A token for one approved payment keeps that operation's scope and the
+  // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
+  // and nothing else that changes anything comes with it.
   const facts = { person: 'alice', agents: ['gateway', 'assistant'],
-    audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
+    audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 2, say: 'The next week the assistant asked ' +
     'Iya-STS for a token to make the payment again.',

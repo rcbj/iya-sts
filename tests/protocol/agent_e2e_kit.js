@@ -459,10 +459,13 @@ function stage(scenario, w, report, uncovered) {
       assert.strictEqual(claims.sub, w.agents[facts.subject].urn, told);
     }
     if (facts.agents) {
-      assert.deepStrictEqual(chainOf(claims), facts.agents.map(
-        function (name) {
-          return w.agents[name].urn;
-        }), told);
+      // A client is named by its id, or by `urn:sts:client:<id>` in a realm
+      // that writes a client's subject that way: one name.
+      assert.deepStrictEqual(chainOf(claims).map(function (one) {
+        return String(one).replace(/^urn:sts:client:/, '');
+      }), facts.agents.map(function (name) {
+        return w.agents[name].urn;
+      }), told);
     }
     if (facts.audience) {
       const party = w.services[facts.audience] || w.peers[facts.audience];

@@ -231,8 +231,11 @@ async function approved(s, grant, asked) {
     assert.strictEqual(details[0].transaction_id, 'correction-1');
     assert.strictEqual(details[0].amount, CORRECTION.amount);
   });
+  // A token for one approved payment keeps that operation's scope and the
+  // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
+  // and nothing else that changes anything comes with it.
   const facts = { person: 'alice', agents: ['gateway', 'assistant'],
-    audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
+    audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 4, say: 'Only then was the assistant issued a ' +
     'token for the payment. The gateway exchanged it for the payment ' +

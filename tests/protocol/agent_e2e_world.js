@@ -747,9 +747,12 @@ async function make(root, spec, gateway, state) {
   // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
   // no delegation of its own. Each agent's application names it in
   // `oauthAgentGateway`, and its exchange is decided on the agent's
-  // delegation. A token names it by its client's subject form.
+  // delegation. Its exchange is an ordinary one, so a token's `act` names it
+  // by its client id: `urn:sts:client:<id>` where the realm writes a
+  // client's subject that way (RFC 9700 mode), which the kit reads as the
+  // same name.
   Object.assign(w.agents.gateway, { id: '', displayName: called,
-    urn: 'urn:sts:client:' + own, standsIn: true });
+    urn: own, standsIn: true });
   for (const name of Object.keys(w.agents).filter(function (one) {
     return one !== 'gateway';
   })) {
