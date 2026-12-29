@@ -62,12 +62,14 @@ async fn risk_is_given_what_it_acts_through_before_anything_is_served() {
         threads: stack.threads.clone(),
         caches: std::sync::Arc::new(sts_cache::CacheRegistry::new()),
     });
-    // Each of the three is missed.
+    // Each of the four is missed.
     let missing = || alone.ready().unwrap_err();
     assert_eq!(missing(), "risk has nothing to act through");
     alone.joined_to(&stack.risk.shared().unwrap());
     assert_eq!(missing(), "nobody reviews a risk");
     alone.reviewed_by(&stack.conditional);
+    assert_eq!(missing(), "nobody can be told of a sign-in");
+    alone.mailed_by(&stack.admin.mail);
     assert_eq!(missing(), "risk has no scheduler");
     alone.scheduled_by(&stack.scheduler);
     alone.ready().unwrap();

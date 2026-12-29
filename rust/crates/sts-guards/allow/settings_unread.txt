@@ -115,10 +115,12 @@ http.headersTimeoutS
 http.http2MaxConcurrentStreams
 http.keepAliveTimeoutS
 http.maxConnections
+http.maxHeaderBytes
 http.maxRequestsPerSocket
 listenerMain.headersTimeoutS
 listenerMain.http2MaxConcurrentStreams
 listenerMain.keepAliveTimeoutS
+listenerMain.maxHeaderBytes
 listenerMain.maxConnections
 listenerMain.maxRequestsPerSocket
 
@@ -225,8 +227,6 @@ oidcRp.renewBeforeExpiryS
 mail.expiryReminderDays
 mail.expiryReminderKinds
 mail.expiryReminders
-mail.secondFactorAlertWindowS
-mail.signInAlertWindowS
 
 [feature] directory agent | the scan of what is uploaded
 malwareScan.caFile
@@ -236,10 +236,16 @@ devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
 
+[feature] directory agent | devices reported lost on another node, and one device held by several people (#3147, #3168)
+mode.refusesSharedHardware
+mode.refusesWhileDeviceReportsUnheard
+
 [feature] directory agent | OpenPGP keys
 openpgp.algorithms
+openpgp.attestationAnchors
 openpgp.challengeLifetimeS
 openpgp.minRsaBits
+openpgp.requireAttestation
 openpgp.signatureSkewS
 openpgp.wkd
 openpgp.wkdDomains
@@ -350,12 +356,14 @@ debugger.uiDirectory
 listenerDebugger.headersTimeoutS
 listenerDebugger.http2MaxConcurrentStreams
 listenerDebugger.keepAliveTimeoutS
+listenerDebugger.maxHeaderBytes
 listenerDebugger.maxConnections
 listenerDebugger.maxRequestsPerSocket
 
 [feature] units agent | the listener of the revocation surface
 listenerRevocation.headersTimeoutS
 listenerRevocation.keepAliveTimeoutS
+listenerRevocation.maxHeaderBytes
 listenerRevocation.maxConnections
 listenerRevocation.maxRequestsPerSocket
 

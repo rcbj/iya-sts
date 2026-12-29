@@ -528,6 +528,7 @@ pub const MAX_ELEMENT_DEPTH: usize = 100;
 /// Whether a document goes deeper than that, told from its tags alone.
 /// Where it is not well formed the count is right up to that point, and the
 /// parser refuses it there.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn is_too_deep(xml: &str) -> bool {
     let mut depth = 0_usize;
     let mut rest = xml;

@@ -611,6 +611,7 @@ impl SignIn {
     /// first factor named. A passwordless step is a first factor, a decoy
     /// names nobody, and where no first factor was checked a refusal says
     /// nothing of who holds the person's.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn note_second_factor_refused(&self, step: &Json, method: &str) {
         let username = text(step.get("username"));
         let is = |member: &str| truthy(step.get(member));

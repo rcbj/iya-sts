@@ -1048,6 +1048,14 @@ const UNFILLED: &[(&str, &str)] = &[
         "empty is an error with a code, and what was asked stays owed",
     ),
     (
+        "bins/sts-runtime/src/risk.rs|tell",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk.rs|tells_refusals",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
         "bins/sts-runtime/src/risk/engine.rs|adopt",
         "filled as the runtime is built; nothing is served before that",
     ),
