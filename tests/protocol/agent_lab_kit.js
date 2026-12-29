@@ -274,14 +274,18 @@ async function lab(root, realm) {
     overrides: { 'mail.transport': 'off',
                  'authzen.callerAuthentication': 'bearer' } });
   // Every tool's operation runs alone here: which ones ask a person is the
-  // delegation's word in these jobs, and not the class's.
+  // delegation's word in these jobs, and not the class's. A permission is the
+  // operation of its name, and is `read` for every tool: a token approved for
+  // `send` keeps no other operation's scope, and the tool asks for `agl.send`.
   await kit.classify(base, Array.from(new Set(tools.map(function (one) {
     return one.operation;
   }))).filter(function (one) {
     return one !== 'list';
   }).map(function (one) {
     return one + '=reversible';
-  }).concat('list=read').join(','));
+  }).concat('list=read', ENTER + '=read', tools.map(function (one) {
+    return one.permission + '=read';
+  })).join(','));
   const set = await setup();
   assert.strictEqual(set.status, HttpStatus.OK, 'the lab: ' +
     set.text.slice(0, 400));
