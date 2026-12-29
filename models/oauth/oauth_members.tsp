@@ -42,7 +42,7 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OpenID Connect Discovery 1.0 section 3" })
   acr_values_supported?: string[];
 
-  @member(#{ cite: "draft-mcguinness-oauth-actor-profile-00" })
+  @member(#{ cite: "draft-ietf-oauth-actor-profile-00" })
   actor_profile_token_exchange?: unknown;
 
   @member(#{ cite: "this service's own (agent registration, #3309)", own: true })
@@ -956,7 +956,7 @@ model ErrorCodes {
   @errorCode(#{ cite: "RFC 9449 section 12.2" }) invalid_dpop_proof: string;
   @errorCode(#{ cite: "RFC 9449 section 8" }) use_dpop_nonce: string;
   @errorCode(#{ cite: "RFC 9470 section 3" }) insufficient_user_authentication: string;
-  @errorCode(#{ cite: "draft-mcguinness-oauth-actor-profile-00" }) actor_unauthorized: string;
+  @errorCode(#{ cite: "draft-ietf-oauth-actor-profile-00" }) actor_unauthorized: string;
   @errorCode(#{ cite: "draft-mcguinness-oauth-id-continuation-assertion-02" }) invalid_continuation: string;
   @errorCode(#{ cite: "OpenID Connect CIBA Core 1.0 section 13" }) expired_login_hint_token: string;
   @errorCode(#{ cite: "OpenID Connect CIBA Core 1.0 section 13" }) unknown_user_id: string;

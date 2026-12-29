@@ -42,7 +42,7 @@ Where a setting names a revision, both sides have to follow the same one.
 |---|---|---|
 | The assertion | [Identity Assertion JWT Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/), revision 06 | A client's `oauthIdentityAssertionAudience`, and an authorization server's `resource_authorization` |
 | The agent's key | The same, with DPoP (RFC 9449) or mutual TLS (RFC 8705) | `oauth2.identityAssertionBinding`, required in product mode |
-| Which agent acts | [OAuth Actor Profile for Delegation](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-actor-profile/), revision 00 | `oauth2.actorProfile` |
+| Which agent acts | [OAuth Actor Profile for Delegation](https://datatracker.ietf.org/doc/draft-ietf-oauth-actor-profile/), revision 00 | `oauth2.actorProfile` |
 | Work that goes on | [Identity Continuation Assertion](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-id-continuation-assertion/), revision 02 | `oauth2.identityContinuation` |
 | Which issuers are believed | [Trust Framework for JWT Authorization Grants](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-id-assertion-framework/), revision 01 | `oauth2.identityAssertionTrustPolicy` |
 | Taking it back | Shared Signals and CAEP | A federation relationship that receives signals |
