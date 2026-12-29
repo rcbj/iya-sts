@@ -211,6 +211,18 @@ function childMain() {
     note(r.status === 200,
          'I0b. …and one whose audience includes the presenting client is not',
          r.status + ' ' + r.text);
+    // An ID Token bound to a key is the token of whoever holds that key: the
+    // one that signed this request, or it is refused.
+    r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
+                          { cnf: { jwk: keys['gd-rs-a'].keyObject().jwk } });
+    note(!(r.json && r.json.access_token) && lastCode() === 'STS-GNAP-0074',
+         'I0c. an ID Token bound to another key is refused — STS-GNAP-0074',
+         r.status + ' ' + lastCode() + ' ' + r.text);
+    r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
+                          { cnf: { jwk: keys['gd-imp'].keyObject().jwk } });
+    note(!!(r.json && r.json.access_token),
+         'I0d. …and one bound to the key that signed the request is taken',
+         r.status + ' ' + r.text);
     r = await impersonate('gd-plain', 'gd-alice', [right([RS.a])]);
     let act = newestAct();
     note(r.status === 200 && r.json && r.json.access_token,
