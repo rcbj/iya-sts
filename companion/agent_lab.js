@@ -299,6 +299,10 @@ class Lab {
                  // that is another client. A realm in product mode answers
                  // nobody else about the token.
                  asksAs: String((gateway.api || {}).client || gateway.client),
+                 // Who asks for a person's approval of a call: "agent", or
+                 // "gateway" (agent_gateway.js, `approve()`).
+                 approvals: gateway.approvals === "gateway" ? "gateway"
+                   : "agent",
                  // What an agent asks for at the gateway; left out, it is
                  // the scope of the tool it is about to call.
                  scope: String(gateway.scope || "") } } };
