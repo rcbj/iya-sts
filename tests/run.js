@@ -53,6 +53,9 @@
 // `common/compiled_tree.js`. The in-process suite runs in an image
 // (`./docker-npm-test.sh`) since #50.
 require('../common/compiled_tree').refuseUncompiledTree('npm test');
+// THIS PROCESS AND THE ONES THE TESTS START CAN EXIT (#3562): a file that had
+// passed used to be killed at its time limit now and then.
+require('./tools/exit-cleanly').add(process.env);
 // THE PWNED PASSWORDS SCREEN IS OFF FOR THE WHOLE IN-PROCESS RUN (#62 P6),
 // before any module reads a setting: a test that drives a password door in
 // product mode would otherwise send a real prefix to the internet, and a
