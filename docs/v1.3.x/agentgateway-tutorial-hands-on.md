@@ -72,6 +72,10 @@ In Alice's browser, open the assistant's page on port 9900, and press **Summariz
 3. It calls the reading tool through agentgateway. agentgateway checks that token against `payroll-as`'s keys and asks Iya-STS.
 4. agentgateway exchanges the token at `payroll-as` for the payroll service, and the answer comes back. If the realm refuses the sign-in, the page says why.
 
+**Every token of this step, decoded.** The diagram below is the sequence of one reading call, with the header and payload of each token beside it: the ID Token and the access token of Alice's sign-in, the identity assertion, the DPoP proof sent with its redemption, the assistant's token, and the payroll service's token as the service received it. Each one is from a run of this tutorial in a test realm. Signatures are left out. Open it full size to read the tokens.
+
+[![The sequence of one reading call: Alice signs in, the assistant exchanges her ID Token for an identity assertion and redeems it at payroll-as with a DPoP proof, calls the tool through agentgateway, agentgateway asks Iya-STS and exchanges the token for the payroll service. Beside the sequence, the decoded header and payload of each token](agentgateway-every-call-tokens.svg)](agentgateway-every-call-tokens.svg)
+
 ## Step 5: A Payment She Never Allowed
 
 *In the video: 26:00.*
@@ -107,6 +111,10 @@ Make a new delegation on the same form, with the values the script printed for r
 3. Alice is told on the portal's approvals page, `/portal/agent-approvals`, and Mailpit has the request. She sees what would be paid, to whom and who asks, presses **Approve**, and signs in again with her password and a one-time code, or a passkey: any MFA method the realm allows.
 4. **Ask again** goes on, and Acme Ltd is paid 100.00 USD, once.
 5. The same bill again waits again. Deny it, and it is not paid twice.
+
+**Every token of the payment, decoded.** The diagram below is the sequence of the payment, with the header and payload of each token beside it: the sign-in's ID Token and access token, the identity assertion that carries the payment in `authorization_details`, the DPoP proof of the redemption that went through once Alice approved, the token for this one payment, and the payroll service's token for it. Each one is from a run of this tutorial in a test realm. Signatures are left out. Open it full size to read the tokens.
+
+[![The sequence of the payment: the assistant asks for an identity assertion that carries the payment, its redemption at payroll-as waits until Alice approves in her portal, then the assistant gets a token for this one payment, agentgateway asks Iya-STS and exchanges it, and the payroll service pays once. Beside the sequence, the decoded header and payload of each token](agentgateway-payment-tokens.svg)](agentgateway-payment-tokens.svg)
 
 ## Step 10: The Record
 
