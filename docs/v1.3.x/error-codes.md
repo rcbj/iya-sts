@@ -371,6 +371,11 @@ Raised from: common/request_pool.js, common/request_worker.ts, common/service_st
 | `STS-WORKER-0058` | The front process could not catch up on the realm and settings change logs before forwarding an answer that wrote a setting (the catch-up ran out or failed): the answer is forwarded, and a check the front makes before dispatch meets the new value at its next change-log pull (#2019). | Log line |
 | `STS-WORKER-0059` | The front process reaped a request worker and could not record its thread as gone for two-person approval (#2825). An approved held act that worker was running is no longer ended as "the service stopped" after the abandon delay; it stays approved, and nobody can ask for it again, until the one-day limit ends it. | Log line |
 | `STS-WORKER-0060` | The front process held the answer of a request that replaced the service Root until its own listener presented a chain under that Root, and it did not in time, or the hold failed: the answer is forwarded, and the listener is re-issued when the branch reaches this process (#3102). | Log line |
+| `STS-WORKER-0061` | Work for a crypto thread (a password hash, a signature, a key) was refused because threads.cryptoQueueLimit pieces of work were already waiting for one, so the request that needed it was refused. | HTTP 503 with Retry-After |
+| `STS-WORKER-0062` | Work on a crypto thread panicked. The request that asked for it failed; the thread and every other request go on. | The answer that endpoint gives when the operation fails |
+| `STS-WORKER-0063` | Work for a crypto thread was refused because the service is stopping and its crypto threads take no more. What they had already taken is finished. | HTTP 503 with Retry-After |
+| `STS-WORKER-0064` | The configuration sets workers.* settings that described the worker pools of the Node.js runtime. They are accepted and ignored: this runtime's threads are set by threads.request, threads.crypto and threads.blocking. | Log line |
+| `STS-WORKER-0065` | A garbage collection was asked for on Node Health, and this runtime has none: its memory is freed as it stops being used. | HTTP 400 |
 
 ## STS-STORE
 
@@ -531,6 +536,11 @@ Raised from: persistence/.
 | `STS-STORE-0213` | A change made at another party and never recorded here (a process stopped, or a commit failed) could not be undone there, and is given up. What it left — a registered client, a stream — is the operator's to remove at the partner. On a persistence.remote-compensation audit row naming it (#1590). | none — recorded on an audit row, never sent |
 | `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
 | `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
+| `STS-STORE-0216` | The database records a schema version newer than the one this build was made for, so the store is not opened and nothing in it is read or written. Start a build of the version that wrote it, or restore the database as it was before the upgrade. | none — the service refuses to start |
+| `STS-STORE-0217` | An operation was not committed because another one had changed, and committed first, something it had read and then written. Nothing of it was kept; the client sends it again. The line names the store and the operation. | RFC 9110 section 15.6.4 (503 with Retry-After), or the protocol's own refusal where the operation has one |
+| `STS-STORE-0218` | A job or a background sweep, which belongs to no operation, wrote a key while an operation that wrote it too was being committed. The two were settled as the store declares, or the operation's value stands, and the key is written again. | none — a warning in the log |
+| `STS-STORE-0219` | An operation wrote more keys than one unit of work may hold without declaring its steps. It was committed whole. A defect in this service: a bulk operation commits in steps. | none — an error in the log |
+| `STS-STORE-0222` | A flush or a commit has not ended for a minute. Nothing this process writes is stored until it does, though the process goes on answering. The line says what it waits for: another writer's turn, a data key, or the database. | none — an error in the log |
 
 ## STS-CLUSTER
 
