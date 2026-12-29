@@ -463,6 +463,9 @@ const JOBS = [
   // one realm do not share an allow. `local: true`: the profile is ours.
   // The realm is removed.
   { file: 'sts_agent_resource_as.js',    browser: false, local: true },
+  // A GATEWAY THAT ASKS FOR THE ID-JAG ITSELF, registered as an application
+  // and as an agent (#3028, 2026-12-29), between two realms.
+  { file: 'sts_agent_gateway_idjag.js',  browser: false, local: true },
   // The same between two realms, one of which trusts the other's keys.
   { file: 'sts_agent_federation.js',     browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions

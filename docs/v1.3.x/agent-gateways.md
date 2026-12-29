@@ -196,6 +196,16 @@ this:
 The last row is what ContextForge showed, because it keeps a token.
 Revoking the person's delegation stops the next call either way.
 
+**A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)
+itself has to be an agent** in the domain of the tool. In that flow the person
+signs in to the gateway, the gateway exchanges their ID Token for an assertion,
+and it redeems that at the tool's authorization server. Iya-STS issues the
+assertion to either form, and redeems it only for the client of an agent
+(`STS-AGENT-0627`): the assertion does not say which agent an application stands
+in for. The tool's token then names the gateway as the agent, and not the
+assistant that called it. To keep the assistant in the token, let it redeem the
+assertion itself and let the gateway exchange the token.
+
 ### A back end that takes no token
 
 A back end that is older than OAuth2 may take only a SAML assertion or a
