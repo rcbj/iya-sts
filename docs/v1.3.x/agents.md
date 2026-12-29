@@ -1081,7 +1081,7 @@ hold there still stops it after its application is deleted or renamed,
 after its client id is taken off the application, after its host names
 another application, or after a platform names another host or is removed,
 whether the hold was placed before or after that change. Where that cannot
-be recorded, the change is refused (`STS-AGENT-0990`, `STS-AGENT-0991`), at
+be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at
 `/admin-api`, in the console and over LDAP alike. A deleted host that holds
 nobody leaves that record an hour after it is first seen gone.
 **A hold also stops every agent below it on its delegation chain**, for the

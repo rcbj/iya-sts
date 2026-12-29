@@ -22,7 +22,7 @@ every host its client ids and platforms were on before they moved, so a
 hold there still stops it after its application is deleted, its client id
 is taken off the application, its host names another application, or a
 platform names another host or is removed. Where that cannot be recorded,
-the change is refused (`STS-AGENT-0990`, `STS-AGENT-0991`).
+the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`).
 See
 [Restriction holds](agents.md#restriction-holds).
 

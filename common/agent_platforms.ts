@@ -478,7 +478,7 @@ class AgentPlatforms {
     }
     if (held && !this.keptHost(held, action === 'remove' ? null : next)) {
       log.debug("Leaving AgentPlatforms.perform(). Not kept.");
-      return this.refuse('STS-AGENT-0991', NOT_KEPT);
+      return this.refuse('STS-AGENT-1007', NOT_KEPT);
     }
     const stored = action === 'remove'
       ? this.deps.store('deleteAgentPlatformEntry', [id])

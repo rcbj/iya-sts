@@ -17822,7 +17822,7 @@ function writeAgentPlatformEntry(cn, attributes) {
     return false;
   }
   if (existing && !keptAgentHostsBefore(existing, attributes)) {
-    log.warn(errorCodes.tag('STS-AGENT-0991') + 'ldap: ' + dn + ' was not ' +
+    log.warn(errorCodes.tag('STS-AGENT-1007') + 'ldap: ' + dn + ' was not ' +
              'written: where its agents ran could not be recorded.');
     log.debug('Leaving writeAgentPlatformEntry(). Not kept.');
     return false;
@@ -17850,7 +17850,7 @@ function deleteAgentPlatformEntry(cn) {
     return false;
   }
   if (!keptAgentHostsBefore(stored, null)) {
-    log.warn(errorCodes.tag('STS-AGENT-0991') + 'ldap: ' + stored.dn +
+    log.warn(errorCodes.tag('STS-AGENT-1007') + 'ldap: ' + stored.dn +
              ' was not deleted: where its agents ran could not be recorded.');
     log.debug('Leaving deleteAgentPlatformEntry(). Not kept.');
     return false;
@@ -28739,7 +28739,7 @@ function writeApplication(identifier, attributes, options) {
   if (existing && !keptAgentHostsBefore(existing, written)) {
     log.debug('Leaving writeApplication(). Not kept.');
     return errorCodes.mark({ ok: false, errors: [NOT_KEPT_SENTENCE] },
-                           'STS-AGENT-0990');
+                           'STS-AGENT-1006');
   }
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, written, {
@@ -28794,7 +28794,7 @@ function deleteApplicationEntry(identifier, options) {
     return false;
   }
   if (!keptAgentHostsBefore(stored, null)) {
-    log.warn(errorCodes.tag('STS-AGENT-0990') + 'ldap: the application "' +
+    log.warn(errorCodes.tag('STS-AGENT-1006') + 'ldap: the application "' +
              identifier + '" was not deleted: where its agents ran could ' +
              'not be recorded.');
     log.debug('Leaving deleteApplicationEntry(). Not kept.');
@@ -34189,9 +34189,9 @@ function refuseNotKept(req, dn, stored, what) {
   const summary = 'a ' + what + ' of ' + dn + ' was refused: where its ' +
     'agents ran could not be recorded';
   const out = platform
-    ? ldapRefusal(req, 'STS-AGENT-0991', summary,
+    ? ldapRefusal(req, 'STS-AGENT-1007', summary,
       new ldap.UnwillingToPerformError(NOT_KEPT_SENTENCE), dn)
-    : ldapRefusal(req, 'STS-AGENT-0990', summary,
+    : ldapRefusal(req, 'STS-AGENT-1006', summary,
       new ldap.UnwillingToPerformError(NOT_KEPT_SENTENCE), dn);
   log.debug('Leaving refuseNotKept().');
   return out;

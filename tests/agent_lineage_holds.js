@@ -761,7 +761,7 @@ function childMain() {
       'when where its agent ran cannot be recorded',
     JSON.stringify([offNot, goneNot, still18]).slice(0, 600));
     note(movedNot && movedNot.ok === false &&
-      errorCodes.codeOf(movedNot) === 'STS-AGENT-0991' &&
+      errorCodes.codeOf(movedNot) === 'STS-AGENT-1007' &&
       platforms.hostFor(issuer16, '') === nextHost.host.id,
     '18. nor does a platform name another host',
     JSON.stringify(movedNot));

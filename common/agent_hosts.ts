@@ -2286,7 +2286,7 @@ class AgentHosts {
     // WHERE ITS CLIENTS WERE IS KEPT FIRST (#3028): a hold placed here later
     // still stops what they were issued here.
     if (moved && !this.keptClients(row)) {
-      const refused = this.refuse('STS-AGENT-0990', NOT_KEPT);
+      const refused = this.refuse('STS-AGENT-1006', NOT_KEPT);
       log.debug("Leaving AgentHosts.update(). Not kept.");
       return refused;
     }
