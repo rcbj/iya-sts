@@ -28606,8 +28606,8 @@ const CODES = [
     spec: 'HTTP 400 access_denied' },
   { code: 'STS-AGENT-0976',
     summary: 'A workload authorization grant was not issued: the request ' +
-      'carries authorization_details, which such a grant has no place for ' +
-      '(#3517).',
+      'carries authorization_details or an actor_token, which such a grant ' +
+      'has no place for (#3517).',
     spec: 'HTTP 400 invalid_request' },
   { code: 'STS-AGENT-0977',
     summary: 'A workload authorization grant was not issued: something the ' +

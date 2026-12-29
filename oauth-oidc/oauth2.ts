@@ -23484,6 +23484,7 @@ class OAuth2Server {
           details: requestedDetails || null,
           subjectToken: subjectToken,
           subjectTokenType: String(body.subject_token_type || '').trim(),
+          actorToken: body.actor_token,
           ownToken: function (token: string): Json {
             return self.ownAccessToken(token);
           },

@@ -230,11 +230,13 @@ class AgentPlatforms {
       return typeof value === 'number' && value > 0
         ? Math.min(value, most) : 0;
     };
-    // A rule or a binding that cannot be read is a limit nobody can apply, so
-    // the registration matches nothing.
+    // A rule or a binding that cannot be read, or a binding this profile may
+    // not have, is a limit nobody can apply, so the registration matches
+    // nothing. `shaped()` refuses each; an entry can be written without it.
     const rules = AgentPlatforms.rulesOf(list(c.rules));
     if (typeof rules === 'string' || (c.binding !== undefined &&
-        BINDINGS.indexOf(c.binding) < 0)) {
+        BINDINGS.indexOf(c.binding) < 0) ||
+        (c.binding === 'none' && c.profile !== 'wag')) {
       log.debug("Leaving AgentPlatforms.rowFrom(). Not whole.");
       return null;
     }

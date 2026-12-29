@@ -96,7 +96,8 @@ class WorkloadGrantIssue {
    *   whether it is `clientAuthenticated`; `audiences`, the exchange's
    *   audience parameter; `permittedAudiences`, those the client's
    *   application lists; `resources`, `scope` and `details` as asked;
-   *   `subjectToken` and `subjectTokenType`; `ownToken`, which answers the
+   *   `subjectToken`, `subjectTokenType` and the `actorToken`, which there may
+   *   not be; `ownToken`, which answers the
    *   claims of an access token of this server that is good now, or null;
    *   `svidAudiences`, whom an SVID may be addressed to; `agentSession` and
    *   `delegation`, those the request names; `jkt` and `x5t`, the thumbprints
@@ -114,6 +115,11 @@ class WorkloadGrantIssue {
       if (input.details && input.details.length) {
         throw new IssueRefusal('STS-AGENT-0976', 'invalid_request',
           'A workload authorization grant carries no authorization_details.');
+      }
+      if (input.actorToken) {
+        throw new IssueRefusal('STS-AGENT-0976', 'invalid_request',
+          'A workload authorization grant names no actor_token: it is about ' +
+          'the agent that asks.');
       }
       const until = await WorkloadGrantIssue.shown(input, agentId);
       const kept = WorkloadGrantIssue.permitted(input, agentId, audience);

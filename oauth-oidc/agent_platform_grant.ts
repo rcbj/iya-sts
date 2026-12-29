@@ -776,7 +776,8 @@ class AgentPlatformGrant {
   /**
    * Whether the request has to prove a key, as the registration says
    * (`binding`). An assertion that names a key is only ever its holder's,
-   * whatever the registration says.
+   * whatever the registration says, and only a workload grant can do without
+   * one.
    *
    * @param input - `redeem()`'s
    * @param platform - the registration
@@ -797,7 +798,8 @@ class AgentPlatformGrant {
         'for that key.');
     }
     log.debug("Leaving AgentPlatformGrant.keyNeeded().");
-    return claims.cnf !== undefined || platform.binding !== 'none';
+    return claims.cnf !== undefined || platform.profile !== 'wag' ||
+      platform.binding !== 'none';
   }
 
   /**

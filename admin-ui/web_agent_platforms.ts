@@ -192,7 +192,7 @@ class AgentPlatformsPage {
       // under. One that says nothing keeps what it has.
       page.choice(t, 'binding', [['assertion', 'bindingAssertion'],
         ['request', 'bindingRequest']].concat(
-        wag ? [['none', 'bindingNone']] : []), v.binding || 'assertion') +
+        wag ? [['none', 'bindingNone']] : []), v.binding || 'request') +
       page.text(t, 'scopes', list(v.scopes), 8192) +
       find('audiences') +
       (wag ? find('sponsor') + find('host') +

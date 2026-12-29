@@ -641,6 +641,16 @@ function childMain() {
       { scope: 'records.erase' });
       note(set({ rules: [] }).rules.length === 0,
         '8. and the rules can be taken off');
+      // A rule the register would have refused, already in the directory.
+      for (const bad of ['{not a rule', '{"claim":"roles"}']) {
+        const back = w.stored('AgentPlatform', desk.id,
+          'stsAgentPlatformRule', [bad]);
+        await w.refusedFor('8. with the stored rule ' + bad + ' the ' +
+          'registration is none, and its grant', 'STS-AGENT-0600',
+        daily({ roles: 'reader' }));
+        back();
+      }
+      await w.accepted('8. and it is one again without it', daily());
       note(once && !/STS-/.test(JSON.stringify(unnamed.sentence)),
         '8. no refusal says its code');
     });

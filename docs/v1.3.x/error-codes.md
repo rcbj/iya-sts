@@ -5944,7 +5944,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0973` | A workload authorization grant was not issued: the client that asked is not the credential of an agent of this realm (#3517). | HTTP 400 unauthorized_client |
 | `STS-AGENT-0974` | A workload authorization grant was not issued: the subject_token is not the agent's own, is no longer good, or was sent without the key it is bound to (#3517). | HTTP 400 invalid_request |
 | `STS-AGENT-0975` | A workload authorization grant was not issued: the delegation the agent acts on needs a person's approval, which the other authorization server cannot ask for (#3517). | HTTP 400 access_denied |
-| `STS-AGENT-0976` | A workload authorization grant was not issued: the request carries authorization_details, which such a grant has no place for (#3517). | HTTP 400 invalid_request |
+| `STS-AGENT-0976` | A workload authorization grant was not issued: the request carries authorization_details or an actor_token, which such a grant has no place for (#3517). | HTTP 400 invalid_request |
 | `STS-AGENT-0977` | A workload authorization grant was not issued: something the request is judged by could not be read (#3517). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0978` | A workload authorization grant was refused: its platform's registration has rules, and none of them holds for what the grant says about its agent and the resource it is for (#3517). | HTTP 400 access_denied |
 | `STS-AGENT-0979` | A platform's assertion was refused: its registration requires assertions that name a key, and this one has no cnf (#3517). | HTTP 400 invalid_grant |

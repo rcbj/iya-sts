@@ -148,6 +148,8 @@ function childMain() {
     await refused('3. a request with authorization_details',
       'STS-AGENT-0976', 'invalid_request', desk,
       { details: [{ type: 'x' }] });
+    await refused('3. a request with an actor_token', 'STS-AGENT-0976',
+      'invalid_request', desk, { actorToken: 'opaque' });
 
     // --- 4. With what.
     const other = w.agent('other');

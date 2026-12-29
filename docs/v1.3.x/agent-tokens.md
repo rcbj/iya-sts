@@ -264,14 +264,17 @@ scope=records.read
 
 * The `subject_token` is the agent's own: an access token it got with
   `client_credentials`, or a JWT-SVID of its workload, sent as
-  `urn:ietf:params:oauth:token-type:jwt`. A token about a person is refused.
+  `urn:ietf:params:oauth:token-type:jwt`. A token about a person is refused,
+  and so is an `actor_token`.
 * `audience` is one listed server. `resource` and `scope` are optional, and
   the grant repeats what the policy allows of them.
 * An agent that may [run with nobody present](agents.md) is held to that
   delegation, which has to cover the resource, or the audience when no
   resource is named. A delegation that needs an approval is refused.
 * The grant's `sub` is the agent's `urn:uuid:` identifier, and `nickname` its
-  display name. It does not say whom the agent belongs to.
+  display name. It does not say whom the agent belongs to. The other server
+  sees that name, so leave a person's name out of it if that server should not
+  learn it.
 * It lasts at most five minutes, and never longer than the `subject_token`.
 * A DPoP proof or a client certificate on the request puts that key in `cnf`,
   and only its holder can then use the grant. Send one.
