@@ -510,6 +510,19 @@ class IdentityAssertionIssue {
     const opened = kind === REFRESH_TYPE
       ? IdentityAssertionIssue.refreshClaims(input, clientId, audience)
       : IdentityAssertionIssue.idTokenClaims(input, clientId);
+    // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
+    // withdrawn or the entry deleted since, as at every exchange.
+    const ended = opened.ok
+      ? dpop.endedTokenCode(opened.claims,
+                            kind === REFRESH_TYPE ? undefined : 'id_token')
+      : '';
+    if (ended) {
+      log.debug("Leaving IdentityAssertionIssue.subject(). Ended.");
+      // error-code: none — the ended-client slot's own code, carried
+      return IdentityAssertionIssue.refusal(ended, 'invalid_request',
+        'The subject_token was issued before the registration of its ' +
+        'client was withdrawn or its entry deleted, and that ended it.');
+    }
     log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
     return opened;
   }

@@ -6239,6 +6239,14 @@
     "en": "5c3c6e73561bf984",
     "text": "ou=applications 下可存在多少个条目——OAuth client_id、WS-Federation wtrealm、SAML entityID、WS-Trust AppliesTo、Kerberos SPN。注册表就是该容器，因此这是一个目录限制，行为也与之相同：超出后新应用会被拒绝并发出警告，而不是逐出旧应用，因为悄悄丢弃条目的目录会是最糟糕的事实来源。它与限制整棵树的 ldap.maxEntries 相互独立，因此失控的 client_id 生成器无法填满目录、导致无法再创建人员。"
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "保留的已终止令牌记录"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "一个领域最多可保留多少条已终止令牌的记录。当应用的注册被撤回或其条目被删除时写入一条记录，并保留到此前签发的任何内容都不再可能有效为止。保留数量达到此值时，客户端为自己进行的注册（RFC 7591，或通过 OpenID Federation）会以 temporarily_unavailable（STS-REG-0386）被拒绝。撤回或删除从不被拒绝，也不会为腾出空间而丢弃任何记录。在开放 RFC 7591 注册时，一个反复注册又删除自身的客户端可能将其填满，此后客户端为自己进行的每一次注册（包括通过 OpenID Federation 的注册）都会被拒绝，直到有记录过期；补救办法是调高此设置。"
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "用户门户为一个人评估的应用数"

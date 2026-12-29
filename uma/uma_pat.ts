@@ -343,6 +343,15 @@ class UmaPat {
       log.debug("Leaving UmaPat.authenticate(). Revoked.");
       return invalid('STS-UMA-0106', 'That token has been revoked.');
     }
+    // Or its client's tokens ended (#3426): `dpop.endedTokenCode()`, the
+    // question every resource server here asks.
+    const endedCode = oauth.dpop.endedTokenCode(claims);
+    if (endedCode) {
+      log.debug("Leaving UmaPat.authenticate(). Its client's tokens ended.");
+      return invalid(endedCode, 'That token was issued to a client whose ' +
+                     'registration was withdrawn or whose entry was deleted ' +
+                     'since, or that is not registered.');
+    }
     const problem = mtls.checkBinding(claims, req, true);
     if (problem) {
       log.debug("Leaving UmaPat.authenticate(). Certificate binding.");

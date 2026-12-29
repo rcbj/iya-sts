@@ -1746,6 +1746,9 @@ so must `admin-ui/admin.ts`.
    a credential: a credential that fails is refused as in product, one with
    nothing on file to check is not a failure). `mode.opensRevocation()` is the
    gate; `revocation_endpoint_auth_methods_supported` is introspection's list.
+   **In product every caller but revocation's is also asked whether the client
+   is REGISTERED (#3426)**, the token endpoint's question and its code
+   (STS-OAUTH-0949), before its credential is read.
    The rest of RFC 7009 — ownership as `invalid_grant`, `unsupported_token_type`
    for an ID Token, the required `token`, the ignored hint, and a refresh token
    revoking its GRANT (`bcp.grantMembersOf()`, recorded at issue in every mode)

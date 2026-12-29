@@ -95,6 +95,8 @@ interface GrantDeps {
   loadStats(): Json;
   loadDirectory(): Json;
   loadOpaque(): Json;
+  // `oauth-oidc/dpop.ts`, for its ended-client question (#3426).
+  loadDpop(): Json;
   // Phase 5's hooks, filled by `uma_claims.ts`: the requesting party a
   // pushed claim_token names, and the queue an approval waits in.
   claims: Json;
@@ -143,6 +145,11 @@ class UmaGrant {
         log.debug("Entering loadOpaque().");
         log.debug("Leaving loadOpaque().");
         return require('../oauth-oidc/opaque_access_token');
+      },
+      loadDpop: function (): Json {
+        log.debug("Entering loadDpop().");
+        log.debug("Leaving loadDpop().");
+        return require('../oauth-oidc/dpop');
       },
       claims: null
     };
@@ -441,6 +448,23 @@ class UmaGrant {
           'That persisted claims token is unknown, expired or another ' +
           'client\'s.');
       }
+      // A PCT ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426), judged by
+      // when it was issued: the claims it keeps were gathered for that
+      // registration of the client.
+      const pctAt = Number(pctRow.issuedAt) * 1000 + 999;
+      if (require('../common/applications').tokensEnded(clientId, pctAt,
+            function (): number {
+              return Number(pctRow.issuedAtMs) || 0;
+            })) {
+        store.saveTicket(Object.assign(presented, { state: 'denied' }));
+        log.debug("Leaving UmaGrant.grant(). A PCT from before its " +
+                  "client's tokens ended.");
+        return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-OAUTH-1060',
+                                'invalid_grant',
+          'That persisted claims token was issued before the registration ' +
+          'of its client was withdrawn or its entry deleted, and that ended ' +
+          'it.');
+      }
       party = self.partyOf(String(pctRow.requestingParty), 'pct',
                            { acr: pctRow.acr });
     }
@@ -470,7 +494,9 @@ class UmaGrant {
           old.resourceServer !== presented.resourceServer ||
           (party && old.requestingParty !== party.id) ||
           (Number(old.exp) > 0 && Number(old.exp) <= nowSec()) ||
-          self.deps.loadStats().isRevoked(String(old.jti))) {
+          self.deps.loadStats().isRevoked(String(old.jti)) ||
+          // Or its client's tokens ended (#3426).
+          !!self.deps.loadDpop().endedTokenCode(oldClaims)) {
         store.saveTicket(Object.assign(presented, { state: 'denied' }));
         self.recordGrant('refused', ctx, presented, 'STS-UMA-0204',
                          'An RPT presented for upgrade is not this ' +

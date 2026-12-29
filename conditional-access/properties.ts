@@ -160,7 +160,11 @@ class ConditionalAccessProperties {
 
   static readonly ATTR_ATTRIBUTE = 'urn:sts:ca:subject:attribute';
 
+  // Every name of the application, and those no other application has as its
+  // identifier (#3426). `CaCompile.nameAttribute()` says which one is read.
   static readonly ATTR_APPLICATION = 'urn:sts:ca:application:id';
+
+  static readonly ATTR_APPLICATION_OWN = 'urn:sts:ca:application:own-id';
 
   static readonly ATTR_CLASSIFICATION =
     'urn:sts:ca:application:classification';

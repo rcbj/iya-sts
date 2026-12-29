@@ -6239,6 +6239,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Cuántas entradas pueden existir bajo ou=applications — un client_id de OAuth, un wtrealm de WS-Federation, un entityID de SAML, un AppliesTo de WS-Trust, un SPN de Kerberos. El registro ES ese contenedor, así que este es un límite de directorio y se comporta como tal: por encima, una aplicación nueva se RECHAZA con una advertencia en lugar de desalojar una antigua, porque un directorio que descartara entradas en silencio sería la peor fuente de verdad posible. Es independiente de ldap.maxEntries, que limita todo el árbol, para que un generador de client_id descontrolado no pueda llenar el directorio e impedir crear personas."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Constancias de tokens terminados que se conservan"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Cuántas constancias de tokens terminados puede conservar un dominio. Se escribe una constancia cuando se retira el registro de una aplicación o se elimina su entrada, y se conserva hasta que nada de lo emitido antes pueda seguir siendo válido. Mientras se conservan tantas, un registro que un cliente hace por sí mismo (RFC 7591, o mediante una federación OpenID) se rechaza con temporarily_unavailable (STS-REG-0386). Una retirada o una eliminación nunca se rechaza, y no se descarta ninguna constancia para hacer sitio. Con el registro RFC 7591 abierto, un cliente que se registra y se elimina una y otra vez puede llenarlo, y entonces todo registro que un cliente hace por sí mismo, incluido el de una federación OpenID, se rechaza hasta que caduquen constancias; el remedio es aumentar este ajuste."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Aplicaciones que el portal de usuario evalúa para una persona"

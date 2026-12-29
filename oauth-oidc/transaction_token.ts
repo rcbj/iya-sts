@@ -154,6 +154,9 @@ interface TransactionDeps {
   setting(key: string): number;
   now(): number;
   isRevoked(jti: string): boolean;
+  // `dpop.endedTokenCode()` (#3426): '' or the code a token whose client's
+  // tokens ended is refused under.
+  endedTokenCode(claims: Json): string;
   opaque(): Json;
   applications(): Json;
   agents(): Json;
@@ -201,6 +204,8 @@ class TransactionToken {
       setting: (key: string): number => Number(config.value(key)),
       now: (): number => Date.now(),
       isRevoked: (jti: string): boolean => stats.isRevoked(jti),
+      endedTokenCode: (read: Json): string =>
+        require('./dpop').endedTokenCode(read),
       opaque: () => require('./opaque_access_token'),
       applications: () => require('../common/applications'),
       agents: () => require('../common/agents'),
@@ -534,6 +539,15 @@ class TransactionToken {
     } else if (!refused && !String(read.scope || '').trim()) {
       refused = this.refuse('STS-AGENT-0647', 'invalid_scope',
         'The scope of the subject_token cannot be determined.');
+    }
+    // An access token whose client's tokens ended (#3426) is not one to
+    // derive a Transaction Token from.
+    const endedCode = refused ? '' : this.deps.endedTokenCode(read);
+    if (endedCode) {
+      refused = this.refuse(endedCode, 'invalid_request',
+        'The subject_token was issued to a client whose registration was ' +
+        'withdrawn or whose entry was deleted since, or that is not ' +
+        'registered.');
     }
     if (refused) {
       log.debug("Leaving TransactionToken.accessToken(). Refused.");
