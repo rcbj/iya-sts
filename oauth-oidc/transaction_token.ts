@@ -536,9 +536,10 @@ class TransactionToken {
       const header: Json = helpers.peekJoseHeader(token);
       try {
         read = helpers.verifyOwnJws(token, { clockTolerance: 0 });
-        // By what it is and not by what it was declared as: an ID Token's
-        // audience is a client, and it has no scope to stay inside.
-        if (read.typ !== 'Bearer' && header.typ !== 'at+jwt') {
+        // By what its header says it is and not by what it was declared as,
+        // or by a claim: an ID Token's audience is a client, and it has no
+        // scope to stay inside.
+        if (header.typ !== 'at+jwt') {
           read = null;
         }
       } catch (e) {
