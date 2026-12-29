@@ -428,4 +428,5 @@ async function lab(root, realm, how) {
     } };
 }
 
-module.exports = { lab: lab, declines: declines, OUTSIDE: OUTSIDE };
+module.exports = { lab: lab, declines: declines, OUTSIDE: OUTSIDE,
+  ENTER: ENTER };

@@ -47,7 +47,12 @@ const log = require('bunyan').createLogger({
 const ROOT = chain.serviceBase();
 const SEND = 'orders.send';
 const MODERN = { 'MCP-Protocol-Version': '2026-07-28' };
-const CLASSES = 'list=read,read=read,search=read,send=consequential';
+// Every permission the lab issues is the operation of its own name: the
+// reads and the gateway's own permission to be called (`agl.enter`) run
+// alone, and sending is consequential, so a person approves it. Setting the
+// classes replaces the lab's, so the gateway's is named here too.
+const CLASSES = ['list=read', 'read=read', 'search=read',
+  labs.ENTER + '=read', 'send=consequential'].join(',');
 const FORMS = ['application', 'agent'];
 const job = kit.counter(log);
 
