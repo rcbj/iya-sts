@@ -124,8 +124,24 @@ const SETTINGS: Record<string, string> = {
   'delegation.protectedGroups': 'sProtected',
   'delegation.actorRole': 'sActorRole',
   'xacml.accessPolicy': 'sAccess', 'xacml.issuancePolicy': 'sIssuance',
-  'xacml.riskResponsePolicy': 'sRisk', 'xacml.signalResponsePolicy': 'sSignal'
+  'xacml.riskResponsePolicy': 'sRisk', 'xacml.signalResponsePolicy': 'sSignal',
+  // The settings that name ONE directory group, by its name (#3524). The
+  // console's three are the process's, and a realm's own groups are what
+  // the search lists: a name typed is still taken.
+  'roles.agentSupervisorGroup': 'sSupervisors',
+  'roles.remotePepGroup': 'sRemotePeps',
+  'roles.xacmlUserGroup': 'sXacmlUsers',
+  'roles.authzenPepGroup': 'sAuthzenPeps',
+  'roles.pivKeyRecoveryGroup': 'sPivRecovery',
+  'admin.readGroup': 'sAdminRead', 'admin.writeGroup': 'sAdminWrite',
+  'admin.securityGroup': 'sSecurityAdmin',
+  // And the one that names several.
+  'selfService.defaultGroups': 'sDefaultGroups'
 };
+
+// The settings of SETTINGS whose value is a list of group names.
+const GROUP_LISTS = ['delegation.protectedGroups',
+                     'selfService.defaultGroups'];
 
 // The fields that are searched where they stand.
 const LIVE: Record<string, Json> = {
@@ -136,8 +152,9 @@ const LIVE: Record<string, Json> = {
   lSubject: { name: 'subject', kinds: ['people'], by: 'event', named: true }
 };
 Object.keys(SETTINGS).forEach((key) => {
-  LIVE[SETTINGS[key]] = key === 'delegation.protectedGroups'
+  LIVE[SETTINGS[key]] = GROUP_LISTS.indexOf(key) >= 0
     ? { name: key, kind: 'groupnames', list: true, max: 8192 }
+    : /Group$/.test(key) ? { name: key, kind: 'groupnames', max: 256 }
     : { name: key, kind: key === 'delegation.actorRole' ? 'roles'
       : 'policies' };
 });

@@ -11512,8 +11512,8 @@
     "text": "Gruppe der Agentenaufsicht"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Sie werden anstelle der Administratoren über Sperren, Quarantäne und fällige Überprüfungen benachrichtigt. Leer, die Vorgabe, ist niemand: die Administratoren tun dies und werden benachrichtigt."
+    "en": "48da4d3149903f34",
+    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Sie beaufsichtigen die Agenten auf jedem Host, der keine eigene benennt, und die Agenten auf keinem Host. Ein Host, der eine eigene Aufsicht benennt (Supervisors auf der Seite des Hosts oder supervisors in /admin-api/agent-hosts), hat sie für seine Agenten anstelle der des Realms (#3523). Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Benachrichtigungen über Sperren, Quarantäne und fällige Überprüfungen gehen an die Aufsicht des Hosts, sonst an die des Realms, sonst an die Administratoren. Leer, die Vorgabe, ist niemand: Wo auch ein Host keine benennt, tun die Administratoren dies und werden benachrichtigt."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

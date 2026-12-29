@@ -267,10 +267,12 @@ const VIEWS = {
       { name: 'deputy', required: false },
       { name: 'expiresAt', required: false }] }],
   '/admin/agent-hosts/new': [
+    // `admin-core/create_forms.ts`'s agentHosts: an application, and no
+    // client id box, since #3521.
     { createFields: [{ name: 'displayName', required: true },
       { name: 'owners', required: true },
+      { name: 'application', required: true },
       { name: 'operators', required: false },
-      { name: 'clientId', required: false },
       { name: 'spiffeIds', required: false },
       { name: 'roles', required: false }] }],
   '/admin/agent-hosts': [

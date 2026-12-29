@@ -20897,6 +20897,8 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "createAgentHost",
+        "updateAgentHost",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -21166,6 +21168,8 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "createAgentHost",
+        "updateAgentHost",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -56018,6 +56022,10 @@ op `checkAgentHold`(
   `owners`: string[];
   `operators`: string[];
   `roles`: string[];
+  @js(#{`description`:"The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's."})
+  `supervisors`: string[];
+  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one."})
+  `application`: string;
   `clientId`: string;
   `spiffeIds`: string[];
   `realm`: string;
@@ -56032,6 +56040,8 @@ op `checkAgentHold`(
   `unique`: integer;
   `ended`: integer;
   `oldestEnded`: string;
+  @js(#{`description`:"The application the host runs (#3521), as in a host's own answer."})
+  `application`: string;
   `clientId`: string;
   `realm`: string
 }
@@ -56107,11 +56117,15 @@ op `checkAgentHold`(
   `owners`?: StringOrString;
   @js(#{`description`:"The operators: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is none."})
   `operators`?: StringOrString;
+  @js(#{`description`:"The host's own Agent Supervisors (#3523): usernames, group names or distinguished names in this realm's directory, at most 64. A string is one name. Omitted is none, and the realm's supervise its agents. Where it names any they do so in place of the realm's. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a host created with any is held."})
+  `supervisors`?: StringOrString;
   @js(#{`description`:"Role names. A list. Omitted is none."})
   `roles`?: string[];
   @js(#{`description`:"SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent."})
   `spiffeIds`?: string[];
-  @js(#{`description`:"The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session."})
+  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Every host names one: omitted, the application that registers `clientId` is taken, and with neither it is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926)."})
+  `application`?: string;
+  @js(#{`description`:"An OAuth client id of the host's application. Omitted is none. Without `application`, it names the application that registers it, and one that no application, or more than one, registers is refused (STS-AGENT-0925); with it, it has to be one of that application's (STS-AGENT-0924). A client id is not an agent id and is not a session."})
   `clientId`?: string
 }
 
@@ -56126,11 +56140,15 @@ op `checkAgentHold`(
   `owners`?: StringOrString;
   @js(#{`description`:"Replacement operators: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored operators."})
   `operators`?: StringOrString;
+  @js(#{`description`:"Replacement Agent Supervisors of the host (#3523): usernames, group names or distinguished names, at most 64. A string is one name. Omitted keeps the stored ones; empty gives the host back to the realm's supervisors. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a change to them is held."})
+  `supervisors`?: StringOrString;
   @js(#{`description`:"Replacement role names. A list. Omitted keeps the stored list. Empty clears it."})
   `roles`?: string[];
   @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
   `spiffeIds`?: string[];
-  @js(#{`description`:"The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session."})
+  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926)."})
+  `application`?: string;
+  @js(#{`description`:"An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session."})
   `clientId`?: string
 }
 
@@ -56155,7 +56173,7 @@ op `checkAgentHold`(
   #{
     `operationId`:"getAgentHosts",
     `summary`:"Agent hosts and their counters (#3028)",
-    `description`:"One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.\n\n**Mirrors** `GET /admin/agent-hosts` on the admin console.",
+    `description`:"One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name, its application or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.\n\n**Mirrors** `GET /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -56203,7 +56221,7 @@ op `getAgentHosts`(
   #{
     `operationId`:"getNewAgentHostForm",
     `summary`:"What an agent host may be created with, and which of it is required",
-    `description`:"The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.\n\n**Mirrors** `GET /admin/agent-hosts/new` on the admin console.",
+    `description`:"The create's fields in `createFields`, each with `required` — `displayName`, `owners` and `application` are the three the create refuses without (STS-AGENT-0245, STS-AGENT-0249, STS-AGENT-0922); the rest are optional. `clientId` is not among them: the create still takes it, and with no `application` it names the application that registers it. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.\n\n**Mirrors** `GET /admin/agent-hosts/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The fields, and which are required.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -56223,6 +56241,10 @@ op `getNewAgentHostForm`(`responses/200/content/application~1json/schema`: `NewA
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was created. No session was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing was created.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
@@ -56234,6 +56256,7 @@ op `getNewAgentHostForm`(`responses/200/content/application~1json/schema`: `NewA
 op `createAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostCreateBody,
   `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -56247,6 +56270,10 @@ op `createAgentHost`(
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -56259,6 +56286,7 @@ op `createAgentHost`(
 op `updateAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostUpdateBody,
   `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,

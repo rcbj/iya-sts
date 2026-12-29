@@ -9879,7 +9879,7 @@ class OAuth2Server {
     // only `read`, as at the token exchange (`transactionScopes()`).
     const granted = (asked.granted.audiences || []).map(String);
     const audiences = OAuth2Server.transactionAudiences(granted,
-      String(entry.identifier));
+      String(entry.identifier), String(entry.actions[0]));
     options.scope = OAuth2Server.transactionScopes(
       String(options.scope || '').split(' ').filter(Boolean),
       String(entry.actions[0]), String(entry.identifier),
@@ -9892,8 +9892,7 @@ class OAuth2Server {
       operations: asked.granted.operations };
     let out: Json = held.ok !== true
       ? { refused: true, code: 'STS-AGENT-0105', sentence: AGENT_UNDELEGATED }
-      : granted.length && !audiences.length
-        ? OAuth2Server.elsewhereRefusal() : finished;
+      : !audiences.length ? OAuth2Server.elsewhereRefusal() : finished;
     if (out === finished && input.settled !== true) {
       if (asked.granted.asks || require('../common/agent_approvals')
         .requiresApproval(held.relationship)) {
@@ -10963,7 +10962,9 @@ class OAuth2Server {
       // its operation's class: the token is for the transaction's.
       const permission = applications.forPermission(one);
       if (permission && permission.baseUri &&
-          !OAuth2Server.resourceUnder(resource, String(permission.baseUri))) {
+          !OAuth2Server.resourceUnder(resource, String(permission.baseUri)) &&
+          !OAuth2Server.ofNamedService(permission, resource, operation,
+                                       audiences)) {
         return false;
       }
       const named = operations.scopeOperation(one, {
@@ -11002,6 +11003,11 @@ class OAuth2Server {
     const named = require('../common/agent_operations').scopeOperation(
       wanted, { operations: (relationship || {}).operations,
                 audiences: audiences });
+    // A permission is the operation of its own NAME (`scopeOperation()`,
+    // `AgentIssuance.actNamed()`): `orders.send` is not `send`. Reading
+    // the name's last part as the operation would let one approval of
+    // `pay` carry `admin.pay` and `payroll.pay`, which the realm classes
+    // as operations of their own.
     if (!named || named.toLowerCase() !== operation.toLowerCase()) {
       helpers.log.debug("Leaving OAuth2Server.namesApproved(). Another.");
       return false;
@@ -11010,18 +11016,32 @@ class OAuth2Server {
     // base, so it is that operation only where every audience of the token
     // is the transaction's service.
     if (wanted.toLowerCase() === operation.toLowerCase()) {
-      const at = audiences.length > 0 &&
+      const app = OAuth2Server.transactionApplication(resource, audiences,
+                                                      operation);
+      const at = audiences.length > 0 && (app !== null ||
         audiences.every(function (one: string): boolean {
           return OAuth2Server.resourceUnder(resource, String(one));
-        });
+        }));
       helpers.log.debug("Leaving OAuth2Server.namesApproved(). Its name, " +
                         at);
       return at;
     }
+    // A permission by its whole identifier is held to its BASE being over
+    // the resource, not to its application's audience: an application
+    // whose permission base is another address than its resource URLs has
+    // that identifier dropped here. It cannot be kept: a whole identifier
+    // makes its base the token's audience (`audienceScopes()`), and a token
+    // for one transaction is for the resource's service alone
+    // (`transactionAudiences()`), so RFC 9068's plan would refuse the token
+    // the person approved, and adding the base as an audience would widen
+    // it. Such an application is given a permission base under its resource
+    // address; its bare name is kept already, on that audience.
     const permission = require('../common/applications')
       .forPermission(wanted);
     const at = !!permission && !!permission.baseUri &&
-      OAuth2Server.resourceUnder(resource, String(permission.baseUri));
+      (OAuth2Server.resourceUnder(resource, String(permission.baseUri)) ||
+       OAuth2Server.ofNamedService(permission, resource, operation,
+                                   audiences));
     helpers.log.debug("Leaving OAuth2Server.namesApproved(). " + at);
     return at;
   }
@@ -11032,15 +11052,29 @@ class OAuth2Server {
    * (`resourceUnder()`), as the exchange of that token is held to
    * (STS-AGENT-0984). Where none was asked for, the token is for the
    * resource's service (`transactionService()`): an audience derived from
-   * its scopes could be another application's.
+   * its scopes could be another application's. A resource that is not an
+   * address keeps the one audience asked for where that is the address of
+   * one application that defines it, and nothing otherwise.
    *
    * @param audiences - the audiences it would be issued for
    * @param resource - the transaction's resource
+   * @param action - the transaction's operation
    * @returns the audiences kept
    */
-  static transactionAudiences(audiences: string[], resource: string):
-      string[] {
+  static transactionAudiences(audiences: string[], resource: string,
+      action: string = ''): string[] {
     helpers.log.debug("Entering OAuth2Server.transactionAudiences().");
+    if (!OAuth2Server.addressed(resource)) {
+      // A resource that is a name, not an address (an MCP tool, `pay`), is
+      // under no address: its service is the one application the request
+      // names that defines it (`transactionApplication()`), and that
+      // application's address alone. Never the name itself.
+      const app = OAuth2Server.transactionApplication(resource,
+        audiences.map(String), action);
+      helpers.log.debug("Leaving OAuth2Server.transactionAudiences(). " +
+                        "A name, " + (app !== null));
+      return app !== null ? [String(audiences[0])] : [];
+    }
     if (!audiences.length) {
       const service = OAuth2Server.transactionService(resource);
       helpers.log.debug("Leaving OAuth2Server.transactionAudiences(). " +
@@ -11060,7 +11094,11 @@ class OAuth2Server {
    * The service a transaction's resource is under: the nearest address
    * over it, segment by segment from the resource itself to its origin,
    * that an application names as its audience or its permission base, or
-   * the resource itself where none does. One lookup per segment.
+   * the resource itself where none does. One lookup per segment, and at
+   * most `TRANSACTION_SEGMENTS_MAX` segments: a deeper resource is not
+   * walked and is its own service. That is the narrowest answer there is,
+   * the one a resource no application names gets, so the bound can narrow
+   * a token's audience and never widen it, and nothing is refused for it.
    *
    * @param resource - the transaction's resource
    * @returns the audience
@@ -11081,6 +11119,13 @@ class OAuth2Server {
     if (url && (url.protocol === 'https:' || url.protocol === 'http:') &&
         !url.username && !url.password && !url.hash && !url.search) {
       const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length > OauthOidcProperties.TRANSACTION_SEGMENTS_MAX) {
+        helpers.log.debug("Leaving OAuth2Server.transactionService(). " +
+                          parts.length + " segments, more than " +
+                          OauthOidcProperties.TRANSACTION_SEGMENTS_MAX +
+                          ": itself, not walked.");
+        return wanted;
+      }
       for (let n = parts.length; n >= 0; n--) {
         const path = url.origin + '/' + parts.slice(0, n).join('/');
         candidates.push(path, path.replace(/\/$/, '') + '/');
@@ -11103,6 +11148,111 @@ class OAuth2Server {
     }
     helpers.log.debug("Leaving OAuth2Server.transactionService(). Itself.");
     return wanted;
+  }
+
+  /**
+   * Whether a transaction's resource is an address: an http or https URL,
+   * as `resourceUnder()` reads one. Anything else (a tool's name, `pay`,
+   * `urn:tool:pay`) is a name, under no address, and is never an audience.
+   *
+   * @param resource - the transaction's resource
+   * @returns whether it is
+   */
+  static addressed(resource: string): boolean {
+    helpers.log.debug("Entering OAuth2Server.addressed().");
+    let out = false;
+    try {
+      const url = new URL(String(resource));
+      out = url.protocol === 'https:' || url.protocol === 'http:';
+    } catch (e) {
+      helpers.log.debug("Caught in OAuth2Server.addressed(): " +
+                        ((e && (e as Error).message) || e));
+    }
+    helpers.log.debug("Leaving OAuth2Server.addressed(). " + out);
+    return out;
+  }
+
+  /**
+   * The service of a transaction whose resource is a name, not an address:
+   * the application whose address (its audience or its permission base)
+   * the token's one audience is, and whose gateway rules
+   * (`appExtAuthzRule`, as external authorization reads them) name that
+   * resource for the transaction's operation. Null for a resource that is
+   * an address, for none or several audiences, for an address no
+   * application or two applications answer to, for rules that cannot be
+   * read, and for a name the application's rules do not give that
+   * operation.
+   *
+   * @param resource - the transaction's resource
+   * @param audiences - the token's audiences
+   * @param action - the transaction's operation
+   * @returns the application's entry, or null
+   */
+  static transactionApplication(resource: string, audiences: string[],
+      action: string): Json {
+    helpers.log.debug("Entering OAuth2Server.transactionApplication().");
+    if (OAuth2Server.addressed(resource) || audiences.length !== 1 ||
+        !action) {
+      helpers.log.debug("Leaving OAuth2Server.transactionApplication(). " +
+                        "Not one audience for a name.");
+      return null;
+    }
+    const applications = require('../common/applications');
+    const at = String(audiences[0]);
+    const byAudience = applications.forAudience(at);
+    const byBase = applications.forPermissionBase(at);
+    if ((!byAudience && !byBase) || (byAudience && byBase &&
+        String(byAudience.identifier) !== String(byBase.identifier))) {
+      helpers.log.debug("Leaving OAuth2Server.transactionApplication(). " +
+                        "Not one application's address.");
+      return null;
+    }
+    const app = byAudience || byBase;
+    const rules = require('../authzen/ext_authz_rules');
+    const held = rules.listOf((app.fields || {}).appExtAuthzRule);
+    const name = String(resource);
+    // The rule names the resource as external authorization would: its id
+    // is the name itself, or `{tool}` on a `tools/call` rule for that tool
+    // or for any tool with a plain name.
+    const defines = held.problems.length === 0 &&
+      held.rules.some(function (one: Json): boolean {
+        return String(one.action) === action &&
+          (String(one.id) === name ||
+           (String(one.id) === '{tool}' && one.rpc === 'tools/call' &&
+            (one.tool ? String(one.tool) === name
+              : rules.TOOL.test(name))));
+      });
+    helpers.log.debug("Leaving OAuth2Server.transactionApplication(). " +
+                      defines);
+    return defines ? app : null;
+  }
+
+  /**
+   * Whether a permission is the application's that is the service of a
+   * transaction whose resource is a name (`transactionApplication()`), and
+   * based at the token's one audience.
+   *
+   * @param permission - the permission, as `forPermission()` answers it
+   * @param resource - the transaction's resource
+   * @param action - the transaction's operation
+   * @param audiences - the token's audiences
+   * @returns whether it is
+   */
+  static ofNamedService(permission: Json, resource: string, action: string,
+      audiences: string[]): boolean {
+    helpers.log.debug("Entering OAuth2Server.ofNamedService().");
+    const app = OAuth2Server.transactionApplication(resource,
+      (audiences || []).map(String), action);
+    // A whole identifier makes its base the token's audience
+    // (`audienceScopes()`), so one based elsewhere than that one audience
+    // would have RFC 9068's plan refuse the token after the person's
+    // approval was spent. It is left off, and the token issued.
+    const out = app !== null &&
+      String(app.identifier) === String(permission.identifier) &&
+      require('../common/applications').permissionBaseOf(
+        String(audiences[0])) === String(permission.baseUri);
+    helpers.log.debug("Leaving OAuth2Server.ofNamedService(). " + out);
+    return out;
   }
 
   /**
@@ -11178,8 +11328,9 @@ class OAuth2Server {
     if (named.transaction) {
       const resource = String(named.transaction.identifier);
       const wide = (finished.audiences || []).map(String);
-      const audiences = OAuth2Server.transactionAudiences(wide, resource);
-      if (wide.length && !audiences.length) {
+      const audiences = OAuth2Server.transactionAudiences(wide, resource,
+        String(named.transaction.actions[0]));
+      if (!audiences.length) {
         log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). " +
                   "Elsewhere.");
         return OAuth2Server.elsewhereRefusal();

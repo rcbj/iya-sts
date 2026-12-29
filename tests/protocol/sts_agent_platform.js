@@ -303,7 +303,9 @@ async function firstUse() {
     '.example.com');
   const holder = platforms.issuer('holder');
   const dn = await kit.personDn(BASE, state.world.username);
-  const machine = await kit.host(BASE, dn, state.agent.client + '-first');
+  // The host runs an application of its own (#3521).
+  const machine = await kit.host(BASE, dn, await kit.hostApplication(BASE,
+    state.agent.client + '-first'));
   const body = { name: 'First use', profile: 'wag',
     issuer: platform.issuer, jwks: JSON.stringify(platform.jwks),
     sponsor: state.world.username, host: machine.id,
@@ -396,7 +398,8 @@ async function registered() {
   const holder = platforms.issuer('holder');
   const target = BASE + '/oauth2/token';
   const dn = await kit.personDn(BASE, state.world.username);
-  const machine = await kit.host(BASE, dn, state.agent.client + '-platform');
+  const machine = await kit.host(BASE, dn, await kit.hostApplication(BASE,
+    state.agent.client + '-platform'));
   const wrong = await kit.call('POST', BASE +
     '/admin-api/agent-platforms/register', { name: 'none' });
   job.check('5. an incomplete registration is refused', function () {

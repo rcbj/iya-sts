@@ -11512,8 +11512,8 @@
     "text": "Grupp för agenttillsyn"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. De meddelas om spärrar, karantän och granskningar som ska göras i administratörernas ställe. Tomt, standardvärdet, är ingen: administratörerna gör detta och meddelas."
+    "en": "48da4d3149903f34",
+    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. De har tillsyn över agenterna på varje värd som inte anger någon egen, och över agenter som inte finns på någon värd. En värd som anger egna tillsynspersoner (Supervisors på värdens sida, eller supervisors i /admin-api/agent-hosts) har dem i stället för realmens för sina agenter (#3523). I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. Meddelanden om spärrar, karantän och granskningar som ska göras går till värdens tillsynspersoner, annars till realmens, annars till administratörerna. Tomt, standardvärdet, är ingen: där inte heller en värd anger någon gör administratörerna detta och meddelas."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

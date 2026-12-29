@@ -11512,8 +11512,8 @@
     "text": "Grupo ng mga superbisor ng ahente"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Sila ang sinasabihan tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin, sa halip na ang mga administrator. Kapag walang laman, ang default, walang superbisor: ang mga administrator ang gumagawa nito at sinasabihan."
+    "en": "48da4d3149903f34",
+    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sila ang nangangasiwa sa mga ahente ng bawat host na walang pinangalanang sariling superbisor, at sa mga ahenteng wala sa anumang host. Ang host na nagpapangalan ng sarili nitong mga superbisor (Supervisors sa pahina ng host, o supervisors sa /admin-api/agent-hosts) ay sila ang nangangasiwa sa mga ahente nito sa halip na ang sa realm (#3523). Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Ang mga abiso tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin ay napupunta sa mga superbisor ng host, kung wala ay sa mga superbisor ng realm, at kung wala pa rin ay sa mga administrator. Kapag walang laman, ang default, walang superbisor: kung wala ring pinangalanan ang host, ang mga administrator ang gumagawa nito at sinasabihan."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",

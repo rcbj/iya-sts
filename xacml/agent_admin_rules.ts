@@ -60,7 +60,6 @@ const ATTRIBUTE = {
   // On the SUBJECT. Why the caller is let ask at all: `administrator`,
   // `security-administrator`, `owner` (owner:write), `owner-read`
   // (owner:read), `administrator-read` (Admin Read, for a report),
-  // `supervisor` (in the realm's group of Agent Supervisors, #3271),
   // `person` (signed in to the user portal), `open` (development's
   // management API with no token), `internal` (this service's own code) or
   // `registrant` (whoever sent a client registration, #3309).
@@ -72,7 +71,10 @@ const ATTRIBUTE = {
   IDENTITY: NS + 'caller-identity',
   // What the caller is to the object: `owner`, `operator`, `delegator`,
   // `approver`, `giver`, `held-person`, `addressee`, `deputy`, `offered`,
-  // `accountable`, `sponsor`, `self` (the caller is that very agent).
+  // `accountable`, `sponsor`, `self` (the caller is that very agent),
+  // `supervisor` (an Agent Supervisor of THIS agent, delegation or hold: of
+  // a host it runs on, by the host's own supervisors or else the realm's
+  // group, #3271 and #3523; of anything, for the supervision pages).
   RELATION: NS + 'relation',
   // On the RESOURCE. What is true of it now, one word each.
   STATE: NS + 'state',
@@ -173,8 +175,10 @@ const PARAMETERS = [
     dflt: DEFAULTS.supervisedAgent, type: 'list',
     help: 'Comma- or newline-separated: `read`, `suspend`, `resume`, ' +
           '`quarantine`, `releaseQuarantine`, `review`. An Agent ' +
-          'Supervisor is a member of the group ' +
-          'roles.agentSupervisorGroup names, and works in the user ' +
+          'Supervisor supervises the agents of a host that names them ' +
+          'among its own supervisors, and those of every host that names ' +
+          'none, and of no host, when they are in the group ' +
+          'roles.agentSupervisorGroup names. They work in the user ' +
           'portal. They never resume, release or review an agent they ' +
           'own, operate or answer for. Another act listed here is ' +
           'ignored. `none` allows nothing.' },
@@ -329,10 +333,13 @@ class AgentAdminRules {
         state('described-by-' + one))));
 
     // AN AGENT SUPERVISOR (#3271): a person of this realm, in the portal, on
-    // any agent. Where the agent is theirs in any way, the role lifts
-    // nothing; what they may do as its owner is the owner's arm below.
-    // A review's own acts are asked with `review` beside them.
-    const supervises = and(standing('supervisor'), portal, caller('person'));
+    // an agent, a delegation or a hold they supervise. That is a relation to
+    // the object (#3523): a host's own supervisors replace the realm's for
+    // the agents on it, and the gatherer says which applies. Where the agent
+    // is theirs in any way, the role lifts nothing; what they may do as its
+    // owner is the owner's arm below. A review's own acts are asked with
+    // `review` beside them.
+    const supervises = and(relation('supervisor'), portal, caller('person'));
     const allowed = (name: string, dflt: string, most: string[]): string[] =>
       listed(name, dflt).filter((one) => most.indexOf(one) >= 0);
     const onAgent = allowed('supervisorAgentActions',
@@ -456,6 +463,13 @@ class AgentAdminRules {
         'or bind an agent host.',
         and(portal, kind('agent-host'), or(act('create', 'delete'),
           writes('displayName', 'clientId', 'spiffeIds')))],
+      ['portal-supervisors', 'In the user portal a host\'s own Agent ' +
+        'Supervisors are shown, and an administrator changes them.',
+        and(portal, kind('agent-host'), writes('supervisors'))],
+      ['own-host-supervisor', 'Nobody who owns or operates an agent host ' +
+        'names themselves, or a group they are in, among its Agent ' +
+        'Supervisors.',
+        and(kind('agent-host'), state('supervises-own-host'))],
       ['not-addressee', 'A workload-evidence link is opened and submitted ' +
         'by the person it was sent to.',
         and(or(act('answer-link'), and(portal, kind('agent-evidence'))),

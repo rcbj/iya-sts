@@ -305,8 +305,11 @@ async function test() {
   await otherDoors(R, { own: own, other: other.username,
     boss: boss.username, holding: holding, guests: guests, acting: acting,
     plain: plain, actor: actor, person: other.dn, sponsor: owner.dn });
-  await fromTheDefaultRealm(R, [settings[0], policies[0], rights[1],
-    trust[0], accepts[0]]);
+  await kit.classified(root, async function () {
+    await kit.classify(root);
+    await fromTheDefaultRealm(R, [settings[0], policies[0], rights[1],
+      trust[0], accepts[0]]);
+  });
 
   await kit.admin(R.base, '/config/set', { key: KEY, value: '31' });
   await kit.admin(R.base, '/config/set', { key: 'oidfed.organizationName',

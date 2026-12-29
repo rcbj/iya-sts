@@ -1505,7 +1505,7 @@ Scope: `admin:write`.
 
 **Agent hosts and their counters (#3028)**
 
-One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
+One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name, its application or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
 
 **Mirrors** `GET /admin/agent-hosts` on the admin console.
 
@@ -1544,6 +1544,7 @@ Scope: `admin:read`.
 | `filter` | object |  |  |
 | `filter.q` | string | yes |  |
 | `host` | object |  |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1557,8 +1558,11 @@ Scope: `admin:read`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `hosts` | list |  |  |
+| `hosts[].application` | string | yes | The application the host runs (#3521), as in a host's own answer. |
 | `hosts[].clientId` | string | yes |  |
 | `hosts[].displayName` | string | yes |  |
 | `hosts[].ended` | integer | yes |  |
@@ -1631,7 +1635,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Every host names one: omitted, the application that registers `clientId` is taken, and with neither it is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted is none. Without `application`, it names the application that registers it, and one that no application, or more than one, registers is refused (STS-AGENT-0925); with it, it has to be one of that application's (STS-AGENT-0924). A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
@@ -1641,12 +1646,15 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was created. No session was opened.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1660,8 +1668,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing was created.
 
@@ -1778,6 +1816,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1791,6 +1830,8 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object | yes |  |
@@ -1832,7 +1873,7 @@ Scope: `admin:write`.
 
 **What an agent host may be created with, and which of it is required**
 
-The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
+The create's fields in `createFields`, each with `required` — `displayName`, `owners` and `application` are the three the create refuses without (STS-AGENT-0245, STS-AGENT-0249, STS-AGENT-0922); the rest are optional. `clientId` is not among them: the create still takes it, and with no `application` it names the application that registers it. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
 
 **Mirrors** `GET /admin/agent-hosts/new` on the admin console.
 
@@ -1881,7 +1922,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session. |
 | `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
 | `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
 | `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
@@ -1893,12 +1935,15 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1912,8 +1957,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 

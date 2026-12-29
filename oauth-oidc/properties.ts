@@ -193,5 +193,9 @@ class OauthOidcProperties {
   // The most clients a token may descend from besides its own (#3426),
   // `sts_origin_clients`: each is one keyed read at every use.
   static readonly ORIGIN_CLIENTS_MAX = 16;
+  // oauth-oidc/oauth2.ts: the most path segments of an approved
+  // transaction's resource that `transactionService()` walks up to find its
+  // service. A deeper resource is its own service.
+  static readonly TRANSACTION_SEGMENTS_MAX = 32;
 }
 export = OauthOidcProperties;
