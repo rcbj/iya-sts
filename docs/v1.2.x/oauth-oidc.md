@@ -2133,7 +2133,10 @@ header names `application/token-introspection+jwt`, as an
 encrypted) JWT addressed to the resource server that asked. A JWT request must
 authenticate in every mode, because its `aud` has to name the caller. An
 authenticated caller learns only about tokens meant for it; any other token is
-reported as `{"active": false}`. The answer includes `cnf`, `acr`, `auth_time`
+reported as `{"active": false}`. The answer is about an access token or a
+refresh token: an ID Token, or anything else this service signs, is reported
+the same way. A GNAP access token is asked about at GNAP's own
+`/gnap/introspect`. The answer includes `cnf`, `acr`, `auth_time`
 and `authorization_details`. `token_type_hint` is a hint: an unknown value,
 such as Keycloak's `requesting_party_token`, is ignored (RFC 7662 section
 2.1).

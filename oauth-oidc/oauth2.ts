@@ -8713,10 +8713,18 @@ class OAuth2Server {
     return problem;
   }
 
-  // WHAT A TOKEN THIS REALM ISSUED IS: `access_token` (RFC 9068's `at+jwt`,
-  // the `Bearer` claim), `refresh_token` (encrypted, or `Refresh` once
-  // opened), `id_token` (an OpenID Connect ID Token, which carries no `typ`
-  // claim since #118), or `jwt` for anything else signed here.
+  // WHAT A TOKEN THIS REALM ISSUED IS: `access_token` (RFC 9068's `at+jwt`),
+  // `refresh_token` (an encrypted one, or its claims once opened),
+  // `id_token` (an OpenID Connect ID Token, which carries no `typ` claim
+  // since #118), or `jwt` for anything else signed here.
+  //
+  // **THE PROTECTED HEADER DECIDES (RFC 8725 section 3.11), AND A CLAIM ONLY
+  // NARROWS IT.** Every kind this realm signs has a header of its own, set by
+  // the code that mints it. A claim may have come from somewhere else: a
+  // software statement carries the members its requester wrote. So no `typ`
+  // CLAIM makes a token an access token, and an ID Token and an opened
+  // refresh token are the ones with a plain header. An opaque access token
+  // (#501) has no header: the store that holds it is what says so.
   /**
    * Tells what a token this realm issued is.
    *
@@ -8725,27 +8733,32 @@ class OAuth2Server {
    * @returns `access_token`, `refresh_token`, `id_token` or `jwt`
    */
   ownTokenKind(token: Json, claims: Json): string {
-    const { log, refreshTokenCrypto } = this.deps;
+    const { log, refreshTokenCrypto, jwtAccessToken } = this.deps;
     log.debug("Entering OAuth2Server.ownTokenKind().");
     const raw = String(token || '');
+    const sealed = refreshTokenCrypto.isEncrypted(raw);
     let header: Json = {};
     try {
-      header = refreshTokenCrypto.isEncrypted(raw) ? {} :
+      header = sealed ? {} :
         JSON.parse(Buffer.from(raw.split('.')[0], 'base64url')
-          .toString('utf8'));
+          .toString('utf8')) || {};
     } catch (e) {
       log.debug("Caught in OAuth2Server.ownTokenKind(): " +
                 ((e && e.message) || e));
       header = {};
     }
     const c = claims || {};
+    const typ = String(header.typ || '').toLowerCase();
+    const plain = typ === '' || typ === 'jwt';
     let kind = 'jwt';
-    if (refreshTokenCrypto.isEncrypted(raw) || c.typ === 'Refresh') {
+    if (sealed || (plain && c.typ === 'Refresh')) {
       kind = 'refresh_token';
-    } else if (c.typ === 'Bearer' || header.typ === 'at+jwt') {
+    } else if (jwtAccessToken.isAccessTokenType(header.typ) ||
+               (raw !== '' && raw.indexOf('.') < 0 &&
+                opaqueAccessToken.lookup(raw).kind === 'active')) {
       kind = 'access_token';
-    } else if (!c.typ && !c.events && c.sub && c.aud &&
-               header.typ !== 'logout+jwt') {
+    } else if ((plain || typ === 'dpop+id_token') && !c.typ && !c.events &&
+               c.sub && c.aud) {
       kind = 'id_token';
     }
     log.debug("Leaving OAuth2Server.ownTokenKind(). " + kind);
@@ -21995,6 +22008,17 @@ class OAuth2Server {
     if ((claims.typ === 'Refresh') !== (jws !== token)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). A refresh token " +
                 "that is not encrypted, or a JWE that is not a refresh token.");
+      return inactive;
+    }
+    // THE ANSWER IS ABOUT AN ACCESS TOKEN OR A REFRESH TOKEN (RFC 7662
+    // section 2). An ID Token, a grant for another authorization server, a
+    // logout token and whatever else this realm signs is none here, so it is
+    // answered as one this realm does not know. A GNAP access token is asked
+    // about at GNAP's own endpoint, which knows its grant.
+    const kind = self.ownTokenKind(token, claims);
+    if (kind !== 'access_token' && kind !== 'refresh_token') {
+      log.debug("Leaving OAuth2Server.introspectionOf(). Not a token this " +
+                "endpoint answers about: " + kind + ".");
       return inactive;
     }
     if (stats.isRevoked(claims.jti)) {

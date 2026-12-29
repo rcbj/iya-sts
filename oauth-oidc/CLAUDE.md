@@ -1770,6 +1770,18 @@ so must `admin-ui/admin.ts`.
    section 5's `intendedFor()` hides them with everything else from a caller
    the token is not for. `tests/rfc9701_introspection.js` 4m–4p.
 
+   **IT ANSWERS ABOUT ACCESS TOKENS AND REFRESH TOKENS (2026-12-28)**, RFC
+   7662 section 2: `introspectionOf()` asks `ownTokenKind()` of every JWT it
+   verified, so an ID Token and anything else signed here is inactive, at the
+   endpoint, at the remote PEP's introspection and identity doors and in the
+   UMA answer, which all read through it. A GNAP access token is inactive too:
+   `/gnap/introspect` knows its grant and this does not. **That
+   function reads the protected HEADER, and no claim makes a token an access
+   token**: a software statement carries members its requester wrote
+   (`software_statement.ts` refuses a token's own claims in one). A new kind
+   of access token has to be one it calls that.
+   `tests/introspection_token_kinds.js`.
+
    **A JWT ONLY WHERE THE MEDIA TYPE IS NAMED.** `wantsJwt()` parses the Accept
    header with q-values rather than using `req.accepts()`, which answers "which
    would you send" — the wrong question once a wildcard is involved. No
