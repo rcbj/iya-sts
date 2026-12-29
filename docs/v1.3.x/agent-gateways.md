@@ -193,6 +193,7 @@ this:
 | What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
+| A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
 
 Revoking the person's delegation stops the next call either way.
 
