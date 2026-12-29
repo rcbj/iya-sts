@@ -4559,6 +4559,14 @@
     "en": "84f555c98dac2ec4",
     "text": "El algoritmo de cifrado de contenido JWE para los tokens de actualización. Igual que el alg de arriba, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Sellar los clientes de los que procede un token"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "Un token de acceso o un ID Token emitidos a partir del token de otra aplicación enumeran las aplicaciones de las que proceden, de modo que terminan cuando una de ellas se retira o se elimina. Desactivado, el valor predeterminado, la lista es la reclamación en claro sts_origin_clients, que un servidor de recursos o una parte de confianza que tenga el token puede leer. Activado, es en su lugar la reclamación sts_oc, la lista cifrada como JWE con las claves de cifrado de tokens de actualización del dominio, que solo este servicio puede leer. Ambas formas se leen diga lo que diga este ajuste, de modo que un cambio no deja sin validez ningún token ya emitido."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Cifrado del token de actualización: tamaño de clave RSA (bits)"

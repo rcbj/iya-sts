@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5879** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5882** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 766
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
@@ -2595,9 +2595,12 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
 | `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1035` | Not every token to be revoked could be read: at the revocation endpoint, or when a consent was withdrawn. Those that could be read are revoked. The consent is withdrawn all the same; a client sends its revocation request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable at /oauth2/revoke; elsewhere none (logged) |
-| `STS-OAUTH-1060` | A refresh token, an authorization code or an access token was issued to a client before its registration was withdrawn or its application entry deleted, which ended it; registering the client again does not bring it back. So is a device code, a CIBA request or a pushed request_uri made before it, an UMA persisted claims token issued before it, and a subject_token or actor_token of an exchange issued before it. At a resource server, also an access token of a client that is not registered where only a registered one is served. | invalid_grant (HTTP 400) at the token endpoint, invalid_request for an exchange, invalid_request_uri for a pushed request; invalid_grant for a persisted claims token; invalid_token (HTTP 401) at UserInfo and every resource server; introspection answers active: false |
+| `STS-OAUTH-1060` | A refresh token, an authorization code or an access token was issued to a client before its registration was withdrawn or its application entry deleted, which ended it; registering the client again does not bring it back. So is a device code, a CIBA request or a pushed request_uri made before it, an UMA persisted claims token issued before it, and a subject_token or actor_token of an exchange issued before it. So is a token another client was issued from such a token, by an exchange, a Native SSO exchange, an UMA claim token or a GNAP user assertion, and every token issued from that one in turn. At a resource server, also an access token of a client that is not registered where only a registered one is served. | invalid_grant (HTTP 400) at the token endpoint, invalid_request for an exchange, invalid_request_uri for a pushed request; invalid_grant for a persisted claims token; invalid_token (HTTP 401) at UserInfo and every resource server; introspection answers active: false |
 | `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
 | `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
+| `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
+| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 
 ## STS-SAML
 

@@ -13,6 +13,7 @@ more than one family needs it, not because it felt general.
 | `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `caller_identity.ts` | **WHO A MANAGEMENT API CALLER IS IN THE REALM A REQUEST IS ABOUT (#539).** A caller is a person in a realm: `nameHere()` is their name in the ambient realm or `''` for nobody, `principal()` who a policy is asked about (their own `urn:uuid:` subject where they are of another realm), `inOwnRealm()` runs what is about their own entry. Nothing in `mgmt-api/` resolves the bare name itself; `tests/admin_other_realm.js` guards it. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
+| `background_compilers.js` | **A PROCESS THAT CALLS `process.exit()` EXITS (#3562, 2026-12-29).** `off()` turns off Maglev and concurrent Sparkplug, V8's two compilers that can wait on a worker thread for a collection the exiting main thread never runs. First thing after the re-exec in `server.js`, first thing in `tests/run.js`, and preloaded into every process the runners start (`tests/tools/exit-cleanly.js`). A leaf; the header has the stacks, the rate and why it is no command-line flag. Node 24.24.0 hangs the same way |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
@@ -4932,6 +4933,58 @@ with `Cannot find module` naming a file the operator never mentioned.
    is issued is the new registration's. In product a token of a client that is
    not registered now is inactive too, which is how a client withdrawn before
    the store existed ends at first use.
+
+   **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
+   rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's
+   ID Token, A's ID Token as an UMA claim token or a GNAP user assertion,
+   and a GNAP token derived from A's (RFC 9767, the derived grant listing
+   the original grant's client at the instant that grant was made): what is
+   issued carries `sts_origin_clients`,
+   `[{ client_id, at }]` (on the access token and an ID Token; inside the
+   refresh token's JWE; on the
+   UMA PCT row and the GNAP grant), carried through every refresh and every
+   further issuance, so a chain A to B to C ends at A. `endedWithClient()`, the
+   refresh grant, the PCT and GNAP's `tokenProblem()` ask `tokensEnded()` of
+   each, one keyed read per client and no walk of B's tokens. The instant is
+   the source's own (`origin_at`, `grant_at`, the register's millisecond, else
+   the FIRST millisecond of its `iat` second); a client listed twice keeps the
+   earlier one, and a list past `ORIGIN_CLIENTS_MAX` (16) refuses the issuance
+   under `STS-OAUTH-1063` rather than drop a client. `oauth-oidc/token_origins.ts`
+   is the leaf that holds it, so UMA and GNAP ask it without requiring
+   `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
+   and the reader, so the form a signed token carries the list in is
+   decided there. A token issued from A's before the upgrade that brought
+   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
+   asks nothing about clients after it is signed, and a WS-Trust token, are
+   not covered.
+
+   **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
+   `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,
+   the access token and the ID Token carry the plain
+   `sts_origin_clients`, which a resource server or relying party can read.
+   On, `stamp()` writes `sts_oc` instead: the list as a compact JWE under the
+   realm's refresh-token encryption keys and algorithms
+   (`refresh_token_crypto.ts`'s `sealValue()`, its own `cty` so a sealed list
+   and a refresh token never open as each other). `of()` reads either form
+   whatever the setting says, so switching it strands nothing; an `sts_oc`
+   that does not open fails CLOSED, read as ended at every door and issuing
+   nothing (`from()` answers null). The refresh token's JWE and the stored
+   rows keep the plain list (`plain()`), being handed to nobody.
+   `token_origins.ts` requires `refresh_token_crypto` lazily, at the seal and
+   the open, so it joins no require cycle.
+
+   **NOTHING BENEATH THE PROTOCOL LAYER NAMES THE LIST.** A merge keeps a
+   lower layer's member the protocol layer lacks, and `read()` prefers
+   `sts_oc`, so an `sts_oc` copied into a claim set, a resource server's
+   claims or an assertion would replace a stamped plain list. Both names are
+   refused by a JWT claim set, never carried from an RFC 7523 or RFC 7522
+   assertion (`extraClaimsFrom()`), and after the merge
+   `TokenOrigins.keepStamped()` leaves the access token and the ID Token
+   holding the protocol layer's form alone; a token that carries both forms,
+   or any `sts_oc` that does not open, is read as ended. A name a token
+   issued to no client carries (`namesNoClient()`) is refused as an
+   application's identifier and `oauthClientId` (`STS-REG-0387`) and filed
+   by no sighting.
 
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is

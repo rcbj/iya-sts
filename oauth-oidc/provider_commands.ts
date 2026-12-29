@@ -1473,7 +1473,8 @@ class ProviderCommands {
       // Each register row read through the `IssuedToken` concept (#1579).
       stats.tokenList(username).forEach(function (record: Json) {
         const token = DomainClasses.IssuedToken.fromRecord(record);
-        const who = String(token.username || '');
+        const who = String(token.username || '') ||
+          stats.personNameOf(record);
         const client = String(token.clientId || '');
         if (client && who && (who === username ||
             String(stats.holderKeyOf(who, '') || who) === key)) {
