@@ -543,10 +543,26 @@ function stage(scenario, w, report, uncovered) {
     return { text: text, row: good[good.length - 1] || of[of.length - 1] };
   }
 
+  // The agent a step is about: the first of its token's that is not a
+  // gateway, or undefined. A gateway is an application, never an agent
+  // (rcbj, 2026-12-28), and has no delegation or session of its own.
+  function agentOf(facts) {
+    log.debug('Entering agentOf().');
+    log.debug('Leaving agentOf().');
+    return (facts.agents || []).filter(function (one) {
+      return !(w.agents[one] || {}).standsIn;
+    })[0];
+  }
+
   // The audit log's row for the step, and why the service decided it.
   async function auditAgrees(facts, asked) {
     log.debug('Entering auditAgrees(). ' + asked.action);
-    const agent = asked.agent || (facts.agents || [])[0];
+    // The agent the row is about. A gateway is an application, never an
+    // agent (rcbj, 2026-12-28): it has no session of its own, and its
+    // exchange is recorded on the agent behind it, whose delegation decided
+    // it. That the gateway acted is the token's `act`, which `facts.agents`
+    // holds the step to.
+    const agent = asked.agent || agentOf(facts);
     const query = Object.assign({ per: '200', action: asked.action },
       asked.session ? { session: asked.session } : {},
       asked.q ? { q: asked.q } : {});
@@ -651,7 +667,7 @@ function stage(scenario, w, report, uncovered) {
     if (asked.delegation) {
       // The page is held to the facts whether or not the step repeats them.
       want.push.apply(want, (facts.scopes || []).concat(
-        facts.agents ? [w.agents[facts.agents[0]].displayName] : []));
+        agentOf(facts) ? [w.agents[agentOf(facts)].displayName] : []));
     }
     want.forEach(function (one) {
       assert.ok(text.indexOf(one) >= 0, asked.who + '\'s page does not ' +

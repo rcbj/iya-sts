@@ -679,7 +679,21 @@ async function make(root, spec, gateway, state) {
   })) {
     await party(name, set.keys[clientOf(name)]);
   }
-  // A client that asks for itself is issued a permission by its role.
+  await party('gateway', gateway.inCompanion ? set.keys[own] : null,
+              Object.assign({
+                oauthAudience: [w.audience],
+                oauthPermissionBaseUri: w.audience,
+                oauthPermission: declared[w.audience],
+                appAllowedToActOnBehalfOf: callers.filter(function (one) {
+                  return one !== own;
+                }) },
+              gateway.clientFields ? gateway.clientFields(w) : {}));
+  w.secrets['the gateway\'s client secret'] = secrets[own];
+  await gatewayRulesOn(own);
+  // A client that asks for itself is issued a permission by its role. After
+  // the gateway's application, which defines the permissions of the
+  // gateway's own address: a role is given only a permission some
+  // application defines.
   if (spec.unattended) {
     const role = 'unattended-' + stamp;
     await kit.admin(base, '/roles/create-role', { role: role });
@@ -692,17 +706,6 @@ async function make(root, spec, gateway, state) {
                       { role: role, permission: one });
     }
   }
-  await party('gateway', gateway.inCompanion ? set.keys[own] : null,
-              Object.assign({
-                oauthAudience: [w.audience],
-                oauthPermissionBaseUri: w.audience,
-                oauthPermission: declared[w.audience],
-                appAllowedToActOnBehalfOf: callers.filter(function (one) {
-                  return one !== own;
-                }) },
-              gateway.clientFields ? gateway.clientFields(w) : {}));
-  w.secrets['the gateway\'s client secret'] = secrets[own];
-  await gatewayRulesOn(own);
   w.secrets['the model provider\'s key'] = w.model.key;
 
   /** The host an agent runs on, which the realm has to know. */
