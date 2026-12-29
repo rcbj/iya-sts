@@ -1420,6 +1420,15 @@ agent may do what BOTH allow.
   another's work.
 * **Nothing is opened or spent.** A session says what an agent did, and
   `isApproved()` reads an approval the token exchange spends.
+* **An approval is found by what the token says, or by its transaction once it
+  is spent** (2026-12-29). The hash an approval is kept under has the scopes
+  and audiences the agent asked for. A gateway that exchanges the approved
+  token (ContextForge) gives the service one with its own audience and one
+  scope, so the service's question never matched and a paid-for call was asked
+  about again. `evidence()` finds the spent approval by the transaction, for
+  the same agent, delegation and session, and every member of the transaction
+  is still compared. Before it is spent nothing was exchanged, so nothing is
+  looked up that way.
 * **The facts and the policies are the ones every door asks**
   (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
   delegation and session the question is about, and decides nothing.

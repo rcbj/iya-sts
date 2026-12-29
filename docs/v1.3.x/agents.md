@@ -686,7 +686,7 @@ question is about:
 |---|---|
 | `session` | An execution session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
-| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover

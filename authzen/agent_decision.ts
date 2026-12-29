@@ -449,16 +449,30 @@ class AgentDecision {
     // the permission's identifier. Both name the same right.
     const audiences = named.audiences || [];
     const scopes = named.scopes || [];
-    const approved = !!read && !!read.transaction && [scopes,
-      this.deps.spelled(scopes, audiences)].some(function (one): boolean {
+    const stands = function (one: string[], at: string[]): boolean {
       const hash = approvals.transactionHash({
         agentId: agentId, relationshipId: String(relationship.id),
-        sessionId: sessionId, scopes: one, audiences: audiences,
+        sessionId: sessionId, scopes: one, audiences: at,
         transaction: read.transaction });
       return !!hash && approvals.isApproved({ agentId: agentId,
         relationshipId: String(relationship.id),
         transactionHash: hash }) === true;
+    };
+    let approved = !!read && !!read.transaction && [scopes,
+      this.deps.spelled(scopes, audiences)].some(function (one): boolean {
+      return stands(one, audiences);
     });
+    // A gateway may have exchanged the approved token, and the service then
+    // reads one with an audience and scopes of its own. Once the approval is
+    // spent, what it was given for is looked up by the transaction, as
+    // `ext_authz_token.ts` does. Every member of the transaction is still
+    // compared, and it still counts only for its operation and resource.
+    if (!approved && read && read.transaction) {
+      const spent = approvals.evidence({ agentId: agentId,
+        relationshipId: String(relationship.id), sessionId: sessionId,
+        transactionId: read.transaction.transaction_id });
+      approved = !!spent && stands(spent.scopes, spent.audiences);
+    }
     const out = approved ? {
       operation: String(read.transaction.actions[0]),
       resource: String(read.transaction.identifier) } : null;
