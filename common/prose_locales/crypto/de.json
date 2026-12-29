@@ -972,8 +972,8 @@
     "text": "Der Digest, unter dem ein Ticket oder ein PCT gespeichert wird"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "Jedes Access-Token und jedes Refresh-Token sowie das ID Token, mit dem RSA-Schlüssel des Vertrauensbereichs als RS256. Ein Client, der `id_token_signed_response_alg` registriert, erhält stattdessen diesen Algorithmus, für sein ID Token und sein Back-Channel-Logout-Token gleichermaßen (Abschnitt 2.4: dieselben Schlüssel wie für ID Tokens), aus der gemeinsamen JWS-Tabelle — jede Kurve, beide Edwards-Kurven sowie die Post-Quanten- und die zusammengesetzten Algorithmen. Eine signierte UserInfo-Antwort auf dieselbe Weise, zuzüglich der HMAC-Familie (signiert mit dem eigenen `client_secret` dieses Clients, weshalb kein veröffentlichter Schlüssel nötig ist) und `none`. **UND EINE JWT-INTROSPECTION-ANTWORT NACH RFC 9701** (2026-09-13), mit dem Typ `token-introspection+jwt`, in RS256 oder mit dem `introspection_signed_response_alg`, den der Resource Server registriert hat — dieselbe Tabelle und die HMAC-Familie, niemals `none`. **UND EINE RESSOURCENANTWORT** (#178): eine HTTP-Message-Signature nach RFC 9421 mit dem Tag `fapi-2-response`, mit dem Schlüssel des Vertrauensbereichs, den `oauth2.httpSignatureResponseAlg` nennt (standardmäßig ES256; ML-DSA wird angeboten), über die Antwort und, durch `;req`, über die Anfrage, die sie beantwortet."
+    "en": "b6fb12e185c4a4ff",
+    "text": "Jedes Access-Token und jedes Refresh-Token mit `oauth2.accessTokenSigningAlg` und das ID Token mit `oauth2.idTokenSigningAlg` (beide standardmäßig ES384; RS256 stellt den eigenen ID-Token-Standard von OpenID Connect wieder her). Ein Client, der `id_token_signed_response_alg` registriert, erhält stattdessen diesen Algorithmus, für sein ID Token und sein Back-Channel-Logout-Token gleichermaßen (Abschnitt 2.4: dieselben Schlüssel wie für ID Tokens), aus der gemeinsamen JWS-Tabelle — jede Kurve, beide Edwards-Kurven sowie die Post-Quanten- und die zusammengesetzten Algorithmen. Eine signierte UserInfo-Antwort auf dieselbe Weise, zuzüglich der HMAC-Familie (signiert mit dem eigenen `client_secret` dieses Clients, weshalb kein veröffentlichter Schlüssel nötig ist) und `none`. **UND EINE JWT-INTROSPECTION-ANTWORT NACH RFC 9701** (2026-09-13), mit dem Typ `token-introspection+jwt`, in RS256 oder mit dem `introspection_signed_response_alg`, den der Resource Server registriert hat — dieselbe Tabelle und die HMAC-Familie, niemals `none`. **UND EINE RESSOURCENANTWORT** (#178): eine HTTP-Message-Signature nach RFC 9421 mit dem Tag `fapi-2-response`, mit dem Schlüssel des Vertrauensbereichs, den `oauth2.httpSignatureResponseAlg` nennt (standardmäßig ES256; ML-DSA wird angeboten), über die Antwort und, durch `;req`, über die Anfrage, die sie beantwortet."
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "ID Tokens"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "Der Client wählt, indem er `id_token_signed_response_alg` registriert; einer, der nichts nennt, erhält eine RS256-Signatur, die OpenID Connect Discovery verlangt. Jeder Post-Quanten- und Verbundalgorithmus, mit dem dieser Realm signieren darf, wird angeboten und kann registriert werden."
+    "en": "2d6c3f2b60526c48",
+    "text": "Der Client wählt, indem er `id_token_signed_response_alg` registriert; einer, der nichts nennt, wird mit `oauth2.idTokenSigningAlg` signiert (standardmäßig ES384; RS256, das OpenID Connect Discovery verlangt, wird immer angeboten). Jeder Post-Quantum- und zusammengesetzte Algorithmus, mit dem dieser Vertrauensbereich signieren darf, wird angekündigt und kann registriert werden."
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

@@ -164,8 +164,9 @@ async function joseUnit(prefix, name) {
 
 // THE UNIT THAT SIGNS THIS REALM'S ACCESS TOKENS (#3025), asked of the
 // service rather than assumed. Access tokens are ES384 by default since
-// #2529 and ID Tokens RS256, so section 4 — which revokes the certificate
-// of the key a realm token is signed with — must revoke THAT unit's, and
+// #2529 (ID Tokens too since #3598), so section 4 — which revokes the
+// certificate of the key a realm token is signed with — must revoke THAT
+// unit's, and
 // `jose:RS256` was the wrong one. The algorithm is the crypto report's
 // `accessTokens` row, which is `oauth2.accessTokenAlg()` itself (the
 // setting, a named authorization server, FAPI, `keys.postQuantumSigning`);
