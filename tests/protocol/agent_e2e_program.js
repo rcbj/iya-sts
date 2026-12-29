@@ -52,7 +52,13 @@ function names(base) {
         return r.json();
       });
     const paths = (await described).paths;
-    const path = new URL(target).pathname.replace(new URL(base).pathname, '');
+    // The realm's prefix comes off the front, and nothing else: at the
+    // default realm the base's path is "/", and removing that would take
+    // the path's own leading slash with it.
+    const prefix = new URL(base).pathname.replace(/\/+$/, '');
+    const whole = new URL(target).pathname;
+    const path = prefix && whole.indexOf(prefix + '/') === 0 ?
+      whole.slice(prefix.length) : whole;
     const found = (paths[path] || paths[path.replace('/admin-api', '')] ||
       {}).post;
     assert.ok(found, 'the API describes no POST ' + path);
