@@ -101,7 +101,7 @@ async function lab(root, realm) {
       '.example.com/';
     return { name: one[0], description: 'To ' + one[1] + '.',
       audience: audience, resource: audience,
-      scope: audience + 'agl.' + one[1], permission: 'agl.' + one[1],
+      scope: audience + one[1], permission: one[1],
       operation: one[1] };
   });
   const within = tools.filter(function (one) {
@@ -275,18 +275,15 @@ async function lab(root, realm) {
                  'authzen.callerAuthentication': 'bearer' } });
   // Every tool's operation runs alone here: which ones ask a person is the
   // delegation's word in these jobs, and not the class's. A permission is the
-  // operation of its name. `agl.send` and `agl.open` are `read` until the
-  // service keeps an approved operation's permission that has another name on
-  // the token (a follow-up to #3547), and are `reversible` after that.
+  // operation of its own name, so each tool's is named as its operation is,
+  // and a token approved for `send` keeps the permission to send.
   await kit.classify(base, Array.from(new Set(tools.map(function (one) {
     return one.operation;
   }))).filter(function (one) {
     return one !== 'list';
   }).map(function (one) {
     return one + '=reversible';
-  }).concat('list=read', ENTER + '=read', tools.map(function (one) {
-    return one.permission + '=read';
-  })).join(','));
+  }).concat('list=read', ENTER + '=read').join(','));
   const set = await setup();
   assert.strictEqual(set.status, HttpStatus.OK, 'the lab: ' +
     set.text.slice(0, 400));
