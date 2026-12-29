@@ -37580,7 +37580,8 @@ const CODES = [
     spec: 'invalid_client_metadata (HTTP 400)' },
   { code: 'STS-REG-0121',
     summary: 'A console or /admin-api write put a value other than TRUE or ' +
-      'FALSE on oauthRequirePushedAuthorizationRequests or (#178) ' +
+      'FALSE on oauthRequirePushedAuthorizationRequests, on ' +
+      'oauthSealOriginClients (#3587) or (#178) ' +
       'oauthHttpSignedRequests.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0130',

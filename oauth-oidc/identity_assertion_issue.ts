@@ -492,7 +492,8 @@ class IdentityAssertionIssue {
         'What this request presents descends from more clients than an ' +
         'identity assertion issued from it may.');
     }
-    TokenOrigins.stamp(payload, origins);
+    TokenOrigins.stamp(payload, origins,
+      IdentityAssertionIssue.seals(origins, clientId, audience, input));
     // What was GRANTED, which may be less than was asked for (section
     // 4.3.3): the server that reads this has no other record of it.
     const scope = asked.scopes.join(' ');
@@ -531,6 +532,25 @@ class IdentityAssertionIssue {
       { origins: actors }], require('../common/admin_stats'));
     log.debug("Leaving IdentityAssertionIssue.descent(). " +
               (out ? out.length : 'Too many.'));
+    return out;
+  }
+
+  // Whether the list is sealed for that server (#3587, rcbj 2026-12-29): the
+  // application this is issued to, or one it lists, asks for it, and the
+  // server is outside this realm. A server of this realm has the key anyway.
+  private static seals(origins: Json[], clientId: string, audience: string,
+      input: Json): boolean {
+    log.debug("Entering IdentityAssertionIssue.seals().");
+    const applications = require('../common/applications');
+    const asked = origins.length > 0 && [clientId]
+      .concat(origins.map((one) => String(one.client_id)))
+      .some((one) => applications.sealsOriginClients(one));
+    const server = asked && typeof input.serverOf === 'function'
+      ? input.serverOf(audience) : null;
+    const out = asked &&
+      !(server && server.realm ===
+        String(require('../common/realms').currentId()));
+    log.debug("Leaving IdentityAssertionIssue.seals(). " + out);
     return out;
   }
 
