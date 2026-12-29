@@ -919,6 +919,18 @@
     "en": "08114e2bd9df4bfc",
     "text": "ما يسمح به DNS ومضيف السياسة، بحد أقصى يوم؛ وساعة أطول عندما يتعذر سؤال أيٍّ منهما."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "بيانات المُصدِر الوصفية المجلوبة"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "مستند البيانات الوصفية الذي تنشره منصة وكلاء مسجّلة لدى مُصدِرها (RFC 8414 أو OpenID Connect Discovery)، كي يُعثر على مفاتيحها دون جلب لكل تأكيد (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "مُطبَّق: 128 مستندًا لكل نطاق ثقة، يُسقَط الأقدم ويُجلب مرة أخرى عند الحاجة التالية."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "رموز الوصول المبهمة"

@@ -60,6 +60,7 @@ import ContinuationIssuer = require('./continuation_assertion_issuer');
 import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
 import ActorProfile = require('./actor_profile');
+import TokenOrigins = require('./token_origins');
 
 type Json = any;
 
@@ -410,6 +411,12 @@ class TransactionToken {
         transaction: held.transaction, requested: context.tctx,
         identity_continuation: continuation })
     };
+    // The other clients the access token descends from (#3426), for whoever
+    // issues from this one (`continuation_assertion_issuer.ts`). Every
+    // replacement keeps the list. A self-signed subject has none of ours.
+    if (type !== URN + 'self_signed') {
+      TokenOrigins.stamp(payload, TokenOrigins.of(subject));
+    }
     log.debug("Leaving TransactionToken.issue().");
     return { response: await this.sign(asked, payload, 'issued') };
   }
@@ -756,6 +763,10 @@ class TransactionToken {
       refused = this.refuse(String(errorCodes.codeOf(marked)),
         ['uncovered', 'scope-lost'].indexOf(first && first.reason) >= 0
           ? 'invalid_scope' : 'invalid_request', String(marked.errors[0]));
+    }
+    // What it issues on is written down, as every issuance's is.
+    if (!refused) {
+      require('../common/agent_issuance').recordIssued(about);
     }
     log.debug("Leaving TransactionToken.asAgent(). " + !refused);
     return { refused: refused, risk: String(facts.risk || ''),

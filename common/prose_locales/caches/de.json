@@ -919,6 +919,18 @@
     "en": "08114e2bd9df4bfc",
     "text": "was DNS und der Host der Richtlinie erlauben, höchstens ein Tag; eine Stunde länger, wenn keiner von beiden befragt werden kann."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Abgerufene Metadaten von Ausstellern"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Das Metadatendokument, das eine registrierte Agentenplattform unter ihrem Issuer veröffentlicht (RFC 8414 oder OpenID Connect Discovery), sodass ihre Schlüssel ohne einen Abruf je Assertion gefunden werden (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Erzwungen: 128 Dokumente pro Vertrauensbereich, das älteste wird verworfen und bei der nächsten Notwendigkeit erneut abgerufen."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Opake Zugriffstoken"

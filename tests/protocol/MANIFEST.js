@@ -453,6 +453,9 @@ const JOBS = [
   // names a local agent. `local: true`: the registration is ours. The realm
   // is removed.
   { file: 'sts_agent_platform.js',       browser: false, local: true },
+  // A WORKLOAD GRANT FROM ONE REALM, REDEEMED IN ANOTHER (#3517).
+  // `local: true`: both ends are ours. The realms are removed.
+  { file: 'sts_agent_wag.js',            browser: false, local: true },
   // AN AGENT REGISTERS ITSELF (#3309): RFC 7591 and one extension member.
   // `local: true`: the extension is ours. The realm is removed.
   { file: 'sts_agent_registration.js',   browser: false, local: true },

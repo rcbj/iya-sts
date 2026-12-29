@@ -5715,6 +5715,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "JWE-algoritmen för innehållskryptering av uppdateringstoken. A256GCM, standardvärdet, är AES-256, som CNSA 1.0 kräver; valen på 128 och 192 bitar ligger under det. En namngiven auktoriseringsserver kan ha en egen (refresh_token_encryption_enc). Liksom alg ovan läses den vid varje utfärdande, och en ändring gör ingen redan utfärdad token oanvändbar."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Försegla klienterna en token utfärdades från"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "En åtkomsttoken, en ID-token eller ett identitetsintyg som utfärdats från en annan applikations token listar de applikationer den härstammar från, så att den upphör när en av dem dras tillbaka eller tas bort. Av, standardvärdet, är listan det okrypterade anspråket sts_origin_clients, som en resursserver eller förlitande part som innehar token kan läsa. På är det i stället anspråket sts_oc, listan krypterad som en JWE under domänens krypteringsnycklar för förnyelsetoken, som bara den här tjänsten kan läsa. Båda formerna läses vad inställningen än säger, så en ändring lämnar ingen redan utfärdad token strandsatt."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Kryptering av uppdateringstoken: RSA-nyckelstorlek (bitar)"

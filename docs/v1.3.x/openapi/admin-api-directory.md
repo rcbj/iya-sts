@@ -1728,7 +1728,7 @@ Scope: `admin:write`.
 
 **Delete an agent host (#3028)**
 
-Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.
+Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A host with a restriction hold in force at it is not deleted (STS-AGENT-0988). A field of the body is not what makes the caller an administrator.
 
 **Mirrors** `POST /admin/agent-hosts` on the admin console.
 
@@ -1922,8 +1922,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `application` | string |  | The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
-| `clientId` | string |  | An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). Another application is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). Another client id is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). A client id is not a session. |
 | `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
 | `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
 | `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
@@ -2109,6 +2109,7 @@ Scope: `admin:read`.
 | `platforms[].agentLimit` | integer | yes |  |
 | `platforms[].audiences` | list | yes |  |
 | `platforms[].audiences[]` | string |  |  |
+| `platforms[].binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platforms[].createdBy` | string | yes |  |
 | `platforms[].delegationDays` | integer | yes |  |
 | `platforms[].federation` | string | yes |  |
@@ -2116,12 +2117,20 @@ Scope: `admin:read`.
 | `platforms[].host` | string | yes |  |
 | `platforms[].id` | string | yes |  |
 | `platforms[].issuer` | string | yes |  |
-| `platforms[].jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platforms[].issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platforms[].jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platforms[].jwksUri` | string | yes |  |
 | `platforms[].name` | string | yes |  |
 | `platforms[].operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platforms[].operations[]` | string |  |  |
 | `platforms[].profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platforms[].rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platforms[].rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platforms[].rules[].audiences[]` | string |  |  |
+| `platforms[].rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platforms[].rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platforms[].rules[].scopes[]` | string |  |  |
+| `platforms[].rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platforms[].scopes` | list | yes |  |
 | `platforms[].scopes[]` | string |  |  |
 | `platforms[].sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2171,18 +2180,27 @@ Scope: `admin:security`.
 | `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
 | `audiences` | list |  | The audiences a redeemed grant may be given. |
 | `audiences[]` | string |  |  |
+| `binding` | string |  | Who may present an assertion. `assertion`: only the holder of the key it names in `cnf`, so a stolen one is useless. `request`, which is also what omitting it means: whoever proves a key, to which the token is bound. `none`: anybody, and the token is a bearer token; for wag only. An assertion that names a key is its holder's whatever this says. |
 | `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
 | `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
 | `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
 | `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
 | `id` | string |  | The registration to change. Ignored when one is registered. |
 | `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
-| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `issuerMetadata` | boolean |  | Find the keys from the metadata the issuer publishes at its identifier (RFC 8414, or else OpenID Connect Discovery), whose `issuer` has to be this one exactly. In place of `jwks` and `jwksUri`. Off unless set. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This, `jwksUri` or `issuerMetadata`, one of the three. |
 | `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
 | `name` | string |  | The name an administrator sees. |
 | `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
 | `operations[]` | string |  |  |
 | `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `rules` | list |  | For wag, at most 32 rules that turn what the assertion says about its agent into scopes. With any rule, a scope no rule allows is not issued. |
+| `rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `rules[].audiences[]` | string |  |  |
+| `rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `rules[].scopes[]` | string |  |  |
+| `rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
@@ -2198,6 +2216,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2205,12 +2224,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2281,6 +2308,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2288,12 +2316,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2364,6 +2400,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2371,12 +2408,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2447,6 +2492,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2454,12 +2500,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2522,18 +2576,27 @@ Scope: `admin:security`.
 | `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
 | `audiences` | list |  | The audiences a redeemed grant may be given. |
 | `audiences[]` | string |  |  |
+| `binding` | string |  | Who may present an assertion. `assertion`: only the holder of the key it names in `cnf`, so a stolen one is useless. `request`, which is also what omitting it means: whoever proves a key, to which the token is bound. `none`: anybody, and the token is a bearer token; for wag only. An assertion that names a key is its holder's whatever this says. |
 | `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
 | `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
 | `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
 | `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
 | `id` | string |  | The registration to change. Ignored when one is registered. |
 | `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
-| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `issuerMetadata` | boolean |  | Find the keys from the metadata the issuer publishes at its identifier (RFC 8414, or else OpenID Connect Discovery), whose `issuer` has to be this one exactly. In place of `jwks` and `jwksUri`. Off unless set. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This, `jwksUri` or `issuerMetadata`, one of the three. |
 | `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
 | `name` | string |  | The name an administrator sees. |
 | `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
 | `operations[]` | string |  |  |
 | `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `rules` | list |  | For wag, at most 32 rules that turn what the assertion says about its agent into scopes. With any rule, a scope no rule allows is not issued. |
+| `rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `rules[].audiences[]` | string |  |  |
+| `rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `rules[].scopes[]` | string |  |  |
+| `rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
@@ -2549,6 +2612,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2556,12 +2620,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |

@@ -51,8 +51,9 @@ function childMain() {
 
       await w.refusedFor('0. with no registration a grant',
         'STS-AGENT-0600', jag(), mine);
-      w.register({ name: 'Login', profile: 'id-jag', issuer: issuer.issuer,
-        jwks: JSON.stringify(issuer.jwks), federation: FED });
+      const login = w.register({ name: 'Login', profile: 'id-jag',
+        issuer: issuer.issuer, jwks: JSON.stringify(issuer.jwks),
+        federation: FED });
       const row = w.delegate(w.alice, desk);
 
       // --- 1. The person.
@@ -78,6 +79,17 @@ function childMain() {
         got.scope === w.READ && !!got.act, '1. for that person, by the ' +
         'presenting client\'s agent, on their delegation, with no refresh ' +
         'token', JSON.stringify(got));
+      // A binding only a workload platform may have, already in the directory.
+      const restore = w.stored('AgentPlatform', login.id,
+        'stsAgentPlatformBinding', ['none']);
+      const unproved = Object.assign({ jkt: '' }, mine);
+      await w.refusedFor('1. where the stored registration says no key is ' +
+        'needed, a grant with none', 'STS-AGENT-0600', jag(), unproved);
+      await w.refusedFor('1. and one with a key', 'STS-AGENT-0600', jag(),
+        mine);
+      restore();
+      await w.refusedFor('1. and put back, one with no key',
+        'STS-AGENT-0617', jag(), unproved);
       link('bob', 'person-2', true);
       const before = w.delegations.list
         ? JSON.stringify(w.delegations.delegatorsOf(desk.urn)) : '';

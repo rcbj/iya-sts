@@ -116,6 +116,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -838,6 +839,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -1580,6 +1582,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -2033,6 +2036,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -5506,7 +5510,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -8319,6 +8329,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -9035,6 +9046,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -9771,6 +9783,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -10218,6 +10231,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -13502,7 +13516,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire9700/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -15009,6 +15029,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -15724,6 +15745,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -16459,6 +16481,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -16905,6 +16928,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -20162,7 +20186,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire21/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -21642,6 +21672,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22122,6 +22153,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22622,6 +22654,7 @@
     ],
     "identity_chaining_requested_token_types_supported": [
      "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
      "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
@@ -22901,6 +22934,7 @@
        ],
        "identity_chaining_requested_token_types_supported": [
         "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
         "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,

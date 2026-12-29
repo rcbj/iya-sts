@@ -460,8 +460,8 @@
     "text": "full: un cliente intercambia un token de acceso, un ID Token o un token de actualización por una concesión de autorización JWT que el servidor de autorización de un único otro dominio canjea según RFC 7523. Solo para los servidores que enumera su aplicación, y nunca para un scope del que carece el token de acceso."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: la concesión de una plataforma de agentes registrada (typ oauth-wag+jwt) presentada como aserción RFC 7523 en el endpoint de token, válida una sola vez, vinculada a una clave DPoP o de certificado, para un recurso. Sin token de actualización, y el token no sobrevive a la concesión. Sin plataforma registrada, no se acepta ninguna concesión."
+    "en": "6a82b3beead92603",
+    "text": "partial: emitida para un agente sobre sí mismo, mediante intercambio de tokens con requested_token_type wag, para un servidor de autorización que figura en la aplicación de su cliente y por cinco minutos como máximo. La concesión de una plataforma de agentes registrada (typ oauth-wag+jwt) se canjea como aserción RFC 7523 en el endpoint de token, válida una sola vez, para un recurso, y vinculada a una clave DPoP o de certificado salvo que su registro no la necesite. Sin token de actualización, y el token no sobrevive a la concesión. No se admiten aud_tenant ni el endpoint de token como aud. Sin plataforma registrada, no se acepta ninguna concesión."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",

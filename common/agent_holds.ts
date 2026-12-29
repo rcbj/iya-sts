@@ -930,19 +930,46 @@ class AgentHolds {
   }
 
   /**
-   * Drops a deleted host's holds. Its id is never used again, so they
-   * hold nobody and would only take up room.
+   * Whether a hold is in force at this host, for anybody. The host
+   * register asks it before a host is deleted or moved. It reads one
+   * index.
+   *
+   * @param hostId - the host
+   * @returns true while one person at least is held there
+   */
+  inForceAt(hostId: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.inForceAt().");
+    const yes = this.covered(this.text(hostId).toLowerCase(), '');
+    logger.debug("Leaving AgentHolds.inForceAt(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Drops a deleted host's cleared holds. Its id is never used again, so
+   * they hold nobody and would only take up room. A hold in force stays: a
+   * host is not deleted while one is (`agent_hosts.ts`), so one here was
+   * placed while the delete was under way, on this node or another, and
+   * the agents issued on the host stay stopped by it until it is lifted.
    *
    * @param hostId - the host an administrator deleted
+   * @returns how many holds in force it kept
    */
-  forgetHost(hostId: string): void {
+  forgetHost(hostId: string): number {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.forgetHost().");
+    let kept = 0;
     holds.keys('host:' + this.text(hostId).toLowerCase())
       .forEach(function (id) {
-        holds.remove(id);
+        const row = holds.get(id);
+        if (row && row.places.length) {
+          kept += 1;
+        } else {
+          holds.remove(id);
+        }
       });
-    logger.debug("Leaving AgentHolds.forgetHost().");
+    logger.debug("Leaving AgentHolds.forgetHost(). " + kept);
+    return kept;
   }
 
   /**

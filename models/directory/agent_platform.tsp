@@ -6,7 +6,7 @@
 // Written by hand (#3028, section 20). THIS IS THE SOURCE of one platform
 // registration: an outside issuer whose Workload Authorization Grants or
 // Identity Assertion Authorization Grants this realm redeems. The attribute
-// numbers are the OIDs, from 1780, and the class is stsAgentPlatform (40).
+// numbers are the OIDs, from 1780, and 2120 for the rules; the class is stsAgentPlatform (40).
 // A registration authorizes nothing by itself.
 
 import "../lib/model_lib.tsp";
@@ -175,4 +175,25 @@ model AgentPlatform {
     what: "An operation the delegation made at a first use lists. First use needs one."
   })
   stsAgentPlatformOperation?: string[];
+
+  // OID 1798.
+  @attr(#{
+    kind: "single",
+    what: "TRUE when the issuer's keys are found from the metadata it publishes (RFC 8414 or OpenID Connect Discovery), whose issuer has to be stsAgentPlatformIssuer exactly. It takes the place of stsAgentPlatformJwks and stsAgentPlatformJwksUri. Absent is off."
+  })
+  stsAgentPlatformIssuerMetadata?: DirectoryBoolean;
+
+  // OID 1799.
+  @attr(#{
+    kind: "single",
+    what: "Who may present an assertion: assertion, only the holder of the key the assertion names; request, whoever proves a key, to which the token is bound; none, anybody, for a wag registration only. Absent is request. An assertion that names a key is its holder's whatever this says."
+  })
+  stsAgentPlatformBinding?: string;
+
+  // OID 2120.
+  @attr(#{
+    kind: "multi",
+    what: "A rule that turns what a wag assertion says about its agent into scopes, as JSON: claim, value, scopes, and audiences where the rule is not for all of them. With any rule, a scope no rule allows is not issued. A rule only takes away from what the registration, the delegation and the policies allow."
+  })
+  stsAgentPlatformRule?: string[];
 }

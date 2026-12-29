@@ -195,6 +195,10 @@
     "en": "a6099e44ece03aa7",
     "text": "full：在兩個授權端點上提供以值傳遞的 `request` 與以參照傳遞的 `request_uri`，物件的參數取代查詢的參數（第 6.3 節，client_id 必須相同）；本服務能驗證的每種 JWS 演算法，以客戶端已註冊的金鑰或其密碼為金鑰，kid 規則，以及驗證所用金鑰的證書鏈與撤銷狀態；先簽署後加密的物件，加密給以 use \"enc\" 發布的每個領域 RSA 或 EC 金鑰，或加密給客戶端密碼（OpenID Connect Core 10.2）；iss、aud、exp 與 nbf；第 10.8 節的 typ 規則以及選用的必要類型；服務、客戶端與具名授權伺服器的 require_signed_request_object（第 10.5 節）；request_uri「只有」在客戶端註冊了它時才會擷取（require_request_uri_registration 為 true），不跟隨重新導向，有逾時、大小上限，產品模式下檢查媒體類型，OIDC 6.2 的 SHA-256 片段以及選用的快取；五個客戶端元數據成員；以及四種錯誤代碼。未簽署的物件在開發模式下接受，在產品模式下拒絕。請求物件的 jti 只接受一次：每個階段都會查看，在簽發授權回應或保留推送時用盡，並保存在已使用斷言歷程中。"
   },
+  "stsmetadata.specs.wag.coverage": {
+    "en": "6a82b3beead92603",
+    "text": "partial：透過 requested_token_type 為 wag 的權杖交換，為代理程式簽發關於其自身的授權，針對其客戶端的應用程式所列出的授權伺服器，有效期最長五分鐘。已註冊代理程式平台的授權（typ oauth-wag+jwt）在權杖端點作為 RFC 7523 斷言兌換，僅可使用一次，針對一個資源，並繫結至 DPoP 或憑證金鑰，除非其註冊不需要金鑰。不簽發重新整理權杖，且權杖的有效期不超過該授權。不支援 aud_tenant，也不支援以權杖端點作為 aud。未註冊平台時，不接受任何授權。"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full（#131，2026-09-23），在 oauth2.ciba 開啟時（預設關閉）：後端通道驗證端點，在每種模式下都進行客戶端驗證，已簽署的請求（第 7.1.1 節，jti 只用一次），login_hint、id_token_hint 或 login_hint_token 中恰好一個被解析為某個人——兩種模式下皆為 unknown_user_id——binding_message、user_code（由該人在 /portal/ciba 上設定）、requested_expiry 以及第 13 節的錯誤；驗證裝置是該人的 /portal/ciba 頁面，核准的強度與 acr_values 要求的一樣；poll、ping 與 push，附第 11 節的錯誤，slow_down 會加長間隔，每次核准一個權杖回應，ping 與 push 透過對外原則傳遞，具備重試與無法投遞隊列（oauth2.ciba-sweep 工作）；push 的 ID Token 攜帶 urn:openid:params:jwt:claim:auth_req_id 與 rt_hash；探索與註冊中的第 4 節元數據。推送到裝置屬於 #164。"
