@@ -725,6 +725,26 @@ two routes, each visible to the other immediately.
   registered again since. A client ID that another application also lists ends
   too, whichever application answers for it. Renewing a registration ends
   nothing.
+* **What another application was issued from its tokens ends with them.** A
+  token exchange of one of its tokens by another client, a Native SSO
+  exchange of its ID Token, its ID Token presented as an UMA claim token or a
+  GNAP user assertion, a GNAP token derived from one of its tokens (RFC
+  9767), and an identity assertion issued from a token that descends from
+  it: what those issue ends with it, renewals included, and so does what is
+  issued from that in turn. It stays ended once it registers again; what
+  another client gets from a token issued to it since is not affected. A
+  token may descend from at most 16 applications, and an issuance that would
+  go past that is refused (STS-OAUTH-1063). At an upgrade, tokens another
+  client got from its tokens before the upgrade carry no such list and run
+  until they expire.
+* **Who can read that list.** By default it is the claim
+  `sts_origin_clients` of the access token or ID Token, which a resource
+  server or relying party holding the token can read: the client IDs it
+  descends from and when. With `oauth2.sealOriginClients` on, it is the claim
+  `sts_oc` instead, encrypted under the realm's refresh-token encryption keys,
+  which only this service can read; one that does not decrypt is treated as
+  ended. Either form is read whatever the setting says, so changing it
+  strands no token already issued.
 * **The record of an end is kept** until nothing issued before it can still
   be good, and a realm holds at most `applications.tokenEndsMax` of them.
   While it holds that many, a registration a client makes for itself, through

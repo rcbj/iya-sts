@@ -5506,7 +5506,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -13502,7 +13508,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire9700/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -20162,7 +20174,13 @@
          "idx": "<idx>",
          "uri": "http://<port>/realm/wire21/status-lists/access-tokens"
         }
-       }
+       },
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }

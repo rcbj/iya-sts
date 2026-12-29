@@ -12120,6 +12120,24 @@ const SETTINGS = [
                  '(refresh_token_encryption_enc). ' +
                  'Like the alg above, it is read on every issuance and a ' +
                  'change strands no token already issued.' },
+  // WHO CAN READ WHICH CLIENTS A TOKEN DESCENDS FROM (#3426, rcbj's decision
+  // of 2026-12-28): plain by default, as every other claim is; sealed under
+  // the refresh-token keys when it is on (`oauth-oidc/token_origins.ts`).
+  { key: 'oauth2.sealOriginClients', group: 'OAuth 2.0 / OIDC',
+    label: 'Seal the clients a token was issued from',
+    env: 'STS_OAUTH2_SEAL_ORIGIN_CLIENTS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'An access token, an ID Token or an identity assertion ' +
+                 'issued from another application\'s token lists the ' +
+                 'applications it descends from, so it ends when one of ' +
+                 'them is withdrawn or deleted. Off, the default, the list ' +
+                 'is the plain claim sts_origin_clients, which a resource ' +
+                 'server or relying party holding the token can read. On, ' +
+                 'it is the claim sts_oc instead, the list encrypted as a ' +
+                 'JWE under the realm\'s refresh-token encryption keys, ' +
+                 'which only this service can read. Either form is read ' +
+                 'whatever this says, so a change strands no token already ' +
+                 'issued.' },
 
   { key: 'oauth2.refreshTokenEncryptionKeyBits', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: RSA key size (bits)',
