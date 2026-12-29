@@ -325,10 +325,16 @@ declares a permission of the tool's name where one is to go through to it.
 What must stay true:
 
 * **A no that a person can lift says so** (use case 14.2), in the obligation
-  the gateway declares (`custom`). With `_meta.authorization_details` in the
-  call it exchanges, which asks the person, and asks AuthZEN about the token it
-  gets back before it calls the tool. Without them it answers
-  `approval-needed`. Any other no is final.
+  the gateway declares (`custom`). **The agent asks for the approval, unless
+  `_setup` says `gateway.approvals: "gateway"`.** By default the call is
+  answered `approval_required` with the operation and the resource, and what a
+  call names in `_meta` is not used. Where the gateway asks, it puts the call's
+  arguments in its own exchange and answers MCP's `input_required`, and the
+  same call is sent again with its `requestState`, which permits nothing and
+  is good for no other call. It works with the gateway as an application and
+  as an agent. A consequential operation has to give a reason, and only the
+  agent knows it, so there it is an argument of the call. Any other no is
+  final.
 * **The gateway enforces and never decides.** `tools/list` asks about each
   tool, `tools/call` asks again, and an answer is used once. A rule about who
   may use a tool belongs in the realm's `agent-authorization` policy.
@@ -532,8 +538,8 @@ that fails its signature or its nonce signing nobody in. Section 12 holds
 where `/agent-lab` is dispatched; `tests/agent_lab.js` holds the lab against a
 stand-in realm, and `tests/agent_lab_parties.js` a scenario's parties.
 
-**THREE PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js` and
-`sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
+**FOUR PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js`,
+`sts_agent_gateway_approval.js` and `sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
 it is unset, and the remote PEP's has since #1760, and so it is on the
 test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
 mode, pinned at `.49`, with `XACML_PEP_UPSTREAM_URL=http://companion:9700`

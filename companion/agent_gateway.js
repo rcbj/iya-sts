@@ -41,14 +41,26 @@
 // is remembered between two calls, so a delegation revoked between them
 // stops the second.
 //
-// AN APPROVAL IS THE AGENT'S TO ASK FOR, NEVER THE GATEWAY'S (rcbj,
-// 2026-12-28). A call that needs one is answered `approval_required`, with
-// the operation and the resource, as the realm answers a published
+// AN APPROVAL IS THE AGENT'S TO ASK FOR, unless the lab says `approvals:
+// "gateway"` (below). A call that needs one is answered `approval_required`,
+// with the operation and the resource, as the realm answers a published
 // gateway's external authorization. The agent asks for its own token with
 // the transaction, and the person is asked there. The gateway exchanges the
 // token it is sent, and asks nothing in that exchange: a token issued on an
 // approval gives the one token for that transaction. What was approved is in
 // that token, and the tool holds the arguments against it.
+//
+// WHERE THE GATEWAY ASKS (rcbj, 2026-12-28: both ways are supported), it
+// names the transaction in its own exchange, standing in for the agent. The
+// approval is of the AGENT's delegation, and the token the realm then issues
+// is for the tool and that one operation. The caller is answered MCP's
+// `input_required` with a `requestState`, and sends the same call again with
+// it. What the person is shown is the call's arguments: the reason that a
+// consequential operation has to give is one of them, as only the agent
+// knows it. Only a caller that speaks MCP 2026-07-28 is: another could take that
+// for the tool's result, and is answered `approval_required`. The state is an
+// identifier and a keyed hash of it and the call, so the gateway remembers
+// nothing here either: it permits nothing, and another call cannot use it.
 //
 // A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
 // 9449), and is refused as a plain bearer.
@@ -67,6 +79,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
+const { transactionOf } = require("./agent_assistant.js");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
                      UNAUTHORIZED: 401, FORBIDDEN: 403,
@@ -75,6 +88,8 @@ const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
 const log = util.logger("iya-sts-companion-agent-gateway");
 
 const PROTOCOL = "2025-06-18";
+// The version whose clients send a call again when they are asked to.
+const WAITING = "2026-07-28";
 const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
               PARAMS: -32602, REFUSED: -32001 };
 
@@ -87,6 +102,7 @@ const SAID = {
   "not-permitted": "The realm did not permit the call.",
   [NOT_ASKED]: "The realm could not be asked just now. Try again.",
   "approval-pending": "The call waits for a person to approve it.",
+  "not-approved": "The call was not approved.",
   "not-exchanged": "The realm issued no token for the tool.",
   "tool-refused": "The tool refused the call."
 };
@@ -102,6 +118,7 @@ class AgentGateway {
   constructor(lab) {
     log.debug("Entering AgentGateway.constructor().");
     this.lab = lab;
+    this.stateKey = crypto.randomBytes(32);
     log.debug("Leaving AgentGateway.constructor().");
   }
 
@@ -234,9 +251,11 @@ class AgentGateway {
    *
    * @param {object} read - the caller's token
    * @param {object} tool - the tool
+   * @param {object} [transaction] - what a person is asked to approve: the
+   *   exchange is then for that operation's scope alone
    * @returns {Promise<object>} as `AgentLabService.exchange()`
    */
-  exchangeFor(read, tool) {
+  exchangeFor(read, tool, transaction) {
     log.debug("Entering AgentGateway.exchangeFor(). " + tool.name);
     const film = this.lab.film;
     const server = film && film.redeems
@@ -251,7 +270,73 @@ class AgentGateway {
     log.debug("Leaving AgentGateway.exchangeFor(). " + scopes.length);
     return this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, Object.assign({ audience: tool.audience,
-                                  scope: scopes.join(" ") }, server));
+                                  scope: transaction ? tool.scope
+                                    : scopes.join(" ") },
+      transaction ? { details: [transaction] } : {}, server));
+  }
+
+  /**
+   * What the caller sends back with a call that waits.
+   *
+   * @param {string} id - the transaction's
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} args - the call's arguments
+   * @returns {string} the state
+   */
+  stateOf(id, read, tool, args) {
+    log.debug("Entering AgentGateway.stateOf().");
+    const caller = read.caller;
+    const mac = crypto.createHmac("sha256", this.stateKey).update(
+      JSON.stringify([id, caller.agent, caller.session, caller.delegation,
+        tool.name, Object.keys(args).sort().map(function (name) {
+          return [name, args[name]];
+        })])).digest("base64url");
+    log.debug("Leaving AgentGateway.stateOf().");
+    return id + "." + mac;
+  }
+
+  /**
+   * Asks for the approval of one call, standing in for the agent, and calls
+   * the tool once the person has given it.
+   *
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} params - the MCP parameters
+   * @param {object} headers - the request's headers
+   * @param {string} requestId - the decision's request id
+   * @returns {Promise<object>} `{ result }`, `{ waits }`, the state to send
+   *   back, or `{ reason, error }`
+   */
+  async approve(read, tool, params, headers, requestId) {
+    log.debug("Entering AgentGateway.approve(). " + tool.name);
+    const args = params.arguments || {};
+    const sent = String(params.requestState || "");
+    const id = sent ? sent.split(".")[0] : crypto.randomUUID();
+    const state = this.stateOf(id, read, tool, args);
+    const given = Buffer.from(sent);
+    const good = Buffer.from(state);
+    if (sent && (given.length !== good.length ||
+                 !crypto.timingSafeEqual(given, good))) {
+      log.debug("Leaving AgentGateway.approve(). Another call's state.");
+      return { reason: "not-approved" };
+    }
+    const got = await this.exchangeFor(read, tool, transactionOf(id,
+      { actions: [tool.operation], identifier: tool.resource }, args));
+    this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
+      ok: !got.error, why: got.error || "", audience: tool.audience,
+      requestId: requestId }, read.caller));
+    if (got.error) {
+      log.debug("Leaving AgentGateway.approve(). " + got.error);
+      return got.error === "authorization_pending" ||
+        got.error === "slow_down" ? { waits: state }
+        : { reason: got.error === "access_denied" ? "not-approved"
+          : "not-exchanged", error: got.error };
+    }
+    const out = await this.forward(tool.name, "Bearer " + got.token, params,
+                                   headers, requestId);
+    log.debug("Leaving AgentGateway.approve().");
+    return out;
   }
 
   /**
@@ -261,11 +346,18 @@ class AgentGateway {
    * @param {object} tool - the tool
    * @param {object} params - the MCP parameters
    * @param {object} headers - the request's headers
-   * @returns {Promise<object>} `{ result }`, or `{ reason, error, approval }`
+   * @returns {Promise<object>} `{ result }`, `{ waits }`, or `{ reason, error,
+   *   approval }`
    */
   async invoke(read, tool, params, headers) {
     log.debug("Entering AgentGateway.invoke(). " + tool.name);
     const decided = await this.decide(read, tool, tool.operation);
+    if (!decided.permit && decided.approval &&
+        this.lab.config.gateway.approvals === "gateway" &&
+        headers["mcp-protocol-version"] === WAITING) {
+      log.debug("Leaving AgentGateway.invoke(). Asking for the approval.");
+      return this.approve(read, tool, params, headers, decided.requestId);
+    }
     if (!decided.permit) {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
       return decided.approval
@@ -338,6 +430,11 @@ class AgentGateway {
       out = read ? await this.invoke(read, tool, params, headers)
         : await this.forward(tool.name, String(headers.authorization || ""),
                              params, headers, "");
+    }
+    if (out.waits) {
+      log.debug("Leaving AgentGateway.call(). It waits.");
+      return { result: { resultType: "input_required",
+                         requestState: out.waits } };
     }
     log.debug("Leaving AgentGateway.call(). " + (out.reason || "Called."));
     return out.reason ? { error: { code: RPC.REFUSED,

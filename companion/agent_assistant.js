@@ -969,4 +969,5 @@ class AgentAssistant {
   }
 }
 
-module.exports = { AgentAssistant: AgentAssistant, claimsOf: claimsOf };
+module.exports = { AgentAssistant: AgentAssistant, claimsOf: claimsOf,
+                   transactionOf: transactionOf };
