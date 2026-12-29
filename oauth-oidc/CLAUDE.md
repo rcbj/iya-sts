@@ -1746,6 +1746,9 @@ so must `admin-ui/admin.ts`.
    a credential: a credential that fails is refused as in product, one with
    nothing on file to check is not a failure). `mode.opensRevocation()` is the
    gate; `revocation_endpoint_auth_methods_supported` is introspection's list.
+   **In product every caller but revocation's is also asked whether the client
+   is REGISTERED (#3426)**, the token endpoint's question and its code
+   (STS-OAUTH-0949), before its credential is read.
    The rest of RFC 7009 — ownership as `invalid_grant`, `unsupported_token_type`
    for an ID Token, the required `token`, the ignored hint, and a refresh token
    revoking its GRANT (`bcp.grantMembersOf()`, recorded at issue in every mode)
@@ -1770,6 +1773,18 @@ so must `admin-ui/admin.ts`.
    sees who acted. They are in the one object both shapes are built from, so
    section 5's `intendedFor()` hides them with everything else from a caller
    the token is not for. `tests/rfc9701_introspection.js` 4m–4p.
+
+   **IT ANSWERS ABOUT ACCESS TOKENS AND REFRESH TOKENS (2026-12-28)**, RFC
+   7662 section 2: `introspectionOf()` asks `ownTokenKind()` of every JWT it
+   verified, so an ID Token and anything else signed here is inactive, at the
+   endpoint, at the remote PEP's introspection and identity doors and in the
+   UMA answer, which all read through it. A GNAP access token is inactive too:
+   `/gnap/introspect` knows its grant and this does not. **That
+   function reads the protected HEADER, and no claim makes a token an access
+   token**: a software statement carries members its requester wrote
+   (`software_statement.ts` refuses a token's own claims in one). A new kind
+   of access token has to be one it calls that.
+   `tests/introspection_token_kinds.js`.
 
    **A JWT ONLY WHERE THE MEDIA TYPE IS NAMED.** `wantsJwt()` parses the Accept
    header with q-values rather than using `req.accepts()`, which answers "which
@@ -4953,7 +4968,18 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   `ownTokenKind()`, `kindProblem()`): `subject_token_type` required,
   `actor_token_type` exactly with an `actor_token`, each one of access_token,
   refresh_token, id_token or jwt (0626, 0627); a token this realm VERIFIED
-  must be its declared type (0628). A foreign token development exchanges
+  must be its declared type (0628). **`jwt` is an access token or an ID Token
+  of this realm, and nothing else it signs**: a Logout Token, a Command
+  Token, a UserInfo response, a client assertion for a partner are messages
+  to their reader. An ID Token is known by `azp` in `aud`, `jti` and `exp`,
+  which `idToken()` always writes; a new plain-header JWT owes a header
+  `typ` of its own. WS-Trust asks the same through `isOwnToken()`. **An
+  exchanged token names a person only where the subject_token does**
+  (`exchangedUser()`): one about a client has no `username`, its issuance is
+  decided for that application (`issuanceSubjectOf()`), and its renewal and
+  UserInfo say the same. A reader of a presented token calls
+  `userFor()` only with a name the token gives. A foreign
+  token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.
 
@@ -7151,6 +7177,13 @@ this realm issued to that client's application is a subject since #3513
 draft describes later is computed only where the audience's record names a
 `relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent `jti` is the used-assertion history.
 
+**The names of the agent delegation use cases are defined once** (rcbj,
+2026-12-28), in `docs/v1.3.x/agent-identity.md`, *The kinds of agent
+delegation*: whose authority (person-to-agent, sponsor-to-agent,
+agent-to-agent, one per `situation`) and where (single-domain, or
+cross-domain: direct, continued or chained). Use those words and add no
+others.
+
 **CROSS-DOMAIN AGENT DELEGATION (#3513, 2026-12-28)** is this service's name,
 never on the wire, for the drafts built over that grant. Each is a setting
 naming its draft's revision, off by default except the key binding, and each
@@ -7169,7 +7202,10 @@ domains that share no identity provider. `chainingRequest()` takes a request
 for a `jwt` there only where it names one server that the client's own
 `oauthIdentityAssertionAudience` lists. Any other is the ordinary exchange, as
 before. An access token is a subject of this grant alone, and
-`accessClaims()` asks everything of it that a refresh token is asked. The grant
+`accessClaims()` asks everything of it that a refresh token is asked. One
+issued for a transaction is refused (`STS-AGENT-1005`), and no work continues
+from it (`continuation_assertion_issuer.ts`, `kept()`): it is for one operation
+at its own service (rcbj, 2026-12-28), and either would take it elsewhere. The grant
 has a `typ` of its own because without one `ownTokenKind()` called it an ID
 Token. `tests/protocol/sts_identity_chaining.js` holds it.
 
@@ -7182,6 +7218,16 @@ minted. `tests/cell_token_subjects.js` holds it.
 **Work an agent began is under the person's delegation to that agent at every
 step** (`coveredBy()`, `STS-AGENT-1004`). The draft leaves the limits of later
 steps to policy, and the first ID-JAG's scope limits none of them.
+
+**A client's end (#3426) is asked at each of these too**, through
+`dpop.endedTokenCode()`: of every subject (`ended()` in
+`identity_assertion_issue.ts`), an actor's access token, and every step of a
+chain, by the client it was issued to and when (`unusable()`). A SAML
+assertion names no client, so `own_saml_subject.ts` answers `azp` and
+`origin_at` (its `IssueInstant`, in milliseconds) for it, and one that ended
+is refused at the token endpoint and not read as another issuer's; a Transaction Token's standing carries `origin_at`, when the access
+token it was made from was issued. The attester asks through
+`token_standing.ts`.
 
 **Three rules hold across them.** A handle, an assertion and a continuation
 are never stored: hashes and register ids are. A policy that is stored while

@@ -256,6 +256,9 @@ async function assertion(G, cast) {
     return /request_denied/.test(r.text) && !r.json.access_token;
   };
   const person = await kit.personDn(G.base, cast.user);
+  // The host names the party's application, which registers its
+  // identifier as the client id the host is found by (#3521).
+  await kit.hostApplication(G.base, cast.webapp.identifier);
   await kit.host(G.base, person, cast.webapp.identifier);
   // Asked on the page from here on.
   await kit.admin(G.base, '/applications/set', { application:
@@ -384,6 +387,7 @@ async function absentOwner(root) {
   const client = cast.webapp.client;
   const agent = await kit.agent(base, cast.user, cast.webapp.identifier,
     'gnap absent ' + TAG);
+  await kit.hostApplication(base, cast.webapp.identifier);
   await kit.host(base, person, cast.webapp.identifier);
   // No way to reach the person through the client, so it waits for them.
   const asked = await client.send('POST', h.GRANT, { json: {
@@ -445,6 +449,7 @@ async function test() {
   job.check('1. an agent with no delegation derives nothing',
     function () {});
 
+  await kit.hostApplication(G.base, tier.identifier);
   const host = await kit.host(G.base, person, tier.identifier);
   const narrow = await kit.delegate(G.base, person, agent.urn, person, {
     scopes: [cast.esb.uri + 'write'],

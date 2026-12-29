@@ -2381,6 +2381,7 @@ class Saml11Sso {
         // here — SAML 1.1 has no request message — and a guess that matches no
         // entry simply federates nothing.
         application: rpId,
+        presentsClientId: false,
         details: [
           { label: 'Relying party', value: rpId,
             note: who.guessed
@@ -2473,6 +2474,7 @@ class Saml11Sso {
         phishingClass: eapDemand.phishingClass,
         protocol: 'SAML 1.1',
         application: rpId,
+        presentsClientId: false,
         details: [
           { label: 'authnContextClassRef', value: askedUris.join(' '),
             note: 'a non-spec parameter. The class was required and this ' +
@@ -2514,6 +2516,7 @@ class Saml11Sso {
     // an assertion for this relying party.
     const roleAnswer = gate.check({
       application: rpId,
+      presentsClientId: false,
       kind: gate.ISSUANCE.SAML_ASSERTION,
       // The family, for the protocol-declaration rule.
       protocolFamilies: ['saml11'],
@@ -2566,6 +2569,7 @@ class Saml11Sso {
         phishingClass: eapDemand.phishingClass,
         protocol: 'SAML 1.1',
         application: rpId,
+        presentsClientId: false,
         details: [
           { label: 'Relying party', value: rpId,
             note: 'it allows signing in with ' +
@@ -2608,6 +2612,7 @@ class Saml11Sso {
                   eapDemand.forceKey,
         phishingClass: eapDemand.phishingClass,
         protocol: 'SAML 1.1',
+        presentsClientId: false,
         application: rpId
       });
       log.debug("Leaving Saml11Sso.interSiteTransfer(). A step-up on risk.");

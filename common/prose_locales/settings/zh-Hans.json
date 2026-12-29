@@ -6335,6 +6335,14 @@
     "en": "5c3c6e73561bf984",
     "text": "ou=applications 下可存在多少个条目——OAuth client_id、WS-Federation wtrealm、SAML entityID、WS-Trust AppliesTo、Kerberos SPN。注册表就是该容器，因此这是一个目录限制，行为也与之相同：超出后新应用会被拒绝并发出警告，而不是逐出旧应用，因为悄悄丢弃条目的目录会是最糟糕的事实来源。它与限制整棵树的 ldap.maxEntries 相互独立，因此失控的 client_id 生成器无法填满目录、导致无法再创建人员。"
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "保留的已终止令牌记录"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "一个领域最多可保留多少条已终止令牌的记录。当应用的注册被撤回或其条目被删除时写入一条记录，并保留到此前签发的任何内容都不再可能有效为止。保留数量达到此值时，客户端为自己进行的注册（RFC 7591，或通过 OpenID Federation）会以 temporarily_unavailable（STS-REG-0386）被拒绝。撤回或删除从不被拒绝，也不会为腾出空间而丢弃任何记录。在开放 RFC 7591 注册时，一个反复注册又删除自身的客户端可能将其填满，此后客户端为自己进行的每一次注册（包括通过 OpenID Federation 的注册）都会被拒绝，直到有记录过期；补救办法是调高此设置。"
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "用户门户为一个人评估的应用数"
@@ -11592,8 +11600,8 @@
     "text": "代理监督员组"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知会发给他们，而不是管理员。留空（默认值）表示没有人：由管理员执行这些操作并接收通知。"
+    "en": "48da4d3149903f34",
+    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。他们监督每个未指定自有监督员的主机上的代理，以及不在任何主机上的代理。指定了自有监督员的主机（主机页面上的 Supervisors，或 /admin-api/agent-hosts 中的 supervisors），其代理由这些监督员代替本 realm 的监督员负责（#3523）。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知发给主机的监督员，否则发给本 realm 的监督员，再否则发给管理员。留空（默认值）表示没有人：若主机也未指定，则由管理员执行这些操作并接收通知。"
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15188,8 +15196,8 @@
     "text": "人员最多可允许的连续代理数"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "人员在用户门户中可以授予的委托的深度：可有多少个代理依次依据它行事，包括第一个代理以及交换令牌的网关。代理若要通过这样的网关请求另一个代理，则需要 3。访问控制策略会拒绝更深的委托，但管理员仍可授予。更改不影响在此之前授予的委托。"
+    "en": "a9bbded30fb49d2e",
+    "text": "人员在用户门户中可以授予的委托的深度：可有多少个代理依次依据它行事，包括第一个代理。代理调用时所经过的网关是应用程序，而不是代理，不计入其中。代理若要请求另一个代理，则需要 2。访问控制策略会拒绝更深的委托，但管理员仍可授予。更改不影响在此之前授予的委托。"
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",

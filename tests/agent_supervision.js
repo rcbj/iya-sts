@@ -690,9 +690,13 @@ async function run(t) {
     ['sue', 'sam', 'own', 'adm'].forEach(function (name) {
       cast[name] = personOf(name);
     });
+    // A host names the application that registers its client (#3521).
+    const runs = applications.createApplication({ identifier: 'gw-' + STAMP,
+      protocols: ['oauth2'], fields: { oauthClientId: ['gw-' + STAMP] } });
     const host = hosts.create(ADMIN, { displayName: 'Gateway',
       owners: [cast.own], clientId: 'gw-' + STAMP });
-    t.check(host.ok, 'fixture: an agent host', JSON.stringify(host));
+    t.check(runs.ok && host.ok, 'fixture: an agent host',
+      JSON.stringify([runs, host]));
     cast.host = host.host.id;
     cast.agent = agentOf('own', 'own');
     cast.owned = agentOf('sue', 'own');

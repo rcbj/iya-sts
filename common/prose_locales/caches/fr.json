@@ -1175,6 +1175,18 @@
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
   },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Parties de confiance OpenID Federation refusées"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Les parties de confiance dont l’enregistrement automatique a été refusé il y a un instant, afin qu’une partie qui continue de demander ne soit pas résolue et auditée à chaque requête."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Appliquée : 1000 par domaine, la plus ancienne étant évincée en premier."
+  },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",
     "text": "Résolutions OpenID Federation"

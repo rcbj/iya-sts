@@ -254,12 +254,18 @@ function adminCaller() {
   return caller;
 }
 
+let hostsMade = 0;
+
+// Each host names an application of its own (#3521), from the store's
+// register, in which every identifier is one.
 function makeHost(store, name, owners, operators) {
   log.debug('Entering makeHost().');
+  hostsMade += 1;
   const made = store.create(adminCaller(), {
     displayName: name,
     owners: owners,
     operators: operators || [],
+    application: 'portal-host-' + hostsMade,
     roles: ['reader']
   });
   log.debug('Leaving makeHost().');
@@ -738,7 +744,15 @@ async function run(t) {
   t.log.info('=== 2. hosts, twenty a page ===');
   hostList(t);
   t.log.info('=== 3. owners, operators, and what the portal does not do ===');
-  rules(t);
+  // `rules()` uses the shared register of hosts, whose host names an
+  // application (#3521) of the register in which every identifier is one.
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    rules(t);
+  } finally {
+    hosts.deps.applications = register;
+  }
   log.debug('Leaving run().');
 }
 

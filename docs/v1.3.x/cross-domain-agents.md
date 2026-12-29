@@ -1,22 +1,33 @@
 ---
-title: "Cross-Domain Agent Delegation"
+title: "Cross-domain agent delegation"
 ---
 
-# Cross-Domain Agent Delegation
+# Cross-domain agent delegation
 
 An assistant works for a person who signs in at one organization, and has to
 use an application that trusts another authorization server. This page is how
 Iya-STS lets it do that: which agent acts, for whom, how far the work may
 travel, and how it is stopped.
 
-**Cross-Domain Agent Delegation is Iya-STS's name for a set of drafts used
-together. It is not a standard, and nothing on the wire carries the name.**
+**Cross-domain agent delegation is Iya-STS's name for a use case, and for the
+set of specifications that serve it. It is not a standard, and nothing on the
+wire carries the name.** It is one of
+[the kinds of agent delegation](agent-identity.md#the-kinds-of-agent-delegation),
+and has three forms:
+
+| Form | When | Carried by |
+|---|---|---|
+| Direct | Both authorization servers trust the person's identity provider | An ID-JAG |
+| [Continued](#work-that-goes-on) | A service that was called goes on to a further authorization server | An identity continuation assertion, and then a new ID-JAG |
+| [Chained](#no-identity-provider-in-common) | The two servers share no identity provider | The JWT authorization grant of RFC 10092 |
+
+These names are easy to mix up:
 
 | Name | What it is |
 |---|---|
 | ID-JAG | One grant: an assertion about a person, issued by their identity provider for one other authorization server, which exchanges it for its own access token |
 | Cross-App Access | The pattern an ID-JAG is used in: one application reaches another through the identity provider both trust |
-| Cross-Domain Agent Delegation | ID-JAG, and what an agent needs that ID-JAG leaves open: who is acting, work that goes on to a further service, which issuers to believe, and taking it all back |
+| Cross-domain agent delegation | The use case, in any of its forms. It starts from an ID-JAG or an RFC 10092 grant, and adds what an agent needs that those leave open: who is acting, work that goes on to a further service, which issuers to believe, and taking it all back |
 
 An ID-JAG alone is enough where an application acts for the person who is
 using it. Add the rest where an agent acts, and especially where one agent
@@ -31,7 +42,7 @@ Where a setting names a revision, both sides have to follow the same one.
 |---|---|---|
 | The assertion | [Identity Assertion JWT Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/), revision 06 | A client's `oauthIdentityAssertionAudience`, and an authorization server's `resource_authorization` |
 | The agent's key | The same, with DPoP (RFC 9449) or mutual TLS (RFC 8705) | `oauth2.identityAssertionBinding`, required in product mode |
-| Which agent acts | [OAuth Actor Profile for Delegation](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-actor-profile/), revision 00 | `oauth2.actorProfile` |
+| Which agent acts | [OAuth Actor Profile for Delegation](https://datatracker.ietf.org/doc/draft-ietf-oauth-actor-profile/), revision 00 | `oauth2.actorProfile` |
 | Work that goes on | [Identity Continuation Assertion](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-id-continuation-assertion/), revision 02 | `oauth2.identityContinuation` |
 | Which issuers are believed | [Trust Framework for JWT Authorization Grants](https://datatracker.ietf.org/doc/draft-mcguinness-oauth-id-assertion-framework/), revision 01 | `oauth2.identityAssertionTrustPolicy` |
 | Taking it back | Shared Signals and CAEP | A federation relationship that receives signals |
@@ -95,7 +106,7 @@ that is too long is refused, and is never shortened.
 
 ## Work that goes on
 
-A service that is called with a person's access token sometimes has to call a
+This is continued cross-domain agent delegation. A service that is called with a person's access token sometimes has to call a
 further service, at a further authorization server. It holds no sign-in of
 that person's to exchange. With `oauth2.identityContinuation` on:
 
@@ -115,6 +126,10 @@ later step too, whoever asks, and taking the delegation back stops the work.
 The next assertion never asks for more than was allowed when the work
 began, nor for what the record has since taken away.
 
+No work goes on from a token issued for one
+[approved transaction](agent-approvals.md). That token is for its one operation
+at its own service.
+
 The work ends when the sign-in or the grant it began from ends, after
 `oauth2.continuationLifetimeS`, or when somebody ends it.
 
@@ -126,7 +141,7 @@ expire, or until that server ends them.
 
 ## No identity provider in common
 
-An ID-JAG is for servers that trust the same identity provider. Where two
+This is chained cross-domain agent delegation. An ID-JAG is for servers that trust the same identity provider. Where two
 domains share none, a service takes the JWT authorization grant of
 [RFC 10092](https://www.rfc-editor.org/rfc/rfc10092) instead, from the same
 server, under the same policies:
@@ -141,7 +156,8 @@ server, under the same policies:
 
 The grant never has a scope the access token lacks. It lives five minutes at
 most, and none is issued once the token is revoked or its session or
-delegation has ended.
+delegation has ended. None is issued from an access token for one
+[approved transaction](agent-approvals.md) either.
 
 The other server decides whom it believes. Where it is an Iya-STS, register
 this server there as an assertion issuer, with `oauthAssertionIssuer` and
@@ -199,6 +215,7 @@ public suffix list and the hosts of the policies have to be in
 | A signal blocks the relationship for the person | The same, and no further assertion of that partner is redeemed for them |
 | The person's account here is disabled | No assertion is redeemed for them |
 | The delegation to the agent is revoked | The agent is issued nothing more |
+| An application is deleted, or its registration is withdrawn | No assertion is issued from its tokens or its SAML assertions, and its steps of a work end with everything after them |
 
 An assertion names no session of the partner's. So a signal about one session
 ends every token that rests on that partner's word about that person.

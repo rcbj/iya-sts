@@ -13350,6 +13350,27 @@ const SETTINGS = [
                  'generator cannot fill the directory and stop people being ' +
                  'created.' },
 
+  // #3426: the records of ended tokens a withdrawal or a deletion writes
+  // are kept until nothing they ended can be good, so the bound is on the
+  // registrations a client makes for itself (applications.tokenEndsFull()).
+  { key: 'applications.tokenEndsMax', group: 'Applications',
+    label: 'Records of ended tokens held',
+    env: 'STS_APPLICATIONS_TOKEN_ENDS_MAX', type: 'int', dflt: 100000,
+    min: 1, max: 100000000, runtime: true,
+    description: 'How many records of ended tokens a realm may hold. A ' +
+                 'record is written when an application\'s registration is ' +
+                 'withdrawn or its entry deleted, and kept until nothing ' +
+                 'issued before can still be good. While this many are ' +
+                 'held, a registration a client makes for itself (RFC ' +
+                 '7591, or through an OpenID Federation) is refused with ' +
+                 'temporarily_unavailable (STS-REG-0386). A withdrawal or a ' +
+                 'deletion is never refused, and no record is dropped to ' +
+                 'make room. With open RFC 7591 registration, a client that ' +
+                 'registers and deletes itself over and over can fill it, ' +
+                 'and then every registration a client makes for itself, ' +
+                 'an OpenID Federation\'s included, is refused until ' +
+                 'records expire; the remedy is to raise this setting.' },
+
   // Added 2026-09-12. It was a module constant whose comment called it "a
   // guard and not a setting"; an operator whose registry is past it had no
   // way to move it short of editing the source.
@@ -22343,14 +22364,20 @@ const SETTINGS = [
     env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
     dflt: '', runtime: true,
     description: 'The directory group whose members are this realm\'s Agent ' +
-                 'Supervisors (#3271), for example agent-supervisors. In ' +
-                 'the user portal they place and lift holds, suspend and ' +
-                 'resume an agent or a delegation, quarantine and release ' +
-                 'an agent, and do the periodic review, as the ' +
-                 'access-control policy allows. They have no access to the ' +
-                 'admin console. They are told of holds, of quarantine and ' +
-                 'of reviews that are due, in place of the administrators. ' +
-                 'Empty, the default, is nobody: the administrators do ' +
+                 'Supervisors (#3271), for example agent-supervisors. They ' +
+                 'supervise the agents on every host that names none of its ' +
+                 'own, and the agents on no host. A host that names its own ' +
+                 'supervisors (Supervisors on the host\'s page, or ' +
+                 'supervisors in /admin-api/agent-hosts) has them in place ' +
+                 'of the realm\'s for its agents (#3523). In the user ' +
+                 'portal they place and lift holds, suspend and resume an ' +
+                 'agent or a delegation, quarantine and release an agent, ' +
+                 'and do the periodic review, as the access-control policy ' +
+                 'allows. They have no access to the admin console. ' +
+                 'Notices of holds, of quarantine and of reviews that are ' +
+                 'due go to the host\'s supervisors, else the realm\'s, ' +
+                 'else the administrators. Empty, the default, is nobody: ' +
+                 'where a host names none either, the administrators do ' +
                  'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
@@ -27231,12 +27258,12 @@ const SETTINGS = [
     dflt: 2, min: 1, max: 64, runtime: true,
     description: 'How deep a delegation a person may grant in the user ' +
                  'portal: how many agents may act one after another on ' +
-                 'it, the first one and a gateway that exchanges tokens ' +
-                 'included. An agent that asks another agent through such ' +
-                 'a gateway needs 3. The access-control policy refuses a ' +
-                 'deeper one, which an administrator can still grant. A ' +
-                 'change does not alter a delegation that was granted ' +
-                 'before it.' },
+                 'it, the first one included. A gateway the agent calls ' +
+                 'through is an application, not an agent, and does not ' +
+                 'count. An agent that asks another agent needs 2. The ' +
+                 'access-control policy refuses a deeper one, which an ' +
+                 'administrator can still grant. A change does not alter ' +
+                 'a delegation that was granted before it.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',

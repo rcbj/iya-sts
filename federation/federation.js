@@ -4318,10 +4318,14 @@ function applicationConfiguredFor(applicationId, relationshipId) {
   // on the way out of a sign-in that has already succeeded, so a registry that
   // throws must cost the counter and never the session.
   try {
-    const entry = applications.get(wantedApp);
-    const named = ((entry || {}).fields || {}).appFederationRelationship;
-    const ids = (Array.isArray(named) ? named : (named ? [named] : []))
-      .map(function (one) { return String(one).trim(); });
+    // By either reading of the name (#3426): it arrives with the sign-in and
+    // not with what presented it, and this decides a count and nothing else.
+    const ids = [].concat.apply([], [applications.get(wantedApp),
+                                     applications.clientOf(wantedApp)]
+      .map(function (entry) {
+        const named = ((entry || {}).fields || {}).appFederationRelationship;
+        return Array.isArray(named) ? named : (named ? [named] : []);
+      })).map(function (one) { return String(one).trim(); });
     if (ids.indexOf(wantedFed) >= 0) {
       log.debug('Leaving applicationConfiguredFor(). The application entry ' +
                 'names it.');

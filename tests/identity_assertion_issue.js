@@ -314,6 +314,12 @@ function childMain() {
       refused('5b. ' + one[0], 'STS-AGENT-1002', 'invalid_request',
         chain(one[1], one[2]));
     });
+    refused('5b. nor is one issued for one transaction', 'STS-AGENT-1005',
+      'invalid_request', chain({ authorization_details: [{
+        type: 'agent_transaction', transaction_id: 't1', actions: ['pay'],
+        identifier: 'https://payroll.example/' }] }));
+    note(chain({ authorization_details: [{ type: 'other' }] }).ok === true,
+      '5b. a detail of another type changes nothing');
     note(chain({ client_id: plain, cnf: { jkt: w.JKT } }).ok === true,
       '5b. and one bound to the key it proved is good');
     refused('5b. nor is an access token the subject of an ID-JAG',
@@ -405,6 +411,24 @@ function childMain() {
           ? 'actor_unauthorized' : 'invalid_request'),
       '6. ' + one[0] + ' is no actor', JSON.stringify(out));
     }
+    // A client's own access token ends with its application (#3426).
+    w.load('tests/tools/ended_check');
+    const left = client('left');
+    const theirs = signed({ typ: 'Bearer', iss: w.ISSUER, client_id: left,
+                            sub: left });
+    const acted = function () {
+      return actor({}, Object.assign({ clientId: left,
+        actorToken: theirs }, access));
+    };
+    const chainFrom = token(left);
+    note(((await acted()).problem || {}).code === 'STS-AGENT-0952' &&
+      ask(left, { subjectToken: chainFrom }).ok === true,
+    '6. fixture: a client\'s own tokens are read');
+    w.must(applications.deleteApplication(left), 'the client is deleted');
+    note(((await acted()).problem || {}).code === 'STS-AGENT-0950',
+      '6. and once its application is deleted, its access token is no actor');
+    refused('6. nor is its ID Token a subject', 'STS-OAUTH-1060',
+      'invalid_request', ask(left, { subjectToken: chainFrom }));
     refused('6. a request whose actor is refused', 'STS-AGENT-0950',
       'invalid_request', ask(desk.client, { actor: await actor({ act: me }) }));
     const before = { iss: 'https://elsewhere.example', sub: 'first',

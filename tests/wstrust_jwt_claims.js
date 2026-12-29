@@ -117,6 +117,9 @@ const config = require('../common/config');
 const realms = require('../common/realms');
 const HttpStatus = require('../common/http_status');
 require('../common/app');
+// The ended-client check the composition root installs (#3426), so this
+// file's product rows do not depend on another file having loaded the root.
+require('./tools/ended_check');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
 const helpers = require('../common/helpers');
@@ -443,7 +446,8 @@ function jwtInside(t) {
     const sign = function (claims) {
       log.debug("Entering sign().");
       log.debug("Leaving sign().");
-      return helpers.signJwtAs(claims, 'RS256', null, {});
+      return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
     };
     const base = { sub: aliceSub, aud: FRONT, iat: now, exp: now + 300,
                    jti: 'wj-k2-' + m, iss: issuer };
@@ -505,7 +509,8 @@ function mayActInside(t) {
   const sign = function (claims) {
     log.debug("Entering sign().");
     log.debug("Leaving sign().");
-    return helpers.signJwtAs(claims, 'RS256', null, {});
+    return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
   };
   ['development', 'product'].forEach(function (m) {
     t.log.info('=== M. may_act inside OnBehalfOf / ActAs, ' + m + ' ===');
@@ -679,7 +684,8 @@ function jwtCredential(t) {
     const sign = function (claims) {
       log.debug("Entering sign().");
       log.debug("Leaving sign().");
-      return helpers.signJwtAs(claims, 'RS256', null, {});
+      return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
     };
     const base = { sub: own.claims.sub, aud: FRONT, iat: now, exp: now + 300,
                    jti: 'wj-r3-' + m, iss: issuer };

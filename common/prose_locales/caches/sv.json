@@ -1175,6 +1175,18 @@
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
   },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Avvisade förlitande parter i OpenID Federation"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Förlitande parter vars automatiska registrering avvisades nyss, så att en som fortsätter att fråga inte slås upp och granskas för varje begäran."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Upprätthållen: 1000 per sfär, där den äldsta trängs ut först."
+  },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",
     "text": "OpenID Federation-upplösningar"

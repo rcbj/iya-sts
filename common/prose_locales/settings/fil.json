@@ -6335,6 +6335,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Ilang entry ang puwedeng manirahan sa ilalim ng ou=applications — isang OAuth client_id, isang WS-Federation wtrealm, isang SAML entityID, isang WS-Trust AppliesTo, isang Kerberos SPN. Ang registry MISMO ay ang container na iyon, kaya directory limit ito at kumikilos nang ganoon: lampas dito, TINATANGGIHAN ang bagong application at binababalaan sa halip na i-evict ang luma, dahil ang directory na tahimik na nagtatapon ng mga entry ang magiging pinakamasamang posibleng source of truth. Hiwalay ito sa ldap.maxEntries, na naglilimita sa buong tree, kaya hindi mapupuno ng isang nagwawalang client_id generator ang directory at mapipigilan ang paggawa ng mga tao."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Mga talaan ng natapos na token na hawak"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application o binura ang entry nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Mga application na sinusuri ng user portal para sa isang tao"
@@ -11592,8 +11600,8 @@
     "text": "Grupo ng mga superbisor ng ahente"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Sila ang sinasabihan tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin, sa halip na ang mga administrator. Kapag walang laman, ang default, walang superbisor: ang mga administrator ang gumagawa nito at sinasabihan."
+    "en": "48da4d3149903f34",
+    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sila ang nangangasiwa sa mga ahente ng bawat host na walang pinangalanang sariling superbisor, at sa mga ahenteng wala sa anumang host. Ang host na nagpapangalan ng sarili nitong mga superbisor (Supervisors sa pahina ng host, o supervisors sa /admin-api/agent-hosts) ay sila ang nangangasiwa sa mga ahente nito sa halip na ang sa realm (#3523). Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Ang mga abiso tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin ay napupunta sa mga superbisor ng host, kung wala ay sa mga superbisor ng realm, at kung wala pa rin ay sa mga administrator. Kapag walang laman, ang default, walang superbisor: kung wala ring pinangalanan ang host, ang mga administrator ang gumagawa nito at sinasabihan."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15188,8 +15196,8 @@
     "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una at ang gateway na nagpapalit ng mga token. Kailangan ng 3 ang ahenteng humihiling sa ibang ahente sa pamamagitan ng ganoong gateway. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+    "en": "a9bbded30fb49d2e",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang gateway na dinaraanan ng tawag ng ahente ay isang application, hindi ahente, at hindi ito binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",

@@ -528,7 +528,12 @@ class IdentityContinuation {
     if (why && !chain.ended && why !== 'expired') {
       Register.end(chain.id, why);
     }
-    if (!why && found.path.some((hop) => hop.revoked)) {
+    // A step ends with the tokens of the client it was issued to (#3426),
+    // and what was continued from it ends too. Asked at every use and not
+    // written down: the other branches of the chain go on.
+    if (!why && found.path.some((hop) => hop.revoked ||
+        !!require('./dpop').endedTokenCode({ client_id: hop.client,
+                                             origin_at: hop.createdAt }))) {
       why = 'revoked';
     }
     log.debug("Leaving IdentityContinuation.unusable(). " + why);

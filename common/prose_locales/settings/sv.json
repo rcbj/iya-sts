@@ -6335,6 +6335,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Hur många poster som får finnas under ou=applications — ett OAuth client_id, en WS-Federation wtrealm, ett SAML entityID, en WS-Trust AppliesTo, ett Kerberos SPN. Registret ÄR den behållaren, så detta är en kataloggräns och beter sig som en: därutöver AVVISAS en ny applikation och en varning ges i stället för att en gammal trängs ut, eftersom en katalog som tyst släppte poster vore den sämsta tänkbara sanningskällan. Den är skild från ldap.maxEntries, som begränsar hela trädet, så att en skenande client_id-generator inte kan fylla katalogen och stoppa skapandet av personer."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Uppgifter om avslutade token som hålls"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas eller dess post tas bort, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Applikationer som användarportalen utvärderar för en person"
@@ -11592,8 +11600,8 @@
     "text": "Grupp för agenttillsyn"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. De meddelas om spärrar, karantän och granskningar som ska göras i administratörernas ställe. Tomt, standardvärdet, är ingen: administratörerna gör detta och meddelas."
+    "en": "48da4d3149903f34",
+    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. De har tillsyn över agenterna på varje värd som inte anger någon egen, och över agenter som inte finns på någon värd. En värd som anger egna tillsynspersoner (Supervisors på värdens sida, eller supervisors i /admin-api/agent-hosts) har dem i stället för realmens för sina agenter (#3523). I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. Meddelanden om spärrar, karantän och granskningar som ska göras går till värdens tillsynspersoner, annars till realmens, annars till administratörerna. Tomt, standardvärdet, är ingen: där inte heller en värd anger någon gör administratörerna detta och meddelas."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15188,8 +15196,8 @@
     "text": "Flest agenter i rad som en person får tillåta"
   },
   "agents.personDelegationDepth|description": {
-    "en": "2e544e33c9f207d9",
-    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första och en gateway som växlar token inräknade. En agent som vänder sig till en annan agent genom en sådan gateway behöver 3. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
+    "en": "a9bbded30fb49d2e",
+    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En gateway som agenten anropar genom är en applikation, inte en agent, och räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",

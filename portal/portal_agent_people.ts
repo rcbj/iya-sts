@@ -26,8 +26,8 @@ type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const NOT_THEIRS = 'This is for the owners of an agent host and for the ' +
-  'Agent Supervisors of the realm.';
+const NOT_THEIRS = 'This is for the owners of an agent host and for ' +
+  'Agent Supervisors.';
 
 interface PeopleDeps {
   log: typeof helpers.log;
@@ -78,8 +78,11 @@ class PortalAgentPeople {
     const { log } = this.deps;
     log.debug("Entering PortalAgentPeople.mayName().");
     const rules = this.deps.administration();
+    // A supervisor is one by a relation, of the realm's agents or of a
+    // host's (#3523): a standing alone no longer gives it.
     const yes = !rules.decide({ kind: 'agent', id: '', act: 'read',
-      caller: person, relations: [], state: [], preview: true }) ||
+      caller: person, relations: rules.supervision(person, 'agent', ''),
+      state: [], preview: true }) ||
       this.deps.hosts().stewardedBy(person.keys || [])
         .some(function (host: Json): boolean {
           const held = rules.objectFacts(person, 'agent-host', host.id);

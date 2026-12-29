@@ -1480,7 +1480,8 @@ async function main() {
     // A KDC of its own, or there is no key to make a ticket with.
     overrides: { 'mail.transport': 'off', 'krb5.enabled': true,
                  'krb5.realm': REALM.toUpperCase() + '.TEST' } });
-  await kit.classify(BASE);
+  // Section 14 is about the role that gates `pay`, and not an approval of it.
+  await kit.classify(BASE, kit.CLASSES + ',pay=read');
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
   // First: a permission is defined before it is granted.

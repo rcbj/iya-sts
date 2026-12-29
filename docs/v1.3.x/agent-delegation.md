@@ -11,6 +11,11 @@ agent, until a stated time. It is an entry in the realm's directory, under
 `ou=delegations`. No token about an agent is issued without a live one, and a
 live one does not by itself issue a token.
 
+A delegation is person-to-agent, sponsor-to-agent or agent-to-agent.
+[The kinds of agent delegation](agent-identity.md#the-kinds-of-agent-delegation)
+defines them. For work that goes on to another authorization server, see
+[Cross-domain agent delegation](cross-domain-agents.md).
+
 ## Making a delegation
 
 `POST /admin-api/agent-delegations/grant` records one. It needs
@@ -119,7 +124,7 @@ what an administrator has configured:
 | The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before |
 | What it may do | The [permissions](admin-console.md#delegated-permissions) of the applications that the agent's client may act towards (`appAllowedToDelegateTo`), in the words of their descriptions and translations. Where the client has permissions or scopes of its own, only those. One that the person does not hold cannot be checked |
 | How it may act | The realm's `agents.operationClasses`, each with whether the realm's rules have the person approve it every time. An operation of `agents.neverOperations` is left out |
-| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, such as a gateway, the form says that the agent works through it, and lists it in `delegates` |
+| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, the form says that the agent works through it, and lists it in `delegates`. A gateway is no agent, and is never listed: its client is named in `oauthAgentGateway` instead |
 | Where | Not asked. The audiences are those of the applications that define the permissions, and of the applications in between that define none |
 
 So give every permission a description that a person without technical
@@ -196,7 +201,7 @@ are allowed near it.
 
 ## One agent delegating to another
 
-An agent can pass on what it was given when its own delegation has a `depth`
+This is agent-to-agent delegation. An agent can pass on what it was given when its own delegation has a `depth`
 above 1 and names the next agent in `delegates`. The new delegation names its
 `parent`.
 
@@ -215,7 +220,8 @@ against the parent as it is then. A chain is at most 64 delegations long.
 
 ## An agent that runs with nobody present
 
-An agent that works on a schedule has no person's token to exchange. Its
+This is sponsor-to-agent delegation that is `unattended`. An
+agent that works on a schedule has no person's token to exchange. Its
 sponsor makes it a delegation with `unattended` set to `true`, or ticks **May
 run with nobody present** in the portal. The agent then asks for a token with
 its own credential alone:

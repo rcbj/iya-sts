@@ -307,7 +307,8 @@ async function childBody() {
     return inRealm(function () {
       const now = Math.floor(Date.now() / 1000);
       return helpers.signJwt({ iss: oauth2.issuerOf(base), sub: bob,
-        aud: aud, iat: now, exp: now + 300, email: 'bob@example.com' },
+        aud: aud, azp: aud, jti: helpers.randomId(8), iat: now,
+        exp: now + 300, email: 'bob@example.com' },
         { kind: 'id_token' });
     });
   };
@@ -335,7 +336,8 @@ async function childBody() {
     return inRealm(function () {
       const now = Math.floor(Date.now() / 1000);
       return helpers.signJwt(Object.assign({ iss: oauth2.issuerOf(base),
-        sub: bob, aud: 'uc-client', iat: now, exp: now + 300 }, claims),
+        sub: bob, aud: 'uc-client', azp: 'uc-client',
+        jti: helpers.randomId(8), iat: now, exp: now + 300 }, claims),
         { kind: 'id_token', header: header });
     });
   };
@@ -345,7 +347,9 @@ async function childBody() {
       { typ: 'logout+jwt' })],
     ['one that says so only by its events', signedAs({ events: {
       'http://schemas.openid.net/event/backchannel-logout': {} } })],
-    ['a refresh token', signedAs({ typ: 'Refresh' })]];
+    ['a refresh token', signedAs({ typ: 'Refresh' })],
+    ['a signed answer that names no client in azp',
+      signedAs({ azp: undefined, jti: undefined })]];
   for (const one of others) {
     since = marks.length;
     r = await ask({ ticket: await ticketFor(['view']), claim_token: one[1],

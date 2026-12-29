@@ -108,6 +108,9 @@ interface Refused {
   error: string;
   sentence: string;
   status: number;
+  // The subject's client's tokens ended (#3426): the answer at every
+  // exchange, so no other reading of the same subject is tried.
+  ended?: boolean;
   // RFC 9470's parameters, beside `insufficient_user_authentication`.
   extra?: Json;
 }
@@ -880,8 +883,32 @@ class IdentityAssertionIssue {
         : (kind === ACCESS_TYPE
           ? IdentityAssertionIssue.accessClaims(input, clientId)
           : IdentityAssertionIssue.idTokenClaims(input, clientId)));
+    // `samlClaims()` has asked already: another exchange calls it too.
+    const ended = kind === SAML2_TYPE ? null
+      : IdentityAssertionIssue.ended(opened,
+        kind === REFRESH_TYPE || kind === ACCESS_TYPE ? undefined
+          : 'id_token');
+    if (ended) {
+      log.debug("Leaving IdentityAssertionIssue.subject(). Ended.");
+      return ended;
+    }
     log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
     return opened;
+  }
+
+  // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
+  // withdrawn or the entry deleted since, as at every exchange.
+  private static ended(opened: Opened | Refused, kind?: string):
+      Refused | null {
+    log.debug("Entering IdentityAssertionIssue.ended().");
+    const code = opened.ok === true
+      ? dpop.endedTokenCode(opened.claims, kind) : '';
+    log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
+    // error-code: none — the ended-client slot's own code, carried
+    return code ? Object.assign(IdentityAssertionIssue.refusal(code,
+      'invalid_request', 'The subject_token was issued before the ' +
+      'registration of its client was withdrawn or its entry deleted, and ' +
+      'that ended it.'), { ended: true }) : null;
   }
 
   /**
@@ -906,8 +933,11 @@ class IdentityAssertionIssue {
         'issued to the application that asks, in a session that is still ' +
         'live.');
     }
-    log.debug("Leaving IdentityAssertionIssue.samlClaims(). Open.");
-    return { ok: true, claims: claims };
+    const opened: Opened = { ok: true, claims: claims };
+    const ended = IdentityAssertionIssue.ended(opened, 'id_token');
+    log.debug("Leaving IdentityAssertionIssue.samlClaims(). " +
+              (ended ? 'Ended.' : 'Open.'));
+    return ended || opened;
   }
 
   // The access token of a person, which this server issued to this client or
@@ -958,6 +988,17 @@ class IdentityAssertionIssue {
         !IdentityAssertionIssue.delegated(claims)) {
       log.debug("Leaving IdentityAssertionIssue.accessClaims(). Refused.");
       return refuse();
+    }
+    // A token issued for one transaction is for that operation, once, at its
+    // own service (`carriedApproval()` in oauth2.ts).
+    if (require('../common/agent_approvals')
+      .carriesTransaction(claims.authorization_details)) {
+      log.debug("Leaving IdentityAssertionIssue.accessClaims(). For one " +
+                "transaction.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-1005',
+        'invalid_request',
+        'The access token was issued for one transaction, at one service, ' +
+        'so no grant for another authorization server is issued from it.');
     }
     log.debug("Leaving IdentityAssertionIssue.accessClaims(). Open.");
     return { ok: true, claims: session

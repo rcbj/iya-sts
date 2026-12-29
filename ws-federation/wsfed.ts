@@ -1766,6 +1766,7 @@ class WsFederation {
       // presented, and one this service has never heard of simply has no entry,
       // which is not an error.
       application: this.applicationNamed(realm),
+      presentsClientId: false,
       details: [
         { label: 'wtrealm', value: realm,
           note: 'the relying party this token is for, and the assertion\'s ' +
@@ -2019,6 +2020,7 @@ class WsFederation {
         // The relying party, so an entry naming a federation relationship
         // sends the person to that partner, as at `/wsfed`.
         application: this.applicationNamed(realm),
+        presentsClientId: false,
         details: [
           { label: 'wtrealm', value: realm,
             note: 'the relying party this identity provider is signing you ' +
@@ -2115,6 +2117,7 @@ class WsFederation {
     // well formed and the answer is about who is asking.
     const roleAnswer = gate.check({
       application: this.applicationNamed(realm),
+      presentsClientId: false,
       kind: gate.ISSUANCE.WSFED_TOKEN,
       // WHETHER ANYBODY AUTHENTICATED, READ OFF THE SESSION (2026-09-05).
       //
@@ -2168,6 +2171,7 @@ class WsFederation {
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
         application: this.applicationNamed(realm),
+        presentsClientId: false,
         details: [
           { label: 'wtrealm', value: realm,
             note: 'it allows signing in with ' +
@@ -2215,6 +2219,7 @@ class WsFederation {
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
         application: this.applicationNamed(realm),
+        presentsClientId: false,
         details: [
           { label: 'wtrealm', value: realm,
             note: 'signing in to it asks for a ' + roleAnswer.risk.factor +
@@ -2253,6 +2258,7 @@ class WsFederation {
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
         application: this.applicationNamed(realm),
+        presentsClientId: false,
         details: [
           { label: 'wtrealm', value: realm,
             note: 'signing in to it asks for a ' + (ca.factor || 'mfa') +

@@ -13489,10 +13489,13 @@ const CODES = [
       'so there is no registered client to serve (#496).',
     spec: 'invalid_request (HTTP 400, not redirected, RFC 6749 4.1.2.1)' },
   { code: 'STS-OAUTH-0949',
-    summary: 'Product mode: a token request named a client that is no ' +
-      'registered application (no appRegisteredBy; an entry a sighting ' +
-      'filed is not a registration), and was refused before the client ' +
-      'was counted or recorded (#496).',
+    summary: 'Product mode: a token request, or a request to another ' +
+      'endpoint that authenticates its caller as a client (introspection, ' +
+      'device authorization, CIBA; not revocation), named a client that is ' +
+      'no registered application (no appRegisteredBy; an entry a sighting ' +
+      'filed is not a registration, and neither is one whose registration ' +
+      'was withdrawn), and was refused before the client was counted or ' +
+      'recorded (#496, #3426).',
     spec: 'invalid_client (HTTP 401, RFC 6749 section 5.2)' },
   { code: 'STS-OAUTH-0950',
     summary: 'In every mode since #1140: an authorization request or a ' +
@@ -13995,6 +13998,35 @@ const CODES = [
       '(RFC 9728 section 3). Nothing is published for any other ' +
       'audience.',
     spec: 'HTTP 404 (Express)' },
+  { code: 'STS-OAUTH-1060',
+    summary: 'A refresh token, an authorization code or an access token was ' +
+      'issued to a client before its registration was withdrawn or its ' +
+      'application entry deleted, which ended it; registering the client ' +
+      'again does not bring it back. So is a device code, a CIBA request ' +
+      'or a pushed request_uri made before it, an UMA persisted claims ' +
+      'token issued before it, and a subject_token or actor_token of an ' +
+      'exchange issued before it. At a resource server, ' +
+      'also an access token of a client that is not registered where only ' +
+      'a registered one is served.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint, invalid_request ' +
+      'for an exchange, invalid_request_uri for a pushed request; ' +
+      'invalid_grant for a persisted claims token; invalid_token (HTTP ' +
+      '401) at UserInfo and every resource server; introspection answers ' +
+      'active: false' },
+  { code: 'STS-OAUTH-1061',
+    summary: 'Not every token of an application whose registration was ' +
+      'withdrawn or whose entry was deleted could be read to be revoked. ' +
+      'Those that could be are revoked, the act went on, and the rest are ' +
+      'refused where they are used.',
+    spec: 'none — logged; the act answers as it does' },
+  { code: 'STS-OAUTH-1062',
+    summary: 'An access token was refused because whether its client\'s ' +
+      'tokens ended could not be asked: the check that answers it was not ' +
+      'installed in this process. In product mode a check that cannot be ' +
+      'read refuses; the service does not start a stack without it, so ' +
+      'this is a module loaded on its own.',
+    spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1), or the door\'s ' +
+      'own refusal of a token' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -15225,6 +15257,55 @@ const CODES = [
       'a SOAP request cannot prove.',
     spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
       'section 11' },
+  { code: 'STS-WSTRUST-0089',
+    summary: 'A JWT this realm signed or a SAML assertion it issued, ' +
+      'presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, no longer stands: it was ' +
+      'revoked, its account is disabled or its registration does not let ' +
+      'it sign in, or the sign-on session it was issued on has ended ' +
+      '(common/token_standing.ts); in a ValidateTarget, an assertion ' +
+      'whose subject has no entry. Asked of a token that verifies, in ' +
+      'every mode. In a ValidateTarget, the token is answered invalid.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s (HTTP 500); in a ' +
+      'Validate, wst:Status invalid (HTTP 200). WS-Trust 1.4 sections 7 ' +
+      'and 11' },
+  { code: 'STS-WSTRUST-0090',
+    summary: 'Whether a JWT this realm signed or a SAML assertion it ' +
+      'issued, presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, still stands ' +
+      'could not be read (the token register, or the realm, could not ' +
+      'answer; in a deployment of several cells, a ValidateTarget whose ' +
+      'subject is held in another cell). Nothing is assumed: it is ' +
+      'refused, in a ValidateTarget too.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s, wst:RequestFailed ' +
+      'for a Validate (HTTP 500), WS-Trust 1.4 section 11' },
+  { code: 'STS-WSTRUST-0091',
+    summary: 'A JWT in a WS-Trust ValidateTarget does not verify with this ' +
+      'realm\'s own key, or has expired, or is not a token of this ' +
+      'realm\'s issuer (another iss; a Logout Token, a signed response, ' +
+      'a software statement, a JARM response, a request object, a ' +
+      'verifiable credential, a GNAP, transaction or refresh token), in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0092',
+    summary: 'A WS-Trust ValidateTarget holds something that is neither a ' +
+      'SAML assertion, a JWT nor a Kerberos token (text, or a ' +
+      'BinarySecurityToken of another value type), or holds more than ' +
+      'one token, so nothing was verified, in every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0093',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget does not verify ' +
+      'with any generation of this realm\'s XML signing key, is unsigned, ' +
+      'is outside its Conditions (oauth2.clockSkewS), or names nobody, in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0094',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget verifies, but ' +
+      'its Issuer is not this realm\'s one name at the request\'s base ' +
+      '(#523).',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -16958,6 +17039,12 @@ const CODES = [
       '12.1.1.1: aud not this OP alone, iss or client_id not the RP, a sub, ' +
       'or no jti or exp (#187).',
     spec: 'invalid_request_object (HTTP 400)' },
+  { code: 'STS-OIDFED-0068',
+    summary: 'A registration through an OpenID Federation was refused: the ' +
+      'client_id is an application registered some other way — by an ' +
+      'administrator, over LDAP or by the seeding — which a Trust Chain ' +
+      'does not replace (#3426).',
+    spec: 'invalid_client_metadata (HTTP 400)' },
 
   // ===== KRB ===============================================================
   { code: 'STS-KRB-0001',
@@ -23357,6 +23444,12 @@ const CODES = [
       'be done. A stream holds ssf.maxQueuedEvents meanwhile, and past that ' +
       'its oldest event is dropped.',
     spec: 'none — logged once when it begins, by each process that meets it' },
+  { code: 'STS-SSF-0178',
+    summary: 'An access token presented at the Shared Signals endpoints was ' +
+      'revoked: at the revocation endpoint, from the console, when the ' +
+      'registration of its client was withdrawn or its entry deleted, or by ' +
+      'being rotated.',
+    spec: 'HTTP 401 invalid_token' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -24279,6 +24372,11 @@ const CODES = [
       'another client: the presenting client instance is not its audience ' +
       '(#497).',
     spec: 'RFC 9635 sections 2.4 and 11.13 (HTTP 403 GNAP unknown_user)' },
+  { code: 'STS-GNAP-0074',
+    summary: 'An ID Token presented as a user assertion in a GNAP grant ' +
+      'request is bound to a key (cnf.jwk) that did not sign the request.',
+    spec: 'RFC 9635 section 2.4; OpenID Connect Key Binding 1.0 (HTTP 403 ' +
+      'GNAP unknown_user)' },
   { code: 'STS-GNAP-0080',
     summary: 'A GNAP client instance or resource server presented an ' +
       'instance identifier this authorization server does not know.',
@@ -27346,8 +27444,9 @@ const CODES = [
     spec: 'none (recorded with the received event)' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
-      'has (#3028).',
-    spec: '' },
+      'has (#3028). Retired 2026-12-28: a host names an application ' +
+      '(#3521), and one another host has is STS-AGENT-0926.',
+    spec: '', retired: true },
   { code: 'STS-AGENT-0581',
     summary: 'An operator of an agent host asked to change its roles, which ' +
       'its owners and an administrator may (#3028).',
@@ -28143,9 +28242,9 @@ const CODES = [
       'out (#3271).',
     spec: 'HTTP 503' },
   { code: 'STS-AGENT-0886',
-    summary: 'A person who is no Agent Supervisor of the realm, or whom the ' +
-      'access-control policy does not let read agents, asked for the ' +
-      'supervision page (#3271).',
+    summary: 'A person who is no Agent Supervisor, of the realm or of a ' +
+      'host, or whom the access-control policy does not let read agents, ' +
+      'asked for the supervision page (#3271).',
     spec: 'HTTP 403' },
   // Agents that register themselves (#3309): 0890 to 0899.
   { code: 'STS-AGENT-0890',
@@ -28285,6 +28384,39 @@ const CODES = [
       'not be read, or what the other nodes wrote could not be, so ' +
       'the call was refused and nobody was asked (#3328).',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AGENT-0922',
+    summary: 'An agent host was created, or changed, without naming the ' +
+      'application it runs, and none could be found for it: every host ' +
+      'names one (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0923',
+    summary: 'An agent host named an application that is not in the ' +
+      'realm\'s register (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0924',
+    summary: 'An agent host named an application and a client id that is ' +
+      'not one of that application\'s (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0925',
+    summary: 'An agent host named a client id and no application, and no ' +
+      'application, or more than one, registers that client id (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0926',
+    summary: 'An agent host named an application another host already ' +
+      'has, by that application or by one of its client ids (#3521).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  // An agent host's own Agent Supervisors (#3523): 0927 to 0929.
+  { code: 'STS-AGENT-0927',
+    summary: 'A change to an agent host would have made one of its owners ' +
+      'or operators, or a group they are in, one of its own Agent ' +
+      'Supervisors, and the access-control policy refused it (#3523).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0928',
+    summary: 'An owner or an operator tried to change the Agent ' +
+      'Supervisors of an agent host in the user portal, where the ' +
+      'access-control policy shows them and an administrator changes ' +
+      'them (#3523).',
+    spec: 'HTTP 403 on /account-api/agent-hosts' },
   { code: 'STS-AGENT-0940',
     summary: 'No identity assertion was issued: the request proved no ' +
       'key, with a DPoP proof or a client certificate, and ' +
@@ -28499,6 +28631,38 @@ const CODES = [
     summary: 'The metadata of a registered agent platform\'s issuer could not ' +
       'be fetched, names another issuer, or has no https jwks_uri (#3517).',
     spec: 'none — a log line' },
+  { code: 'STS-AGENT-0982',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction, and a token for that transaction was ' +
+      'already issued by another exchange, the first exchange had not ' +
+      'finished yet (temporarily_unavailable: try again), or whether it ' +
+      'was could not be read (#3028). The same exchange again, by the ' +
+      'same client with the same token for the same audience and the ' +
+      'same DPoP key or client certificate, is answered the same token ' +
+      'until it expires or is revoked.',
+    spec: 'RFC 8693 section 2.2.2: invalid_grant, or ' +
+      'temporarily_unavailable' },
+  { code: 'STS-AGENT-0983',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction that has no exp or no jti, so it is not ' +
+      'exchanged (#3028).',
+    spec: 'RFC 8693 section 2.2.2: invalid_grant' },
+  { code: 'STS-AGENT-0984',
+    summary: 'A token exchange presented an agent\'s token issued for ' +
+      'one approved transaction and asked for an audience other than the ' +
+      'token\'s own or the transaction\'s resource (#3028).',
+    spec: 'RFC 8693 section 2.2.2: invalid_target' },
+  { code: 'STS-AGENT-0985',
+    summary: 'A token was asked for on a person\'s approval of one ' +
+      'transaction, at the token exchange, over CIBA or by an agent ' +
+      'alone, and none of the audiences it was for is the service the ' +
+      'transaction\'s resource is, or is under, so none was issued ' +
+      '(#3028). A token issued on an approval is for that service alone, ' +
+      'and one that asked for no audience is issued for it. A resource ' +
+      'that is a name, not an http or https address (a tool), is issued ' +
+      'only for the one audience asked for, where that is the address ' +
+      'of one application whose gateway rules name it for the operation.',
+    spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
   { code: 'STS-AGENT-0990',
     summary: 'An identity assertion was refused because nobody could say ' +
       'whether the owner of its email address\'s domain lets that ' +
@@ -28574,6 +28738,11 @@ const CODES = [
       'policies, do not allow, or the delegation has ended. Nothing was ' +
       'signed.',
     spec: 'HTTP 400 unauthorized_client' },
+  { code: 'STS-AGENT-1005',
+    summary: 'A JWT authorization grant for another trust domain (RFC ' +
+      '10092) was asked for with an access token issued for one ' +
+      'transaction, which is for that operation at its own service alone.',
+    spec: 'HTTP 400 invalid_request' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -38003,6 +38172,21 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0386',
+    summary: 'A registration a client makes for itself (RFC 7591, or ' +
+      'through an OpenID Federation) was refused: the realm holds ' +
+      'applications.tokenEndsMax records of ended tokens. A withdrawal or ' +
+      'a deletion is never refused; the records go as the sweep removes ' +
+      'them.',
+    spec: 'RFC 7591 section 3.2.2 has no error for it; ' +
+      'temporarily_unavailable, 503' },
+  { code: 'STS-REG-0387',
+    summary: 'A create or an edit of an application gave as its ' +
+      'oauthClientId a name this service puts on a token issued to no ' +
+      'client (an OpenID4VCI wallet that named none, or an agent ' +
+      'platform grant that named none). No application may hold one. ' +
+      'Nothing was written.',
+    spec: 'HTTP 400' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

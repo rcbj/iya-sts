@@ -116,8 +116,9 @@ function childMain() {
       'oauth2.attestation-challenges',
       'oauth2.used-assertions', 'oid4vci.nonces', 'oid4vci.status-entries',
       // OpenID Federation's resolved Trust Chains (#132), and the Entity
-      // Collections a process made without fetching (#136).
-      'oidfed.collections', 'oidfed.resolutions',
+      // Collections a process made without fetching (#136), and the
+      // entities whose registration was just refused (#3426).
+      'oidfed.collections', 'oidfed.refusals', 'oidfed.resolutions',
       'passwords.breach-ranges', 'passwords.breach-verdicts',
       'oid4vci.status-list-tokens', 'oid4vp.sign-in-register',
       'oid4vp.status-lists-fetched', 'oid4vp.transactions',

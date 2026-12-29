@@ -1694,10 +1694,21 @@ class AdminActions {
                                      'point this service has no position on ' +
                                           'it left to state.'] });
       }
+      // A SAML assertion presented back to this service's own WS-Trust
+      // endpoint is refused once revoked; every other relying party, and
+      // every ticket and SVID, is not asked.
+      const assertion = record.kind === 'SAML 2.0' ||
+        record.kind === 'SAML 1.1';
       const notReached = ' THE HOLDER HAS NOT BEEN TOLD and cannot be by ' +
-        'this action: nothing consults this service when ' +
-        'a ' + record.kind + ' is presented, so it ' +
-        'goes on working until it expires. What this buys is that a global ' +
+        'this action' +
+        (assertion
+          ? '. This service\'s own WS-Trust endpoint refuses it from now on ' +
+            '(as a credential, as ActAs or OnBehalfOf, and in Validate), but ' +
+            'no other relying party consults this service when it is ' +
+            'presented, so there it goes on working until it expires.'
+          : ': nothing consults this service when a ' + record.kind +
+            ' is presented, so it goes on working until it expires.') +
+        ' What this buys is that a global ' +
         'logout can report it, that CAEP can transmit it to a receiver that ' +
         'subscribed, and that SAML Single Logout can carry it for an ' +
         'assertion issued through a browser profile.';
@@ -1883,9 +1894,11 @@ class AdminActions {
                    : '.') +
                  (recordOnly
                    ? ' ' + recordOnly + ' of them was marked IN THIS ' +
-                     'SERVICE\'S RECORD ONLY — nothing consults this service ' +
-                     'when an assertion, a ticket or an SVID is presented, ' +
-                     'so those go on working out there until they expire.'
+                     'SERVICE\'S RECORD ONLY — outside this service\'s own ' +
+                     'WS-Trust endpoint, which refuses a revoked assertion, ' +
+                     'nothing consults this service when an assertion, a ' +
+                     'ticket or an SVID is presented, so those go on ' +
+                     'working out there until they expire.'
                    : '') };
     }
 
@@ -9058,6 +9071,52 @@ class AdminActions {
     return ' ' + parts.join(' ');
   }
 
+  // WHAT A WITHDRAWN REGISTRATION MEANS, in the words of the kind it was
+  // (#3426): which registration ended, whether the client is still
+  // registered, how it comes back, and what keeps it out for good. The
+  // effect is one for every kind; only the way back differs.
+  private withdrawnMessage(identifier: string, before: string,
+                           after: string, others: string[]): string {
+    helpers.log.debug("Entering AdminActions.withdrawnMessage(). " + before);
+    const federated = /^oidfed-/.test(before);
+    let text = 'The ' + (before === 'oidfed-automatic'
+      ? 'automatic OpenID Federation'
+      : before === 'oidfed-explicit' ? 'explicit OpenID Federation'
+        : 'RFC 7591') + ' registration of "' + identifier + '" is withdrawn, ' +
+      'along with its client_secret and its registration access token if it ' +
+      'had them. The ENTRY stays, with everything it had recorded and the ' +
+      'redirect URIs and public keys it registered. ';
+    if (after) {
+      text += 'The application is still registered, because it was also put ' +
+              'here another way (' + after + '); delete it to end that.';
+    } else if (federated) {
+      text += 'In product mode it is not a registered client now, and is ' +
+        'refused where a registered client is asked for. It can register ' +
+        'again through its Trust Chain: ' + (before === 'oidfed-automatic'
+          ? 'automatically, with its next signed request, or explicitly'
+          : 'explicitly, or automatically with a signed request') +
+        ', in the ways oidfed.clientRegistrationTypes allows. To keep it out ' +
+        'for good, end the trust as well: suspend or revoke it as a ' +
+        'subordinate, or remove the Trust Anchor it is reached through. A ' +
+        'Trust Chain it already holds is good until it expires.';
+    } else {
+      text += 'In product mode it is not a registered client now, and is ' +
+        'refused where a registered client is asked for. Registering again ' +
+        'at /oauth2/register gives it a new client_id; this one does not ' +
+        'come back by itself.';
+    }
+    text += ' A token issued to it before now is good until it expires.';
+    if (others.length) {
+      // An administrator's listing is a registration of its own.
+      text += ' The client_id "' + identifier + '" is still registered: it ' +
+        'is also a client_id of ' + others.map(function (one) {
+        return '"' + one + '"';
+      }).join(', ') + '. Remove it there to end that.';
+    }
+    helpers.log.debug("Leaving AdminActions.withdrawnMessage().");
+    return text;
+  }
+
   /**
    * Performs a `/admin/applications` action: create, edit attributes, confirm
    * or discard an observed address, manage secrets, software statements and TLS
@@ -10371,22 +10430,15 @@ class AdminActions {
         log.debug("Leaving AdminActions.applicationsAction(). The " +
                   "registration was not revoked.");
         return this.refusedBy('STS-REG-0020',
-                              applications.notStored(identifier));
+                              applications.notStored(identifier, true));
       }
       log.debug("Leaving AdminActions.applicationsAction(). The registration " +
                 "was revoked.");
       return { ok: true, application: applications.get(identifier),
-               message: 'The RFC 7591 registration for "' + identifier + '" ' +
-                        'is gone, along with its client_secret and its ' +
-                        'registration access token. The ENTRY stays, with ' +
-                        'everything it had recorded — losing that this ' +
-                        'application was ever here because its registration ' +
-                        'was withdrawn would be losing the fact rather than ' +
-                        'the configuration. The redirect URIs it registered ' +
-                        'stay on the entry and are still what a redirect_uri ' +
-                        'is matched against; with its secret gone, a ' +
-                        'confidential method on the entry has nothing to ' +
-                        'check.' };
+               message: this.withdrawnMessage(identifier,
+                 String(before.registeredBy || ''),
+                 String(applications.get(identifier).registeredBy || ''),
+                 applications.listedElsewhere(identifier)) };
     }
 
     if (action === 'forget') {
@@ -11186,7 +11238,7 @@ class AdminActions {
       // and are therefore issued nothing — is said at the moment it is created
       // rather than discovered later as a service that stopped working.
       const stillRequired = applications.list().filter(function (row) {
-        return applications.requiredRolesOf(row.identifier)
+        return applications.requiredRolesFrom(row)
           .some(function (one) { return one === name; });
       }).map(function (row) { return row.identifier; });
       // A DYNAMIC ROLE'S OWN ELIGIBILITY POLICY GOES WITH IT (#1072),

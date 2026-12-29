@@ -213,8 +213,9 @@ The agent sends a token addressed to the gateway. The gateway asks Iya-STS
 about the request, and after a yes it exchanges the token (RFC 8693) for one
 whose only audience is the MCP server. Tested with agentgateway 1.8.1.
 
-The token is the gateway's here, so the gateway is what the realm is asked
-about. Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
+The token is addressed to the gateway here, so the gateway's application is
+what the realm is asked about. The gateway is an application, not an agent:
+its exchange is decided on the agent's delegation. Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
 
 - **Put the rules on the application whose `oauthAudience` is the gateway's
   audience**, not on the MCP server's. Name that application in the
@@ -398,7 +399,9 @@ The approval reaches the check **in the access token**:
 1. The agent asks the token endpoint for a token for that call, with one
    `authorization_details` entry. It holds the action, the resource and the
    arguments. A payment's `payee`, `amount` and `currency` are members of the
-   entry, and every other argument is in `details`:
+   entry, and every other argument is in `details`. Its `resource` is the
+   MCP server application's address, and the token is for that application
+   alone ([What the token is for](agent-approvals.md#what-the-token-is-for)):
 
    ```json
    {"type": "agent_transaction", "transaction_id": "pay-inv-7",

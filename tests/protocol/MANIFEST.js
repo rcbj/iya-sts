@@ -466,6 +466,9 @@ const JOBS = [
   // one realm do not share an allow. `local: true`: the profile is ours.
   // The realm is removed.
   { file: 'sts_agent_resource_as.js',    browser: false, local: true },
+  // A GATEWAY THAT ASKS FOR THE ID-JAG ITSELF, registered as an application
+  // and as an agent (#3028, 2026-12-29), between two realms.
+  { file: 'sts_agent_gateway_idjag.js',  browser: false, local: true },
   // The same between two realms, one of which trusts the other's keys.
   { file: 'sts_agent_federation.js',     browser: false, local: true },
   // An agent's work across three realms as three trust domains (#3513).
@@ -2171,7 +2174,7 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
-  // THE MCP GATEWAYS (#3028, section 19): four gateways nobody here wrote,
+  // THE MCP GATEWAYS (#3028, section 19): three gateways nobody here wrote,
   // unmodified, in front of tools, with this service issuing every token and
   // making every decision. `agentGateway` is the exclusion `samlPeer` is,
   // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
@@ -2179,10 +2182,8 @@ const JOBS = [
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
     agentGateway: 'contextforge', timeoutMs: 900000 },
-  { file: 'sts_agent_gateway_bifrost.js', browser: false, local: true,
-    agentGateway: 'bifrost', timeoutMs: 900000 },
-  { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
-    agentGateway: 'obot', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_toolhive.js', browser: false, local: true,
+    agentGateway: 'toolhive', timeoutMs: 600000 },
   // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured
   // as the documentation says, in front of one MCP server.
   { file: 'sts_ext_authz_envoy.js', browser: false, local: true,
@@ -2192,9 +2193,9 @@ const JOBS = [
   // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
   // real pages in a browser, agents, services and a model provider in the
   // companion, and this service, over the companion's own gateway and each
-  // of the four above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
-  // The watchdog covers all five, one after another: a realm of its own
-  // each, and Obot and ContextForge a minute to start.
+  // of the two above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
+  // The watchdog covers all three, one after another: a realm of its own
+  // each, and ContextForge a minute to start.
   { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
     timeoutMs: 1200000 },
   // The agentgateway tutorial video, scene by scene, with every token's

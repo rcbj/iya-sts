@@ -153,6 +153,29 @@ async function exchanges() {
   log.debug('Leaving exchanges().');
 }
 
+// An assertion ends with the application it was issued to, and a new
+// application of the same name does not bring it back (#3426).
+async function deletion() {
+  log.debug('Entering deletion().');
+  const old = await signIn(K.browser(), MINE);
+  const before = await refresh(MINE, old);
+  await K.ok(K.rb(D) + '/admin-api/applications/forget',
+             { application: MINE }, 'deleted ' + MINE);
+  await application(MINE);
+  const after = await refresh(MINE, old);
+  const again = await refresh(MINE, await signIn(K.browser(), MINE));
+  K.check('5. an assertion issued before its application was deleted is ' +
+    'worth nothing, and a new sign-in\'s is taken', function () {
+    assert.strictEqual(before.status, HttpStatus.OK, K.shown(before));
+    assert.ok(after.status === HttpStatus.BAD_REQUEST &&
+      after.json.error === 'invalid_request' && !after.json.access_token &&
+      /its entry deleted/.test(after.json.error_description),
+    K.shown(after));
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
+  });
+  log.debug('Leaving deletion().');
+}
+
 async function registration() {
   log.debug('Entering registration().');
   const register = function (grants) {
@@ -188,8 +211,9 @@ async function test() {
   await application(OTHER);
   await K.person(D, WHO, 'Ias-Passw0rd!-' + K.rand(3));
   await exchanges();
+  await deletion();
   await registration();
   log.debug('Leaving test().');
 }
 
-K.main(test, 9);
+K.main(test, 10);

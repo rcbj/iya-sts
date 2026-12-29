@@ -103,6 +103,23 @@ class ContinuationAssertionIssuer {
   }
 
   /**
+   * The binding a token's row keeps. A token issued for one transaction is
+   * for that operation at that service, so no work goes on from it.
+   *
+   * @param binding - what `bound()` answered, or the row it was made from
+   * @param details - the token's `authorization_details`
+   * @returns the binding, or null for none
+   */
+  static kept(binding: Json, details: unknown): Binding | null {
+    log.debug("Entering ContinuationAssertionIssuer.kept().");
+    const one = !!binding && require('../common/agent_approvals')
+      .carriesTransaction(details);
+    log.debug("Leaving ContinuationAssertionIssuer.kept(). " + !one);
+    return one ? Object.assign({}, binding, { eligible: false })
+      : binding || null;
+  }
+
+  /**
    * What a Transaction Token made from an access token carries.
    *
    * @param binding - the binding on the access token's row, or nothing
@@ -205,10 +222,15 @@ class ContinuationAssertionIssuer {
       log.debug("Leaving ContinuationAssertionIssuer.transaction(). No.");
       return null;
     }
+    // When the access token it was made from was issued, which is what that
+    // token's client is held to (#3426). Not known counts as before any end.
+    const record = require('../common/admin_stats')
+      .tokenRecordOf(String(about.subject_token));
     log.debug("Leaving ContinuationAssertionIssuer.transaction().");
     return { exp: held.exp, handle: String(carried.handle), standing: {
       jti: String(about.subject_token), sub: held.sub,
       client_id: String((held.rctx || {}).client || ''),
+      origin_at: Number(record && record.issuedAt) || 0,
       sts_agent: about.agent, relationshipId: about.delegation,
       sessionId: about.session } };
   }

@@ -127,6 +127,7 @@ interface Norm {
   fakeAgent: boolean;
   actions: string[];
   transaction: unknown;
+  carried: { operation: string, resource: string } | null;
   workload: unknown;
 }
 
@@ -383,6 +384,10 @@ class AgentExchange {
             {}).presentedSession),
           workload: norm.workload || undefined,
           actions: norm.actions, transaction: norm.transaction || null,
+          // The approval the subject token was issued on, where the token
+          // endpoint found one (`oauth2.ts`'s `approvedSubject()`): its
+          // operation is decided as approved, and nothing else is.
+          approval: norm.carried || undefined,
           semantics: norm.onBehalfOf ? ['impersonation'] : [],
           scopes: list(asked.scopes),
           resources: list(asked.resources) },
@@ -629,14 +634,34 @@ class AgentExchange {
         body.semantics === 'impersonation',
       door: DOORS[protocol] || protocol,
       grant: this.text(body.grant_type),
-      actions: protocol === 'gnap' ? this.gnapAccess(body).actions : [],
+      actions: protocol === 'gnap' ? this.gnapAccess(body).actions
+        : this.operationScopes(scopes, body.relationship, audience),
       transaction: this.record(body.transaction),
+      carried: protocol === 'rfc8693' ? this.carriedOf(body) : null,
       workload: this.record(body.workload),
       fakeAgent: agentId !== '' &&
         (agentId === clientId || !this.isAgent(agentId))
     };
     log.debug("Leaving AgentExchange.normalize().");
     return norm;
+  }
+
+  /**
+   * The approved transaction an RFC 8693 subject token carries, as the
+   * token endpoint read it: its one operation and its resource, or null.
+   *
+   * @param body - the caller's object
+   * @returns `{ operation, resource }`, or null
+   */
+  private carriedOf(body: Record<string, unknown>):
+      { operation: string, resource: string } | null {
+    log.debug("Entering AgentExchange.carriedOf().");
+    const named = this.record(body.carriedApproval) || {};
+    const operation = this.text(named.operation);
+    const resource = this.text(named.resource);
+    log.debug("Leaving AgentExchange.carriedOf(). " + !!operation);
+    return operation && resource
+      ? { operation: operation, resource: resource } : null;
   }
 
   /**
@@ -930,6 +955,32 @@ class AgentExchange {
       }
     }
     log.debug("Leaving AgentExchange.requestedOf().");
+    return out;
+  }
+
+  /**
+   * The scopes asked for that name an operation, each judged by that
+   * operation's class as GNAP's actions are (`AgentOperations.
+   * scopeOperation()`). Any other scope (`openid`, say) is a scope.
+   *
+   * @param scopes - the scopes asked for
+   * @param relationship - the delegation, where there is one
+   * @param audience - the audience asked for
+   * @returns those scopes
+   */
+  private operationScopes(scopes: string[], relationship: unknown,
+      audience: unknown): string[] {
+    log.debug("Entering AgentExchange.operationScopes().");
+    const operations = require('../common/agent_operations');
+    const listed = ((this.record(relationship) || {}).operations || []) as
+      unknown[];
+    const audiences = (Array.isArray(audience) ? audience : [audience])
+      .filter(Boolean).map(String);
+    const out = scopes.filter(function (scope: string): boolean {
+      return operations.scopeOperation(scope, { operations: listed,
+        audiences: audiences }) !== '';
+    });
+    log.debug("Leaving AgentExchange.operationScopes(). " + out.length);
     return out;
   }
 

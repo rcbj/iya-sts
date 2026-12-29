@@ -238,5 +238,12 @@ class OauthOidcProperties {
   static readonly CHAIN_LOOKUPS_A_MINUTE = 600;
   // oauth-oidc/assertion_issuer_trust.ts: the most lookups of one request
   static readonly TRUST_FETCHES_MAX = 20;
+  // oauth-oidc/oauth2.ts: the characters of an approved transaction's token
+  // `jti` taken from its binding digest, as many as a random one has.
+  static readonly APPROVED_JTI_LENGTH = 22;
+  // oauth-oidc/oauth2.ts: the most path segments of an approved
+  // transaction's resource that `transactionService()` walks up to find its
+  // service. A deeper resource is its own service.
+  static readonly TRANSACTION_SEGMENTS_MAX = 32;
 }
 export = OauthOidcProperties;

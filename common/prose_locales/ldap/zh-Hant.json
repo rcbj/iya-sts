@@ -488,8 +488,8 @@
     "text": "當此應用程式在此經過動態用戶端註冊時為 TRUE，只是出現了一個 client_id 時為 FALSE。它記錄的是應用程式「如何」來到這裡，而不是什麼才算數：只要項目持有 oauthRedirectUri，RFC 9700 模式就會依其判斷用戶端，無論它是如何來的；只有在沒有時才依 oauth2.redirectUris 設定判斷——而 OAuth 2.1 模式在這種情況下會直接拒絕。省略 token_endpoint_auth_method 對已註冊的用戶端表示 client_secret_basic，對手動建立的用戶端則表示沒有。"
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "此應用程式若經過註冊，是如何註冊的：\"administrator\"（在 /admin/applications/new 上或透過管理 API 建立）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 新增，#504；未繫結者為 \"ldap\"）或 \"startup\"（本服務自己植入的用戶端之一）。只是出現的應用程式上沒有此屬性。由此登錄以及 LDAP 新增寫入，後者會保留其作者給定的值；LDAP 修改從不蓋印它。「在產品模式下，它決定了應用程式是否受服務」（#496）：沒有它的項目——開發模式下出現記錄所歸檔的項目——在每個協定入口都會被視為沒有應用程式。"
+    "en": "e8985fb6274b4bb2",
+    "text": "此應用程式若經過註冊，是如何註冊的：\"administrator\"（在 /admin/applications/new 上或透過管理 API 建立）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 新增，#504；未繫結者為 \"ldap\"）或 \"startup\"（本服務自己植入的用戶端之一），或 \"oidfed-automatic\" 或 \"oidfed-explicit\"（透過 OpenID Federation 進行的註冊，僅在 appRegistered 為 TRUE 時計入）。只是出現的應用程式上沒有此屬性。由此登錄以及 LDAP 新增寫入，後者會保留其作者給定的值；LDAP 修改從不蓋印它。「在產品模式下，它決定了應用程式是否受服務」（#496）：沒有它的項目——開發模式下出現記錄所歸檔的項目——在每個協定入口都會被視為沒有應用程式。"
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",

@@ -107,7 +107,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_held_calls.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
-| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
+| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271), AND EACH HOST'S (#3523).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **A host that names `supervisors` replaces the realm's for its agents** (`supervisesHost()`, `supervisesAgent()`: any of the agent's hosts; no host is the realm's; unreadable hosts are nobody's), and `listFor({ agent, host })` is who a notice goes to. Groups are read at every question. `agent_hosts.ts` indexes `supervisor:<key>` and `supervised`, so who supervises which host is never a walk. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
@@ -2307,6 +2307,8 @@ made that collision harmless.
 | `common/crypto_impl/x509.js` | `setExternalSigner` (a certificate, CRL or OCSP answer signed by a key x509.js does not hold — a CA key in the HSM — through `crypto.js`'s `hsmX509SignatureAsync()`), filled by `common/pki.js` at load, through `crypto.js`'s `x509SetExternalSigner()` since #2647 P3: x509.js may require nothing outside its directory, and `crypto.js`, which loads it through `crypto_impl/door_pki.js`, leaves the fill to the PKI so it happens when it always did (ASVS 5.0.0 13.3.3) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
 | `common/crypto.js` | `setPkcs11KeyResolver` (an HSM signing key's reference found on a token this thread holds, in place or, asked `{ async: true }`, off the event loop), filled by `common/secrets.js` at load, which requires `crypto.js` and so cannot be required back (#1955 P8) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
 | `common/crypto.js` | `setXmlRsaGrandfathered` (whether an RSA key under the XML signature floor was registered before 1.2.0, and for which partner; EMPTY IS NOBODY GRANDFATHERED), filled by `common/xml_rsa_grandfathered.js` at load. Both ways round: `crypto.js` is a leaf (rule 3r), and requiring the record would pull `realms` minted stores, the directory and the federation register into every signature check's load; the record requires `crypto.js` for the key digest, so a require back is a cycle (#2404) | `common/CLAUDE.md` (item 8 of *Held to Wycheproof*) |
+
+| `oauth-oidc/dpop.ts` | `setEndedCheck` (whether an access token's client's tokens ended, or in product it is not registered: `oauth2.ts`'s `endedWithClient()`, the question introspection asks; EMPTY REFUSES NOTHING), filled by `oauth-oidc/oauth2.ts` in `registerRoutes()` (#3426) | `oauth-oidc/dpop.ts`'s comment above the slot |
 
 **`setTruststore()` is the one slot not filled by the module that owns what
 it carries** — `common/protocol_stack.ts` fills it, because the owner is first
@@ -5609,6 +5611,94 @@ with `Cannot find module` naming a file the operator never mentioned.
    do; the drill-down pages its ATTRIBUTE list under `attributesPage` rather
    than the bare `page`, which is `pagingOf()`'s convention for a view holding a
    list that is not the top-level one.
+
+   **WHO REGISTERED AN ENTRY IS READ IN ONE PLACE, `registeredByOf()`
+   (#3426).** `forgetRegistration()` clears `appRegisteredBy` for every value a
+   client writes for itself (`rfc7591`, `oidfed-automatic`, `oidfed-explicit`)
+   and keeps an administrator's, LDAP's and the seeding's. A value that only a
+   client's own federation registration writes counts only while
+   `appRegistered` is TRUE; an administrator's, LDAP's and the seeding's count
+   whatever it says, since an entry an administrator made has it FALSE. The
+   public keys stay on a withdrawn entry: being registered is what decides.
+
+   **ONE ENTRY ANSWERS FOR A client_id, `loadClient()` (#3426)**: whether the
+   client is registered, its credentials and its metadata are read off the same
+   one. An administrator may list a client_id on an entry of another name, and
+   that is a registration of its own. The order is `byStanding()`'s, for
+   `forClientId()` too: a registered entry before one that is not, then the one
+   named like the client_id, then the identifier. The entry of that name gives
+   way only where its own `oauthClientId` holds other names and another
+   registered entry lists this one. It reads stored values only, so every node
+   answers the same, and never when an entry was last used. The withdrawal's
+   answer names the other entry.
+   **THE REQUEST SAYS WHETHER IT PRESENTS A client_id, `presentsClientId`**,
+   and only then is the name read that way: at OAuth 2.0 and OpenID Connect
+   with everything that carries a client_id (device, CIBA, PAR, the exchange,
+   UMA, the token endpoint). The issuance gate resolves it once, as
+   `applicationEntry`, and the policy, the audit log and the sentences keep
+   `application`, the name presented. A question that does not say so reads the
+   entry of that identifier, so **every door says one or the other**;
+   `tests/withdrawn_registrations.js` M goes through them. A sign-in carries
+   the flag on its record. `requiredRolesOf()`, `declaredFamiliesFor()` and
+   `settingFor()` take an identifier; a caller holding a client_id resolves it
+   first (`clientIdentifierOf()`, `settingForClient()`), and `clientOf()`
+   answers the entry. `get()` is for an identifier: an entry's own page, a
+   SAML, WS-Federation, WS-Trust, Kerberos or GNAP party,
+   and RFC 7592 (`registrationOf()`), which manages the entry's own
+   registration. A certificate this realm issued to the entry named like the
+   client_id is the client's only while that entry answers for it
+   (`certificateNamesParty()`).
+
+   **A Trust Chain on an entry nobody registered writes what it writes on a new
+   one**: what client metadata carries is replaced (`CARRIED_BY_METADATA` and
+   `applyRegistrationFields()`), and what only an administrator sets stays.
+
+   **A WITHDRAWN OR DELETED APPLICATION'S TOKENS END (#3426, rcbj 2026-12-28)**,
+   in every mode, and a renewal ends nothing. Two halves, as consent withdrawal
+   has: at the act, `revokeEndedTokens()` revokes what the register files under
+   `c:<name>` for the identifier and every client_id the entry lists
+   (`admin_stats.revokeWhere()`, bounded by the index's page, so not alone
+   enough, and reaching only what this cell minted); at use, `tokensEnded()`
+   holds a token's grant instant (`origin_at`, `grant_at`, a code's
+   `granted_at`, a device code's, CIBA request's or pushed request's
+   `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
+   recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
+   a token exchange's and Native SSO's subject and actor (an ID Token by its
+   `azp`, else by every `aud`, any one ended ending it), introspection, and
+   every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
+   (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
+   `common/protocol_stack.ts`; unfilled, product refuses every token under
+   `STS-OAUTH-1062`; `dpop.endedTokenCode()` for the doors that read a token
+   without `presentedAccessToken()`: UMA, Transaction Tokens, AuthZEN's token
+   door, the remote PEP's, a GNAP subject assertion and an UMA claim token; and
+   `common/token_standing.ts` for `/admin-api`, `/account-api`, `/report-api`
+   and Envoy external authorization). What an exchange of a client's own token,
+   a device code or a CIBA request mints carries `origin_at`, the instant it
+   descends from, unchanged through every refresh; it is not `grant_at`, which
+   consent is judged by. Every name the entry answers to ends, a client_id
+   another entry also lists included, whichever entry answers for it now or
+   later (`endedNamesOf()`): the rule for that changes, and an end does not rest
+   on it. A row is `{ endedAt, registeredAt }`, merged to the latest of each
+   under the store's lock, global across cells, kept after the entry is deleted,
+   and removed by the cluster job `applications.token-ends-sweep` (a global job)
+   once the longest a token or a request can live, by its settings' `max`, has
+   passed since the end — 365 days and a minute, `uma.pctLifetimeS`'s `max`. The
+   chain limit does not bound it: a chain stops at the end, because its next
+   refresh is refused. What bounds the rows is `applications.tokenEndsMax`:
+   while a realm holds that many, a registration a client makes for itself (RFC
+   7591, an OpenID Federation's that is not a renewal) is refused
+   `temporarily_unavailable` under `STS-REG-0386` (`tokenEndsFull()`); a
+   withdrawal and a deletion never are, and no row is dropped early, because
+   either would leave an ended token good. Within the second a client registered
+   again in, an instant read off `iat` is placed by the register's millisecond
+   (`OAuth2Server.endedPreciseOf()`) or an approval's `approved_at`, and counts
+   as before the end where neither says. The end is written BEFORE the entry; a
+   minute's margin covers a token signed beside it (the margin
+   `authorization_revocation.ts` argues), and a registration again
+   (`register()`, `createApplication()`) sets `registeredAt`, after which what
+   is issued is the new registration's. In product a token of a client that is
+   not registered now is inactive too, which is how a client withdrawn before
+   the store existed ends at first use.
 
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is

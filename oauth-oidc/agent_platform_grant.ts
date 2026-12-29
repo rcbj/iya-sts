@@ -50,6 +50,7 @@ import ActorProfile = require('./actor_profile');
 import AssertionIssuerTrust = require('./assertion_issuer_trust');
 import ContinuationIssuer = require('./continuation_assertion_issuer');
 import TrustedIssuers = require('./trusted_issuers');
+import dpop = require('./dpop');
 
 type Json = any;
 
@@ -346,6 +347,7 @@ class AgentPlatformGrant {
     log.debug("Entering AgentPlatformGrant.validated().");
     const platform = AgentPlatformGrant.registered(input);
     const read = await AgentPlatformGrant.verified(input, platform);
+    AgentPlatformGrant.notEnded(input, read);
     AgentPlatformGrant.checked(input, platform, read);
     if (AgentPlatformGrant.keyNeeded(input, platform, read)) {
       AgentPlatformGrant.heldBy(Object.assign({}, input, {
@@ -416,6 +418,44 @@ class AgentPlatformGrant {
       sub_profile: AgentPlatformGrant.subjectClass(claims),
       asserted_by: AgentPlatformGrant.origin(platform.issuer, claims.sub,
                                              platform.tenantValue) };
+  }
+
+  /**
+   * An assertion this realm issued (an ID-JAG from
+   * `identity_assertion_issue.ts`) to a client whose tokens ended since: its
+   * registration withdrawn or its entry deleted (#3426), as at every door
+   * that reads a token this realm issued. An assertion is this realm's when
+   * this realm's own key verifies it, which is the one fact `iss` alone
+   * cannot be trusted for here; another issuer's is not asked about, since
+   * its client is not one of this realm's. An ID-JAG another realm of this
+   * service minted is signed with that realm's key, so it reads as foreign
+   * here and is not asked about either: its client is that realm's.
+   *
+   * @param input - `redeem()`'s
+   * @param claims - the verified claims
+   * @throws PlatformRefusal when its client's tokens ended
+   */
+  private static notEnded(input: Json, claims: Json): void {
+    log.debug("Entering AgentPlatformGrant.notEnded().");
+    let own = false;
+    try {
+      own = !!helpers.verifyOwnJws(String(input.assertion || ''),
+                                   { ignoreExpiration: true });
+    } catch (e) {
+      // Another issuer's key signed it: not this realm's assertion.
+      log.debug("Caught in AgentPlatformGrant.notEnded(): " +
+        ((e && (e as Error).message) || e));
+      own = false;
+    }
+    const code = own ? dpop.endedTokenCode(claims) : '';
+    if (code) {
+      log.debug("Leaving AgentPlatformGrant.notEnded(). Ended.");
+      // error-code: none — the ended-client slot's own code, carried
+      throw new PlatformRefusal(code, 'invalid_grant',
+        'The assertion was issued before the registration of its client ' +
+        'was withdrawn or its entry deleted, and that ended it.');
+    }
+    log.debug("Leaving AgentPlatformGrant.notEnded(). " + own);
   }
 
   /**
