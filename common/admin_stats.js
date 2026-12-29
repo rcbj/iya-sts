@@ -4940,7 +4940,10 @@ const RESERVED_JWT_CLAIMS = [
 // are not here: nothing decides on them, and this service's own win.
 const AGENT_TOKEN_CLAIMS = [
   'sts_agent', 'relationshipId', 'relationshipAncestors', 'sessionId',
-  'situation', 'operations', 'sts_origin'
+  'situation', 'operations', 'sts_origin',
+  // And the clients a token descends from (#3426), which every token is
+  // ended by: one from a claim set would say what a token ends with.
+  'sts_oc', 'sts_origin_clients'
 ];
 
 // Several times a token, so no Entering/Leaving pair: the hot-path exception.

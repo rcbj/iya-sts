@@ -75,6 +75,8 @@ const ACTION_CODE = 'STS-AGENT-0612';
 const UNREADABLE = 'The platform register could not be read.';
 const NOT_STORED = 'The registration could not be stored.';
 const NO_SUCH = 'No such registration.';
+const NOT_KEPT = 'Where this registration\'s agents ran could not be ' +
+  'recorded, so it was not changed. Try again.';
 
 interface Platform {
   id: string;
@@ -474,6 +476,10 @@ class AgentPlatforms {
         return unanswered;
       }
     }
+    if (held && !this.keptHost(held, action === 'remove' ? null : next)) {
+      log.debug("Leaving AgentPlatforms.perform(). Not kept.");
+      return this.refuse('STS-AGENT-1007', NOT_KEPT);
+    }
     const stored = action === 'remove'
       ? this.deps.store('deleteAgentPlatformEntry', [id])
       : this.deps.store('writeAgentPlatformEntry',
@@ -492,6 +498,36 @@ class AgentPlatforms {
     });
     log.debug("Leaving AgentPlatforms.perform().");
     return { ok: true, platform: this.view(next) };
+  }
+
+  /**
+   * Keeps the host a registration names before it names another, or another
+   * issuer or tenant, or goes, so a hold there still stops what its agents
+   * were issued there (`agent_bound_hosts.ts`).
+   *
+   * @param held - the registration as it is
+   * @param next - what it becomes, or null when it is removed
+   * @returns false when that could not be recorded
+   */
+  private keptHost(held: Platform, next: Platform | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatforms.keptHost().");
+    const same = !!next && next.host === held.host &&
+      next.issuer === held.issuer &&
+      String(next.tenantValue || '') === String(held.tenantValue || '');
+    let ok = true;
+    if (held.host && !same) {
+      try {
+        require('./agent_bound_hosts').keepPlatform(held.issuer,
+          String(held.tenantValue || ''), held.host);
+      } catch (e) {
+        log.debug("Caught in AgentPlatforms.keptHost(): " +
+          ((e && (e as Error).message) || e));
+        ok = false;
+      }
+    }
+    log.debug("Leaving AgentPlatforms.keptHost(). " + ok);
+    return ok;
   }
 
   /**

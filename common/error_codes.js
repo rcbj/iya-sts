@@ -14005,7 +14005,10 @@ const CODES = [
       'again does not bring it back. So is a device code, a CIBA request ' +
       'or a pushed request_uri made before it, an UMA persisted claims ' +
       'token issued before it, and a subject_token or actor_token of an ' +
-      'exchange issued before it. At a resource server, ' +
+      'exchange issued before it. So is a token another client was issued ' +
+      'from such a token, by an exchange, a Native SSO exchange, an UMA ' +
+      'claim token, an identity assertion or a GNAP user assertion, and ' +
+      'every token issued from that one in turn. At a resource server, ' +
       'also an access token of a client that is not registered where only ' +
       'a registered one is served.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint, invalid_request ' +
@@ -14027,6 +14030,16 @@ const CODES = [
       'this is a module loaded on its own.',
     spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1), or the door\'s ' +
       'own refusal of a token' },
+  { code: 'STS-OAUTH-1063',
+    summary: 'A token was not issued because what it would be issued from ' +
+      'descends from more clients than one token may carry (16): an ' +
+      'exchange, a Native SSO exchange, an UMA claim token, an identity ' +
+      'assertion, a GNAP user assertion or a GNAP derivation at the end of ' +
+      'a long chain of clients. Each client it descends from is asked at ' +
+      'every use, so the list is bounded, and none is dropped to fit.',
+    spec: 'invalid_request (HTTP 400) for a token exchange, a Native SSO ' +
+      'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
+      'grant' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -28610,6 +28623,29 @@ const CODES = [
       'only for the one audience asked for, where that is the address ' +
       'of one application whose gateway rules name it for the operation.',
     spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
+  { code: 'STS-AGENT-0986',
+    summary: 'An agent\'s token, or a token for one, was refused because a ' +
+      'restriction hold is in force for the person at the host of an ' +
+      'agent above it on its delegation chain, as the realm recorded the ' +
+      'chain (#3028). A gateway that is an agent below the calling ' +
+      'agent\'s delegation is stopped with that agent, whatever token it ' +
+      'already holds, and is good again once the hold is lifted.',
+    spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
+      'invalid_grant' },
+  { code: 'STS-AGENT-0987',
+    summary: 'An agent\'s token, or a token for one, was refused because ' +
+      'an agent above it on its delegation chain is marked as ' +
+      'compromised (#3028).',
+    spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
+      'invalid_grant' },
+  { code: 'STS-AGENT-0988',
+    summary: 'An agent host was not deleted because a restriction hold is ' +
+      'in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0989',
+    summary: 'An agent host was not given another application or client ' +
+      'id because a restriction hold is in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
   { code: 'STS-AGENT-0990',
     summary: 'An identity assertion was refused because nobody could say ' +
       'whether the owner of its email address\'s domain lets that ' +
@@ -28690,6 +28726,18 @@ const CODES = [
       '10092) was asked for with an access token issued for one ' +
       'transaction, which is for that operation at its own service alone.',
     spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-1006',
+    summary: 'A change that takes a client id off its application, or an ' +
+      'agent host off its application, was refused because the hosts its ' +
+      'agents ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts; the registry\'s own ' +
+      'refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1007',
+    summary: 'A change to an agent platform registration\'s host, issuer ' +
+      'or tenant, or its removal, was refused because the host its agents ' +
+      'ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
+      'unwillingToPerform (RFC 4511 section 4.1.9)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
