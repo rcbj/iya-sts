@@ -7212,7 +7212,11 @@ token to this one, and an actor access token's (`descent()`). A chain keeps the
 first assertion's list on its anchor, `holds()` asks about it and about the
 grant's own client at every step, and an end is written down; a later step's
 assertion lists those and the client of every step above it, whatever
-`actorDepth` shows of the actors, which `oauth2.sealOriginClients` hides. An
+`actorDepth` shows of the actors. The list is readable by default. An
+application can have it sealed (`oauthSealOriginClients`, #3587, rcbj
+2026-12-29) on any assertion issued to it, or listing it, for a server outside
+this realm, another realm of this service included (`seals()`); a hop of
+another client's hides it too. `oauth2.sealOriginClients` seals it everywhere. An
 assertion of this realm's own redeemed by an ordinary client hands the list on
 as an agent's does (`forClient()`). More than sixteen are refused,
 `STS-OAUTH-1063`.

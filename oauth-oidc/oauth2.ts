@@ -2829,10 +2829,10 @@ class OAuth2Server {
    * @param req - the token request
    * @param issuer - the issuing server's issuer identifier
    * @param audience - the one audience asked for
-   * @returns `{ trusts }`, or null for an outside server
+   * @returns `{ trusts, realm }`, or null for an outside server
    */
   private identityAssertionServer(req: Req, issuer: string,
-      audience: string): { trusts: boolean } | null {
+      audience: string): { trusts: boolean, realm: string } | null {
     const { log, authorizationServers, baseUrlOf } = this.deps;
     log.debug("Entering OAuth2Server.identityAssertionServer().");
     let url: URL;
@@ -2891,7 +2891,7 @@ class OAuth2Server {
       const trusts = trustsIn(id, null);
       log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
                 "pinned issuer of " + id + ": " + trusts);
-      return { trusts: trusts };
+      return { trusts: trusts, realm: id };
     }
     const pins = pinned.pins;
     const known = [originOf(baseUrlOf(req)),
@@ -2922,7 +2922,7 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.identityAssertionServer(). Of " +
               realmId + ": " + trusts);
-    return { trusts: trusts };
+    return { trusts: trusts, realm: realmId };
   }
 
   private profileOf(req: Req): string {

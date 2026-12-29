@@ -665,6 +665,7 @@ declare namespace IyaDomain {
     scope?: string[];
     allowedScope?: string[];
     identityAssertionAudience?: string[];
+    sealOriginClients?: string;
     permissionBaseUri?: string;
     permission?: string[];
     roleGatedPermission?: string[];
