@@ -29,8 +29,11 @@ This works with each of the four
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
 in two places. agentgateway asks for the decision itself, and with the others
 the tool asks. agentgateway and ContextForge exchange the assistant's token for the
-tool's. With Bifrost and Obot, Alice signs in once for the tool and delegates
-to the gateway's agent, and the tool's token does not name the assistant.
+tool's. Bifrost and Obot carry only the assistant's model traffic: neither
+accepts a token of the payroll Resource Authorization Server at its gate, or
+exchanges one, so the assistant calls the tool itself, with its own token bound
+to its key. With all four, Alice delegates to the assistant alone, and the
+gateway is an application, not an agent.
 
 Each arrow that crosses between parties is an open specification:
 

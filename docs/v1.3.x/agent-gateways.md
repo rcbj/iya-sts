@@ -231,12 +231,12 @@ agent to that part depends on the gateway in front of the tools:
 - **With agentgateway and ContextForge** the tool's token names the person and
   every agent of the chain. The second agent is refused what it was not
   handed, and revoking the person's delegation ends the hand-off with it.
-- **With Bifrost and Obot** every agent behind the gateway is the gateway. The
-  realm cannot tell the two agents apart at a tool, so the second one can do
-  all that the gateway's own delegation allows, and goes on until that one is
-  revoked. Give such a gateway a delegation no wider than the least trusted
-  agent that calls through it needs. This was tested with Bifrost. Obot stands in front of
-  no agent, and knows its callers by a key of its own in the same way.
+- **With Bifrost and Obot**, set up as [below](#bifrost), the gateway carries
+  only model traffic. Each agent calls the tool servers itself, with a token
+  of its own that names the person and every agent of the chain, so the
+  second agent is held to its part in the same way. Neither gateway can carry
+  those tool calls in its place: it does not accept a token of the Resource
+  Authorization Server at its gate, and does not exchange one.
 
 An exchanging gateway adds no agent to the chain. It is an application named
 in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
@@ -404,11 +404,22 @@ and is refused when they call it.
   `X-Forwarded-Proto` says, so let the proxy correct the `Location` header. In
   nginx that is `proxy_redirect http://$http_host/ https://$http_host/;`.
 
-The person delegates to the gateway's agent directly, and signs in at the realm
-once for each tool server. The tool's token names the person and the gateway.
-It does not name the agent that called the gateway, which Bifrost knows only by
-its virtual key. **Token exchange is in Bifrost's enterprise edition**, which
-is not tested.
+**Bifrost's open-source edition has no token exchange of its own**, and it
+does not accept a token of the payroll Resource Authorization Server at its
+gate. The settings above make Bifrost sign a person in at the realm with the
+gateway's client, so the tool's token is the gateway's client's and does not
+name the agent that called Bifrost, which Bifrost knows only by its virtual
+key. To keep the agent named in every tool's token, set Bifrost up for the
+agent's model traffic only:
+
+- Give the agent a virtual key of Bifrost's, and give Bifrost the model
+  provider's key. The provider receives Bifrost's key and nothing of the
+  person's.
+- The agent calls each tool server itself, with its own token for that
+  server, redeemed at the Resource Authorization Server and bound to the
+  agent's key, as over agentgateway.
+- The person delegates to the agent alone. Bifrost is an application, and
+  nobody delegates to it.
 
 ### Obot
 
@@ -425,7 +436,12 @@ is not tested.
 - Put the entries in a vMCP whose profile names the agent, and authorize each
   component. The person who signs in then is the person every call is made for.
 
-As with Bifrost, the tool's token names the person and the gateway, and not
-the agent that called it. Obot can also have each person sign in for
+Obot sends the token it stored on its server for each tool server, the same
+one whoever calls, and that token does not name the agent that called Obot.
+Obot does not accept a token of the payroll Resource Authorization Server at
+its gate, and does not exchange one. To keep the agent named in every tool's
+token, set it up as Bifrost is above: for the agent's model traffic only, with
+the agent calling the tool servers itself, and with the person delegating to
+the agent alone. Obot can also have each person sign in for
 themselves, through its own approval pages; that is not tested. It needs a
 Docker or Kubernetes endpoint to start, even when every tool server is remote.
