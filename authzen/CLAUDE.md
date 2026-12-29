@@ -1421,14 +1421,23 @@ agent may do what BOTH allow.
 * **Nothing is opened or spent.** A session says what an agent did, and
   `isApproved()` reads an approval the token exchange spends.
 * **An approval is found by what the token says, or by its transaction once it
-  is spent** (2026-12-29). The hash an approval is kept under has the scopes
-  and audiences the agent asked for. A gateway that exchanges the approved
-  token (ContextForge) gives the service one with its own audience and one
-  scope, so the service's question never matched and a paid-for call was asked
-  about again. `evidence()` finds the spent approval by the transaction, for
-  the same agent, delegation and session, and every member of the transaction
-  is still compared. Before it is spent nothing was exchanged, so nothing is
-  looked up that way.
+  is spent** (`spentOn()`, 2026-12-29). A gateway that exchanges the approved
+  token (ContextForge) gives the service one with its own audience, its own
+  scopes and a session that goes on from the agent's (`AgentSessions`' `from`),
+  so the question's hash never matched and an approved call was asked about
+  again. The spent approval is looked up by the transaction, for the same agent
+  and delegation, in the session asked about or the one it goes on from, and
+  every member of the transaction is compared. Where the resource is a NAME,
+  the audiences have to resolve to one application
+  (`transactionApplication()`): the same name at two services is two tools.
+* **SUCH A YES COUNTS ONCE** (`authzen.ts`, `claimed()` and `heldOnce()`). A
+  gateway can be given many tokens on one approval. The approval's id is
+  claimed before the evaluation, in the scope external authorization claims in,
+  so it is once at both doors (0201, and 0202 when it cannot be read). An
+  evaluation that reaches `agentGate()` without a claim is refused. A search is
+  no action and claims nothing. A gateway registered as an agent has a
+  delegation of its own, and an approval of the agent's before it is not
+  found for it.
 * **The facts and the policies are the ones every door asks**
   (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
   delegation and session the question is about, and decides nothing.

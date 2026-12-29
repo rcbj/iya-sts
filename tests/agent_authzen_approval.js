@@ -24,8 +24,7 @@
 //      still spend it once
 //   7. a permission approved by its identifier is the same one by the bare
 //      name a token has, at its own API and at no other
-//   8. once spent, it is found by its transaction for a token a gateway
-//      exchanged the approved one for, and a changed transaction is not
+// `agent_exchanged_approval.js` holds the token a gateway exchanged.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -137,22 +136,6 @@ async function realApprovals(t, k) {
     JSON.stringify(spent));
   t.equal(k.errorCodes.codeOf(await settle()), 'STS-AGENT-0495',
     '6. once');
-  // A gateway exchanged the approved token: the service reads another
-  // audience and fewer scopes, and the transaction as it was approved.
-  const onward = { scopes: ['payroll.pay'],
-                   audiences: ['https://payroll-behind.example/'] };
-  const passed = world.ask(k, w.agent.urn, { named: Object.assign({}, named,
-    onward) });
-  t.check(passed.permit && passed.facts.approval === 'approved',
-    '8. the exchanged token\'s transaction is approved',
-    JSON.stringify(passed));
-  says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, onward,
-    { transaction: Object.assign({}, ASKED, { details:
-      { invoice: 'changed' } }) }) }),
-  'STS-AGENT-0443', '8. and one with a member changed is not');
-  says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, onward,
-    { transaction: OTHER }) }),
-  'STS-AGENT-0443', '8. nor is another one');
   log.debug('Leaving realApprovals().');
 }
 

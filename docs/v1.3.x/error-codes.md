@@ -6859,6 +6859,8 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
 | `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
 | `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
+| `STS-AUTHZEN-0201` | A question about a call that a person had approved was answered no, because the approval was already answered with a yes once. The service received a token that a gateway exchanged for the approved one. | HTTP 200, decision false |
+| `STS-AUTHZEN-0202` | A question about a call that a person had approved was answered no, because it could not be read or recorded whether the approval was already answered with a yes. | HTTP 200, decision false |
 
 ## STS-FGA
 

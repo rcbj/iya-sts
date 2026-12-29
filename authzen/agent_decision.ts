@@ -41,6 +41,13 @@
 // one that a person can lift, and only then does the answer say so. Any other
 // denial says nothing, because approving would not help.
 //
+// AN EXCHANGED TOKEN'S APPROVAL. A gateway that exchanges the approved token
+// gives the service another audience, other scopes and a session that goes on
+// from the agent's. A spent approval is then found by its transaction
+// (`spentOn()`), in the session asked about or the one it goes on from, and
+// the answer names it in `spends`: whoever says yes on it claims it first, so
+// one approval is one yes (`authzen.ts`, `claimed()`).
+//
 // WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
 // transaction an approval is claimed for. Each is looked up, so a wrong one
 // finds nothing, and an approval counts only for the operation and the
@@ -109,6 +116,15 @@ interface AgentAnswer {
   // added. Null for every other answer.
   approval: Json;
   facts: Partial<Facts>;
+  // The spent approval a permit rests on, found by its transaction. The
+  // permit counts once: a door claims it before it answers.
+  spends: Spends | null;
+}
+
+/** A spent approval, and until when it is good. */
+interface Spends {
+  approvalId: string;
+  goodUntil: number;
 }
 
 /** The registers, each required when a question about an agent arrives. */
@@ -125,6 +141,9 @@ interface DecisionDeps {
   // Scopes of a token for these audiences, as a delegation spells them.
   spelled(scopes: string[], audiences: string[]): string[];
   approvers(): Json;
+  // Whether two sets of audiences are the one service a resource is at.
+  sameService(resource: string, operation: string, one: string[],
+    other: string[]): boolean;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
 }
@@ -188,6 +207,20 @@ class AgentDecision {
       },
       approvers: function (): Json {
         return require('../common/agent_approvers');
+      },
+      sameService: function (resource: string, operation: string,
+          one: string[], other: string[]): boolean {
+        const server = require('../oauth-oidc/oauth2').OAuth2Server;
+        // An address is its service by itself, and it was compared whole.
+        if (server.addressed(resource)) {
+          return true;
+        }
+        const at = [one, other].map(function (audiences: string[]): string {
+          const app = server.transactionApplication(resource,
+            [].concat(audiences as any).map(String), operation);
+          return app ? String(app.identifier) : '';
+        });
+        return at[0] !== '' && at[0] === at[1];
       },
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
@@ -430,10 +463,12 @@ class AgentDecision {
    * @param sessionId - the execution session
    * @param named - `context.sts_agent`
    * @param agentId - the agent
-   * @returns the operation and the resource that were approved, or null
+   * @returns the operation and the resource that were approved, with the
+   *   spent approval where it was found by its transaction, or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string): { operation: string, resource: string } | null {
+      agentId: string): { approved: { operation: string, resource: string },
+        spends: Spends | null } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
     const approvals = this.deps.approvals();
@@ -449,34 +484,72 @@ class AgentDecision {
     // the permission's identifier. Both name the same right.
     const audiences = named.audiences || [];
     const scopes = named.scopes || [];
-    const stands = function (one: string[], at: string[]): boolean {
+    const stands = function (one: string[], at: string[],
+        session: string): boolean {
       const hash = approvals.transactionHash({
         agentId: agentId, relationshipId: String(relationship.id),
-        sessionId: sessionId, scopes: one, audiences: at,
+        sessionId: session, scopes: one, audiences: at,
         transaction: read.transaction });
       return !!hash && approvals.isApproved({ agentId: agentId,
         relationshipId: String(relationship.id),
         transactionHash: hash }) === true;
     };
-    let approved = !!read && !!read.transaction && [scopes,
+    const approved = !!read && !!read.transaction && [scopes,
       this.deps.spelled(scopes, audiences)].some(function (one): boolean {
-      return stands(one, audiences);
+      return stands(one, audiences, sessionId);
     });
-    // A gateway may have exchanged the approved token, and the service then
-    // reads one with an audience and scopes of its own. Once the approval is
-    // spent, what it was given for is looked up by the transaction, as
-    // `ext_authz_token.ts` does. Every member of the transaction is still
-    // compared, and it still counts only for its operation and resource.
-    if (!approved && read && read.transaction) {
-      const spent = approvals.evidence({ agentId: agentId,
-        relationshipId: String(relationship.id), sessionId: sessionId,
-        transactionId: read.transaction.transaction_id });
-      approved = !!spent && stands(spent.scopes, spent.audiences);
-    }
-    const out = approved ? {
+    const spends = !approved && read && read.transaction
+      ? this.spentOn(relationship, sessionId, read.transaction, audiences,
+                     agentId, stands) : null;
+    const out = approved || spends ? { approved: {
       operation: String(read.transaction.actions[0]),
-      resource: String(read.transaction.identifier) } : null;
+      resource: String(read.transaction.identifier) }, spends: spends }
+      : null;
     log.debug("Leaving AgentDecision.approvalOf(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The spent approval of a transaction, for a token a gateway exchanged the
+   * approved one for. That token has an audience and scopes of its own, and
+   * its session goes on from the agent's. Every member of the transaction is
+   * compared, with the agent and the delegation, and the approval has to be
+   * of the session asked about or of the one that goes on from. A resource
+   * that is a name is the same name at another service, so there the
+   * audiences have to be one application's.
+   *
+   * @param relationship - the delegation
+   * @param sessionId - the session asked about
+   * @param transaction - what the question says was approved
+   * @param audiences - the audiences the question says the token has
+   * @param agentId - the agent
+   * @param stands - whether these scopes, audiences and session were
+   *   approved with the transaction
+   * @returns the approval, or null
+   */
+  private spentOn(relationship: Json, sessionId: string, transaction: Json,
+      audiences: string[], agentId: string,
+      stands: (scopes: string[], audiences: string[], session: string) =>
+        boolean): Spends | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.spentOn().");
+    const approvals = this.deps.approvals();
+    const held = this.deps.sessions().get(sessionId);
+    const from = held && held.ok === true ? String(held.session.from || '')
+      : '';
+    let out: Spends | null = null;
+    for (const session of [sessionId, from]) {
+      const spent = session && !out ? approvals.evidence({ agentId: agentId,
+        relationshipId: String(relationship.id), sessionId: session,
+        transactionId: transaction.transaction_id }) : null;
+      if (spent && stands(spent.scopes, spent.audiences, session) &&
+          this.deps.sameService(String(transaction.identifier),
+            String(transaction.actions[0]), audiences, spent.audiences)) {
+        out = { approvalId: String(spent.approvalId),
+                goodUntil: Number(spent.goodUntil) };
+      }
+    }
+    log.debug("Leaving AgentDecision.spentOn(). " + !!out);
     return out;
   }
 
@@ -491,7 +564,8 @@ class AgentDecision {
    * @returns the verdict, and what a person's approval would change
    */
   private ask(held: Json, named: Json, caller: Json,
-      facts: Partial<Facts>): Pick<AgentAnswer, 'verdict' | 'approval'> {
+      facts: Partial<Facts>):
+      Pick<AgentAnswer, 'verdict' | 'approval' | 'spends'> {
     const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
     const uuid = String(held.identifier).toLowerCase();
@@ -515,9 +589,10 @@ class AgentDecision {
       sessionGuessed: !named.session,
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined };
+    const had = this.approvalOf(read.relationship, sessionId, named,
+                                String(facts.agentId));
     const about = question.gather(Object.assign({}, asking, {
-      approval: this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId)) }));
+      approval: had ? had.approved : null }));
     const asked = { operation: facts.operation, resource: facts.resource };
     Object.assign(facts, about.facts, asked);
     const verdict = this.deps.verdicts.ask({ about: about,
@@ -538,7 +613,11 @@ class AgentDecision {
       action: this.deps.verdicts.ACTION.ACT, questions: [asked] }).ok === true
       ? this.approvable(missing, read.relationship) : null;
     log.debug("Leaving AgentDecision.ask(). " + out.permit);
-    return { verdict: out, approval: approval };
+    // Of another operation, or on another resource, it is not what permits.
+    const spends = out.permit && had && had.spends &&
+      had.approved.operation === asked.operation &&
+      had.approved.resource === asked.resource ? had.spends : null;
+    return { verdict: out, approval: approval, spends: spends };
   }
 
   /**
@@ -614,6 +693,7 @@ class AgentDecision {
     };
     let verdict: Verdict;
     let approval: Json = null;
+    let spends: Spends | null = null;
     try {
       const held = this.agentOf(evaluation.subject);
       if (!held) {
@@ -621,8 +701,8 @@ class AgentDecision {
         return null;
       }
       facts.agentId = URN + String(held.identifier).toLowerCase();
-      ({ verdict, approval } = this.ask(held, evaluation.agent || {}, caller,
-                                        facts));
+      ({ verdict, approval, spends } = this.ask(held, evaluation.agent || {},
+                                                caller, facts));
     } catch (e) {
       log.debug("Caught in AgentDecision.decide(): " +
         ((e && (e as Error).message) || e));
@@ -634,7 +714,8 @@ class AgentDecision {
           'be read: ' + String((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentDecision.decide(). " + verdict.permit);
-    return { verdict: verdict, approval: approval, facts: facts };
+    return { verdict: verdict, approval: approval, facts: facts,
+             spends: spends };
   }
 }
 

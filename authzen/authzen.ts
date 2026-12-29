@@ -73,6 +73,7 @@ import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
 import agentDecision = require('./agent_decision');
+import AuthzenProperties = require('./properties');
 import cellPeople = require('../common/cell_people');
 import agentExplanations = require('../xacml/agent_explanations');
 import HttpStatus = require('../common/http_status');
@@ -145,7 +146,7 @@ interface ItemResult {
 // what decided and what was known, and the denial when it is one.
 interface AgentGate {
   id: string;
-  answer: { verdict: any; facts: any };
+  answer: { verdict: any; facts: any; approval?: any; spends?: any };
   denied: ItemResult | null;
 }
 
@@ -166,6 +167,8 @@ interface SurfaceDeps {
   // The embedded FGA PEP (#564, P4), for an application that enforces
   // fine-grained authorization: lazily, as the XACML surface is.
   loadFgaPep(): any;
+  // The cluster's once-only claim, for a permit on a spent approval.
+  claim(options: any): Promise<any>;
   // UMA 2.0's PEP, store and grant (#1196), lazily: an evaluation about a
   // registered UMA resource is decided by UMA's layers.
   loadUma(): any;
@@ -192,6 +195,9 @@ class AuthzenSurface {
   // signed them off the event loop. Null otherwise: a software key signs in
   // place, as it always did. One synchronous call holds it at a time.
   private denialDeferral: any[] | null = null;
+
+  // What `claimed()` claimed for the evaluations being run, or null.
+  private onceClaims: Map<string, string> | null = null;
 
   /**
    * Builds the surface over its dependencies.
@@ -235,6 +241,11 @@ class AuthzenSurface {
         log.debug("Entering loadMonitor().");
         log.debug("Leaving loadMonitor().");
         return require('../xacml/xacml_monitor');
+      },
+      claim: function (options: any): Promise<any> {
+        log.debug("Entering claim().");
+        log.debug("Leaving claim().");
+        return require('../cluster/cluster_claims').claim(options);
       },
       loadUma: function (): any {
         log.debug("Entering loadUma().");
@@ -621,6 +632,7 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.agentGate(). Not an agent.");
       return null;
     }
+    self.heldOnce(answer);
     const gate: AgentGate = { id: agentExplanations.newId(), answer: answer,
                               denied: null };
     require('../common/agent_metrics').record(
@@ -653,19 +665,129 @@ class AuthzenSurface {
     return gate;
   }
 
+  // A permit on a spent approval counts once. One that `claimed()` did not
+  // claim for this request is a refusal: it was answered before, or whether
+  // it was could not be read.
+  private heldOnce(answer: any): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.heldOnce().");
+    const id = answer.spends ? String(answer.spends.approvalId) : '';
+    if (!id) {
+      log.debug("Leaving AuthzenSurface.heldOnce(). Nothing spent.");
+      return;
+    }
+    const state = (this.onceClaims || new Map()).get(id);
+    if (state === 'ok') {
+      // A second item of one batch is a second yes.
+      (this.onceClaims as Map<string, string>).set(id, 'used');
+    } else {
+      const used = state === 'used';
+      answer.verdict = Object.assign({}, answer.verdict, { permit: false,
+        code: used ? 'STS-AUTHZEN-0201' : 'STS-AUTHZEN-0202',
+        undecided: !used, why: used
+          ? 'the approved call was already permitted once'
+          : 'whether the approved call was already permitted could not be ' +
+            'read' });
+      answer.approval = null;
+      answer.spends = null;
+    }
+    log.debug("Leaving AuthzenSurface.heldOnce(). " + state);
+  }
+
+  /**
+   * Claims the spent approvals that evaluations will be permitted on, before
+   * they are evaluated. An approval found by its transaction is of a token a
+   * gateway exchanged, and such tokens can be many, so the approval and not
+   * the token is what counts once. The claim is the one external
+   * authorization makes (`ext_authz.ts`), so it is once at both doors. An
+   * evaluation the agent's policies refuse claims nothing. One the realm's
+   * own policy refuses afterwards has claimed: that policy can read facts
+   * that are not known here, and a yes without a claim would not count once.
+   *
+   * @param bodies - the evaluations asked
+   * @param caller - the admitted caller
+   * @returns a promise of what became of each, by the approval's id
+   */
+  private async claimed(bodies: unknown[], caller: any):
+      Promise<Map<string, string>> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.claimed().");
+    const out = new Map<string, string>();
+    for (const body of bodies) {
+      const read = map.read(body, self.rows());
+      const evaluation = read.refusal ? null : read.evaluation;
+      const scoped = evaluation ? self.deps.caller.applicationOf(caller,
+        evaluation.application) : {};
+      const answer = scoped.application
+        ? self.decideAgent(evaluation, caller) : null;
+      const spends = answer && answer.verdict.permit === true
+        ? answer.spends : null;
+      if (!spends || out.has(spends.approvalId)) {
+        continue;
+      }
+      let state = 'unread';
+      try {
+        const got = await self.deps.claim({
+          scope: AuthzenProperties.APPROVED_CALL_SCOPE,
+          value: JSON.stringify(['approval', spends.approvalId]),
+          ttlMs: spends.goodUntil - Date.now() +
+            AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
+        state = got.ok === true ? 'ok'
+          : (got.reason === 'used' ? 'used' : 'unread');
+      } catch (e) {
+        log.debug("Caught in AuthzenSurface.claimed(): " +
+                  ((e && e.message) || e));
+      }
+      out.set(spends.approvalId, state);
+    }
+    log.debug("Leaving AuthzenSurface.claimed(). " + out.size);
+    return out;
+  }
+
+  // Runs evaluations at once with what was claimed for them.
+  private withClaims(claims: Map<string, string> | null,
+                     run: () => unknown): unknown {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.withClaims().");
+    this.onceClaims = claims;
+    try {
+      const out = run();
+      log.debug("Leaving AuthzenSurface.withClaims().");
+      return out;
+    } finally {
+      this.onceClaims = null;
+    }
+  }
+
   /**
    * Runs an evaluation, after the policy repository has numbered a change
    * still waiting for its revision when the question may be about an agent:
    * what is recorded then names the revision that decided. Every other
-   * question runs at once.
+   * question runs at once. One that names a transaction a person approved
+   * is claimed first (`claimed()`).
    *
    * @param bodies - the evaluations asked
+   * @param caller - the admitted caller
    * @param run - evaluates and answers them
    * @returns what `run` returned, or a promise of it
    */
-  private numbered(bodies: unknown[], run: () => unknown): unknown {
+  private numbered(bodies: unknown[], caller: any,
+                   run: () => unknown): unknown {
+    const self = this;
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.numbered().");
+    const naming = bodies.filter(function (one: any): boolean {
+      const said = one && one.context && one.context.sts_agent;
+      return !!said && !!said.transaction &&
+        agentDecision.names(one.subject);
+    });
+    const once = function (): unknown {
+      return !naming.length ? run()
+        : self.claimed(naming, caller).then(function (claims): unknown {
+          return self.withClaims(claims, run);
+        });
+    };
     const store = require('../xacml/xacml_store');
     const waits = store.revisionState().pending &&
       bodies.some(function (one: any): boolean {
@@ -673,15 +795,15 @@ class AuthzenSurface {
       });
     if (!waits) {
       log.debug("Leaving AuthzenSurface.numbered(). At once.");
-      return run();
+      return once();
     }
     log.debug("Leaving AuthzenSurface.numbered(). Waiting.");
-    return store.settleForAnswer().then(run, function (e: any): unknown {
+    return store.settleForAnswer().then(once, function (e: any): unknown {
       // Not numbered in time: the record then carries the document's digest
       // and no revision.
       log.debug("Caught in AuthzenSurface.numbered(): " +
                 ((e && e.message) || e));
-      return run();
+      return once();
     });
   }
 
@@ -910,7 +1032,7 @@ class AuthzenSurface {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.evaluateInside().");
-    const out = await self.numbered([body], function (): unknown {
+    const out = await self.numbered([body], caller, function (): unknown {
       return self.evaluateOne(body, caller, self.rows(), id, where);
     });
     log.debug("Leaving AuthzenSurface.evaluateInside().");
@@ -1869,7 +1991,7 @@ class AuthzenSurface {
     if (!items.length) {
       const single = AuthzenSurface.merged(body, {});
       log.debug("Leaving AuthzenSurface.batch(). One.");
-      return self.numbered([single], function (): unknown {
+      return self.numbered([single], caller, function (): unknown {
         let one: any = null;
         const deferredOne = self.deferringDenials(function (): void {
           one = self.evaluateOne(single, caller, rows, id, where,
@@ -1948,7 +2070,7 @@ class AuthzenSurface {
       return undefined;
     };
     log.debug("Leaving AuthzenSurface.batch().");
-    return self.numbered(requests, evaluate);
+    return self.numbered(requests, caller, evaluate);
   }
 
   // The answer to a batch of no items: one evaluation's.
@@ -2056,7 +2178,7 @@ class AuthzenSurface {
       };
       log.debug('Leaving POST ' + EVALUATION_PATH + '.');
       return self.homesAsked(body, function () {
-        return self.numbered([body], evaluate);
+        return self.numbered([body], caller, evaluate);
       });
     });
 

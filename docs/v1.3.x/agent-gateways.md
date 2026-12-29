@@ -174,6 +174,16 @@ can still ask the model with its token until that expires, so keep the gateway's
 tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
+**A service that asks for the decision itself can wait for a person's
+approval behind such a gateway.** It asks over
+[AuthZEN](authzen.md) and sends the transaction its token carries. Iya-STS
+finds the approval by that transaction, and answers yes to it once. An answer
+to a token that was not exchanged is repeated until the approval's lifetime
+ends, so a service that pays has to keep each `transaction_id` and carry out
+each one once. This works where the gateway is an application only. A gateway
+[also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
+delegation of its own, and has to ask for its own approval.
+
 **After a stop, the agent works again by itself.** When the delegation is
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
 new sign-in of the person's.
