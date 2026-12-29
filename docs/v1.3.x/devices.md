@@ -187,6 +187,14 @@ treats it follows from that.
    It lasts `devices.browserTokenLifetimeDays` (180 days), and each time the
    browser is used the clock starts again. Page scripts cannot read it.
 
+**The box stays ticked for the browser session.** After a sign-in with
+**Remember this browser** ticked, every later sign-in screen in that browser
+draws it ticked, until the browser is closed. Signing in with it unticked stops
+that; it does not forget a browser already remembered, which is done on
+`/portal/devices`. The choice is a session cookie of its own, `sts_remember`,
+one per trust realm. It holds no name and no device, and it does nothing but
+tick the box.
+
 ### What the token is
 
 A nested JWT that only this service ever reads:

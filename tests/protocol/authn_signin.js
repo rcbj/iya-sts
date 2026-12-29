@@ -406,31 +406,35 @@ function bodyFor(action, fields) {
     return ["1", "true", "on", "yes", true].indexOf(v) >= 0 ? "1"
                                                             : undefined;
   };
+  // The box left unticked is said (#3610): `0` where a test asks for it.
+  const box = function (v) {
+    return v === "0" ? "0" : flag(v);
+  };
   let out = {};
   switch (action) {
     case "login":
       out = { username: f.username, password: f.password,
               use_webauthn: flag(f.use_webauthn),
               webauthn_only: flag(f.webauthn_only),
-              remember_browser: flag(f.remember_browser),
+              remember_browser: box(f.remember_browser),
               choose_roles: flag(f.choose_roles),
               device_fp: f.device_fp || undefined };
       break;
     case "anonymous":
-      out = { remember_browser: flag(f.remember_browser),
+      out = { remember_browser: box(f.remember_browser),
               device_fp: f.device_fp || undefined };
       break;
     case "email-code":
     case "email-link":
       out = { username: f.username,
               kind: action === "email-link" ? "link" : "code",
-              remember_browser: flag(f.remember_browser),
+              remember_browser: box(f.remember_browser),
               choose_roles: flag(f.choose_roles),
               device_fp: f.device_fp || undefined };
       break;
     case "passkey":
       out = { credential: f.passkey_credential || f.credential,
-              remember_browser: flag(f.remember_browser),
+              remember_browser: box(f.remember_browser),
               choose_roles: flag(f.choose_roles),
               device_fp: f.device_fp || undefined };
       break;

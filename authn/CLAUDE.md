@@ -4156,6 +4156,13 @@ things once a session has started:
 * clears a copied cookie;
 * clears the cookie of a compromised device.
 
+**The box is drawn ticked once chosen, for the browser session (#3610,
+rcbj).** The act says how the box was left (`rememberChoice`: `on`, `off`, or
+'' where the screen drew none, which changes nothing), and
+`keepChoice()` writes or clears the `sts_remember` session cookie here, after
+the session cookie. The view's `rememberChosen` reads this sign-in's last
+attempt first, then the cookie. It ticks a box and decides nothing.
+
 It skips the anonymous user and an unauthenticated session. **It is not a
 refusal path**: a failure is logged (`STS-DEVICE-0045`), and the sign-in
 stands.

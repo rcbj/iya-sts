@@ -12980,6 +12980,9 @@ class Authn {
         secondFactor: bd.hasSecondFactor(session && session.amr),
         remember: !!(record && record.rememberBrowser)
       });
+      // The box as it was sent, kept for the browser session (#3610). Here
+      // rather than in screenAct(): the session cookie REPLACES the header.
+      bd.keepChoice(res, record && record.rememberChoice);
     } catch (e) {
       log.warn(errorCodes.tag('STS-DEVICE-0045') + 'authn: the remembered ' +
                'browser could not be settled after a sign-in: ' +
@@ -15764,7 +15767,8 @@ class Authn {
   //     the step, and the person proves it again.
   //   * the ORIGINAL pending sign-in is put back under its SAME id with a
   //     fresh expiry and nothing of the attempt on it (no sentence, no armed
-  //     passkey challenge, no "remember this browser" ticked), so the
+  //     passkey challenge, nothing to register — the "remember this browser"
+  //     box is drawn as they left it, #3610), so the
   //     relying party's request — its returnTo, its demands, its client —
   //     completes after the person signs in again.
   //   * the answer is the sign-in screen for that record, the address every
@@ -16908,6 +16912,11 @@ class Authn {
                  via: String(record.mechanismVia || '') },
       // "REMEMBER THIS BROWSER" (#265), where the realm offers it.
       remember: !!this.deps.browserDevices().enabled() && !locked,
+      // DRAWN TICKED (#3610) as this sign-in's last attempt left it, and
+      // otherwise where it was chosen earlier in this browser session.
+      rememberChosen: !locked && (record.rememberChoice
+        ? record.rememberChoice === 'on'
+        : !!this.deps.browserDevices().choiceKept(req)),
       // THE ROLE BOX (#1072, rcbj's decision 2): drawn on every sign-in to
       // an application where the realm defines a dynamic role and neither
       // `roles.dynamicSelection` nor the application turns it off. It says
@@ -21148,6 +21157,9 @@ class Authn {
     // record so that whichever step finishes the sign-in — this one or a
     // second factor's — registers the browser (refusedSession()).
     record.rememberBrowser = String(body.remember_browser || '') === '1';
+    // AND HOW THE BOX WAS LEFT (#3610): `on`, `off`, or '' where the act did
+    // not carry it, which is not the same as unticking it.
+    record.rememberChoice = String(body.remember_choice || '');
     // AND "CHOOSE ROLES FOR THIS SIGN-IN" (#1072), carried the same way, so
     // whichever step finishes the sign-in knows to draw the role step.
     record.chooseRoles = String(body.choose_roles || '') === '1';

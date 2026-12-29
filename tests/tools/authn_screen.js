@@ -318,6 +318,10 @@ function bodyFor(action, f) {
     return ['1', 'true', 'on', 'yes', true].indexOf(v) >= 0 ? '1'
                                                             : undefined;
   };
+  // The box left unticked is said (#3610): `0` where a test asks for it.
+  const box = function (v) {
+    return v === '0' ? '0' : flag(v);
+  };
   const fields = f || {};
   let out = {};
   switch (action) {
@@ -325,24 +329,24 @@ function bodyFor(action, f) {
       out = { username: fields.username, password: fields.password,
               use_webauthn: flag(fields.use_webauthn),
               webauthn_only: flag(fields.webauthn_only),
-              remember_browser: flag(fields.remember_browser),
+              remember_browser: box(fields.remember_browser),
               device_fp: fields.device_fp || undefined };
       break;
     case 'anonymous':
     case 'certificate':
-      out = { remember_browser: flag(fields.remember_browser),
+      out = { remember_browser: box(fields.remember_browser),
               device_fp: fields.device_fp || undefined };
       break;
     case 'email-code':
     case 'email-link':
       out = { username: fields.username,
               kind: action === 'email-link' ? 'link' : 'code',
-              remember_browser: flag(fields.remember_browser),
+              remember_browser: box(fields.remember_browser),
               device_fp: fields.device_fp || undefined };
       break;
     case 'passkey':
       out = { credential: fields.passkey_credential || fields.credential,
-              remember_browser: flag(fields.remember_browser),
+              remember_browser: box(fields.remember_browser),
               device_fp: fields.device_fp || undefined };
       break;
   }

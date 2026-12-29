@@ -277,13 +277,15 @@ class BrowserDevices {
       'devices.browserTokenLifetimeDays')) || 180)) * 86400;
   }
 
-  private setCookie(res: Json, value: string, maxAgeS: number,
+  // `maxAgeS` null is a session cookie: no Max-Age at all.
+  private setCookie(res: Json, value: string, maxAgeS: number | null,
                     name?: string): void {
     const { log } = this.deps;
     log.debug("Entering BrowserDevices.setCookie().");
     const line = (name || this.cookieName()) + '=' + value + '; Path=/; ' +
-                 'HttpOnly; SameSite=Lax; Max-Age=' +
-                 Math.max(0, Math.floor(maxAgeS)) +
+                 'HttpOnly; SameSite=Lax' +
+                 (maxAgeS === null ? ''
+                   : '; Max-Age=' + Math.max(0, Math.floor(maxAgeS))) +
                  (this.secure() ? '; Secure' : '');
     // APPENDED, never set: the session cookie is written with `res.set()`,
     // which REPLACES the header, so this goes out after it.
@@ -347,6 +349,73 @@ class BrowserDevices {
     log.debug("Leaving BrowserDevices.presented(). " +
               (found ? 'Present.' : 'None.'));
     return /^[A-Za-z0-9_.-]{20,4096}$/.test(found) ? found : '';
+  }
+
+  // -------------------------------------------------------------------------
+  // THE CHOICE, KEPT FOR THE BROWSER SESSION (#3610, rcbj 2026-12-29). A
+  // person who signed in with "Remember this browser" ticked finds it ticked
+  // on every later sign-in screen until the browser closes, or until they
+  // sign in with it unticked. A cookie of its own with no Max-Age, which is
+  // what a browser session is: sessionStorage is one TAB's, and the console's
+  // sign-in popups are others.
+  //
+  // IT ONLY TICKS A BOX. It holds `1` and names nobody, no device and no
+  // token, and nothing but the sign-in screen's view reads it: what registers
+  // a browser is still the box as it was sent, and skipsSecondFactor() never
+  // asks this.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the inside name of the cookie that keeps the choice in this
+   * realm: `sts_remember`, suffixed by the realm id outside the default realm.
+   *
+   * @returns the cookie name
+   */
+  choiceCookieName(): string {
+    const { log } = this.deps;
+    log.debug("Entering BrowserDevices.choiceCookieName().");
+    const realm = this.deps.realmId();
+    log.debug("Leaving BrowserDevices.choiceCookieName().");
+    return 'sts_remember' +
+           (realm && realm !== 'default' ? '_' + realm : '');
+  }
+
+  /**
+   * Says whether "Remember this browser" was chosen earlier in this browser
+   * session, so the sign-in screen draws it ticked.
+   *
+   * @param req - the request
+   * @returns true when the choice is held and the feature is on
+   */
+  choiceKept(req: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering BrowserDevices.choiceKept().");
+    const header = String((req && req.headers && req.headers.cookie) || '');
+    const wanted = this.choiceCookieName() + '=1';
+    const kept = this.enabled() && header.split(';').some(
+      function (part: string): boolean {
+        return part.trim() === wanted;
+      });
+    log.debug("Leaving BrowserDevices.choiceKept(). " + kept);
+    return kept;
+  }
+
+  /**
+   * Keeps the box as a sign-in left it: ticked, for the browser session;
+   * unticked, not at all.
+   *
+   * @param res - the response the cookie is set on
+   * @param choice - `on`, `off`, or anything else for a sign-in that did not
+   *   carry the box, which leaves the choice as it was
+   */
+  keepChoice(res: Json, choice: unknown): void {
+    const { log } = this.deps;
+    log.debug("Entering BrowserDevices.keepChoice(). " + choice);
+    if (this.enabled() && choice === 'on') {
+      this.setCookie(res, '1', null, this.choiceCookieName());
+    } else if (this.enabled() && choice === 'off') {
+      this.setCookie(res, '', 0, this.choiceCookieName());
+    }
+    log.debug("Leaving BrowserDevices.keepChoice().");
   }
 
   // -------------------------------------------------------------------------
@@ -861,6 +930,9 @@ export = {
   enabled: slot.forward('enabled'),
   cookieName: slot.forward('cookieName'),
   legacyCookieName: slot.forward('legacyCookieName'),
+  choiceCookieName: slot.forward('choiceCookieName'),
+  choiceKept: slot.forward('choiceKept'),
+  keepChoice: slot.forward('keepChoice'),
   presented: slot.forward('presented'),
   clear: slot.forward('clear'),
   mint: slot.forward('mint'),

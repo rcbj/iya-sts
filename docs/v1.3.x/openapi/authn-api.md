@@ -7609,6 +7609,7 @@ The door of the sign-in surface's `GET /authn/login`.
 | `view.refusal.messages[].params` | map |  |  |
 | `view.refusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
 | `view.remember` | boolean |  |  |
+| `view.rememberChosen` | boolean |  |  |
 | `view.screen` | boolean |  |  |
 | `view.usernameless` | boolean |  |  |
 | `view.verifiesCredentials` | boolean |  |  |

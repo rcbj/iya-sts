@@ -183,7 +183,8 @@ class WebAuthnLogin {
   }
 
   /**
-   * "Remember this browser" (#265), where the realm offers it.
+   * "Remember this browser" (#265), where the realm offers it, ticked
+   * where it was chosen earlier in this browser session (#3610).
    *
    * @param v - the view
    * @param t - the translator
@@ -194,7 +195,8 @@ class WebAuthnLogin {
       ? WebAuthnLogin.chk(false, t.text('authn.login.remember') + ' ' +
                                  t.text('authn.login.rememberNote')) +
         '<input type="checkbox" id="remember_browser" ' +
-        'name="remember_browser" value="1"> ' +
+        'name="remember_browser" value="1"' +
+        (v.rememberChosen ? ' checked' : '') + '> ' +
         t.html('authn.login.rememberShort') + '</label>'
       : '';
   }

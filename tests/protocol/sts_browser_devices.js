@@ -103,7 +103,7 @@ const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 const FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) " +
   "Gecko/20100101 Firefox/132.0";
-const FLOOR = 15;
+const FLOOR = 17;
 
 let checks = 0;
 function check(what, fn) {
@@ -320,7 +320,7 @@ async function passwordStep(b, start, remember) {
   take(b, screen);
   const fields = { action: "login", username: PERSON, password: PASSWORD };
   if (remember) {
-    fields.remember_browser = "1";
+    fields.remember_browser = remember === "off" ? "0" : "1";
   }
   const answer = await authnSignin.submit(RB, r.location, fields,
     { cookie: cookieOf(b.jar), headers: { "user-agent": b.ua },
@@ -334,6 +334,18 @@ async function passwordStep(b, start, remember) {
   }
   log.debug("Leaving passwordStep(). " + answer.next);
   return { view: screen.view, answer: answer, opened: opened };
+}
+
+// Whether a sign-in screen opened in this browser now draws "Remember this
+// browser" ticked (#3610).
+async function drawnTicked(b) {
+  log.debug("Entering drawnTicked().");
+  const r = await follow(b, authorizeUrl());
+  const screen = await authnSignin.screen(RB, r.location,
+    { cookie: cookieOf(b.jar), headers: { "user-agent": b.ua } });
+  take(b, screen);
+  log.debug("Leaving drawnTicked().");
+  return screen.view && screen.view.rememberChosen;
 }
 
 function asksCode(step) {
@@ -498,6 +510,24 @@ async function test() {
               /Path=\//.test(setLine), setLine);
   });
 
+  log.info("=== K. the box stays ticked for the browser session ===");
+  const choiceName = Object.keys(b1.jar).filter(function (k) {
+    return /sts_remember/.test(k);
+  })[0] || "";
+  const choiceLine = linesFirst.filter(function (l) {
+    return choiceName && l.indexOf(choiceName + "=1") === 0;
+  }).pop() || "";
+  const again = await drawnTicked(b1);
+  const elsewhere = await drawnTicked(browser(CHROME));
+  check("K1. chosen once, the box is drawn ticked in that browser and in no " +
+        "other, from a session cookie", function () {
+    assert.strictEqual(first.view.rememberChosen, false);
+    assert.ok(/HttpOnly/.test(choiceLine) &&
+              !/Max-Age|Expires/i.test(choiceLine), choiceLine);
+    assert.strictEqual(again, true);
+    assert.strictEqual(elsewhere, false);
+  });
+
   log.info("=== C. the token ===");
   const gen1 = b1.jar[state.cookieName];
   const parts = String(gen1).split(".");
@@ -541,7 +571,8 @@ async function test() {
   await saveAuthnPolicy({ rememberedBrowserSkipsSecondFactor: true });
   const b1f = browser(CHROME, {});
   b1f.jar[state.cookieName] = gen2;
-  const third = await passwordStep(b1f, authorizeUrl(), false);
+  b1f.jar[choiceName] = "1";
+  const third = await passwordStep(b1f, authorizeUrl(), "off");
   const landed = third.answer.next === "redirect"
     ? await follow(b1f, third.answer.location) : null;
   const skipped = await actions("authn.second-factor.skipped", PERSON);
@@ -555,6 +586,11 @@ async function test() {
   const gen3 = b1f.jar[state.cookieName];
   check("F2. and the cookie was issued again", function () {
     assert.ok(gen3 && gen3 !== gen2, "no third cookie");
+  });
+  const afterOff = await drawnTicked(b1f);
+  check("K2. signing in with the box unticked ends the choice", function () {
+    assert.strictEqual(third.view.rememberChosen, true);
+    assert.strictEqual(afterOff, false);
   });
   // C2 is asked HERE, with the skip on, so that being asked for the code
   // says the tampered cookie was not read.

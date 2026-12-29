@@ -476,6 +476,7 @@ op `getScreen`(`parameters/0/schema`: SignInId,
         `via`?: string
       };
       `remember`?: boolean;
+      `rememberChosen`?: boolean;
       `chooseRoles`?: boolean;
       `anonymous`?: boolean;
       `passkey`?: boolean;
