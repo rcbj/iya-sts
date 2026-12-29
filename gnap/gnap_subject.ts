@@ -816,6 +816,13 @@ class GnapSubject {
                   "Token's audience is another client.");
         return { ok: false, audience: true };
       }
+      // AN ID TOKEN WHOSE CLIENT'S TOKENS ENDED (#3426), by its `azp` or
+      // its audiences: it no longer says who signed in.
+      if (require('../oauth-oidc/dpop').endedTokenCode(claims, 'id_token')) {
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Its " +
+                  "client's tokens ended.");
+        return { ok: false };
+      }
       if (this.unprovedKey(claims, ctx)) {
         log.debug("Leaving GnapSubject.usernameFromAssertion(). Bound to " +
                   "another key.");

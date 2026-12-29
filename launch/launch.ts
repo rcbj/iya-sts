@@ -238,7 +238,16 @@ class Launch {
     const { baseUrlOf, log } = this.deps.helpers;
     log.debug("Entering Launch.launch().");
     const identifier = String(req.params.app || '');
-    const view = identifier ? applications.get(identifier) : null;
+    // The entry of that identifier; for a sign-in in OpenID Connect the one
+    // that answers for it as a client_id (#3426), whose settings are read.
+    const wantedProtocol = String((req.query || {}).protocol || '');
+    let view = identifier ? applications.get(identifier) : null;
+    const client = identifier ? applications.clientOf(identifier) : null;
+    if (client && (!view || (client.identifier !== view.identifier &&
+        [wantedProtocol, this.chooseProtocol(view, wantedProtocol).protocol]
+          .indexOf('oidc') >= 0))) {
+      view = client;
+    }
     if (!view) {
       errorCodes.mark(res, 'STS-LAUNCH-0001');
       log.debug("Leaving Launch.launch(). No such application.");
@@ -335,6 +344,7 @@ class Launch {
       const where = authn.beginAuthentication({
         returnTo: req.path + (at < 0 ? '' : url.slice(at)),
         application: clientId,
+        presentsClientId: false,
         protocol: 'OpenID Connect',
         details: [
           { label: 'Application', value: view.name || clientId,

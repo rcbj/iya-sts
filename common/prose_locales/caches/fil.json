@@ -1075,6 +1075,18 @@
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
   },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Mga relying party ng OpenID Federation na tinanggihan"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Mga relying party na tinanggihan ang awtomatikong pagpaparehistro kamakailan lang, para ang isang patuloy na humihiling ay hindi i-resolve at i-audit sa bawat kahilingan."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Ipinapatupad: 1000 bawat realm, ang pinakaluma ang unang tinatanggal."
+  },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",
     "text": "Mga OpenID Federation resolution"

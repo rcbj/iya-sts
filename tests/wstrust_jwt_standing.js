@@ -94,6 +94,9 @@ const realms = require('../common/realms');
 // This line has no `common/http_status`: the two statuses asked.
 const HttpStatus = { OK: 200, INTERNAL_SERVER_ERROR: 500 };
 require('../common/app');
+// The ended-client check the composition root installs (#3426), so this
+// file's product rows do not depend on another file having loaded the root.
+require('./tools/ended_check');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
 const helpers = require('../common/helpers');

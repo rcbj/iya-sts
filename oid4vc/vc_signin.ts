@@ -1482,6 +1482,7 @@ class VcSignin {
         // The sign-in's assessment (#62 P3).
         risk: assessed || undefined,
         application: record.application || '',
+        presentsClientId: record.presentsClientId === true,
         protocol: selfIssued ? 'SIOPv2' : 'OpenID4VP',
         method: selfIssued
           ? 'a self-issued ID Token (SIOPv2) signed by the enrolled key ' +

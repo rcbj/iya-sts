@@ -6364,6 +6364,7 @@ class Authn {
     }
     const answer = gate.check({
       application: String(detail.application || ''),
+      presentsClientId: detail.presentsClientId === true,
       kind: gate.ISSUANCE.SESSION,
       subject: { kind: 'user', name: username,
                  authenticated: detail.authenticated !== false },
@@ -8478,9 +8479,11 @@ class Authn {
     // THE PERSON IS KNOWN HERE (#1237), so the policy one of their groups
     // names competes with the application's.
     if (extra.gated === true && mechanismEvent && extra.application &&
-        (this.declaredMechanismsFor(String(extra.application), username)
+        (this.declaredMechanismsFor(String(extra.application), username,
+                                    extra.presentsClientId === true)
           .allowed.length ||
-         this.mfaAllowedFor(String(extra.application), username).length)) {
+         this.mfaAllowedFor(String(extra.application), username,
+                            extra.presentsClientId === true).length)) {
       // A DOOR THAT ASKED THE POLICY ITSELF (`gated: true`) asked it before
       // the authentication was complete — the password screen before its
       // second factor — so it could not ask about the MECHANISM, which needs
@@ -8490,6 +8493,7 @@ class Authn {
       // device facts (asked too): only the mechanism rule can deny it.
       const mechanismAnswer = gate.check({
         application: String(extra.application),
+        presentsClientId: extra.presentsClientId === true,
         kind: gate.ISSUANCE.SESSION,
         subject: { kind: 'user', name: username,
                    authenticated: extra.authenticated !== false },
@@ -8512,6 +8516,7 @@ class Authn {
       // security key was refused by the ordinary HIGH rule.
       const sessionAnswer = gate.check(Object.assign({
         application: String(extra.application || ''),
+        presentsClientId: extra.presentsClientId === true,
         kind: gate.ISSUANCE.SESSION,
         subject: { kind: 'user', name: username,
                    authenticated: extra.authenticated !== false },
@@ -10788,8 +10793,19 @@ class Authn {
       resolved.usable[0].relationship : null;
   }
 
-  private federationFor(applicationId) {
-    const { log, federation, applications, errorCodes } = this.deps;
+  // THE ENTRY A SIGN-IN READS (#3426): the one that answers for a client_id
+  // where the request presented one, and otherwise the entry of that name.
+  // Throws where the registry does; the callers say what that costs.
+  private applicationEntryOf(name: string, presentsClientId?: boolean): any {
+    const { log, applications } = this.deps;
+    log.debug("Entering Authn.applicationEntryOf().");
+    log.debug("Leaving Authn.applicationEntryOf().");
+    return presentsClientId ? applications.clientOf(name)
+      : applications.get(name);
+  }
+
+  private federationFor(applicationId, presentsClientId?: boolean) {
+    const { log, federation, errorCodes } = this.deps;
     log.debug("Entering Authn.federationFor(). application=" +
               (applicationId || '(none)'));
     const wanted = String(applicationId || '').trim();
@@ -10800,7 +10816,7 @@ class Authn {
     }
     let entry = null;
     try {
-      entry = applications.get(wanted);
+      entry = this.applicationEntryOf(wanted, presentsClientId);
     } catch (e) {
       // Swallowed with a reason, and it is the same reason
       // federatedOptionsHtml() below swallows the register's: this runs on the
@@ -10956,8 +10972,9 @@ class Authn {
   // IS KNOWN HERE (#1237), so the policy one of their groups names competes
   // with the application's on precedence.
   // ---------------------------------------------------------------------------
-  private mfaAllowedFor(applicationId, username?: string): string[] {
-    const { log, applications, errorCodes } = this.deps;
+  private mfaAllowedFor(applicationId, username?: string,
+                        presentsClientId?: boolean): string[] {
+    const { log, errorCodes } = this.deps;
     log.debug("Entering Authn.mfaAllowedFor(). application=" +
               (applicationId || '(none)'));
     const name = String(applicationId || '').trim();
@@ -10968,7 +10985,7 @@ class Authn {
     }
     let allowed: string[] = [];
     try {
-      const entry = applications.get(name);
+      const entry = this.applicationEntryOf(name, presentsClientId);
       allowed = mfaLib.allowedOf(entry ? entry.fields : null, person);
     } catch (e) {
       log.error(errorCodes.tag('STS-AUTHN-0016') +
@@ -10987,14 +11004,17 @@ class Authn {
   // first draw — `username` is absent and only the application's reference
   // can be a candidate; the session's start asks again with the person, so
   // the policy one of their groups names is held to there.
-  private declaredMechanismsFor(applicationId, username?: string) {
-    const { log, federation, applications, config, errorCodes } = this.deps;
+  private declaredMechanismsFor(applicationId, username?: string,
+                                presentsClientId?: boolean) {
+    const { log, federation, config, errorCodes } = this.deps;
     log.debug("Entering Authn.declaredMechanismsFor(). application=" +
               (applicationId || '(none)'));
     const person = String(username || '').trim();
     let entry = null;
     try {
-      entry = applicationId ? applications.get(String(applicationId)) : null;
+      entry = applicationId
+        ? this.applicationEntryOf(String(applicationId), presentsClientId)
+        : null;
     } catch (e) {
       // Swallowed for federationFor()'s reason and no other: this runs on the
       // way to the sign-in screen, so a registry that throws must cost the
@@ -11075,7 +11095,7 @@ class Authn {
     return { allowed: allowed, usable: usable, problem: problems.join(' ') };
   }
 
-  private mechanismFor(applicationId) {
+  private mechanismFor(applicationId, presentsClientId?: boolean) {
     const { log, federation, errorCodes } = this.deps;
     log.debug("Entering Authn.mechanismFor(). application=" +
               (applicationId || '(none)'));
@@ -11136,7 +11156,8 @@ class Authn {
       return { mechanism: broker.mechanism || 'password',
                source: 'relationship', federation: home, via: broker.via,
                problem: broker.problem,
-               allowed: this.declaredMechanismsFor(wanted).allowed };
+               allowed: this.declaredMechanismsFor(wanted, '',
+                                                   presentsClientId).allowed };
     }
     // ---------------------------------------------------------------------
     // THE APPLICATION'S OWN DECLARATION, WHICH IS READ BEFORE ITS RELATIONSHIPS
@@ -11158,7 +11179,7 @@ class Authn {
     // was TOLD about rather than a federated application quietly authenticating
     // people locally — which looks exactly like it working.
     // ---------------------------------------------------------------------
-    const declared = this.declaredMechanismsFor(wanted);
+    const declared = this.declaredMechanismsFor(wanted, '', presentsClientId);
     const allowed = declared.allowed;
     const usable = declared.usable;
     // ONE USABLE MECHANISM, and not `federation`: where the sign-in goes, as
@@ -11178,7 +11199,7 @@ class Authn {
     // because the person is choosing between them and the rest.
     if (usable.length > 1) {
       const partners = usable.indexOf('federation') >= 0
-        ? this.federationFor(wanted) : null;
+        ? this.federationFor(wanted, presentsClientId) : null;
       log.info('authn: "' + wanted + '" allows ' + usable.join(', ') +
                ', so the sign-in screen offers those.');
       log.debug("Leaving Authn.mechanismFor(). Several allowed.");
@@ -11195,7 +11216,7 @@ class Authn {
       return { mechanism: 'password', source: 'application', federation: null,
                via: '', problem: declared.problem, allowed: allowed };
     }
-    const home = this.federationFor(wanted);
+    const home = this.federationFor(wanted, presentsClientId);
     if (home) {
       log.debug("Leaving Authn.mechanismFor(). The application entry decided " +
                 "it.");
@@ -11402,6 +11423,7 @@ class Authn {
                  details: Array.isArray(opts.details) ? opts.details : [],
                  hint: '', protocol: opts.protocol || 'OAuth 2.0 / OIDC',
                  application: String(opts.application || ''),
+                 presentsClientId: opts.presentsClientId === true,
                  uiLocales: String(opts.uiLocales || '').slice(0, 256),
                  expires: Date.now() + this.pendingTtlMs() };
     }
@@ -11463,7 +11485,8 @@ class Authn {
     // and that one catches somebody handing the federated entry point a
     // returnTo of their own.
     // ---------------------------------------------------------------------
-    const chosen = this.mechanismFor(opts.application);
+    const chosen = this.mechanismFor(opts.application,
+                                     opts.presentsClientId === true);
     const home = chosen.federation;
     // ENTERPRISE EXTENSIONS SECTION 3.1 (#148): a `domain_hint` names the
     // person's home realm, and a relationship whose fedHomeRealmDomain holds
@@ -11711,6 +11734,9 @@ class Authn {
       // usable one, and so that a relationship this application names and
       // cannot use is reported instead of being replaced by a password box.
       application: String(opts.application || ''),
+      // Whether that is a client_id the request presented (#3426): the entry
+      // that answers for it is then the one the sign-in reads.
+      presentsClientId: opts.presentsClientId === true,
       // OpenID Connect Core 1.0 section 3.1.2.1's `ui_locales` (#539): the
       // languages the relying party asked this screen to be drawn in, ahead
       // of the person's own and the browser's (`common/page_locale.ts`).
@@ -11941,6 +11967,7 @@ class Authn {
         amr: Array.isArray(hold.amr) ? hold.amr : [],
         acr: String(hold.acr || ''), via: String(hold.via || ''),
         application: String(said.application || ''),
+        presentsClientId: said.presentsClientId === true,
         credential: said.credential || null, gated: said.gated === true,
         method: said.method ? String(said.method) : '' },
       risk: said.risk, riskDecision: said.riskDecision,
@@ -11982,6 +12009,7 @@ class Authn {
     const said: any = { request: req, postLoginDone: true,
                         gated: held.gated === true,
                         application: String(held.application || ''),
+                        presentsClientId: held.presentsClientId === true,
                         credential: held.credential || { kind: 'password' },
                         risk: step.risk, riskDecision: step.riskDecision };
     if (held.method) {
@@ -12745,6 +12773,7 @@ class Authn {
         // Which credential answered last (#62 P0): the wallet presentation.
         credential: { kind: 'wallet' },
         application: step.authn.application || '',
+        presentsClientId: step.authn.presentsClientId === true,
         method: 'a password and a wallet (a verifiable presentation, ' +
                 'proof of possession of the key its credential is bound to)',
         note: 'Two factors: the password typed at the sign-in screen, then a ' +
@@ -12879,6 +12908,7 @@ class Authn {
     if (engine) {
       const riskAnswer = gate.check({
         application: String(record.application || ''),
+        presentsClientId: record.presentsClientId === true,
         kind: gate.ISSUANCE.SESSION,
         subject: { kind: 'user', name: username, authenticated: true },
         claims: null,
@@ -12934,6 +12964,7 @@ class Authn {
     // refused the step it had asked for. Both sessions that follow ask.
     const roleAnswer = firstIsFederation ? null : gate.check({
       application: String(record.application || ''),
+      presentsClientId: record.presentsClientId === true,
       kind: gate.ISSUANCE.SESSION,
       subject: { kind: 'user', name: username, authenticated: true },
       claims: null,
@@ -12969,7 +13000,8 @@ class Authn {
     // somebody who holds nothing: enrolling for them unproved is the bypass.
     // -----------------------------------------------------------------------
     const mfaAllowed = this.mfaAllowedFor(String(record.application || ''),
-                                          username);
+                                          username,
+                                          record.presentsClientId === true);
     const passwordSecond = !firstIsFederation &&
       this.deps.authnPolicy.allows('password', 'second-factor') &&
       mfaLib.allowsStepFactor(mfaAllowed, 'password');
@@ -13750,6 +13782,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
+                   presentsClientId: step.authn.presentsClientId === true,
                    credential: { kind: 'email-' + kind } };
     const started = this.startSession(res, step.username, amr, 'mfa',
                                       step.authn.protocol, said);
@@ -13809,7 +13842,8 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, credential: credential,
                    risk: assessed || undefined,
-                   application: String(record.application || '') };
+                   application: String(record.application || ''),
+                   presentsClientId: record.presentsClientId === true };
     const started = this.startSession(res, username, ['otp'], '1',
                                       record.protocol, said);
     if (this.refusedSession(res, this.deps.baseUrlOf(req), record, username,
@@ -14278,6 +14312,7 @@ class Authn {
     // reason — one factor, whose private key sits in a file.
     const said = { postLoginHold: true,
                    request: req, application: application,
+                   presentsClientId: record.presentsClientId === true,
                    risk: assessed || undefined, credential: credential,
                    method: 'a TLS client certificate on the connection' };
     pending.delete(record.id);
@@ -15357,7 +15392,8 @@ class Authn {
     log.debug("Entering Authn.refreshPartners().");
     const fresh = record.mechanismSource === 'relationship'
       ? record.federation
-      : this.federationFor(record.application);
+      : this.federationFor(record.application,
+                           record.presentsClientId === true);
     record.federation = fresh;
     if (record.id && pending.has(record.id)) {
       pending.set(record.id, record);
@@ -15515,6 +15551,7 @@ class Authn {
     const risk = riskEngine ? riskEngine.riskOf(assessment) : null;
     const roleAnswer = gate.check(Object.assign({
       application: String(record.application || ''),
+      presentsClientId: record.presentsClientId === true,
       kind: gate.ISSUANCE.SESSION,
       subject: { kind: 'user', name: username, authenticated: true },
       claims: null,
@@ -15670,7 +15707,8 @@ class Authn {
     // ENROLLED (`thenEnrol`), or a refusal.
     // ---------------------------------------------------------------------
     const mfaAllowed = this.mfaAllowedFor(String(record.application || ''),
-                                          username);
+                                          username,
+                                          record.presentsClientId === true);
     let thenEnrol = false;
     if (mfaAllowed.length && factor && !passwordless) {
       const narrowed = this.narrowSecondFactor(username, mfaAllowed, enrolled,
@@ -15997,6 +16035,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, gated: true,
                    application: String(record.application || ''),
+                   presentsClientId: record.presentsClientId === true,
                    credential: { kind: 'password' },
                    risk: assessment || undefined,
                    riskDecision: riskDecision };
@@ -16603,7 +16642,8 @@ class Authn {
     log.debug("Entering Authn.beginDecoyPasskeyStep().");
     void this.deps.accountState.isDisabled(username);
     void credentials.mfaRequirementFor(username);
-    void this.mfaAllowedFor(String(record.application || ''), username);
+    void this.mfaAllowedFor(String(record.application || ''), username,
+                            record.presentsClientId === true);
     pending.delete(record.id);
     const mfaId = randomId(24);
     pendingMfa.set(mfaId, {
@@ -17871,6 +17911,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, application: String(record.application ||
                                                        ''),
+                   presentsClientId: record.presentsClientId === true,
       risk: await this.assessSignIn(req, owner, record.protocol,
         { application: String(record.application || ''),
           credential: { kind: 'webauthn' } }),
@@ -18048,7 +18089,8 @@ class Authn {
     const flags = verdict.flags || {};
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
-      application: String(step.authn.application || ''), credential: {
+      application: String(step.authn.application || ''),
+      presentsClientId: step.authn.presentsClientId === true, credential: {
         kind: 'webauthn', id: answered.id || '',
         aaguid: answered.aaguid
           ? credentials.Credentials.aaguidString(answered.aaguid) : '',
@@ -18165,6 +18207,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
+                   presentsClientId: step.authn.presentsClientId === true,
                    credential: { kind: 'totp' } };
     const started = this.startSession(res, step.username, amr, 'mfa',
                                       step.authn.protocol, said);
@@ -18297,6 +18340,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
+                   presentsClientId: step.authn.presentsClientId === true,
                    credential: { kind: 'backup-code' } };
     const started = this.startSession(res, step.username, amr, 'mfa',
                                       step.authn.protocol, said);
@@ -18460,6 +18504,7 @@ class Authn {
         config.value('authn.unauthenticatedSessions')) {
       const anonRoleAnswer = gate.check({
         application: String(record.application || ''),
+        presentsClientId: record.presentsClientId === true,
         kind: gate.ISSUANCE.SESSION,
         subject: { kind: 'user', name: ANONYMOUS_USERNAME,
                    authenticated: false },
@@ -18500,7 +18545,9 @@ class Authn {
       const anonymousSaid = { request: req, authenticated: false,
                               gated: true,
                               application: String(record.application ||
-                                                  '') };
+                                                  ''),
+                              presentsClientId:
+                                record.presentsClientId === true };
       const anonymous = this.startSession(res, ANONYMOUS_USERNAME, [], '0',
                                           record.protocol, anonymousSaid);
       if (this.refusedSession(res, base, record, ANONYMOUS_USERNAME,
@@ -19304,6 +19351,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
+                   presentsClientId: step.authn.presentsClientId === true,
                    credential: { kind: 'password' } };
     const started = this.startSession(res, step.username, amr, 'mfa',
                                       step.authn.protocol, said);
@@ -19591,6 +19639,7 @@ class Authn {
       const said = { postLoginHold: true,
                      request: req, gated: true,
                      application: String(step.authn.application || ''),
+                     presentsClientId: step.authn.presentsClientId === true,
                      credential: { kind: 'password' },
                      risk: step.risk,
                      riskDecision: step.riskDecision };
@@ -19718,6 +19767,7 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
+                   presentsClientId: step.authn.presentsClientId === true,
                    credential: { kind: 'totp' } };
     const started = this.startSession(res, step.username,
       this.firstAmrOf(step).filter(function (one) {

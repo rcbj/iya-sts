@@ -4840,6 +4840,92 @@ with `Cannot find module` naming a file the operator never mentioned.
    than the bare `page`, which is `pagingOf()`'s convention for a view holding a
    list that is not the top-level one.
 
+   **WHO REGISTERED AN ENTRY IS READ IN ONE PLACE, `registeredByOf()`
+   (#3426).** `forgetRegistration()` clears `appRegisteredBy` for every value a
+   client writes for itself (`rfc7591`, `oidfed-automatic`, `oidfed-explicit`)
+   and keeps an administrator's, LDAP's and the seeding's. A value that only a
+   client's own federation registration writes counts only while
+   `appRegistered` is TRUE; an administrator's, LDAP's and the seeding's count
+   whatever it says, since an entry an administrator made has it FALSE. The
+   public keys stay on a withdrawn entry: being registered is what decides.
+
+   **ONE ENTRY ANSWERS FOR A client_id, `loadClient()` (#3426)**: whether the
+   client is registered, its credentials and its metadata are read off the same
+   one. An administrator may list a client_id on an entry of another name, and
+   that is a registration of its own. The order is `byStanding()`'s, for
+   `forClientId()` too: a registered entry before one that is not, then the one
+   named like the client_id, then the identifier. The entry of that name gives
+   way only where its own `oauthClientId` holds other names and another
+   registered entry lists this one. It reads stored values only, so every node
+   answers the same, and never when an entry was last used. The withdrawal's
+   answer names the other entry.
+   **THE REQUEST SAYS WHETHER IT PRESENTS A client_id, `presentsClientId`**,
+   and only then is the name read that way: at OAuth 2.0 and OpenID Connect
+   with everything that carries a client_id (device, CIBA, PAR, the exchange,
+   UMA, the token endpoint). The issuance gate resolves it once, as
+   `applicationEntry`, and the policy, the audit log and the sentences keep
+   `application`, the name presented. A question that does not say so reads the
+   entry of that identifier, so **every door says one or the other**;
+   `tests/withdrawn_registrations.js` M goes through them. A sign-in carries
+   the flag on its record. `requiredRolesOf()`, `declaredFamiliesFor()` and
+   `settingFor()` take an identifier; a caller holding a client_id resolves it
+   first (`clientIdentifierOf()`, `settingForClient()`), and `clientOf()`
+   answers the entry. `get()` is for an identifier: an entry's own page, a
+   SAML, WS-Federation, WS-Trust, Kerberos or GNAP party,
+   and RFC 7592 (`registrationOf()`), which manages the entry's own
+   registration. A certificate this realm issued to the entry named like the
+   client_id is the client's only while that entry answers for it
+   (`certificateNamesParty()`).
+
+   **A Trust Chain on an entry nobody registered writes what it writes on a new
+   one**: what client metadata carries is replaced (`CARRIED_BY_METADATA` and
+   `applyRegistrationFields()`), and what only an administrator sets stays.
+
+   **A WITHDRAWN OR DELETED APPLICATION'S TOKENS END (#3426, rcbj 2026-12-28)**,
+   in every mode, and a renewal ends nothing. Two halves, as consent withdrawal
+   has: at the act, `revokeEndedTokens()` revokes what the register files under
+   `c:<name>` for the identifier and every client_id the entry lists
+   (`admin_stats.revokeWhere()`, bounded by the index's page, so not alone
+   enough, and reaching only what this cell minted); at use, `tokensEnded()`
+   holds a token's grant instant (`origin_at`, `grant_at`, a code's
+   `granted_at`, a device code's, CIBA request's or pushed request's
+   `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
+   recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
+   a token exchange's and Native SSO's subject and actor (an ID Token by its
+   `azp`, else by every `aud`, any one ended ending it), introspection, and
+   every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
+   (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
+   `common/protocol_stack.ts`; unfilled, product refuses every token under
+   `STS-OAUTH-1062`; `dpop.endedTokenCode()` for the doors that read a token
+   without `presentedAccessToken()`: UMA, AuthZEN's token door, the remote
+   PEP's, a GNAP subject assertion and an UMA claim token and `/account-api`;
+   and `common/token_standing.ts` for `/admin-api` and `/report-api`). What an
+   exchange of a client's own token, a device code or a CIBA request mints
+   carries `origin_at`, the instant it descends from, unchanged through every
+   refresh; it is not `grant_at`, which consent is judged by. Every name the
+   entry answers to ends, a client_id another entry also lists included,
+   whichever entry answers for it now or later (`endedNamesOf()`): the rule for
+   that changes, and an end does not rest on it. A row is `{ endedAt,
+   registeredAt }`, merged to the latest of each under the store's lock, global
+   across cells, kept after the entry is deleted, and removed by the cluster job
+   `applications.token-ends-sweep` (a global job) once the longest a token or a
+   request can live, by its settings' `max`, has passed since the end — 365 days
+   and a minute, `uma.pctLifetimeS`'s `max`. The chain limit does not bound it:
+   a chain stops at the end, because its next refresh is refused. What bounds
+   the rows is `applications.tokenEndsMax`: while a realm holds that many, a
+   registration a client makes for itself (RFC 7591, an OpenID Federation's that
+   is not a renewal) is refused `temporarily_unavailable` under `STS-REG-0386`
+   (`tokenEndsFull()`); a withdrawal and a deletion never are, and no row is
+   dropped early, because either would leave an ended token good. Within the
+   second a client registered again in, an instant read off `iat` is placed by
+   the register's millisecond (`OAuth2Server.endedPreciseOf()`), and counts as
+   before the end where it does not say. The end is written BEFORE the entry; a
+   minute's margin covers a token signed beside it, and a registration again
+   (`register()`, `createApplication()`) sets `registeredAt`, after which what
+   is issued is the new registration's. In product a token of a client that is
+   not registered now is inactive too, which is how a client withdrawn before
+   the store existed ends at first use.
+
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is
    what the application may DO — redirect URIs, grant types, scopes, secret,

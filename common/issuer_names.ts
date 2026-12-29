@@ -46,7 +46,8 @@
 // **"REGISTERED" IS `appRegisteredBy`** (`registeredApplication()`, #494's
 // word, still asked by #496's refusals): an application an administrator,
 // RFC 7591, an OpenID Federation or this service's own seeding put here, as
-// opposed to an entry a protocol's `seen()` filed.
+// opposed to an entry a protocol's `seen()` filed, or one whose registration
+// was withdrawn (`applications.js`'s `registeredByOf()`, #3426).
 //
 // A STATIC UTILITY CLASS (rule 3: a library, no route, no state). `audit`,
 // `realms`, `applications` and `oauth-oidc/oauth2` are reached LAZILY: the

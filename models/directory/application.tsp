@@ -328,7 +328,7 @@ model Application {
   @attr(#{
     kind: "single",
     from: "this registry",
-    what: "How this application was registered, when it was: \"administrator\" (created on /admin/applications/new or through the management API), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (an LDAP add under ou=applications, #504; \"ldap\" for an unbound one) or \"startup\" (one of this service's own seeded clients). Absent on an application that simply turned up. Written by this registry and by an LDAP add, which keeps a value its author gave; an LDAP modify never stamps it. IN PRODUCT IT IS WHAT MAKES AN APPLICATION SERVED (#496): an entry without it — one a development sighting filed — is answered as no application at every protocol door."
+    what: "How this application was registered, when it was: \"administrator\" (created on /admin/applications/new or through the management API), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (an LDAP add under ou=applications, #504; \"ldap\" for an unbound one) or \"startup\" (one of this service's own seeded clients), or \"oidfed-automatic\" or \"oidfed-explicit\" (a registration through an OpenID Federation, which counts only while appRegistered is TRUE). Absent on an application that simply turned up. Written by this registry and by an LDAP add, which keeps a value its author gave; an LDAP modify never stamps it. IN PRODUCT IT IS WHAT MAKES AN APPLICATION SERVED (#496): an entry without it — one a development sighting filed — is answered as no application at every protocol door."
   })
   appRegisteredBy?: string;
   // REGISTERED THROUGH AN OPENID FEDERATION (#134, 2026-09-23): an

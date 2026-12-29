@@ -1456,7 +1456,7 @@ class AccessRequests {
       claims = null;
     }
     const audiences = claims ? [].concat(claims.aud || []) : [];
-    const ok = !!claims &&
+    const ok = !!claims && !this.applicationEnded(claims) &&
       claims.typ === 'authzen-access-request-denial' &&
       claims.iss === base && audiences.indexOf(base + REQUESTS_PATH) >= 0 &&
       ['azp', 'nonce', 'auth_time', 'amr', 'client_id'].every(
@@ -1465,6 +1465,27 @@ class AccessRequests {
         });
     log.debug("Leaving AccessRequests.verifyBinding(). " + ok);
     return ok ? claims : null;
+  }
+
+  // A BINDING TOKEN OF AN APPLICATION WHOSE TOKENS ENDED (#3426): its
+  // registration was withdrawn or its entry deleted after the token was
+  // signed. What it binds is that application's, and it is read as one that
+  // does not verify. Judged by `iat`, through `applications.tokensEnded()`;
+  // within the second the application registered again in, as before the
+  // end, since a second cannot place it.
+  private applicationEnded(claims: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.applicationEnded().");
+    const application = String((claims && claims.application) || '');
+    const signedAt = Number(claims && claims.iat) > 0
+      ? Number(claims.iat) * 1000 + 999 : 0;
+    const ended = !!application &&
+      require('../common/applications').tokensEnded(application, signedAt,
+        function (): number {
+          return 0;
+        });
+    log.debug("Leaving AccessRequests.applicationEnded(). " + ended);
+    return ended;
   }
 
   /**
