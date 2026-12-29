@@ -209,7 +209,8 @@ class AgentPeople {
    * @returns the name
    */
   static nameOf(token: string): string {
-    return FIELDS[base(token)].name || XacmlFields.parameterOf(token);
+    return FIELDS[base(token)].name || XacmlFields.entryNameOf(token) ||
+      XacmlFields.parameterOf(token);
   }
 
   /**
