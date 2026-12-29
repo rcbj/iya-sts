@@ -153,7 +153,8 @@ interface OnceClaim {
 // what decided and what was known, and the denial when it is one.
 interface AgentGate {
   id: string;
-  answer: { verdict: any; facts: any; approval?: any; spends?: any };
+  answer: { verdict: any; facts: any; approval?: any; spends?: any;
+    carried?: any };
   denied: ItemResult | null;
 }
 
@@ -556,7 +557,26 @@ class AuthzenSurface {
       agentId: String(gate.answer.facts.agentId || ''),
       decisionId: context.decision_id, delegationId: context.delegation,
       policy: context.policy, policyRevision: context.policy_revision,
-      riskAssessment: gate.answer.facts.assessmentId || undefined };
+      riskAssessment: gate.answer.facts.assessmentId || undefined,
+      // An approval of the agent above, carried over to its gateway's agent
+      // (#3585): both agents are named.
+      ...AuthzenSurface.carriedDetail(gate.answer.carried) };
+  }
+
+  /**
+   * What an audit row says of an approval the answer rests on that is
+   * another agent's, carried over to its gateway's agent (#3585): both
+   * agents, and the approval.
+   *
+   * @param carried - `agent_decision.ts`'s `carried`, or null
+   * @returns the members to add, none where nothing was carried
+   */
+  static carriedDetail(carried: any): any {
+    log.debug("Entering AuthzenSurface.carriedDetail().");
+    log.debug("Leaving AuthzenSurface.carriedDetail(). " + !!carried);
+    return carried ? { approvalCarriedFrom: String(carried.from),
+      approvalCarriedTo: String(carried.to),
+      approvalId: String(carried.approvalId) } : {};
   }
 
   /**

@@ -1,0 +1,431 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_approval_carry_over.js
+//
+// ===========================================================================
+// A PERSON'S APPROVAL FOR AN AGENT CARRIES OVER TO ITS GATEWAY REGISTERED AS
+// AN AGENT (#3585), by `agents.approvalCarriesToGateway`, on by default.
+//
+// The real decision, approvals, delegations, applications, holds and token
+// exchange projection. The owner delegates to the assistant, the assistant
+// to the gateway's agent directly below it, and the assistant's application
+// names the gateway's client in `oauthAgentGateway`.
+//
+//   1. on: the AuthZEN decision about the gateway's agent permits on the
+//      assistant's approval, and names both agents; off: refused as before
+//   2. an agent below that is not the gateway, and a gateway registered as
+//      the assistant's but two levels down: no carry-over
+//   3. another transaction id, another member under the same id, and
+//      another operation: no carry-over
+//   4. a hold at the assistant's host refuses the gateway's agent
+//   5. the person who answered is not the chain's principal: refused
+//   6. SPENT ONCE, AT TODAY'S SPEND POINT (`settle()`, a token exchange
+//      that names the transaction). These follow wherever the approval is
+//      spent and do not define it: the second use is refused whichever of
+//      the two agents makes it, and of two uses at once exactly one spends
+//   7. a token issued on the assistant's approval, exchanged by the
+//      gateway's agent: carried, recorded, once for the transaction, and
+//      not carried with the setting off
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const crypto = require('crypto');
+const world = require('./tools/agent_authz_world');
+const transactions = require('./tools/agent_transaction');
+
+const log = require('bunyan').createLogger({
+  name: 'agent_approval_carry_over',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const SETTING = 'agents.approvalCarriesToGateway';
+const RESOURCE = world.RESOURCE;
+const SCOPES = ['openid'];
+const AUDIENCES = [RESOURCE];
+
+function says(t, got, code, what) {
+  log.debug('Entering says(). ' + code);
+  t.check(!!got && got.permit === !code && got.code === code,
+    what + (code ? ' (' + code + ')' : ''), JSON.stringify(got));
+  log.debug('Leaving says().');
+}
+
+function setting(value) {
+  log.debug('Entering setting(). ' + value);
+  const set = require('../common/config').setOverride(SETTING, value);
+  log.debug('Leaving setting().');
+  return set;
+}
+
+// The owner, the assistant and the gateway's agent below it, the
+// assistant's application naming the gateway's client. `terms` are the
+// delegations' own. `gateway` false leaves the gateway unregistered.
+function made(k, terms, gateway) {
+  log.debug('Entering made().');
+  const applications = require('../common/applications');
+  const w = world.ready(k, Object.assign({ approval: 'ciba' }, terms));
+  const below = world.agent(k, w.owner);
+  k.delegations.revoke(w.relationship);
+  const top = world.grant(k, w.owner.dn, w.agent.urn, Object.assign({
+    approval: 'ciba', depth: 2, delegates: [below.urn] }, terms));
+  const link = world.grant(k, w.agent.urn, below.urn, Object.assign({
+    approval: 'ciba' }, terms, { parent: top.id, sponsor: w.owner.dn }));
+  if (gateway !== false) {
+    world.must(applications.updateApplication(w.agent.client, {
+      attribute: 'oauthAgentGateway', mode: 'add', value: below.client,
+      actor: 'the-admin' }), 'the gateway is named');
+  }
+  const out = Object.assign(w, { relationship: top.id,
+    session: world.session(k, w.agent.urn, top.id), gateway: below,
+    link: link.id, gatewaySession: world.session(k, below.urn, link.id) });
+  log.debug('Leaving made().');
+  return out;
+}
+
+// The assistant's exchange that names the transaction: asked for, and
+// spent once approved (`settle()`).
+function settleAs(w, who, transaction) {
+  log.debug('Entering settleAs(). ' + who);
+  const approvals = require('../common/agent_approvals');
+  const gw = who === 'gateway';
+  log.debug('Leaving settleAs().');
+  return approvals.settle({
+    agentId: gw ? w.gateway.urn : w.agent.urn,
+    relationshipId: gw ? w.link : w.relationship,
+    sessionId: gw ? w.gatewaySession : w.session,
+    scopes: SCOPES, audiences: AUDIENCES, transaction: transaction,
+    approval: 'ciba', subject: w.owner.dn, risk: 'LOW',
+    refusal: function () {
+      return null;
+    } });
+}
+
+// The assistant asks, and the owner approves.
+async function approved(t, k, w, transaction) {
+  log.debug('Entering approved().');
+  const approvals = require('../common/agent_approvals');
+  const asked = await settleAs(w, 'assistant', transaction);
+  t.equal(k.errorCodes.codeOf(asked), 'STS-AGENT-0492',
+    'fixture: the assistant\'s transaction ' + transaction.transaction_id +
+    ' waits');
+  const row = approvals.waitingFor(w.owner.name).filter(function (one) {
+    return one.transactionId === transaction.transaction_id;
+  })[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true,
+    { amr: ['pwd'] }), 'the owner approves');
+  log.debug('Leaving approved().');
+  return row;
+}
+
+// The decision about the gateway's agent, with what the answer carries.
+function askGateway(k, w, transaction, over) {
+  log.debug('Entering askGateway().');
+  const o = over || {};
+  const agent = o.agent || w.gateway;
+  const answer = (o.decision || k.decision).decide({
+    subject: { type: 'agent', id: agent.urn },
+    action: { name: o.operation || 'read' },
+    resource: { type: 'api', id: RESOURCE },
+    agent: { delegation: o.link || w.link,
+             session: o.session || w.gatewaySession,
+             transaction: transaction, scopes: SCOPES,
+             audiences: o.audiences || AUDIENCES } },
+  { kind: 'pep', name: 'a-pep', clientId: '' });
+  log.debug('Leaving askGateway().');
+  return answer ? Object.assign({ facts: answer.facts,
+    carried: answer.carried }, answer.verdict) : null;
+}
+
+async function onAndOff(t, k) {
+  log.debug('Entering onAndOff().');
+  const w = made(k);
+  const asked = transactions.whole('cv-1', 'read', RESOURCE);
+  says(t, askGateway(k, w, asked), 'STS-AGENT-0443',
+    '1. nothing approved: the gateway\'s agent is refused');
+  const row = await approved(t, k, w, asked);
+  const yes = askGateway(k, w, asked);
+  t.check(!!yes && yes.permit === true && !!yes.carried &&
+    yes.carried.from === w.agent.urn && yes.carried.to === w.gateway.urn &&
+    yes.carried.approvalId === row.id &&
+    String(yes.why).indexOf(w.agent.urn) >= 0,
+  '1. on (the default): the approval carries over to the gateway\'s agent, ' +
+    'naming both agents', JSON.stringify(yes));
+  const audit = require('../authzen/authzen').AuthzenSurface.carriedDetail(
+    yes.carried);
+  t.check(audit.approvalCarriedFrom === w.agent.urn &&
+    audit.approvalCarriedTo === w.gateway.urn,
+  '1. and the decision\'s audit row names both', JSON.stringify(audit));
+  const own = world.ask(k, w.agent.urn, { named: { transaction: asked,
+    scopes: SCOPES, audiences: AUDIENCES, delegation: w.relationship,
+    session: w.session } });
+  t.check(own.permit === true, '1. the assistant is still permitted on its ' +
+    'own approval', JSON.stringify(own));
+  world.must(setting(false), 'the setting off');
+  try {
+    says(t, askGateway(k, w, asked), 'STS-AGENT-0443',
+      '1. off: the gateway\'s agent needs an approval of its own, as before');
+  } finally {
+    world.must(setting(true), 'the setting on');
+  }
+  log.debug('Leaving onAndOff().');
+}
+
+async function notTheGateway(t, k) {
+  log.debug('Entering notTheGateway().');
+  const unnamed = made(k, {}, false);
+  const asked = transactions.whole('cv-2', 'read', RESOURCE);
+  await approved(t, k, unnamed, asked);
+  says(t, askGateway(k, unnamed, asked), 'STS-AGENT-0443',
+    '2. an agent below that is not registered as the gateway: no carry-over');
+  // A gateway the assistant's application names, two levels down.
+  const applications = require('../common/applications');
+  const w = world.ready(k, { approval: 'ciba' });
+  const middle = world.agent(k, w.owner);
+  const deep = world.agent(k, w.owner);
+  k.delegations.revoke(w.relationship);
+  const top = world.grant(k, w.owner.dn, w.agent.urn, { approval: 'ciba',
+    depth: 3, delegates: [middle.urn, deep.urn] });
+  const mid = world.grant(k, w.agent.urn, middle.urn, { approval: 'ciba',
+    depth: 2, delegates: [deep.urn], parent: top.id,
+    sponsor: w.owner.dn });
+  const low = world.grant(k, middle.urn, deep.urn, { approval: 'ciba',
+    parent: mid.id, sponsor: w.owner.dn });
+  world.must(applications.updateApplication(w.agent.client, {
+    attribute: 'oauthAgentGateway', mode: 'add', value: deep.client,
+    actor: 'the-admin' }), 'the deep gateway is named');
+  const two = Object.assign(w, { relationship: top.id,
+    session: world.session(k, w.agent.urn, top.id) });
+  const far = transactions.whole('cv-3', 'read', RESOURCE);
+  await approved(t, k, two, far);
+  says(t, askGateway(k, two, far, { agent: deep, link: low.id,
+    session: world.session(k, deep.urn, low.id) }), 'STS-AGENT-0443',
+  '2. a gateway two levels down: no carry-over');
+  log.debug('Leaving notTheGateway().');
+}
+
+async function otherTransactions(t, k) {
+  log.debug('Entering otherTransactions().');
+  const w = made(k, { operations: ['read', 'pay'] });
+  const asked = transactions.whole('cv-4', 'read', RESOURCE);
+  await approved(t, k, w, asked);
+  says(t, askGateway(k, w, transactions.whole('cv-5', 'read', RESOURCE)),
+    'STS-AGENT-0443', '3. another transaction id: no carry-over');
+  says(t, askGateway(k, w, transactions.other('cv-4', 'read', RESOURCE)),
+    'STS-AGENT-1021', '3. another member under the same id is refused');
+  says(t, askGateway(k, w, asked, { audiences: ['https://other.example/'] }),
+    'STS-AGENT-1021', '3. so is an audience the approval was not given for');
+  const pay = askGateway(k, w, asked, { operation: 'pay' });
+  t.check(!!pay && pay.permit === false && !pay.carried,
+    '3. another operation than the one approved is refused',
+    JSON.stringify(pay));
+  log.debug('Leaving otherTransactions().');
+}
+
+async function aHold(t, k) {
+  log.debug('Entering aHold().');
+  const w = made(k);
+  const asked = transactions.whole('cv-6', 'read', RESOURCE);
+  await approved(t, k, w, asked);
+  t.check(askGateway(k, w, asked).permit === true,
+    'fixture: before the hold the approval carries over');
+  const hold = world.must(await k.holds.place({ userId: w.owner.dn,
+    hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
+  'hold').hold;
+  const held = askGateway(k, w, asked);
+  t.check(!!held && held.permit === false,
+    '4. a hold at the assistant\'s host, above in the chain, refuses the ' +
+    'gateway\'s agent', JSON.stringify(held));
+  const spend = await settleAs(Object.assign({}, w), 'gateway', asked);
+  t.check(!!spend && spend.ok !== true,
+    '4. and its exchange is not issued on the approval either',
+    JSON.stringify(spend));
+  t.check(!!hold, 'fixture: the hold was placed');
+  log.debug('Leaving aHold().');
+}
+
+async function anotherPerson(t, k) {
+  log.debug('Entering anotherPerson().');
+  const carry = require('../common/agent_carry_over');
+  const w = made(k);
+  const asked = transactions.whole('cv-7', 'read', RESOURCE);
+  await approved(t, k, w, asked);
+  // The chain read as beginning with somebody else than the one who
+  // answered: the approval is not that person's word.
+  const elsewhere = new carry.AgentCarryOver({ principalOf: function () {
+    return 'somebody-else';
+  } });
+  const decision = new k.decision.AgentDecision(Object.assign(
+    k.decision.AgentDecision.defaultDeps(), { carryOver: function () {
+      return elsewhere;
+    } }));
+  says(t, askGateway(k, w, asked, { decision: decision }), 'STS-AGENT-1020',
+    '5. the person who answered is not the chain\'s principal: refused');
+  const read = require('../common/agent_approvals').readTransaction(asked);
+  const direct = elsewhere.carried({ agentId: w.gateway.urn,
+    relationshipId: w.link, transaction: read.transaction,
+    audiences: AUDIENCES });
+  t.check(!!direct && direct.ok === false &&
+    direct.code === 'STS-AGENT-1020' && direct.error === 'invalid_grant',
+  '5. and the decider says so to every door', JSON.stringify(direct));
+  const broken = new carry.AgentCarryOver({ delegations: function () {
+    throw new Error('the register is down');
+  } });
+  const unread = broken.carried({ agentId: w.gateway.urn,
+    relationshipId: w.link, transaction: read.transaction,
+    audiences: AUDIENCES });
+  t.check(!!unread && unread.ok === false && unread.fault === true &&
+    unread.code === 'STS-AGENT-1022',
+  '5. a register that cannot be read carries nothing', JSON.stringify(unread));
+  log.debug('Leaving anotherPerson().');
+}
+
+// SPENT ONCE AT TODAY'S SPEND POINT: these follow it.
+async function spentOnceAtTodaysSpendPoint(t, k) {
+  log.debug('Entering spentOnceAtTodaysSpendPoint().');
+  const approvals = require('../common/agent_approvals');
+  const audit = require('../common/audit');
+  const w = made(k);
+  const first = transactions.whole('cv-8', 'read', RESOURCE);
+  const row = await approved(t, k, w, first);
+  const spent = await settleAs(w, 'gateway', first);
+  t.check(!!spent && spent.ok === true && spent.approvalId === row.id,
+    '6. the gateway\'s agent spends the assistant\'s approval through the ' +
+    'carry-over', JSON.stringify(spent));
+  const said = audit.list().filter(function (one) {
+    return one && one.action === 'agent.approval.spent' && one.detail &&
+      one.detail.approvalId === row.id;
+  })[0];
+  t.check(!!said && said.detail.carriedFrom === w.agent.urn &&
+    said.detail.carriedTo === w.gateway.urn,
+  '6. the spend\'s audit row names both agents', JSON.stringify(said));
+  t.equal(k.errorCodes.codeOf(await settleAs(w, 'gateway', first)),
+    'STS-AGENT-0495', '6. a second use by the gateway\'s agent is refused');
+  t.equal(k.errorCodes.codeOf(await settleAs(w, 'assistant', first)),
+    'STS-AGENT-0495', '6. and by the assistant');
+  const second = transactions.whole('cv-9', 'read', RESOURCE);
+  await approved(t, k, w, second);
+  const own = await settleAs(w, 'assistant', second);
+  t.check(!!own && own.ok === true, 'fixture: the assistant spends its own',
+    JSON.stringify(own));
+  t.equal(k.errorCodes.codeOf(await settleAs(w, 'gateway', second)),
+    'STS-AGENT-0495',
+    '6. spent by the assistant, it is refused to the gateway\'s agent');
+  for (const pair of [['gateway', 'gateway'], ['assistant', 'gateway']]) {
+    const id = 'cv-at-once-' + pair.join('-');
+    const both = transactions.whole(id, 'read', RESOURCE);
+    await approved(t, k, w, both);
+    const got = await Promise.all([settleAs(w, pair[0], both),
+      settleAs(w, pair[1], both)]);
+    const ok = got.filter(function (one) {
+      return one && one.ok === true;
+    });
+    const refused = got.filter(function (one) {
+      return k.errorCodes.codeOf(one) === 'STS-AGENT-0495';
+    });
+    t.check(ok.length === 1 && refused.length === 1,
+      '6. two uses at once (' + pair.join(' and ') + '): exactly one spends',
+      JSON.stringify(got));
+  }
+  t.check(approvals.stands(approvals.transactionRow(w.relationship, 'cv-8')),
+    '6. a spent approval still stands for a decision while its token lives');
+  log.debug('Leaving spentOnceAtTodaysSpendPoint().');
+}
+
+function baseOf() {
+  log.debug('Entering baseOf().');
+  log.debug('Leaving baseOf().');
+  return 'https://sts.carry-over.example' +
+    require('../common/realms').currentPrefix();
+}
+
+async function approvedToken(t, k) {
+  log.debug('Entering approvedToken().');
+  const approvals = require('../common/agent_approvals');
+  const w = made(k);
+  const detail = transactions.whole('cv-10', 'read', RESOURCE);
+  const exchange = function (over) {
+    return Promise.resolve(world.exchange(w, over, 'agentProjection'));
+  };
+  const asked = await exchange({ details: [detail] });
+  t.check(asked.refused === true && asked.code === 'STS-AGENT-0492',
+    'fixture: the assistant\'s exchange asks', JSON.stringify(asked));
+  const row = approvals.waitingFor(w.owner.name)[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true, {}),
+             'approval');
+  const got = await exchange({ details: [detail] });
+  t.check(got.refused === false && got.approved === true,
+    'fixture: approved, the assistant is issued its token',
+    JSON.stringify(got));
+  const token = { sub: w.owner.name, username: w.owner.name,
+    jti: 'cv-' + crypto.randomBytes(6).toString('hex'),
+    client_id: w.agent.client, relationshipId: w.relationship,
+    sessionId: got.sessionId, sts_agent: w.agent.urn,
+    operations: got.operations, scope: got.scope, aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 120,
+    authorization_details: [detail] };
+  const asGateway = function () {
+    return exchange({ clientId: w.gateway.client, subject: token,
+      ownToken: true, details: null, base: baseOf() });
+  };
+  world.must(setting(false), 'the setting off');
+  let off;
+  try {
+    off = await asGateway();
+  } finally {
+    world.must(setting(true), 'the setting on');
+  }
+  t.check(!!off && off.approved !== true && !off.carriedDetails,
+    '7. off: the gateway\'s agent is not issued on the assistant\'s approval',
+    JSON.stringify(off));
+  const on = await asGateway();
+  t.check(!!on && on.refused === false && on.approved === true &&
+    JSON.stringify(on.carriedDetails) === JSON.stringify([detail]) &&
+    on.relationshipId === w.link,
+  '7. on: the gateway\'s agent exchanges the approved token on its own ' +
+    'delegation, for that transaction alone', JSON.stringify(on));
+  const said = require('../common/audit').list().filter(function (one) {
+    return one && one.action === 'protocol.call' && one.detail &&
+      one.detail.approvalId === row.id;
+  })[0];
+  t.check(!!said && said.detail.carriedFrom === w.agent.urn &&
+    said.detail.carriedTo === w.gateway.urn,
+  '7. and its audit row names both agents', JSON.stringify(said));
+  const decided = askGateway(k, w, detail, { session: on.sessionId });
+  t.check(!!decided && decided.permit === true && !!decided.carried,
+    '7. the AuthZEN decision about that token permits on the carry-over',
+    JSON.stringify(decided));
+  const again = await exchange({ subject: Object.assign({}, token, {
+    jti: 'cv-again-' + crypto.randomBytes(6).toString('hex') }),
+  ownToken: true, details: null, base: baseOf() });
+  t.check(!!again && again.refused === true &&
+    again.code === 'STS-AGENT-0982',
+  '7. once for the transaction: another exchange by the assistant is refused',
+  JSON.stringify(again));
+  log.debug('Leaving approvedToken().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  const k = world.registers();
+  const each = [['carry', onAndOff], ['carry-not', notTheGateway],
+    ['carry-other', otherTransactions], ['carry-hold', aHold],
+    ['carry-person', anotherPerson],
+    ['carry-once', spentOnceAtTodaysSpendPoint],
+    ['carry-token', approvedToken]];
+  for (const one of each) {
+    await world.inRealm(k, one[0], function () {
+      return one[1](t, k);
+    });
+  }
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_approval_carry_over',
+  describe: 'a person\'s approval for an agent carries over to its gateway ' +
+            'registered as an agent, by a realm setting (#3585)',
+  run: run
+};

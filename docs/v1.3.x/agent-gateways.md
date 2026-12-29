@@ -205,9 +205,11 @@ approved token itself, one that no gateway exchanged, is repeated until the
 approval's lifetime ends. So a service that pays has to recognize a
 `transaction_id` it has already carried out, and not pay again.
 
-This works where the gateway is an application only. A gateway
+A gateway
 [also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
-delegation of its own, and has to ask for its own approval.
+delegation of its own. The agent's approval counts for it too, while
+`agents.approvalCarriesToGateway` is on, and is used up by the service's yes
+in the same way, once, whichever of the two agents the question is about.
 
 **After a stop, the agent works again by itself.** When the delegation is
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
@@ -227,6 +229,21 @@ each gateway both ways. The second works with all three, and differs in this:
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
+| A person's approval of the agent's transaction | the gateway acts on it in the agent's place | counts for the gateway's agent too, while `agents.approvalCarriesToGateway` is on (the default) and the agent's application names the gateway's client in `oauthAgentGateway` |
+
+**The approval carries over only to the gateway directly below the agent.**
+The gateway's agent has to be on a delegation passed on by that agent, and
+registered as its gateway in `oauthAgentGateway`. The call has to be for the
+same transaction, with every member the same, and for an audience the
+approval was given for or the service its resource is under. The person who
+approved has to be the one the delegation begins with. A member of a backup
+approver group who approved gives no carry-over (`STS-AGENT-1020`), and the
+same `transaction_id` with any member changed is refused (`STS-AGENT-1021`).
+The approval is used up once, at the same point and by the same claim as
+for the agent itself, whichever of the two agents gets there first, and a hold,
+a suspension, a revocation or a compromise mark anywhere in the chain still
+refuses. The decision's audit row names both agents. An agent further below,
+or one not named in `oauthAgentGateway`, needs an approval of its own.
 
 Revoking the person's delegation stops the next call either way.
 
