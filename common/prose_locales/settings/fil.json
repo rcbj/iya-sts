@@ -6175,6 +6175,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Ilang entry ang puwedeng manirahan sa ilalim ng ou=applications — isang OAuth client_id, isang WS-Federation wtrealm, isang SAML entityID, isang WS-Trust AppliesTo, isang Kerberos SPN. Ang registry MISMO ay ang container na iyon, kaya directory limit ito at kumikilos nang ganoon: lampas dito, TINATANGGIHAN ang bagong application at binababalaan sa halip na i-evict ang luma, dahil ang directory na tahimik na nagtatapon ng mga entry ang magiging pinakamasamang posibleng source of truth. Hiwalay ito sa ldap.maxEntries, na naglilimita sa buong tree, kaya hindi mapupuno ng isang nagwawalang client_id generator ang directory at mapipigilan ang paggawa ng mga tao."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Mga talaan ng natapos na token na hawak"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application o binura ang entry nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Mga application na sinusuri ng user portal para sa isang tao"

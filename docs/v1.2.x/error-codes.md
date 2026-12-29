@@ -2770,7 +2770,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-0946` | An authorization request with prompt=none reached a session whose sign-in mechanism the client does not allow (the first factors of the authentication policy it names, appAuthnPolicy, #457), and prompt=none forbids asking. | login_required (OIDC Core 3.1.2.6) |
 | `STS-OAUTH-0947` | Product mode: an authorization request (or a pushed one) named a client_id that is no registered application (no appRegisteredBy; an entry a sighting filed is not a registration), and was refused before anything was decided or recorded (#496). | invalid_client (HTTP 400, not redirected, RFC 6749 4.1.2.1) |
 | `STS-OAUTH-0948` | Product mode: an authorization request named no client_id, so there is no registered client to serve (#496). | invalid_request (HTTP 400, not redirected, RFC 6749 4.1.2.1) |
-| `STS-OAUTH-0949` | Product mode: a token request named a client that is no registered application (no appRegisteredBy; an entry a sighting filed is not a registration), and was refused before the client was counted or recorded (#496). | invalid_client (HTTP 401, RFC 6749 section 5.2) |
+| `STS-OAUTH-0949` | Product mode: a token request, or a request to another endpoint that authenticates its caller as a client (introspection, device authorization, CIBA; not revocation), named a client that is no registered application (no appRegisteredBy; an entry a sighting filed is not a registration, and neither is one whose registration was withdrawn), and was refused before the client was counted or recorded (#496, #3426). | invalid_client (HTTP 401, RFC 6749 section 5.2) |
 | `STS-OAUTH-0950` | In every mode since #1140: an authorization request or a pushed authorization request named an RFC 8707 resource that is no registered target — none of this service's own resource servers, and no registered application (no appRegisteredBy) by its oauthAudience, permission base URI, client_id or identifier (#505). | invalid_target (RFC 8707 section 2), redirected; HTTP 400 at PAR |
 | `STS-OAUTH-0951` | In every mode since #1140: a token request (any grant but the token exchange) named an RFC 8707 resource that is no registered target — none of this service's own resource servers, and no registered application — and was refused before anything was spent (#505). | invalid_target (HTTP 400, RFC 8707 section 2) |
 | `STS-OAUTH-0952` | An authorization request reached a session whose second factor the client does not allow (the second factors of the authentication policy it names, appAuthnPolicy, #475); the person was sent to sign in again with one it does. | HTTP 302 to the sign-in screen |
@@ -2848,6 +2848,9 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal answers HTTP 503 with Retry-After under this code; the console test control (STS-ADMIN-0813) refuses |
 | `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1035` | Not every token of the grant could be read at the revocation endpoint. Those that could be read are revoked, and the client sends its request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1060` | A refresh token, an authorization code or an access token was issued to a client before its registration was withdrawn or its application entry deleted, which ended it; registering the client again does not bring it back. So is a device code, a CIBA request or a pushed request_uri made before it, an UMA persisted claims token issued before it, and a subject_token or actor_token of an exchange issued before it. At a resource server, also an access token of a client that is not registered where only a registered one is served. | invalid_grant (HTTP 400) at the token endpoint, invalid_request for an exchange, invalid_request_uri for a pushed request; invalid_grant for a persisted claims token; invalid_token (HTTP 401) at UserInfo and every resource server; introspection answers active: false |
+| `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
+| `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
 
 ## STS-SAML
 
@@ -3460,6 +3463,7 @@ Raised from: oidfed/.
 | `STS-OIDFED-0065` | A subordinate's event could not be written to the realm's register; the act that caused it stands (#137). | — |
 | `STS-OIDFED-0066` | An Entity Collection crawl failed, or its result could not be kept in the realm's register (#136). | — |
 | `STS-OIDFED-0067` | A request object from a relying party registered automatically through an OpenID Federation failed section 12.1.1.1: aud not this OP alone, iss or client_id not the RP, a sub, or no jti or exp (#187). | invalid_request_object (HTTP 400) |
+| `STS-OIDFED-0068` | A registration through an OpenID Federation was refused: the client_id is an application registered some other way — by an administrator, over LDAP or by the seeding — which a Trust Chain does not replace (#3426). | invalid_client_metadata (HTTP 400) |
 
 ## STS-KRB
 
@@ -4809,6 +4813,7 @@ Raised from: ssf/.
 | `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are answered in the order they happened, and the ssf.owed-signals job asks again every minute. | none (logged) |
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
+| `STS-SSF-0178` | An access token presented at the Shared Signals endpoints was revoked: at the revocation endpoint, from the console, when the registration of its client was withdrawn or its entry deleted, or by being rotated. | HTTP 401 invalid_token |
 
 ## STS-RISK
 
@@ -7332,6 +7337,8 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
 | `STS-REG-0382` | A create or an edit of an application put a private key on an attribute others read, usually pasted together with its certificate. Nothing was written. Replace the key if it was ever stored that way. | HTTP 400 |
 | `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
+| `STS-REG-0386` | A registration a client makes for itself (RFC 7591, or through an OpenID Federation) was refused: the realm holds applications.tokenEndsMax records of ended tokens. A withdrawal or a deletion is never refused; the records go as the sweep removes them. | RFC 7591 section 3.2.2 has no error for it; temporarily_unavailable, 503 |
+| `STS-REG-0387` | A create or an edit of an application gave as its oauthClientId a name this service puts on a token issued to no client (an OpenID4VCI wallet that named none). No application may hold one. Nothing was written. | HTTP 400 |
 
 ## STS-DBG
 

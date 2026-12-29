@@ -13406,10 +13406,13 @@ const CODES = [
       'so there is no registered client to serve (#496).',
     spec: 'invalid_request (HTTP 400, not redirected, RFC 6749 4.1.2.1)' },
   { code: 'STS-OAUTH-0949',
-    summary: 'Product mode: a token request named a client that is no ' +
-      'registered application (no appRegisteredBy; an entry a sighting ' +
-      'filed is not a registration), and was refused before the client ' +
-      'was counted or recorded (#496).',
+    summary: 'Product mode: a token request, or a request to another ' +
+      'endpoint that authenticates its caller as a client (introspection, ' +
+      'device authorization, CIBA; not revocation), named a client that is ' +
+      'no registered application (no appRegisteredBy; an entry a sighting ' +
+      'filed is not a registration, and neither is one whose registration ' +
+      'was withdrawn), and was refused before the client was counted or ' +
+      'recorded (#496, #3426).',
     spec: 'invalid_client (HTTP 401, RFC 6749 section 5.2)' },
   { code: 'STS-OAUTH-0950',
     summary: 'In every mode since #1140: an authorization request or a ' +
@@ -13882,6 +13885,35 @@ const CODES = [
       'endpoint. Those that could be read are revoked, and the client sends ' +
       'its request again.',
     spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1060',
+    summary: 'A refresh token, an authorization code or an access token was ' +
+      'issued to a client before its registration was withdrawn or its ' +
+      'application entry deleted, which ended it; registering the client ' +
+      'again does not bring it back. So is a device code, a CIBA request ' +
+      'or a pushed request_uri made before it, an UMA persisted claims ' +
+      'token issued before it, and a subject_token or actor_token of an ' +
+      'exchange issued before it. At a resource server, ' +
+      'also an access token of a client that is not registered where only ' +
+      'a registered one is served.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint, invalid_request ' +
+      'for an exchange, invalid_request_uri for a pushed request; ' +
+      'invalid_grant for a persisted claims token; invalid_token (HTTP ' +
+      '401) at UserInfo and every resource server; introspection answers ' +
+      'active: false' },
+  { code: 'STS-OAUTH-1061',
+    summary: 'Not every token of an application whose registration was ' +
+      'withdrawn or whose entry was deleted could be read to be revoked. ' +
+      'Those that could be are revoked, the act went on, and the rest are ' +
+      'refused where they are used.',
+    spec: 'none — logged; the act answers as it does' },
+  { code: 'STS-OAUTH-1062',
+    summary: 'An access token was refused because whether its client\'s ' +
+      'tokens ended could not be asked: the check that answers it was not ' +
+      'installed in this process. In product mode a check that cannot be ' +
+      'read refuses; the service does not start a stack without it, so ' +
+      'this is a module loaded on its own.',
+    spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1), or the door\'s ' +
+      'own refusal of a token' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16892,6 +16924,12 @@ const CODES = [
       '12.1.1.1: aud not this OP alone, iss or client_id not the RP, a sub, ' +
       'or no jti or exp (#187).',
     spec: 'invalid_request_object (HTTP 400)' },
+  { code: 'STS-OIDFED-0068',
+    summary: 'A registration through an OpenID Federation was refused: the ' +
+      'client_id is an application registered some other way — by an ' +
+      'administrator, over LDAP or by the seeding — which a Trust Chain ' +
+      'does not replace (#3426).',
+    spec: 'invalid_client_metadata (HTTP 400)' },
 
   // ===== KRB ===============================================================
   { code: 'STS-KRB-0001',
@@ -23253,6 +23291,12 @@ const CODES = [
       'service remembers the reactions it took, and was given up. Nothing ' +
       'more is done about it.',
     spec: 'none (logged)' },
+  { code: 'STS-SSF-0178',
+    summary: 'An access token presented at the Shared Signals endpoints was ' +
+      'revoked: at the revocation endpoint, from the console, when the ' +
+      'registration of its client was withdrawn or its entry deleted, or by ' +
+      'being rotated.',
+    spec: 'HTTP 401 invalid_token' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -35165,6 +35209,20 @@ const CODES = [
       'addresses and settings are not used. Remove the realm from all but ' +
       'one.',
     spec: 'none — a log line' },
+  { code: 'STS-REG-0386',
+    summary: 'A registration a client makes for itself (RFC 7591, or ' +
+      'through an OpenID Federation) was refused: the realm holds ' +
+      'applications.tokenEndsMax records of ended tokens. A withdrawal or ' +
+      'a deletion is never refused; the records go as the sweep removes ' +
+      'them.',
+    spec: 'RFC 7591 section 3.2.2 has no error for it; ' +
+      'temporarily_unavailable, 503' },
+  { code: 'STS-REG-0387',
+    summary: 'A create or an edit of an application gave as its ' +
+      'oauthClientId a name this service puts on a token issued to no ' +
+      'client (an OpenID4VCI wallet that named none). No application ' +
+      'may hold one. Nothing was written.',
+    spec: 'HTTP 400' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

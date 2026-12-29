@@ -6175,6 +6175,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Wie viele Einträge unter ou=applications leben dürfen — eine OAuth-client_id, ein WS-Federation-wtrealm, eine SAML-entityID, ein WS-Trust-AppliesTo, ein Kerberos-SPN. Das Register IST dieser Container, daher ist dies eine Verzeichnisgrenze und verhält sich wie eine: darüber hinaus wird eine neue Anwendung ABGELEHNT und es wird gewarnt, statt eine alte zu verdrängen, weil ein Verzeichnis, das still Einträge fallen ließe, die schlechteste mögliche Quelle der Wahrheit wäre. Es ist getrennt von ldap.maxEntries, das den ganzen Baum begrenzt, damit ein außer Kontrolle geratener Erzeuger von client_id das Verzeichnis nicht füllen und das Anlegen von Personen nicht anhalten kann."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Gehaltene Einträge beendeter Token"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Wie viele Einträge beendeter Token ein Vertrauensbereich halten darf. Ein Eintrag wird geschrieben, wenn die Registrierung einer Anwendung zurückgezogen oder ihr Eintrag gelöscht wird, und gehalten, bis nichts zuvor Ausgestellte mehr gültig sein kann. Solange so viele gehalten werden, wird eine Registrierung, die ein Client für sich selbst vornimmt (RFC 7591 oder über eine OpenID Federation), mit temporarily_unavailable (STS-REG-0386) abgelehnt. Ein Zurückziehen oder Löschen wird nie abgelehnt, und kein Eintrag wird verworfen, um Platz zu schaffen. Bei offener RFC-7591-Registrierung kann ein Client, der sich immer wieder registriert und löscht, ihn füllen, und dann wird jede Registrierung, die ein Client für sich selbst vornimmt, die einer OpenID Federation eingeschlossen, abgelehnt, bis Einträge ablaufen; Abhilfe ist, diese Einstellung zu erhöhen."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Anwendungen, die das Benutzerportal für eine Person auswertet"

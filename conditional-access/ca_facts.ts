@@ -53,6 +53,7 @@
 
 import helpers = require('../common/helpers');
 import P = require('./properties');
+import CaContext = require('./ca_context');
 
 const log = helpers.log;
 
@@ -85,6 +86,9 @@ class CaFacts {
       now: now,
       subject: subject,
       application: String(q.application || ''),
+      // The entry that answers for a client_id the request presents (#3426),
+      // as the gate resolved it.
+      applicationEntry: String(q.applicationEntry || ''),
       scopes: Array.isArray(q.scopes) ? q.scopes :
         String(q.scope || '').split(/\s+/).filter(Boolean),
       grant: String(q.grantType || ''),
@@ -149,7 +153,8 @@ class CaFacts {
         authenticated: given.authenticated !== false,
         crossRealm: given.crossRealm === true,
         sids: Array.isArray(given.sids) ? given.sids : [],
-        application: String(q.application || '')
+        // The entry whose own roles are held for it (#3426).
+        application: String(q.applicationEntry || q.application || '')
       }) || []).map(String);
     }
     log.debug('Leaving CaFacts.subject(). ' + kind);
@@ -361,6 +366,64 @@ class CaFacts {
         (compliance === 'non-compliant' ? false : undefined),
       platform: String(fact.platform || '')
     };
+  }
+
+  /**
+   * The names an application goes by in one decision (#3426): the identifier
+   * of the entry the roles and credentials are read from, and the client_id
+   * the request presented where that entry lists it.
+   *
+   * `own` leaves out a client_id that is another entry's identifier:
+   * `CaCompile` counts it only towards refusing. A registry that cannot be
+   * read throws, and the decision is then a fault.
+   *
+   * @param context - from `build()`, or a simulation's context
+   * @returns `{ identifier, presented, all, own }`
+   */
+  static applicationNames(context: Json): Json {
+    log.debug('Entering CaFacts.applicationNames().');
+    const given = context && context.application;
+    const presented = String((given && typeof given === 'object' ?
+      given.id || given.clientId || given.client_id : given) || '').trim();
+    const applications = presented ?
+      CaFacts.lazy('../common/applications') : null;
+    const hypothetical = !!context && context.hypothetical === true;
+    let identifier = hypothetical ? presented :
+      String((context && context.applicationEntry) || '') || presented;
+    if (applications && hypothetical &&
+        CaFacts.namesClient(context, presented, applications)) {
+      identifier = String(applications.clientIdentifierOf(presented));
+    }
+    const all = [identifier];
+    const own = [identifier];
+    if (applications && identifier !== presented) {
+      const entry = applications.get(identifier);
+      const listed = [].concat(((entry && entry.fields) || {})
+        .oauthClientId || []).map(String);
+      if (listed.indexOf(presented) >= 0) {
+        all.push(presented);
+        if (!applications.get(presented)) {
+          own.push(presented);
+        }
+      }
+    }
+    log.debug('Leaving CaFacts.applicationNames(). ' + all.length);
+    return { identifier: identifier, presented: presented,
+             all: all, own: own };
+  }
+
+  // Whether a simulation's application is a client_id, as an issuance's door
+  // says it: by the protocol the context names or its kind belongs to; with
+  // neither, where no entry has that identifier.
+  private static namesClient(context: Json, name: string,
+                             applications: Json): boolean {
+    log.debug('Entering CaFacts.namesClient().');
+    const protocol = String(context.protocol ||
+      CaContext.protocolOf(context.kind) || '');
+    const out = protocol ? /^(oauth|openid|uma)/i.test(protocol) :
+      !applications.get(name);
+    log.debug('Leaving CaFacts.namesClient(). ' + out);
+    return out;
   }
 
   private static number(value: unknown): number {

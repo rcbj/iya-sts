@@ -3830,7 +3830,7 @@ function grantMembersRead(familyId, alsoJti) {
 // after the realm cap is lowered.
 function familyRevocationTtlMs(clientId) {
   log.debug("Entering familyRevocationTtlMs().");
-  const perClient = Number(applications.settingFor(String(clientId || ''),
+  const perClient = Number(applications.settingForClient(String(clientId || ''),
                                                    'oauth2.refreshTokenTtlS',
                                                    config));
   const skew = Number(config.value('oauth2.clockSkewS'));
@@ -4360,7 +4360,7 @@ function checkRefreshRequest(opts) {
 function revokeRefreshOnLogout(clientId) {
   log.debug("Entering revokeRefreshOnLogout().");
   log.debug("Leaving revokeRefreshOnLogout().");
-  return !!applications.settingFor(clientId || '',
+  return !!applications.settingForClient(clientId || '',
                                    'oauth2.revokeRefreshOnLogout', config);
 }
 

@@ -23,6 +23,14 @@
     "en": "09aece75f51ba3f5",
     "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, avslutar som misslyckad en åtgärd vars nod stannade medan den kördes och tar bort en avslutad en vecka efter att den avslutades. En läsning tillämpar tidsfristen själv, så en utgången åtgärd körs aldrig mellan två körningar."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Rensning av avslutade applikationstoken"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Tar bort uppgiften om att en applikations token avslutades (dess registrering återkallad eller dess post borttagen) så snart inget som utfärdades före slutet fortfarande kan vara giltigt: det längsta en token eller en begäran får leva, och en minut."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Attributkällor: schemalagd uppdatering"
