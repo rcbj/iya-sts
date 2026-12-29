@@ -38166,12 +38166,6 @@ const CODES = [
       'http(s) URL with no query, no fragment, no user information, no ' +
       'comma and no white space, written in its canonical spelling).',
     spec: 'HTTP 400 (the management API)' },
-  { code: 'STS-REG-0390',
-    summary: 'A value for oauthWorkloadGrantAudience was refused: it is not ' +
-      'one authorization server\'s issuer identifier (an absolute http(s) URL ' +
-      'with no query, no fragment, no user information, no comma and no ' +
-      'white space, written in its canonical spelling) (#3517).',
-    spec: 'HTTP 400 (the management API)' },
   { code: 'STS-REG-0386',
     summary: 'A registration a client makes for itself (RFC 7591, or ' +
       'through an OpenID Federation) was refused: the realm holds ' +
@@ -38187,6 +38181,12 @@ const CODES = [
       'platform grant that named none). No application may hold one. ' +
       'Nothing was written.',
     spec: 'HTTP 400' },
+  { code: 'STS-REG-0390',
+    summary: 'A value for oauthWorkloadGrantAudience was refused: it is not ' +
+      'one authorization server\'s issuer identifier (an absolute http(s) URL ' +
+      'with no query, no fragment, no user information, no comma and no ' +
+      'white space, written in its canonical spelling) (#3517).',
+    spec: 'HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
