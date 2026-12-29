@@ -259,8 +259,9 @@ function halfHash(value) {
 // Every token this server issues must verify against the key its own metadata
 // advertises — an unverifiable "token" would make every other check hollow.
 // The key is the one the header's kid names, and the algorithm the header's,
-// held to the two a default realm signs with: RS256 (ID Tokens, OpenID Connect
-// Core's default) and ES384 (access and refresh tokens, since iya-sts #2529).
+// held to the two a default realm signs with: ES384 (access and refresh
+// tokens since iya-sts #2529, ID Tokens since #3598) and RS256 (a client that
+// registers it, and OpenID Connect Core's own default).
 var VERIFY_ALGS = {
   RS256: { hash: "sha256" },
   ES384: { hash: "sha384", dsaEncoding: "ieee-p1363" }
