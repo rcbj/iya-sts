@@ -5894,6 +5894,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0924` | An agent host named an application and a client id that is not one of that application's (#3521). | HTTP 400 on /admin-api/agent-hosts |
 | `STS-AGENT-0925` | An agent host named a client id and no application, and no application, or more than one, registers that client id (#3521). | HTTP 400 on /admin-api/agent-hosts |
 | `STS-AGENT-0926` | An agent host named an application another host already has, by that application or by one of its client ids (#3521). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0927` | A change to an agent host would have made one of its owners or operators, or a group they are in, one of its own Agent Supervisors, and the access-control policy refused it (#3523). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0928` | An owner or an operator tried to change the Agent Supervisors of an agent host in the user portal, where the access-control policy shows them and an administrator changes them (#3523). | HTTP 403 on /account-api/agent-hosts |
 
 ## STS-HWTOKEN
 

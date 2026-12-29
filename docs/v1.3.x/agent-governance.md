@@ -80,6 +80,36 @@ change of a group that gives one of this service's own roles: SCIM and an
 owner of the group cannot make it, and it waits for a second administrator
 where the realm asks for [two-person approval](admin-console.md#two-person-approval).
 
+### A host's own Agent Supervisors
+
+**An [agent host](agents.md#agent-hosts) can name Agent Supervisors of its
+own**: people, groups, or both, under *Supervisors* on the host's page in the
+console, or as `supervisors` in `/admin-api/agent-hosts/create` and `update`.
+For the agents of that host, they take the place of the realm's supervisors.
+A host that names none keeps the realm's.
+
+- A person supervises an agent when they supervise any of its hosts. An agent
+  on two hosts, one with supervisors of its own and one without, is
+  supervised by the host's and by the realm's.
+- An agent on no host is supervised by the realm's.
+- The realm's supervisors no longer see or act on an agent whose only hosts
+  name their own, nor place or lift a hold at such a host.
+- A member of a group a host names is a supervisor for as long as they are in
+  it. Somebody taken off a host, or out of its group, loses its agents at
+  their next request.
+- **Nobody supervises a host they own or operate.** An owner or an operator
+  cannot be named, directly or through a group they are in, and a supervisor
+  cannot be made an owner or an operator of the same host. The change is
+  refused with `STS-AGENT-0927`.
+- Owners and operators see the supervisors on the host's page in the portal,
+  and cannot change them (`STS-AGENT-0928`). Only an administrator does.
+- A change is in the audit log with the host. Where the realm asks for
+  [two-person approval](admin-console.md#two-person-approval), a change of
+  who supervises a host, and a new host with supervisors of its own, wait for
+  a second administrator.
+- Each name has to be a person or a group in the realm's directory. A host
+  names at most 64.
+
 [Agent supervision](user-facing-pages.md#agent-supervision) in the portal shows
 what waits for somebody: agents in quarantine, holds, reviews that are overdue,
 and suspended agents. A supervisor can
@@ -132,7 +162,9 @@ act is in the audit log as `agent.supervision`, with the supervisor's name.
 
 **Supervisors are told in place of the administrators** when a hold is placed
 or lifted, when an agent is suspended or put in quarantine, and once when a
-review is overdue. Where the realm has no supervisor whose account is enabled,
+review is overdue. Those told are the supervisors of the agent's hosts, or of
+the host of the hold: a host's own where it names any, and the realm's
+where it does not. Where the realm has no supervisor whose account is enabled,
 or the service cannot read who they are, the administrators are told, so
 nothing is missed when the last supervisor leaves. At most 100 are told of one
 event.

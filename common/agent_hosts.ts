@@ -85,6 +85,19 @@
 //
 // AN OPERATOR RUNS A HOST AND DOES NOT CHANGE WHAT IT MAY DO: its owners,
 // its operators and its roles are its owners' and an administrator's.
+//
+// A HOST MAY NAME ITS OWN AGENT SUPERVISORS (#3523, rcbj 2026-12-28):
+// people, groups or both, stored as DNs like the owners. Where it names some
+// they supervise the agents on it IN PLACE OF the realm's
+// (`roles.agentSupervisorGroup`); a host that names none keeps the realm's.
+// Who that makes a supervisor of what is `agent_supervisors.ts`'s; this
+// register keeps the list, merges it by its own write count like every other
+// field, and files the host under each name (`supervisor:<key>`) and under
+// `supervised`, so that the hosts somebody supervises, and the hosts that
+// name anybody, are read off the index and never by a walk. Somebody who
+// owns or operates a host is not made its supervisor by the same change: the
+// register tells the policy so (`supervises-own-host`), and the policy
+// refuses it.
 // ---------------------------------------------------------------------------
 
 import stsCrypto = require('./crypto');
@@ -106,6 +119,8 @@ const NAME_OWNER = 'Name an owner.';
 const NAME_OWNER_DN = 'Name an owner by distinguished name.';
 
 const NAME_OPERATOR_DN = 'Name an operator by distinguished name.';
+
+const NAME_SUPERVISOR_DN = 'Name a supervisor by distinguished name.';
 
 const NAME_SOMEBODY = 'Name owners and operators that are in the directory.';
 
@@ -182,6 +197,8 @@ const HOSTS_FULL = 'This realm already has ' + HOST_CAP +
 const TOO_MANY_OWNERS = 'Name at most ' + LIST_CAP + ' owners.';
 
 const TOO_MANY_OPERATORS = 'Name at most ' + LIST_CAP + ' operators.';
+
+const TOO_MANY_SUPERVISORS = 'Name at most ' + LIST_CAP + ' supervisors.';
 
 const TOO_MANY_ROLES = 'Name at most ' + LIST_CAP + ' roles.';
 
@@ -261,6 +278,11 @@ interface HostRow {
   operators: string[];
   roles: string[];
   /**
+   * Its own Agent Supervisors (#3523), as owners are stored. Absent on a
+   * host stored before them, which names none.
+   */
+  supervisors?: string[];
+  /**
    * The application's registry identifier (#3521). '' only on a host stored
    * before it, which is found by its client id.
    */
@@ -312,6 +334,7 @@ interface HostView {
   owners: string[];
   operators: string[];
   roles: string[];
+  supervisors: string[];
   application: string;
   clientId: string;
   spiffeIds: string[];
@@ -392,7 +415,10 @@ interface ListNo {
 
 /** The fields an update changes, each merged by its own write count. */
 const FIELDS = ['displayName', 'owners', 'operators', 'roles',
-  'spiffeIds', 'clientId', 'application'];
+  'spiffeIds', 'clientId', 'application', 'supervisors'];
+
+/** What a field a host stored before it was added holds. */
+const ABSENT: Record<string, unknown> = { application: '', supervisors: [] };
 
 /**
  * What a host's claim is filed under: its application, or the client id of a
@@ -421,13 +447,17 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   helpers.log.debug("Entering mergeHost().");
   const out = Object.assign({}, mine, { revs: {} }) as HostRow;
   const target = out as unknown as Record<string, unknown>;
+  const valueOf = function (row: HostRow, name: string): unknown {
+    const held = (row as unknown as Record<string, unknown>)[name];
+    return held === undefined || held === null
+      ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : held;
+  };
   FIELDS.forEach(function (name) {
-    // A host stored before #3521 has no `application` and no count of it.
+    // A host stored before #3521 has no `application` and no count of it,
+    // and one stored before #3523 no `supervisors`.
     const one = AgentStore.later(
-      { rev: mine.revs[name] || 0,
-        value: (mine as unknown as Record<string, unknown>)[name] || '' },
-      { rev: theirs.revs[name] || 0,
-        value: (theirs as unknown as Record<string, unknown>)[name] || '' });
+      { rev: mine.revs[name] || 0, value: valueOf(mine, name) },
+      { rev: theirs.revs[name] || 0, value: valueOf(theirs, name) });
     target[name] = one.value;
     out.revs[name] = one.rev;
   });
@@ -517,6 +547,13 @@ const HOST_ROWS = {
       row.application ? ['app:' + row.application] : [])
       .concat(row.owners.concat(row.operators).map(function (dn) {
         return 'steward:' + (agentParty.AgentParty.keyOf(dn) ||
+          stewardKey(dn));
+      }))
+      // Its own Agent Supervisors (#3523): who supervises which hosts, and
+      // which hosts name anybody, each a key of the index.
+      .concat((row.supervisors || []).length ? ['supervised'] : [])
+      .concat((row.supervisors || []).map(function (dn) {
+        return 'supervisor:' + (agentParty.AgentParty.keyOf(dn) ||
           stewardKey(dn));
       }));
   },
@@ -914,13 +951,22 @@ class AgentHosts {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.barred(). " + act);
     const administration = require('./agent_administration');
-    const row = id ? this.stewards(id) : null;
     const refused = administration.decide(Object.assign({
       kind: 'agent-host', id: id, act: act, caller: caller,
-      relations: row ? administration.relations(caller,
-        { owner: row.owner, operator: row.operator }) : [] }, more));
+      relations: this.barredRelations(caller, id) }, more));
     log.debug("Leaving AgentHosts.barred(). " + !!refused);
     return refused;
+  }
+
+  // What the caller is to a host now: its owner, its operator, or neither.
+  private barredRelations(caller: Caller, id: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.barredRelations().");
+    const row = id ? this.stewards(id) : null;
+    const out: string[] = row ? require('./agent_administration')
+      .relations(caller, { owner: row.owner, operator: row.operator }) : [];
+    log.debug("Leaving AgentHosts.barredRelations(). " + out.length);
+    return out;
   }
 
   /**
@@ -972,6 +1018,36 @@ class AgentHosts {
   }
 
   /**
+   * Whether a change leaves the caller supervising a host they own or
+   * operate (#3523): the supervisors it leaves name them, or a group they
+   * are in, while they are among the owners and the operators it leaves or
+   * are one now. A fact for the policy, which refuses it; it decides
+   * nothing here.
+   *
+   * @param caller - who asks
+   * @param supervisors - the supervisors the change leaves
+   * @param stewards - the owners and the operators it leaves
+   * @param relations - what the caller is to the host now
+   * @returns the state word, or none
+   */
+  private selfSupervision(caller: Caller, supervisors: string[],
+      stewards: string[], relations: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.selfSupervision().");
+    const keys = caller.keys || [];
+    // A list is what a change brings, DNs, beside what the row stores,
+    // references: only a reference is looked up where it is now. `now()`
+    // of a bare DN is a reference to nobody, which names no caller.
+    const names = (dns: string[]): boolean => dns.map((one) =>
+      agentParty.AgentParty.parse(one) ? this.deps.party.now(one) : one)
+      .some((dn) => keys.indexOf(this.dnKey(dn)) >= 0);
+    const yes = names(supervisors) && (names(stewards) ||
+      relations.indexOf('owner') >= 0 || relations.indexOf('operator') >= 0);
+    log.debug("Leaving AgentHosts.selfSupervision(). " + yes);
+    return yes ? ['supervises-own-host'] : [];
+  }
+
+  /**
    * The host a caller is allowed to see, with its counters. The
    * session ids are not in it.
    *
@@ -989,6 +1065,7 @@ class AgentHosts {
       owners: this.placesOf(row.owners),
       operators: this.placesOf(row.operators),
       roles: row.roles.slice(),
+      supervisors: this.placesOf(row.supervisors || []),
       application: row.application || '',
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
@@ -1033,15 +1110,15 @@ class AgentHosts {
    * @param kind - which list, so the sentence names it
    * @returns the names, or a refusal
    */
-  private parseDnList(value: unknown, kind: 'owner' | 'operator'):
-      ListOk | ListNo {
+  private parseDnList(value: unknown,
+      kind: 'owner' | 'operator' | 'supervisor'): ListOk | ListNo {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.parseDnList().");
-    const dnSentence = kind === 'owner' ? NAME_OWNER_DN
-      : NAME_OPERATOR_DN;
-    const missing = kind === 'owner' ? NAME_OWNER : NAME_OPERATOR_DN;
-    const tooMany = kind === 'owner' ? TOO_MANY_OWNERS
-      : TOO_MANY_OPERATORS;
+    const dnSentence = ({ owner: NAME_OWNER_DN, operator: NAME_OPERATOR_DN,
+      supervisor: NAME_SUPERVISOR_DN })[kind];
+    const missing = kind === 'owner' ? NAME_OWNER : dnSentence;
+    const tooMany = ({ owner: TOO_MANY_OWNERS,
+      operator: TOO_MANY_OPERATORS, supervisor: TOO_MANY_SUPERVISORS })[kind];
     let raw: unknown[] = [];
     if (typeof value === 'string') {
       raw = [value];
@@ -1302,10 +1379,28 @@ class AgentHosts {
       }
       operators = parsed.values;
     }
-    const nobody = this.nobodyIn(owners.values.concat(operators), []);
+    let supervisors: string[] = [];
+    if (this.has(body, 'supervisors')) {
+      const parsed = this.parseDnList(body.supervisors, 'supervisor');
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.create(). Supervisors refused.");
+        return parsed.result;
+      }
+      supervisors = parsed.values;
+    }
+    const nobody = this.nobodyIn(owners.values.concat(operators,
+      supervisors), []);
     if (nobody) {
       log.debug("Leaving AgentHosts.create(). Nobody by that name.");
       return nobody;
+    }
+    const own = this.selfSupervision(caller, supervisors,
+      owners.values.concat(operators), []);
+    const ownRefused = own.length ? this.barred(caller, '', 'create',
+      { attributes: ['supervisors'], state: own }) : null;
+    if (ownRefused) {
+      log.debug("Leaving AgentHosts.create(). Their own supervisor.");
+      return ownRefused;
     }
     let roles: string[] = [];
     if (this.has(body, 'roles')) {
@@ -1353,6 +1448,7 @@ class AgentHosts {
       owners: this.boundOf(owners.values),
       operators: this.boundOf(operators),
       roles: roles,
+      supervisors: this.boundOf(supervisors),
       application: mapped.application,
       clientId: clientId,
       spiffeIds: spiffeIds,
@@ -1873,6 +1969,56 @@ class AgentHosts {
   }
 
   /**
+   * A host's own Agent Supervisors (#3523), as DNs now.
+   *
+   * @param id - the host's id
+   * @returns the DNs, [] for a host that names none, and null for no such
+   *   host
+   */
+  supervisorsOf(id: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.supervisorsOf().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    const out = row ? this.placesOf(row.supervisors || []) : null;
+    log.debug("Leaving AgentHosts.supervisorsOf(). " + (out && out.length));
+    return out;
+  }
+
+  /**
+   * The ids of the hosts that name any of these DNs among their own Agent
+   * Supervisors (#3523), from the index, in one order in every process.
+   *
+   * @param dns - a person's distinguished name and their groups'
+   * @returns the ids
+   */
+  supervisedBy(dns: string[]): string[] {
+    const { log, hosts, party } = this.deps;
+    log.debug("Entering AgentHosts.supervisedBy().");
+    const ids = new Set<string>();
+    dns.forEach(function (dn) {
+      party.keys(stewardKey(dn)).forEach((key) =>
+        hosts.keys('supervisor:' + key).forEach((id) => ids.add(id)));
+    });
+    const out = Array.from(ids).sort();
+    log.debug("Leaving AgentHosts.supervisedBy(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The ids of the hosts that name Agent Supervisors of their own (#3523),
+   * from the index.
+   *
+   * @returns the ids
+   */
+  withOwnSupervisors(): string[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.withOwnSupervisors().");
+    const out = hosts.keys('supervised').slice().sort();
+    log.debug("Leaving AgentHosts.withOwnSupervisors(). " + out.length);
+    return out;
+  }
+
+  /**
    * Every host bound to a client id: every host that names an application
    * registering it, and one stored before #3521 under it. There is one,
    * unless two processes each made one at the same moment, or two
@@ -1991,11 +2137,31 @@ class AgentHosts {
       }
       operators = parsed.values;
     }
-    const nobody = this.nobodyIn(owners.concat(operators),
-      row.owners.concat(row.operators));
+    let supervisors = row.supervisors || [];
+    if (this.has(body, 'supervisors')) {
+      const parsed = this.parseDnList(body.supervisors, 'supervisor');
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.update(). Supervisors refused.");
+        return parsed.result;
+      }
+      supervisors = parsed.values;
+    }
+    const nobody = this.nobodyIn(owners.concat(operators, supervisors),
+      row.owners.concat(row.operators, row.supervisors || []));
     if (nobody) {
       log.debug("Leaving AgentHosts.update(). Nobody by that name.");
       return nobody;
+    }
+    // Who supervises what they own is asked whenever a change writes one of
+    // the three lists: an owner added to a host they supervise is the same.
+    const own = ['supervisors', 'owners', 'operators'].some((name) =>
+      this.has(body, name)) ? this.selfSupervision(caller, supervisors,
+        owners.concat(operators), this.barredRelations(caller, id)) : [];
+    const ownRefused = own.length ? this.barred(caller, id, 'update',
+      { attributes: ['supervisors'], state: own }) : null;
+    if (ownRefused) {
+      log.debug("Leaving AgentHosts.update(). Their own supervisor.");
+      return ownRefused;
     }
     let roles = row.roles;
     if (this.has(body, 'roles')) {
@@ -2047,7 +2213,8 @@ class AgentHosts {
       roles: roles,
       spiffeIds: spiffeIds,
       clientId: mapped.clientId,
-      application: mapped.application
+      application: mapped.application,
+      supervisors: this.boundOf(supervisors)
     };
     // Only a field that changed counts as written, so a rename here and
     // an owner removed on another node are both kept.
@@ -2055,8 +2222,9 @@ class AgentHosts {
       const target = copy as unknown as Record<string, unknown>;
       const claimedAs = claimKeyOf(copy);
       FIELDS.forEach(function (name) {
-        if (JSON.stringify(target[name] === undefined ? '' : target[name]) !==
-            JSON.stringify(next[name])) {
+        const was = target[name] === undefined
+          ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : target[name];
+        if (JSON.stringify(was) !== JSON.stringify(next[name])) {
           target[name] = next[name];
           copy.revs[name] = (copy.revs[name] || 0) + 1;
         }

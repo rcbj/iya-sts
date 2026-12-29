@@ -235,6 +235,8 @@ class PortalAgentHosts {
       owners: host.owners || [],
       operators: host.operators || [],
       roles: host.roles || [],
+      // Its own Agent Supervisors (#3523), shown to whom the host is shown.
+      supervisors: host.supervisors || [],
       live: host.live,
       unique: host.unique
     };
@@ -428,7 +430,10 @@ class PortalAgentHosts {
     const asked = ['create', 'delete'].indexOf(body.action) >= 0 ?
       body.action : 'update';
     const written = ['enabled', 'policy', 'standing', 'displayName',
-      'clientId', 'spiffeIds', 'owners', 'operators', 'roles']
+      'clientId', 'spiffeIds', 'owners', 'operators', 'roles',
+      // Shown here and changed by an administrator: the policy refuses it
+      // (#3523, `portal-supervisors`).
+      'supervisors']
       .filter((name) => Object.prototype.hasOwnProperty.call(body, name))
       .concat(body.action === 'rename' ? ['displayName'] : [])
       .concat(body.addOwner ? ['owners'] : []);

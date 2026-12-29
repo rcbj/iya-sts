@@ -28308,6 +28308,18 @@ const CODES = [
     summary: 'An agent host named an application another host already ' +
       'has, by that application or by one of its client ids (#3521).',
     spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  // An agent host's own Agent Supervisors (#3523): 0927 to 0929.
+  { code: 'STS-AGENT-0927',
+    summary: 'A change to an agent host would have made one of its owners ' +
+      'or operators, or a group they are in, one of its own Agent ' +
+      'Supervisors, and the access-control policy refused it (#3523).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0928',
+    summary: 'An owner or an operator tried to change the Agent ' +
+      'Supervisors of an agent host in the user portal, where the ' +
+      'access-control policy shows them and an administrator changes ' +
+      'them (#3523).',
+    spec: 'HTTP 403 on /account-api/agent-hosts' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
