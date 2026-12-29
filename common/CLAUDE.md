@@ -4893,7 +4893,14 @@ with `Cannot find module` naming a file the operator never mentioned.
    `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
    recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
    a token exchange's and Native SSO's subject and actor (an ID Token by its
-   `azp`, else by every `aud`, any one ended ending it), introspection, and
+   `azp`, else by every `aud`, any one ended ending it; a SAML 2.0 or 1.1
+   assertion this realm issued, by the application its audience names, else
+   the presenting client, and by the audience name itself, whose end is a
+   row of its own keyspace, `aud:<name>` for the entry's entityID, AppliesTo
+   values and WS-Federation realms, asked by nothing else and walked by
+   nothing (`audienceTokensEnded()`), at its IssueInstant, and refused where
+   that cannot be read: `OAuth2Server.ownAssertionEndedCode()`),
+   introspection, and
    every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
    (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
    `common/protocol_stack.ts`; unfilled, product refuses every token under
