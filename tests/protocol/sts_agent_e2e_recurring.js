@@ -204,8 +204,10 @@ async function approvedOnce(s, grant) {
     'token for this one run.',
   facts: facts, page: { none: NOBODY }, token: 'received',
   received: { at: 'service:payroll', arguments: WEEKLY },
-  audit: { action: 'authzen.decision', agent: 'gateway',
-    session: ran.claims.sessionId, delegation: grant.onward } });
+  // The gateway asked about the assistant, in the session of the token it
+  // was sent: a gateway is an application, with no session of its own.
+  audit: { action: 'authzen.decision', agent: 'assistant',
+    session: ran.own.sessionId, delegation: grant.onward } });
   log.debug('Leaving approvedOnce().');
 }
 

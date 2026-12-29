@@ -247,8 +247,10 @@ async function approved(s, grant, asked) {
     'which paid what Alice had approved.',
   facts: facts, page: { none: NOBODY }, token: 'received',
   received: { at: 'service:payroll', arguments: CORRECTION },
-  audit: { action: 'authzen.decision', agent: 'gateway',
-    session: ran.claims.sessionId, delegation: grant.onward } });
+  // The gateway asked about the assistant, in the session of the token it
+  // was sent: a gateway is an application, with no session of its own.
+  audit: Object.assign({ action: 'authzen.decision' },
+    s.decided('assistant', done, ran)) });
 
   const second = await pay(s, 'correction-2');
   s.waits(second, 'a second payment needs a second approval');
