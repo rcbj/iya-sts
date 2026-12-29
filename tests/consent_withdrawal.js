@@ -120,10 +120,10 @@ function statsStub(records) {
       log.debug("Leaving personKeyOf().");
       return String(value || '').toLowerCase();
     },
-    holderKeyOf: function (username) {
-      log.debug("Entering holderKeyOf().");
-      log.debug("Leaving holderKeyOf().");
-      return String(username || '').toLowerCase();
+    holderOfRecord: function (record) {
+      log.debug("Entering holderOfRecord().");
+      log.debug("Leaving holderOfRecord().");
+      return String(record.username || '').toLowerCase();
     },
     revoke: function (jti) {
       log.debug("Entering revoke().");
