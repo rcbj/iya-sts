@@ -60,7 +60,7 @@ const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const e2e = require('./agent_e2e_kit.js');
 const kit = require('./agent_job_kit.js');
-const worlds = require('./agent_e2e_world.js');
+require('./agent_e2e_world.js');
 const tutorial = require('./agent_e2e_tutorial_world.js');
 // The steps that put the payroll service behind payroll-as, which the
 // approval and recurring scenarios reuse.
@@ -72,7 +72,7 @@ const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_tutorial',
 const NAME = 'Payroll assistant';
 const { admins, signInApplication, signsInAtOwnResource, resourceServer,
   delegates } = payrollAs;
-const { WORLD, TASK, PAY, BILL, FOUND, SERVER, AT_SERVER,
+const { WORLD, TASK, PAY, BILL, FOUND, AT_SERVER,
   MAILPIT } = tutorial;
 const SUPERVISORS = 'agent-supervisors';
 const TYPE = 'urn:ietf:params:oauth:token-type:';
