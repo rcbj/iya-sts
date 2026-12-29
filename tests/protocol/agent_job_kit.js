@@ -145,8 +145,31 @@ async function agent(base, owner, client, purpose, displayName) {
            credential: credential.id };
 }
 
+// The application one host names (#3521), by its identifier, which it
+// also registers as its OAuth client id: a host is found by a client id
+// its application registers (`hostForClient`), and a host names one
+// application, never another host's. Made where the realm has none of
+// that name; a GNAP party's, which registers no client id of its own, is
+// given its identifier as one. Nothing else about it changes.
+async function hostApplication(base, identifier) {
+  log.debug('Entering hostApplication(). ' + identifier);
+  const entry = await registry.entryOf(base, identifier);
+  if (!entry) {
+    await admin(base, '/applications/create', { identifier: identifier,
+      name: identifier, protocols: ['oauth2'],
+      fields: { oauthClientId: [identifier] } });
+  } else if ([].concat((entry.fields || {}).oauthClientId || [])
+    .map(String).indexOf(identifier) < 0) {
+    await admin(base, '/applications/add', { application: identifier,
+      attribute: 'oauthClientId', value: identifier });
+  }
+  log.debug('Leaving hostApplication().');
+  return identifier;
+}
+
 // The host an agent's client runs on. Nothing is issued to an agent whose
-// host the service does not know.
+// host the service does not know. It names the one application that
+// registers `client` (#3521); `hostApplication()` makes one that does.
 async function host(base, ownerDn, client) {
   log.debug('Entering host(). ' + client);
   const made = await admin(base, '/agent-hosts/create', {
@@ -482,6 +505,7 @@ module.exports = {
   auditRows: auditRows,
   agent: agent,
   host: host,
+  hostApplication: hostApplication,
   delegate: delegate,
   addresses: addresses,
   permissions: permissions,
