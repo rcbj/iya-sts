@@ -118,13 +118,13 @@ is ONE require in the require order — and three `register()` calls, `gnap`,
   `common/crypto.js` since #453) that walks `Module.imports`, and every
   authorization must go through
   `authorizeWithLimits` — Datalog carried in a token is code a holder wrote.
-* **The biscuit library's first rule-applying evaluation after it is loaded
-  can come back as a run-limit refusal whatever the budget** (#432,
-  2026-10-03), so raising `LIMITS` is not the fix. It surfaced only when the
-  #432 lanes merged and `tests/gnap_delegation.js` happened to verify a
-  token with an audience first. `common/crypto.js`'s `biscuitPrime()` runs
-  one throwaway evaluation at load, and `tests/gnap_token_formats.js`
-  verifies first in fresh processes. **Load the module once per process**:
+* **The biscuit library stops an evaluation at one millisecond of its own
+  clock**, whatever `LIMITS` says above that (#3574), so a valid token was
+  refused whenever the process was held up in the middle of one; #432 had
+  seen it only at the first. `common/crypto.js` hands the library a clock
+  that runs 250 times slow (`biscuitClock()`), which makes the time in
+  `LIMITS` the real one. `biscuitPrime()` still runs one throwaway
+  evaluation at load, because most of a first one is V8 compiling. **Load the module once per process**:
   a second instance in the same process is not supported.
 * **`@digitalbazaar/zcap` and the jsonld-signatures stack are ESM**, loaded by
   dynamic import (in `common/crypto.js` since #453), with an **offline

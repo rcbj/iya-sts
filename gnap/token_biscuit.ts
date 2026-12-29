@@ -46,13 +46,11 @@
 // ---------------------------------------------------------------------------
 // THREE THINGS ABOUT THIS LIBRARY VERSION THAT COST TIME AND ARE WORTH KNOWING.
 //
-//   * `authorize()` WITH DEFAULT LIMITS ANSWERS `RunLimit: Timeout`. Its
-//     default time budget reads the clock in a way this build cannot, so every
-//     call is `authorizeWithLimits()` / `queryWithLimits()` with `LIMITS`
-//     below. A timeout is a REFUSAL (STS-GNAP-0325), never a pass. **AND THE
-//     FIRST RULE-APPLYING EVALUATION AFTER LOAD CAN BE REFUSED ON ITS RUN
-//     LIMITS WHATEVER THE BUDGET** (#432), so the load primes it with a
-//     throwaway evaluation (`crypto.js`'s `biscuitPrime()`).
+//   * IT STOPS AN EVALUATION AT ONE MILLISECOND OF ITS OWN CLOCK, whatever
+//     time the limits allow above that. `crypto.js` hands it a clock that
+//     runs slow (`BISCUIT_CLOCK_DIVISOR`, #3574), so that `LIMITS` below is
+//     the time a token really has. A timeout is a REFUSAL (STS-GNAP-0325),
+//     never a pass.
 //   * A PARAMETER THAT IS NOT A DATALOG TERM PANICS THE WASM MODULE. A JS
 //     `Date` handed to `addCodeWithParameters()` aborts inside Rust with
 //     `unreachable`; the term must be `{ date: <ISO string> }`, which is what

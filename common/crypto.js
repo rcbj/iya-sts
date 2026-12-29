@@ -16644,6 +16644,15 @@ const BISCUIT_PACKAGE = '@biscuit-auth/biscuit-wasm';
 const BISCUIT_PRIME_LIMITS = { max_facts: 10000, max_iterations: 100,
                                max_time_micro: 250000 };
 
+// THE LIBRARY'S CLOCK RUNS SLOW, ON PURPOSE (#3574). This version bounds an
+// evaluation at ONE MILLISECOND whatever `max_time_micro` says above that:
+// the limit a caller passes can lower its own default and cannot raise it. So
+// a valid token was refused whenever the process was held up for a
+// millisecond in the middle, which on a busy machine is often. The one thing
+// it knows about time is the `performance_now()` handed to it, so that is
+// divided by this, and its millisecond lasts the 250 the limits ask for.
+const BISCUIT_CLOCK_DIVISOR = 250;
+
 /** @type {Promise<any> | null} */
 let biscuitLoading = null;
 
@@ -16666,13 +16675,10 @@ function biscuitPackageDir() {
   return null;
 }
 
-// THE FIRST RULE-APPLYING EVALUATION AFTER LOAD, ABSORBED HERE (#432,
-// 2026-10-03). The library's first evaluation that applies a rule can be
-// refused on its run limits whatever the budget; later ones measure
-// correctly. So the load runs ONE throwaway evaluation that applies a rule,
-// before any token is judged, and discards its answer. The limits are not
-// raised: no budget changes the first answer, and every later evaluation is
-// bounded as before, so the bound on a hostile block stands.
+// THE FIRST EVALUATION IS RUN HERE, ON NOTHING (#432). V8 compiles the
+// library's functions as they are first called, which takes most of a first
+// evaluation, so the load runs ONE throwaway evaluation that applies a rule
+// and discards its answer: no token is charged for the compiling.
 function biscuitPrime(bg) {
   log.debug("Entering biscuitPrime().");
   /** @type {any} */
@@ -16682,11 +16688,10 @@ function biscuitPrime(bg) {
     builder.addCode('prime(1); primed($x) <- prime($x); allow if true;');
     authorizer = builder.buildUnauthenticated();
     authorizer.authorizeWithLimits(BISCUIT_PRIME_LIMITS);
-    log.debug("Leaving biscuitPrime(). It did not time out this time.");
+    log.debug("Leaving biscuitPrime(). Primed.");
   } catch (e) {
-    // Expected: the first evaluation may be refused (see above). Anything
-    // else is logged and left — the evaluations that matter report their
-    // own refusals.
+    // Logged and left: the evaluations that matter report their own
+    // refusals.
     log.debug("Caught in biscuitPrime(): " + biscuitErrorText(e));
     log.debug("Leaving biscuitPrime(). Primed.");
   } finally {
@@ -16715,6 +16720,13 @@ function biscuitErrorText(e) {
   }
 }
 
+// The time, as the library is told it. No Entering/Leaving pair: it is read
+// several times in every evaluation, inside the time being measured, and the
+// lines would drown the log.
+function biscuitClock() {
+  return performance.now() / BISCUIT_CLOCK_DIVISOR;
+}
+
 async function biscuitInstantiate() {
   log.debug("Entering biscuitInstantiate().");
   const fs = require('fs');
@@ -16737,6 +16749,10 @@ async function biscuitInstantiate() {
     if (!imports[name]) {
       imports[name] = await import(url.pathToFileURL(
           path.join(moduleDir, name)).href);
+      if (imports[name].performance_now) {
+        imports[name] = Object.assign({}, imports[name], {
+          performance_now: biscuitClock });
+      }
     }
   }
   const bg = imports['./biscuit_bg.js'];
