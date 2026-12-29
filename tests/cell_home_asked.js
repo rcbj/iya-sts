@@ -64,6 +64,7 @@ function child() {
     const directory = require(ROOT + '/ldap/ldap_server');
     const config = require(ROOT + '/common/config');
     const helpers = require(ROOT + '/common/helpers');
+    const HttpStatus = require(ROOT + '/common/http_status');
     const persistence = require(ROOT + '/persistence/persistence');
     const realms = require(ROOT + '/common/realms');
     const HOME = realms.DEFAULT_ID;
@@ -169,11 +170,11 @@ function child() {
       const alg = String(part(who.tokens.id_token, 0).alg);
       const digest = nodeCrypto.createHash('sha' + (alg.replace(/\D/g, '') ||
         '512')).update(device.secret).digest();
-      const idToken = helpers.signJwt(Object.assign({}, sample, {
+      const idToken = helpers.signJwtAs(Object.assign({}, sample, {
         sid: who.session.id, jti: 'cha-' + who.projection.name,
         azp: 'cha-first',
         ds_hash: digest.subarray(0, digest.length / 2).toString('base64url')
-      }), { grant: 'test', client_id: 'cha-first', kind: 'id_token' });
+      }), alg);
       return { grant_type: EXCHANGE, audience: sample.iss,
         subject_token: idToken, subject_token_type: T + 'id_token',
         actor_token: device.secret, scope: 'openid',
@@ -186,7 +187,8 @@ function child() {
       'second application tokens once home has confirmed the person',
          r.text);
     r = await ask('down', native, 'cha-second');
-    note(!r.issued && r.status === 503 && r.asked.join() === question &&
+    note(!r.issued && r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+         r.asked.join() === question &&
          r.error === 'temporarily_unavailable',
          '1. and none while home does not answer', r.text);
     r = await ask('disabled', native, 'cha-second');
@@ -239,7 +241,8 @@ function child() {
         subject_token_type: T + 'access_token' };
       for (const one of [['a refresh', refresh], ['an exchange', exchange]]) {
         r = await ask('down', one[1]);
-        note(!r.issued && r.status === 503 && r.asked.join() ===
+        note(!r.issued && r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+             r.asked.join() ===
              'subject-state b ' + uuid, '2. told by ' + how + ', home is ' +
           'asked about them for ' + one[0], r.text);
       }
@@ -421,7 +424,8 @@ function child() {
     await refreshed(renamed(single, 'cha-sso-new'));
     await refreshed(renamed(taker, 'cha-sso'));
     r = await ask('down', theirSso, 'cha-second');
-    note(!r.issued && r.status === 503 && r.asked.join() ===
+    note(!r.issued && r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+         r.asked.join() ===
          'subject-state b ' + single.projection.uuid, '6. Native SSO asks ' +
       'about the person whose session it is, not the one with their old name',
          r.text);
