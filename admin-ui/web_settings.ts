@@ -470,6 +470,30 @@ class SettingsForms {
    * @param t - the page's translator (#539); optional
    * @returns the table row as HTML
    */
+  // A LIST OF PAIRS WHOSE KEY NAMES SOMETHING (#3524) has the search on each
+  // line's key (`XacmlFields.ofEntryKey()`), as a setting that names one has
+  // it on its box.
+  /**
+   * What draws the key of a line with its search.
+   *
+   * @param setting - the described setting
+   * @param t - the page's translator
+   * @returns the drawer, or undefined for a list whose key names nothing
+   */
+  static keyCell(setting, t) {
+    const key = String(setting.key);
+    if (!setting.editable || !XacmlFields.ofEntryKey(key, 1)) {
+      return undefined;
+    }
+    return function (n, value, off) {
+      return '<div class="cfg-half">' +
+        AgentPeople.live(t, XacmlFields.ofEntryKey(key, n),
+                         kit.esc(setting.entries.key.label), value,
+                         '/admin/config',
+                         { attrs: off + ' autocomplete="off"' }) + '</div>';
+    };
+  }
+
   static row(setting, from, context, t?) {
     t = t || kit.context().t;
     const id = 'cfg-' + setting.key.replace(/\./g, '-');
@@ -489,7 +513,8 @@ class SettingsForms {
       ? SettingsForms.orderedChoiceControl(setting, id, t)
       // A LIST OF PAIRS, OR A SET WITH NO ORDER (#3256).
       : SettingEntries.isPairs(setting)
-      ? SettingEntries.pairsControl(setting, id, t)
+      ? SettingEntries.pairsControl(setting, id, t,
+                                    SettingsForms.keyCell(setting, t))
       : SettingEntries.isBoxes(setting)
       ? SettingEntries.boxesControl(setting, id, t)
       // ONE THAT NAMES A GROUP, A ROLE OR A POLICY is searched for (#3028).
