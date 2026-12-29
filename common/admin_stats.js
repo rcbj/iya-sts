@@ -1179,6 +1179,16 @@ function recordJwt(payload, signed, context) {
   if (issuedUnder.assertedBy) {
     record.assertedBy = issuedUnder.assertedBy;
   }
+  // THE GATEWAYS THAT STOOD IN (rcbj, 2026-12-29): `{ sub, relationshipId }`
+  // of each application that stood in for an agent on this token's lineage,
+  // as this realm issued them, for the `act` of a token issued from it
+  // (`agent_act_chain.ts`, `standInsFor()`). Only then, as above.
+  if (Array.isArray(issuedUnder.standIns) && issuedUnder.standIns.length) {
+    record.standIns = issuedUnder.standIns.map(function (one) {
+      return { sub: String((one && one.sub) || ''),
+               relationshipId: String((one && one.relationshipId) || '') };
+    });
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -9594,7 +9604,7 @@ function tokenRecordOf(jti) {
  * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
  *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
  *   whose assertion was redeemed for it with that issuer's own subject, or
- *   null
+ *   null; and `standIns`, the gateways that stood in on its lineage
  */
 function restsOnOrThrow(jti) {
   log.debug("Entering restsOnOrThrow().");
@@ -9602,7 +9612,8 @@ function restsOnOrThrow(jti) {
   log.debug("Leaving restsOnOrThrow().");
   return { sessionId: String(record.sessionId || ''),
     sessionAuthenticated: record.sessionAuthenticated !== false,
-    assertedBy: record.assertedBy || null };
+    assertedBy: record.assertedBy || null,
+    standIns: Array.isArray(record.standIns) ? record.standIns : [] };
 }
 
 /**
