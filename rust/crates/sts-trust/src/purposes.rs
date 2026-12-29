@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn every_purpose_reads_and_its_code_is_known() {
-        assert_eq!(rows().len(), 26);
+        assert_eq!(rows().len(), 27);
         for p in rows() {
             assert!(known(&p.code_text).is_some(), "{}", p.id);
         }

@@ -212,6 +212,9 @@ predicates! {
     refuses_unchecked_attestation_revocation =
         "refusesUncheckedAttestationRevocation",
         product_and(DEVICES_ANDROID_REVOCATION_REQUIRED);
+    refuses_while_device_reports_unheard =
+        "refusesWhileDeviceReportsUnheard", product;
+    refuses_shared_hardware = "refusesSharedHardware", product;
     requires_fresh_key_attestation = "requiresFreshKeyAttestation", product;
     accepts_password_alone_from_second_factor_accounts =
         "acceptsPasswordAloneFromSecondFactorAccounts", development;
@@ -1154,7 +1157,7 @@ mod tests {
     #[test]
     fn every_node_predicate_is_answered() {
         let names = predicate_names();
-        assert_eq!(names.len(), 147);
+        assert_eq!(names.len(), 149);
         let m = mode(PRODUCT);
         let missing: Vec<&&str> =
             names.iter().filter(|n| m.answer(n).is_none()).collect();
@@ -1232,7 +1235,7 @@ mod tests {
     fn the_report() {
         let report = mode(PRODUCT).report();
         assert_eq!(report["mode"], "product");
-        assert_eq!(report["requirements"].as_array().map(Vec::len), Some(132));
+        assert_eq!(report["requirements"].as_array().map(Vec::len), Some(134));
         assert_eq!(
             report["requirements"][0]["inForce"],
             report["requirements"][0]["product"]
