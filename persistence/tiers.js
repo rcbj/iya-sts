@@ -618,6 +618,11 @@ const CELL_MINTED = [
   // An opaque access token's claims (#501), minted in this cell the way an
   // authorization code is. The handle is stored as a digest.
   'oauth2.opaqueAccessTokens',
+  // Work that goes on at a further authorization server (#3513): one
+  // person's, under a sign-in or a grant of this cell. The handle is stamped
+  // and stored as a digest.
+  'oauth2.continuationChains', 'oauth2.continuationHops',
+  'oauth2.continuationIssued',
   'oauth2.grantIssued', 'oauth2.grants', 'oauth2_monitor.counters',
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
   // The rest of a large authorization change's revocations (ASVS 5.0.0

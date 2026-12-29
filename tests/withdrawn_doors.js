@@ -447,7 +447,10 @@ function childMain() {
     const jagIdToken = function () {
       return inDefault(function () {
         const now = Math.floor(Date.now() / 1000);
-        return helpers.signJwt({ iss: base, sub: 'wd-jag-person',
+        // A person of this realm: an assertion names one it can tell the
+        // other server of.
+        return helpers.signJwt({ iss: base,
+          sub: helpers.subjectForName(PERSON),
           aud: [JAG], azp: JAG, jti: helpers.randomId(8), iat: now,
           exp: now + 300 }, { client_id: JAG });
       });
@@ -499,10 +502,13 @@ function childMain() {
         }
       });
     };
-    const oldJag = jagBefore.ok ? jagBefore.response.access_token : '';
-    const oldRedeemed = redeemedCode(oldJag);
-    const newRedeemed = redeemedCode(jagNow.ok ?
-      jagNow.response.access_token : '');
+    // A refused issuance is a failed check, and not a crash here.
+    const redeemedOf = function (made) {
+      return made.ok === true ? redeemedCode(made.response.access_token)
+        : 'not issued: ' + made.code;
+    };
+    const oldRedeemed = redeemedOf(jagBefore);
+    const newRedeemed = redeemedOf(jagNow);
     const foreign = inDefault(function () {
       const now = Math.floor(Date.now() / 1000);
       return helpers.signJwtAs({ iss: 'https://wd-foreign.example',
@@ -555,8 +561,9 @@ function childMain() {
     const jagFrom = function (at) {
       const idToken = inDefault(function () {
         const now = Math.floor(Date.now() / 1000);
-        const claims = { iss: base, sub: 'wd-jag-person', aud: [JAG],
-                         azp: JAG, jti: helpers.randomId(8),
+        // A person of this realm, as D9's.
+        const claims = { iss: base, sub: helpers.subjectForName(PERSON),
+                         aud: [JAG], azp: JAG, jti: helpers.randomId(8),
                          iat: now, exp: now + 300 };
         TokenOrigins.stamp(claims, fromOrigin(at));
         return helpers.signJwt(claims, { client_id: JAG });

@@ -1075,6 +1075,13 @@ directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
+**A hold also stops every agent below it on its delegation chain**, for the
+same person, wherever that agent runs: a gateway registered as an agent
+below the calling agent's delegation, and the token it already holds, are
+stopped with the calling agent. The chain is the one the realm stored for the
+delegation a token was issued on, never one a request presents. Every host
+the agent above has a credential for counts, whatever that credential's
+status. An agent above it that is marked as compromised stops it too.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
 once one succeeds. `check` answers whether an agent may proceed on the host

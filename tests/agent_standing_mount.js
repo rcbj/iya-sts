@@ -44,6 +44,12 @@ const STANDING = [
 
 // `POST` unless it says otherwise.
 const HOSTS = [
+  { method: 'GET', path: '/admin-api/agent-sessions/continuations',
+    operationId: 'getAgentContinuations' },
+  { path: '/admin-api/agent-sessions/continuations/end',
+    operationId: 'endAgentContinuation' },
+  { path: '/admin-api/agent-sessions/continuations/revoke',
+    operationId: 'revokeAgentContinuationStep' },
   { method: 'GET', path: '/admin-api/agent-hosts',
     operationId: 'getAgentHosts' },
   { path: '/admin-api/agent-hosts/create',

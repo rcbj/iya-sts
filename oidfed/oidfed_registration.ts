@@ -1022,6 +1022,7 @@ export = {
   automatic: slot.forward('automatic'),
   explicit: slot.forward('explicit'),
   resolveRp: slot.forward('resolveRp'),
+  rpKeys: slot.forward('rpKeys'),
   verifyProof: slot.forward('verifyProof'),
   expireRegistrations: slot.forward('expireRegistrations')
 };

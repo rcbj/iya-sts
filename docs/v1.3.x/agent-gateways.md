@@ -133,7 +133,9 @@ With each of them:
   questions;
 - the tool receives a token with itself as the only audience, never the
   person's token, the gateway's, or a key;
-- a hold on the agent's host, or a revoked delegation, stops the next call;
+- a hold on the agent's host, or a revoked delegation, stops the next call,
+  and a hold on the agent's host also stops a gateway that is an agent
+  itself, below the agent's delegation;
 - when the realm cannot be reached, nothing runs.
 
 **A person's approval belongs to the agent's delegation, not to the

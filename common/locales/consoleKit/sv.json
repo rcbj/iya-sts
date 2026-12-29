@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693): en token som byts mot en annan, för delegering eller personifiering.",
   "grant.preAuthorizedCode": "OpenID4VCI:s beviljande med förauktoriserad kod: en plånbok löser in koden som ett credential-erbjudande bar.",
   "grant.jwtBearer": "En JWT som auktoriseringsbeviljande (RFC 7523 avsnitt 2.1). Avstängt där oauth2.jwtBearerGrant är avstängt.",
+  "grant.jwtDpop": "Samma försäkran, presenterad med ett DPoP-bevis för nyckeln den är bunden till (draft-parecki-oauth-jwt-dpop-grant). Avstängt där oauth2.jwtBearerGrant är avstängt.",
   "grant.saml2Bearer": "Ett SAML 2.0-intyg som auktoriseringsbeviljande (RFC 7522 avsnitt 2.1). Avstängt där oauth2.saml2BearerGrant är avstängt.",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA): personen godkänner på en annan enhet. Avstängt om inte oauth2.ciba är på.",
   "grant.deviceCode": "Beviljande med enhetsauktorisering (RFC 8628): en enhet utan webbläsare visar en kod som personen anger någon annanstans. Avstängt om inte oauth2.deviceAuthorization är på.",

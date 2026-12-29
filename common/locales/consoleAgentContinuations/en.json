@@ -1,0 +1,10 @@
+{
+  "lead": "Work that one application's agent began for a person and other agents carry on. Ending it, or revoking a step, stops the next identity assertion. Tokens that another authorization server already issued stay good until they expire or that server ends them.",
+  "page": "Continued work",
+  "head": "{name, select, person {Person} began {Began with} steps {Steps} started {Started} until {Until} status {Status} other {Change}}",
+  "state": "{state, select, live {live} ended {ended} other {expired}}",
+  "act": "{name, select, end {End} other {Revoke this step}}",
+  "revoked": "revoked",
+  "more": "More",
+  "empty": "No agent is carrying on work that began here."
+}
