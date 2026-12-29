@@ -17,10 +17,18 @@
 //
 // THE APPROVAL IS THE ASSISTANT'S, NEVER THE GATEWAY'S (rcbj, 2026-12-28).
 // The gateway asks the realm whether each call may go ahead, and passes on
-// its answer that a person has to approve this one. The assistant asks for
-// its own token with the transaction, the realm asks Alice, and the gateway
-// exchanges the token issued on her yes. The gateway's delegation asks for
-// no approval of its own.
+// its answer that a person has to approve this one. The assistant ASKS AND
+// SPENDS AT payroll-as, the tutorial's way (`agent_e2e_payroll_as.js`): it
+// asks for an identity assertion that carries the agent_transaction and
+// redeems it at the payroll service's Resource Authorization Server, which
+// answers authorization_pending until Alice approves, and the token that
+// comes back goes through the gateway. The gateway's delegation asks for no
+// approval of its own.
+//
+// ONE CASE HAS THE GATEWAY ASK (`gatewayAsks()`): the lab's gateway with
+// `gateway.approvals` set to `gateway` holds the call, names the
+// transaction in its own exchange and makes the call once Alice approved.
+// Only the lab's gateway can; over another the report names the gap.
 //
 // Alice approves with a new sign-in, as the realm's sign-in offers it: her
 // password and her passkey. Any factor the realm offers would do.
@@ -35,8 +43,11 @@
 // ===========================================================================
 
 const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
 const e2e = require('./agent_e2e_kit.js');
 const kit = require('./agent_job_kit.js');
+const payrollAs = require('./agent_e2e_payroll_as.js');
+const tutorial = require('./agent_e2e_tutorial_world.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_approval',
   level: process.env.LOG_LEVEL || 'info' });
@@ -54,6 +65,8 @@ const SHORTEST_S = 60;
 const FRESH_S = 30;
 
 const WORLD = {
+  // The gateway exchanges at payroll-as, where the payment is approved.
+  exchangesAt: tutorial.SERVER,
   people: ['alice'],
   agents: ['assistant'],
   classes: ['payroll.read=read', 'payroll.pay=consequential'],
@@ -89,8 +102,9 @@ function pay(s, transaction, message, terms) {
   log.debug('Entering pay(). ' + transaction);
   log.debug('Leaving pay().');
   return s.ask('assistant', { person: 'alice', message: message || PAY,
-    services: ['payroll'], meta: s.transaction(TOOL, transaction,
-                                               terms || CORRECTION) });
+    services: ['payroll'], version: payrollAs.MCP_LATEST,
+    subjectTokenType: payrollAs.ID_TOKEN,
+    meta: s.transaction(TOOL, transaction, terms || CORRECTION) });
 }
 
 function unpaid(s, said, what) {
@@ -104,11 +118,14 @@ async function scenario(s) {
   await s.register('assistant', { purpose: 'Answers questions about payroll',
                                   owner: 'alice', sponsor: 'alice' });
   await s.people.alice.enrol();
-  // The approval is the assistant's to ask for, where its token is issued
-  // (rcbj, 2026-12-28). The gateway's delegation asks for none.
-  const grant = await s.grant('alice', 'assistant', {
-    scopes: ['payroll.read', 'payroll.pay'], services: ['payroll'],
-    operations: ['payroll.read', 'payroll.pay'], days: 1 });
+  // The approval is the assistant's to ask for, at payroll-as, where the
+  // token for the payment is issued (rcbj, 2026-12-28). The gateway's
+  // delegation asks for none.
+  const at = await payrollAs.atPayrollAs(s, 'payroll-as: ');
+  const grant = await payrollAs.delegates(s, at.own,
+    ['payroll.read', 'payroll.pay'], ['payroll.read', 'payroll.pay'],
+    undefined, 'payroll-as: ');
+  s.ras = at.ras;
   await s.connect('alice', 'assistant');
 
   const asked = await pay(s, 'correction-1');
@@ -159,8 +176,9 @@ async function approved(s, grant, asked) {
     contains: ['a person can approve it'] },
   s.decided('assistant', asked)) });
   await s.step({ number: '2, the request', say: 'The assistant asked ' +
-    'Iya-STS for a token for this one payment, and Iya-STS put the payment ' +
-    'to Alice. The gateway asked nobody.',
+    'Iya-STS for an identity assertion for this one payment and redeemed ' +
+    'it at payroll-as, which put the payment to Alice. The gateway asked ' +
+    'nobody.',
   facts: { agents: ['assistant'], outcome: 'done' },
   token: { none: 'No token for a payment was issued.' },
   received: { none: 'Nothing was called yet.' },
@@ -239,7 +257,7 @@ async function approved(s, grant, asked) {
   // A token for one approved payment keeps that operation's scope and the
   // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
   // and nothing else that changes anything comes with it.
-  const facts = { person: 'alice', agents: ['gateway', 'assistant'],
+  const facts = { person: 'alice', agents: s.acting('assistant'),
     audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 4, say: 'Only then was the assistant issued a ' +
@@ -281,6 +299,9 @@ async function notApproved(s, grant) {
                'an approval is not good for a larger amount');
   await unpaid(s, await pay(s, 'correction-3', MORE), 'nor is its token, ' +
     'at the tool');
+  // Alice withdraws the approval nothing spent, so what waits below is the
+  // one that expires. Where it was spent there is nothing to withdraw.
+  await withdrawn(s);
 
   const cut = await pay(s, 'correction-4');
   s.waits(cut, 'fixture: a fourth one waits');
@@ -304,6 +325,7 @@ async function notApproved(s, grant) {
   await unpaid(s, await s.goOn('assistant', late), 'and is not paid');
 
   await unaddressed(s);
+  await gatewayAsks(s);
 
   const last = await pay(s, 'correction-6');
   s.waits(last, 'fixture: a sixth one waits');
@@ -322,9 +344,77 @@ async function notApproved(s, grant) {
   log.debug('Leaving notApproved().');
 }
 
+// An approval Alice gave and nothing spent, which she withdraws. It is not
+// a check: where it was spent, nothing is left.
+async function withdrawn(s) {
+  log.debug('Entering withdrawn().');
+  try {
+    await s.people.alice.answer('', 'deny');
+  } catch (e) {
+    log.debug('Caught in withdrawn(): ' + ((e && e.message) || e));
+    // Nothing waited, or was left to withdraw.
+  }
+  log.debug('Leaving withdrawn().');
+}
+
+// THE GATEWAY ASKS (#3028): the lab's gateway with `gateway.approvals` set
+// to `gateway` holds the call that needs an approval, names the
+// transaction in its own exchange at payroll-as, and makes the call once
+// Alice approved. The assistant asks for nothing. The lab is set up again
+// after, as it was.
+async function gatewayAsks(s) {
+  log.debug('Entering gatewayAsks().');
+  if (s.gateway.name !== 'lab') {
+    s.notCovered('the gateway asks for the approval itself', s.gateway.title +
+      ' has no such option: the assistant asks');
+    log.debug('Leaving gatewayAsks(). Not here.');
+    return;
+  }
+  const w = s.world;
+  const again = async function (changed) {
+    log.debug('Entering again().');
+    await w.setup(changed);
+    const told = await w.at('/film-identity', s.ras.identity);
+    assert.strictEqual(told.status, HttpStatus.OK, told.text.slice(0, 200));
+    log.debug('Leaving again().');
+  };
+  await again({ gateway: { approvals: 'gateway' } });
+  const before = (await s.reached('service:payroll')).length;
+  const held = await pay(s, 'correction-8');
+  s.waits(held, 'the gateway holds the payment for Alice');
+  const shown = await s.people.alice.answer('', 'approve');
+  s.check('Alice is shown the payment the gateway asks about', function () {
+    assert.ok(shown.indexOf(CORRECTION.amount) >= 0, shown.slice(0, 600));
+  });
+  const done = await s.goOn('assistant', held);
+  const paid = (await s.reached('service:payroll')).slice(before).filter(
+    function (row) {
+      return row.tool === TOOL && row.ok;
+    });
+  s.check('approved, the gateway made the call it held, once, for that ' +
+    'payment', function () {
+    assert.strictEqual(done.status, 'done', told(done));
+    assert.strictEqual(paid.length, 1, JSON.stringify(paid).slice(0, 600));
+    // The transaction is the gateway's own, named in its exchange, for
+    // what Alice was shown.
+    const details = [].concat((paid[0].claims || {}).authorization_details);
+    assert.strictEqual(details.length, 1, JSON.stringify(details));
+    assert.ok(/^[0-9a-f-]{36}$/.test(String(details[0].transaction_id)),
+              JSON.stringify(details));
+    assert.strictEqual(details[0].amount, CORRECTION.amount);
+    assert.strictEqual(details[0].payee, CORRECTION.payee);
+  });
+  await again();
+  log.debug('Leaving gatewayAsks().');
+}
+
 // A token for an approved payment that names no audience, and asks beside
 // the payment for another application's permission. Whatever the scope
-// names, the token is for the payroll service alone, or it is refused.
+// names, the token is for the payroll service alone, or it is refused. On
+// the way through payroll-as the identity assertion has to name the
+// resource it is for, so asking for one that names none is refused there
+// (STS-OAUTH-0154, invalid_target); a token issued on the approval at the
+// realm itself is refused for being for no one service (STS-AGENT-0985).
 async function unaddressed(s) {
   log.debug('Entering unaddressed().');
   const id = 'correction-7';
@@ -341,21 +431,30 @@ async function unaddressed(s) {
       method: 'GET', subjectToken: subjectToken, access: access });
   };
   // Refused at once, or put to Alice and then answered.
-  const before = await kit.coded(s.base, 'STS-AGENT-0985');
+  const coded = async function () {
+    log.debug('Entering coded().');
+    const counts = await Promise.all(['STS-AGENT-0985', 'STS-OAUTH-0154'].map(
+      function (code) {
+        return kit.coded(s.base, code);
+      }));
+    log.debug('Leaving coded().');
+    return counts[0] + counts[1];
+  };
+  const before = await coded();
   let got = await ask();
   if (got.json.error === 'authorization_pending') {
     await s.people.alice.answer('', 'approve');
     got = await ask();
   }
   const refused = got.json.ok === false;
-  const after = refused ? await kit.coded(s.base, 'STS-AGENT-0985') : before;
+  const after = refused ? await coded() : before;
   s.check('the token for the payment is for the payroll service alone',
     function () {
       const claims = got.json.claims || {};
       if (refused) {
         assert.strictEqual(got.json.claims, null, got.text.slice(0, 500));
-        assert.ok(after > before, 'no audit row carries STS-AGENT-0985: ' +
-                  got.text.slice(0, 500));
+        assert.ok(after > before, 'no audit row carries STS-AGENT-0985 ' +
+                  'or STS-OAUTH-0154: ' + got.text.slice(0, 500));
       } else {
         assert.deepStrictEqual([].concat(claims.aud), [payroll],
                                JSON.stringify(claims));

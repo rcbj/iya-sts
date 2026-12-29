@@ -21,8 +21,10 @@
 //
 // The approval is the assistant's, never the gateway's, as in
 // `sts_agent_e2e_approval.js` (rcbj, 2026-12-28): each run is a token the
-// assistant asks for with its transaction, issued without asking Alice
-// while it is inside what she let repeat, and exchanged by the gateway.
+// assistant asks and spends at payroll-as (`agent_e2e_payroll_as.js`), an
+// identity assertion with its transaction redeemed there, issued without
+// asking Alice while it is inside what she let repeat, and exchanged by the
+// gateway.
 //
 // A gateway that cannot have a call wait has nothing to repeat. The kit proves
 // it, as in `sts_agent_e2e_approval.js`.
@@ -33,6 +35,8 @@
 const assert = require('assert');
 const e2e = require('./agent_e2e_kit.js');
 const kit = require('./agent_job_kit.js');
+const payrollAs = require('./agent_e2e_payroll_as.js');
+const tutorial = require('./agent_e2e_tutorial_world.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_recurring',
   level: process.env.LOG_LEVEL || 'info' });
@@ -54,6 +58,8 @@ const PAYMENTS = {
 };
 
 const WORLD = {
+  // The gateway exchanges at payroll-as, where a payment is approved.
+  exchangesAt: tutorial.SERVER,
   people: ['alice'],
   agents: ['assistant'],
   classes: ['payroll.read=read', 'payroll.pay=consequential'],
@@ -82,7 +88,8 @@ function pay(s, transaction, terms) {
   return s.ask('assistant', { person: 'alice',
     message: Object.keys(PAYMENTS).filter(function (message) {
       return PAYMENTS[message] === terms;
-    })[0], services: ['payroll'],
+    })[0], services: ['payroll'], version: payrollAs.MCP_LATEST,
+    subjectTokenType: payrollAs.ID_TOKEN,
     meta: s.transaction(TOOL, transaction, terms) });
 }
 
@@ -125,10 +132,10 @@ async function scenario(s) {
   await s.register('assistant', { purpose: 'Pays what Alice asks it to',
                                   owner: 'alice', sponsor: 'alice' });
   await s.people.alice.enrol();
-  const grant = await s.grant('alice', 'assistant', {
-    scopes: ['payroll.read', 'payroll.pay'], services: ['payroll'],
-    operations: ['payroll.read', 'payroll.pay'],
-    days: 30 });
+  const at = await payrollAs.atPayrollAs(s, 'payroll-as: ');
+  const grant = await payrollAs.delegates(s, at.own,
+    ['payroll.read', 'payroll.pay'], ['payroll.read', 'payroll.pay'],
+    undefined, 'payroll-as: ', 30);
   await s.connect('alice', 'assistant');
   if (!await s.can('approves')) {
     log.debug('Leaving scenario(). It cannot wait.');
@@ -183,7 +190,7 @@ async function approvedOnce(s, grant) {
   // A token for one approved payment keeps that operation's scope and the
   // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
   // and nothing else that changes anything comes with it.
-  const facts = { person: 'alice', agents: ['gateway', 'assistant'],
+  const facts = { person: 'alice', agents: s.acting('assistant'),
     audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 2, say: 'The next week the assistant asked ' +
