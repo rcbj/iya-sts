@@ -111,10 +111,14 @@ const FACT = Object.freeze({
   // The lifecycle of the agent that delegates. A person sends none.
   DELEGATOR_LIFECYCLE: NS + 'delegator-lifecycle',
   HOLDS: NS + 'holds-in-force',
+  // Those for the same person at the hosts of the agents above it.
+  HOLDS_ABOVE: NS + 'holds-above',
   HOSTS: NS + 'host-count',
   ATTESTATION: NS + 'attestation',
   ATTESTATION_REQUIRED: NS + 'attestation-required',
   COMPROMISED: NS + 'compromised',
+  // Whether an agent above it on the chain is marked as compromised.
+  COMPROMISED_ABOVE: NS + 'compromised-above',
   // The status of the credential an outside platform's agent is known by.
   CREDENTIAL: NS + 'credential-status',
   // Whether a platform's registration lets a first use make an agent.
@@ -454,6 +458,11 @@ class AgentBoundary {
       ['held', 'No restriction hold is in force.', when(
         HOSTED.concat([ACTION.USE]),
         count(FACT.HOLDS, 'integer-greater-than', '0'))],
+      // A gateway that is an agent below the calling agent's delegation is
+      // stopped with it, whatever token it kept.
+      ['held-above', 'No restriction hold is in force at the host of an ' +
+        'agent above it on the chain.', when(HOSTED.concat([ACTION.USE]),
+        chain(count(FACT.HOLDS_ABOVE, 'integer-greater-than', '0')))],
       ['lifecycle', 'Every agent of the chain is active or restricted.', when(
         RUNS, A.not(A.within(A.env(FACT.LIFECYCLES),
                              A.words(['active', 'restricted']))))],
@@ -486,6 +495,9 @@ class AgentBoundary {
       ['compromised', 'The agent is not marked as compromised.', when(
         HOSTED.concat([ACTION.USE]),
         A.one(FACT.COMPROMISED, TYPE.BOOLEAN, 'boolean'))],
+      ['compromised-above', 'No agent above it on the chain is marked as ' +
+        'compromised.', when(HOSTED.concat([ACTION.USE]), chain(
+        A.one(FACT.COMPROMISED_ABOVE, TYPE.BOOLEAN, 'boolean')))],
       ['unassessed', 'Somebody assessed the risk of the agent, where one ' +
         'nobody assessed is refused.', when(HOSTED.concat([ACTION.USE]),
         same(A.one(AGENT.RISK, TYPE.STRING, 'string'),

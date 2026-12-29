@@ -64,9 +64,11 @@ function facts(change) {
     sponsors: ['enabled'], lifecycles: ['active', 'restricted'],
     delegatorLifecycle: 'active', hostIds: ['h'],
     hostCount: 1,
-    holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
+    holds: 0, holdsAbove: 0, attestation: 'fresh',
+    attestationRequired: true, risk: 'LOW',
     unattended: false, hasUnattended: false, bySponsor: true,
-    compromised: false, clientAgents: ['agent:b'], sessionId: 's',
+    compromised: false, compromisedAbove: false, clientAgents: ['agent:b'],
+    sessionId: 's',
     session: { agent: 'agent:b', delegationId: 'child', audience: API,
                expiresAt: LATER, state: 'open' },
     audience: API, semantics: ['delegation'],
@@ -191,6 +193,10 @@ const RULES = Object.freeze({
   'held': [A.USE, (f) => {
     f.holds = 1;
   }, '0223'],
+  // A hold at the host of the agent above the one that asks.
+  'held-above': [A.USE, (f) => {
+    f.holdsAbove = 1;
+  }, '0986'],
   'lifecycle': [A.ISSUE, (f) => {
     f.lifecycles = ['active', 'suspended'];
   }, '0302'],
@@ -218,6 +224,9 @@ const RULES = Object.freeze({
   'compromised': [A.USE, (f) => {
     f.compromised = true;
   }, '0417'],
+  'compromised-above': [A.USE, (f) => {
+    f.compromisedAbove = true;
+  }, '0987'],
   // An absent owner is what it refuses, and that is a fact not known.
   'answerable': [A.ACT, (f) => {
     f.owner = '';

@@ -28450,6 +28450,21 @@ const CODES = [
       'only for the one audience asked for, where that is the address ' +
       'of one application whose gateway rules name it for the operation.',
     spec: 'RFC 8693 section 2.2.2 and RFC 8707: invalid_target' },
+  { code: 'STS-AGENT-0986',
+    summary: 'An agent\'s token, or a token for one, was refused because a ' +
+      'restriction hold is in force for the person at the host of an ' +
+      'agent above it on its delegation chain, as the realm recorded the ' +
+      'chain (#3028). A gateway that is an agent below the calling ' +
+      'agent\'s delegation is stopped with that agent, whatever token it ' +
+      'already holds, and is good again once the hold is lifted.',
+    spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
+      'invalid_grant' },
+  { code: 'STS-AGENT-0987',
+    summary: 'An agent\'s token, or a token for one, was refused because ' +
+      'an agent above it on its delegation chain is marked as ' +
+      'compromised (#3028).',
+    spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
+      'invalid_grant' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
