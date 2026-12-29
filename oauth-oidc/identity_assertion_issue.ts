@@ -880,8 +880,32 @@ class IdentityAssertionIssue {
         : (kind === ACCESS_TYPE
           ? IdentityAssertionIssue.accessClaims(input, clientId)
           : IdentityAssertionIssue.idTokenClaims(input, clientId)));
+    // `samlClaims()` has asked already: another exchange calls it too.
+    const ended = kind === SAML2_TYPE ? null
+      : IdentityAssertionIssue.ended(opened,
+        kind === REFRESH_TYPE || kind === ACCESS_TYPE ? undefined
+          : 'id_token');
+    if (ended) {
+      log.debug("Leaving IdentityAssertionIssue.subject(). Ended.");
+      return ended;
+    }
     log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
     return opened;
+  }
+
+  // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
+  // withdrawn or the entry deleted since, as at every exchange.
+  private static ended(opened: Opened | Refused, kind?: string):
+      Refused | null {
+    log.debug("Entering IdentityAssertionIssue.ended().");
+    const code = opened.ok === true
+      ? dpop.endedTokenCode(opened.claims, kind) : '';
+    log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
+    // error-code: none — the ended-client slot's own code, carried
+    return code ? IdentityAssertionIssue.refusal(code, 'invalid_request',
+      'The subject_token was issued before the registration of its ' +
+      'client was withdrawn or its entry deleted, and that ended it.')
+      : null;
   }
 
   /**
@@ -906,8 +930,11 @@ class IdentityAssertionIssue {
         'issued to the application that asks, in a session that is still ' +
         'live.');
     }
-    log.debug("Leaving IdentityAssertionIssue.samlClaims(). Open.");
-    return { ok: true, claims: claims };
+    const opened: Opened = { ok: true, claims: claims };
+    const ended = IdentityAssertionIssue.ended(opened, 'id_token');
+    log.debug("Leaving IdentityAssertionIssue.samlClaims(). " +
+              (ended ? 'Ended.' : 'Open.'));
+    return ended || opened;
   }
 
   // The access token of a person, which this server issued to this client or

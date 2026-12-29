@@ -222,10 +222,15 @@ class ContinuationAssertionIssuer {
       log.debug("Leaving ContinuationAssertionIssuer.transaction(). No.");
       return null;
     }
+    // When the access token it was made from was issued, which is what that
+    // token's client is held to (#3426). Not known counts as before any end.
+    const record = require('../common/admin_stats')
+      .tokenRecordOf(String(about.subject_token));
     log.debug("Leaving ContinuationAssertionIssuer.transaction().");
     return { exp: held.exp, handle: String(carried.handle), standing: {
       jti: String(about.subject_token), sub: held.sub,
       client_id: String((held.rctx || {}).client || ''),
+      origin_at: Number(record && record.issuedAt) || 0,
       sts_agent: about.agent, relationshipId: about.delegation,
       sessionId: about.session } };
   }

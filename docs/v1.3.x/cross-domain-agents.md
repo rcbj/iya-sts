@@ -215,6 +215,7 @@ public suffix list and the hosts of the policies have to be in
 | A signal blocks the relationship for the person | The same, and no further assertion of that partner is redeemed for them |
 | The person's account here is disabled | No assertion is redeemed for them |
 | The delegation to the agent is revoked | The agent is issued nothing more |
+| An application is deleted, or its registration is withdrawn | No assertion is issued from its tokens or its SAML assertions, and its steps of a work end with everything after them |
 
 An assertion names no session of the partner's. So a signal about one session
 ends every token that rests on that partner's word about that person.

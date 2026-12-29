@@ -1746,6 +1746,9 @@ so must `admin-ui/admin.ts`.
    a credential: a credential that fails is refused as in product, one with
    nothing on file to check is not a failure). `mode.opensRevocation()` is the
    gate; `revocation_endpoint_auth_methods_supported` is introspection's list.
+   **In product every caller but revocation's is also asked whether the client
+   is REGISTERED (#3426)**, the token endpoint's question and its code
+   (STS-OAUTH-0949), before its credential is read.
    The rest of RFC 7009 — ownership as `invalid_grant`, `unsupported_token_type`
    for an ID Token, the required `token`, the ignored hint, and a refresh token
    revoking its GRANT (`bcp.grantMembersOf()`, recorded at issue in every mode)
@@ -7192,6 +7195,15 @@ minted. `tests/cell_token_subjects.js` holds it.
 **Work an agent began is under the person's delegation to that agent at every
 step** (`coveredBy()`, `STS-AGENT-1004`). The draft leaves the limits of later
 steps to policy, and the first ID-JAG's scope limits none of them.
+
+**A client's end (#3426) is asked at each of these too**, through
+`dpop.endedTokenCode()`: of every subject (`ended()` in
+`identity_assertion_issue.ts`), an actor's access token, and every step of a
+chain, by the client it was issued to and when (`unusable()`). A SAML
+assertion names no client, so `own_saml_subject.ts` answers `azp` and `iat`
+for it; a Transaction Token's standing carries `origin_at`, when the access
+token it was made from was issued. The attester asks through
+`token_standing.ts`.
 
 **Three rules hold across them.** A handle, an assertion and a continuation
 are never stored: hashes and register ids are. A policy that is stored while

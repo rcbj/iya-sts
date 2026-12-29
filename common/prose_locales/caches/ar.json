@@ -1163,6 +1163,18 @@
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
   },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "الأطراف المعتمِدة في OpenID Federation المرفوضة"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "الأطراف المعتمِدة التي رُفض تسجيلها التلقائي قبل لحظة، كي لا يُحَلّ ويُدقَّق طرفٌ يواصل الطلب مع كل طلب."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "مُطبَّق: 1000 لكل نطاق ثقة، ويُخلَى الأقدم أولًا."
+  },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",
     "text": "عمليات حل OpenID Federation"

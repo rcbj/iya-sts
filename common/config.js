@@ -13350,6 +13350,27 @@ const SETTINGS = [
                  'generator cannot fill the directory and stop people being ' +
                  'created.' },
 
+  // #3426: the records of ended tokens a withdrawal or a deletion writes
+  // are kept until nothing they ended can be good, so the bound is on the
+  // registrations a client makes for itself (applications.tokenEndsFull()).
+  { key: 'applications.tokenEndsMax', group: 'Applications',
+    label: 'Records of ended tokens held',
+    env: 'STS_APPLICATIONS_TOKEN_ENDS_MAX', type: 'int', dflt: 100000,
+    min: 1, max: 100000000, runtime: true,
+    description: 'How many records of ended tokens a realm may hold. A ' +
+                 'record is written when an application\'s registration is ' +
+                 'withdrawn or its entry deleted, and kept until nothing ' +
+                 'issued before can still be good. While this many are ' +
+                 'held, a registration a client makes for itself (RFC ' +
+                 '7591, or through an OpenID Federation) is refused with ' +
+                 'temporarily_unavailable (STS-REG-0386). A withdrawal or a ' +
+                 'deletion is never refused, and no record is dropped to ' +
+                 'make room. With open RFC 7591 registration, a client that ' +
+                 'registers and deletes itself over and over can fill it, ' +
+                 'and then every registration a client makes for itself, ' +
+                 'an OpenID Federation\'s included, is refused until ' +
+                 'records expire; the remedy is to raise this setting.' },
+
   // Added 2026-09-12. It was a module constant whose comment called it "a
   // guard and not a setting"; an operator whose registry is past it had no
   // way to move it short of editing the source.

@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "Recuerda a las personas de un agente, dos semanas antes, que vence su revisión, e informa de la revisión vencida (#3028)."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Limpieza de tokens de aplicaciones terminados"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Elimina la constancia de que los tokens de una aplicación terminaron (su registro retirado o su entrada eliminada) en cuanto nada de lo emitido antes del fin puede seguir siendo válido: lo más que puede vivir un token o una solicitud, y un minuto."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Fuentes de atributos: actualización programada"

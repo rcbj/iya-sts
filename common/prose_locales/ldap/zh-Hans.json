@@ -488,8 +488,8 @@
     "text": "当此应用在这里经过了动态客户端注册时为 TRUE，当它只是一个出现过的 client_id 时为 FALSE。它记录的是应用如何来到这里，而不是什么算数：RFC 9700 模式只要条目中有 oauthRedirectUri，就以其自身的 oauthRedirectUri 判断客户端，无论它是如何来到这里的；只有在条目中没有时才以 oauth2.redirectUris 设置判断——而 OAuth 2.1 模式在这种情况下会直接拒绝。省略 token_endpoint_auth_method 时，对已注册的客户端表示 client_secret_basic，对手动创建的客户端表示无。"
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "此应用是如何注册的（如果注册过）：\"administrator\"（在 /admin/applications/new 上或通过管理 API 创建）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 添加，#504；未绑定时为 \"ldap\"）或 \"startup\"（本服务自己预置的客户端之一）。只是出现过的应用上没有此项。由此注册表和 LDAP 添加写入，LDAP 添加会保留其作者给出的值；LDAP 修改从不写入此项。在产品模式中，正是它使应用得到服务（#496）：没有此项的条目——开发模式下的出现记录所归档的条目——在每个协议入口都会被当作不存在的应用来应答。"
+    "en": "e8985fb6274b4bb2",
+    "text": "此应用是如何注册的（如果注册过）：\"administrator\"（在 /admin/applications/new 上或通过管理 API 创建）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 添加，#504；未绑定时为 \"ldap\"）或 \"startup\"（本服务自己预置的客户端之一），或 \"oidfed-automatic\" 或 \"oidfed-explicit\"（通过 OpenID Federation 进行的注册，仅在 appRegistered 为 TRUE 时计入）。只是出现过的应用上没有此项。由此注册表和 LDAP 添加写入，LDAP 添加会保留其作者给出的值；LDAP 修改从不写入此项。在产品模式中，正是它使应用得到服务（#496）：没有此项的条目——开发模式下的出现记录所归档的条目——在每个协议入口都会被当作不存在的应用来应答。"
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",

@@ -378,7 +378,8 @@ class ActorProfile {
     let live = false;
     try {
       live = own && !!claims.jti &&
-        require('../common/admin_stats').isRevoked(claims.jti) !== true;
+        require('../common/admin_stats').isRevoked(claims.jti) !== true &&
+        !require('./dpop').endedTokenCode(claims);
     } catch (e) {
       // Not known to be good is not good.
       log.debug("Caught in ActorProfile.accessToken(): " +

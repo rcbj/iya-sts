@@ -926,8 +926,8 @@ class AuthzenTokenExchange {
         (group.party ? AuthzenTokenExchange.partyName(group.party.id) : '');
       let ttl = 0;
       try {
-        ttl = Number(applications.settingFor(client, 'oauth2.accessTokenTtlS',
-                                             config)) || 0;
+        ttl = Number(applications.settingForClient(client,
+          'oauth2.accessTokenTtlS', config)) || 0;
       } catch (e) {
         log.debug("Caught in AuthzenTokenExchange.issuance(): " +
                   ((e && e.message) || e));
@@ -994,7 +994,7 @@ class AuthzenTokenExchange {
     // The client: the authenticated one the context names, else — a
     // Txn-Token party's own scopes, or no client named — the party itself.
     const client = isSubject ? (fixed.clientId || '') : name;
-    const facts = delegation.partyFacts(name) || {};
+    const facts = delegation.partyFacts(name, '', true) || {};
     const subject = { kind: facts.kind === 'application' ? 'application'
                                                          : 'user',
                       name: String(facts.id || name), authenticated: true };
@@ -1437,7 +1437,7 @@ class AuthzenTokenExchange {
     const party = body && body.subject && typeof body.subject === 'object'
       ? body.subject : {};
     const name = AuthzenTokenExchange.partyName(String(party.id || ''));
-    const facts = delegation.partyFacts(name) || {};
+    const facts = delegation.partyFacts(name, '', true) || {};
     const refusal = details.fineGrainedRefusal([cell], {
       stage: 'exchange',
       clientId: fixed.clientId || '',

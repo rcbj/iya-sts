@@ -250,7 +250,7 @@ class RoleEligibility {
     }
     let found: any = null;
     try {
-      found = (applications.get(wanted) && { identifier: wanted }) ||
+      found = applications.get(wanted) ||
               applications.forClientId(wanted) ||
               applications.forAppliesTo(wanted) ||
               applications.forServicePrincipal(wanted);

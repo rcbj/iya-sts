@@ -4006,6 +4006,7 @@ class Saml2Sso {
         // SAML 2.0 sign-in exactly as it federates an OAuth one. Nothing in
         // this module knows that happened: what comes back is a session.
         application: spEntityId,
+        presentsClientId: false,
         // A RequestedAuthnContext demanding more than one factor takes the
         // opt-out away rather than being refused — what WS-Federation's wauth
         // does with the same demand too. See the note on AC_MFA_DEMANDS.
@@ -4155,6 +4156,7 @@ class Saml2Sso {
     // well and is not permitted to have an assertion for this service provider.
     const roleAnswer = gate.check({
       application: spEntityId,
+      presentsClientId: false,
       kind: gate.ISSUANCE.SAML_ASSERTION,
       // The family, for the protocol-declaration rule: a SAML assertion is
       // either version's unless the caller says which.
@@ -4208,6 +4210,7 @@ class Saml2Sso {
         returnTo: req.path + '?rid=' + encodeURIComponent(again.id),
         hint: String((session.user || {}).username || ''),
         application: spEntityId,
+        presentsClientId: false,
         // Keep the EAP demand across the mechanism re-prompt (#736): a
         // password that the service provider allows would otherwise replace
         // the class the request required, and the return would refuse it.
@@ -4518,6 +4521,7 @@ class Saml2Sso {
       const where2 = beginAuthentication({
         returnTo: req.path + (query ? '?' + query : ''),
         application: spEntityId,
+        presentsClientId: false,
         protocol: 'SAML 2.0',
         accountChoice: forced ? 'never' : '',
         details: [
@@ -4544,6 +4548,7 @@ class Saml2Sso {
     });
     const roleAnswer = gate.check({
       application: spEntityId,
+      presentsClientId: false,
       kind: gate.ISSUANCE.SAML_ASSERTION,
       // The family, for the protocol-declaration rule: a SAML assertion is
       // either version's unless the caller says which.
@@ -4575,6 +4580,7 @@ class Saml2Sso {
         returnTo: this.repromptReturnTo(req),
         hint: String((session.user || {}).username || ''),
         application: spEntityId,
+        presentsClientId: false,
         protocol: 'SAML 2.0',
         details: [
           { label: 'Service provider', value: spEntityId,
@@ -4611,6 +4617,7 @@ class Saml2Sso {
         forceMfa: roleAnswer.risk.factor === 'second-factor',
         forceKey: roleAnswer.risk.factor === 'security-key',
         application: spEntityId,
+        presentsClientId: false,
         protocol: 'SAML 2.0'
       });
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). A step-up on risk.");
@@ -4930,6 +4937,7 @@ class Saml2Sso {
     }
     const roleAnswer = gate.check({
       application: spEntityId,
+      presentsClientId: false,
       kind: gate.ISSUANCE.SAML_ASSERTION,
       // The family, for the protocol-declaration rule: a SAML assertion is
       // either version's unless the caller says which.
@@ -5156,6 +5164,7 @@ class Saml2Sso {
     const idpEntityId = this.idpEntityId();
     const roleAnswer = gate.check({
       application: spEntityId,
+      presentsClientId: false,
       kind: gate.ISSUANCE.SAML_ASSERTION,
       protocolFamilies: ['saml2'],
       subject: { kind: 'user',

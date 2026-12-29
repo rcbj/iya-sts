@@ -381,6 +381,28 @@ function childMain() {
         .slice(0, 200));
     config.clearOverride('oauth2.continuationRate');
 
+    // The access token of a call, and this server's word for it, as section
+    // 9 asks for them; section 8 asks for one client's.
+    const access9 = function (clientId) {
+      nth += 1;
+      const at = Math.floor(Date.now() / 1000);
+      return helpers.signJwt({ iss: w.ISSUER, sub: aliceSub, aud: gateway,
+        client_id: clientId, typ: 'Bearer', scope: w.READ, iat: at,
+        exp: at + 600, jti: 'at-' + w.stamp + '-' + nth }, { grant: 'test',
+        client_id: clientId, continuation: { iss: w.ISSUER, handle: handle,
+          jkt: w.JKT, eligible: true } });
+    };
+    const attest9 = function (given) {
+      return Attester.issue({ issuer: w.ISSUER, resourceAs: { issuers: [
+        { issuer: w.ISSUER, federation: 'f',
+          continuation: { lifetime: 90 } }] }, clientId: gateway,
+        clientAuthenticated: true, subjectToken: given,
+        subjectTokenType: T + 'access_token', sent: [], repeated: '',
+        dpopJkt: w.JKT, tokenKind: function () {
+          return 'access_token';
+        } });
+    };
+
     // --- 8. The end.
     const chainOf = function (h) {
       return Register.find(h);
@@ -414,6 +436,25 @@ function childMain() {
     const last = (await root()).identity_continuation_handle;
     Register.end(chainOf(last).chain.id, 'administrator');
     await ended('a chain an administrator ended', last);
+
+    // A client whose application is deleted: its step ends, and so does what
+    // was continued from it. Nobody else's does (#3426).
+    w.load('tests/tools/ended_check');
+    const left = client('left');
+    const theirs = await root({ clientId: left }, { aud: left });
+    const beyond = read((await go(word(theirs.identity_continuation_handle)))
+      .response.access_token).identity_continuation_handle;
+    const leaving = access9(left);
+    note(attest9(leaving).ok === true, '8. fixture: its access token is ' +
+      'attested');
+    w.must(applications.deleteApplication(left), 'the client is deleted');
+    await ended('a chain that a deleted client began',
+      theirs.identity_continuation_handle);
+    await ended('and a step below that client\'s', beyond, nextIs);
+    refused('8. an attestation from that client\'s access token',
+      'STS-AGENT-0964', 'invalid_request', attest9(leaving));
+    note((await go(word((await root()).identity_continuation_handle)))
+      .ok === true, '8. and another client\'s chain goes on');
 
     // --- 9. The server that accepted one.
     const row = Object.assign({ issuer: w.ISSUER, federation: 'f' },

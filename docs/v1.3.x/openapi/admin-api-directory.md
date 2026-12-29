@@ -1558,6 +1558,8 @@ Scope: `admin:read`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `hosts` | list |  |  |
 | `hosts[].application` | string | yes | The application the host runs (#3521), as in a host's own answer. |
@@ -1644,6 +1646,8 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was created. No session was opened.
 
@@ -1664,8 +1668,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing was created.
 
@@ -1796,6 +1830,8 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object | yes |  |
@@ -1899,6 +1935,8 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was changed.
 
@@ -1919,8 +1957,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 

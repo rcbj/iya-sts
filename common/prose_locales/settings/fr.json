@@ -6335,6 +6335,14 @@
     "en": "5c3c6e73561bf984",
     "text": "Nombre d’entrées pouvant exister sous ou=applications — un client_id OAuth, un wtrealm WS-Federation, un entityID SAML, un AppliesTo WS-Trust, un SPN Kerberos. Le registre EST ce conteneur : c’est donc une limite d’annuaire et elle se comporte comme telle : au-delà, une nouvelle application est REFUSÉE avec un avertissement plutôt qu’une ancienne évincée, car un annuaire qui supprimerait discrètement des entrées serait la pire source de vérité possible. Elle est distincte de ldap.maxEntries, qui plafonne l’arbre entier, afin qu’un générateur de client_id emballé ne puisse pas remplir l’annuaire et empêcher la création de personnes."
   },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Traces de jetons terminés conservées"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré ou que son entrée est supprimée, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
+  },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
     "text": "Applications que le portail utilisateur évalue pour une personne"

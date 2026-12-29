@@ -70,6 +70,9 @@ function setting(k, terms) {
     isRevoked: function () {
       return w.revoked;
     },
+    endedTokenCode: function () {
+      return w.ended || '';
+    },
     audit: function () {
       return { record: function (row) {
         w.audits.push(row);
@@ -164,6 +167,12 @@ async function standing(t, k) {
     ['a revoked subject token', ['0646', '0646'], function (w) {
       w.revoked = true;
     }],
+    // #3426: the replacement rests on the Transaction Token, which lives
+    // minutes and was issued before the end.
+    ['a subject whose client\'s tokens ended', ['STS-OAUTH-1060', 'issued'],
+      function (w) {
+        w.ended = 'STS-OAUTH-1060';
+      }],
     ['a revoked delegation', ['0077', '0077'], function (w) {
       k.delegations.revoke(w.relationship);
     }],
@@ -239,7 +248,8 @@ async function standing(t, k) {
     k.realms.setOnDemandReader(null);
     // A replacement reads no session: the token it replaces carries it.
     t.equal(got.join(), way[1].map(function (one) {
-      return one === 'issued' ? one : 'STS-AGENT-' + one;
+      return one === 'issued' || one.indexOf('STS-') === 0 ? one
+        : 'STS-AGENT-' + one;
     }).join(), 'A. and with it ' + (way[1][1] === 'issued'
       ? 'not issued' : 'neither issued nor replaced'));
   }

@@ -140,9 +140,15 @@ class OwnSamlSubject {
                 "over.");
       return null;
     }
+    // Whose it is and when it was issued, as an ID Token's `azp` and `iat`
+    // say it: what it is held to when its client's tokens end (#3426). An
+    // assertion that does not say when counts as issued before any end.
+    const issued = Date.parse(read.root.getAttribute('IssueInstant') || '');
     const sub = helpers.subjectForName(session.username);
     log.debug("Leaving OwnSamlSubject.claims(). " + !!sub);
     return sub ? { sub: sub, username: session.username, exp: window.exp,
+                   azp: clientId,
+                   iat: isNaN(issued) ? 0 : Math.floor(issued / 1000),
                    auth_time: session.authTime, acr: session.acr,
                    amr: session.amr, sid: sid } : null;
   }
