@@ -9690,12 +9690,14 @@ function bodyValues(req, body, name) {
  * @param status - the HTTP status
  * @param error - the error code
  * @param description - the error description
+ * @param uri - optional; a page that says what to do (`error_uri`)
  */
-function oauthError(res, status, error, description) {
+function oauthError(res, status, error, description, uri) {
   // error-code: none — the helper's trace line, not a call to it.
   log.debug("Entering oauthError(). status=" + status + ", error=" + error);
   res.status(status).type('application/json').set('Cache-Control', 'no-store')
-     .send(JSON.stringify({ error: error, error_description: description }));
+     .send(JSON.stringify({ error: error, error_description: description,
+                            error_uri: uri || undefined }));
   // error-code: none — the helper's trace line, not a call to it.
   log.debug("Leaving oauthError().");
 }

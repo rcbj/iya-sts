@@ -15,20 +15,22 @@
 // Authorization Server of the tool's domain, another realm. Some MCP gateways
 // work this way, and are registered at the identity provider as an AI agent.
 //
-// IT IS TRIED IN BOTH FORMS, because the two do not end alike:
+// A GATEWAY IS ALWAYS AN APPLICATION. Registering it as an agent as well is
+// optional, and this is what needs it (rcbj, 2026-12-29). Both are tried:
 //
-//   an agent         the tool's domain registered the gateway as an agent and
+//   also an agent    the tool's domain registered the gateway as an agent and
 //                    the person delegated to it. It gets a token for the tool,
 //                    and that token names the GATEWAY as the agent: no agent
 //                    behind it is in the token.
-//   an application   the tool's domain knows the gateway as an application,
-//                    which an agent the person delegated to names in
+//   an application   the tool's domain knows the gateway as an application
+//   only             alone, which an agent the person delegated to names in
 //                    `oauthAgentGateway`. The identity provider issues it the
-//                    assertion all the same. The tool's domain refuses to
-//                    redeem it (STS-AGENT-0627): an assertion does not say
-//                    which agent the gateway stands in for.
+//                    assertion all the same. A gateway that is not also
+//                    registered as an agent cannot redeem an ID-JAG it asked
+//                    for itself (STS-AGENT-0627), and that is intended: the
+//                    assertion does not say which agent it stands in for.
 //
-// So a gateway that is an application works through the token exchange
+// A gateway that is an application only works through the token exchange
 // (sts_agent_gateway_*.js), where the agent's own token is what it shows.
 //
 // `local: true`. The realms are removed when the job passed.
@@ -252,8 +254,9 @@ async function asApplication(w, value) {
   await kit.refusedAs(w.there.base, 'STS-AGENT-0627', function () {
     return redeem(w, value);
   }, refused(HttpStatus.BAD_REQUEST, 'access_denied'));
-  job.check('2. an application: the tool\'s domain does not redeem it, ' +
-    'though an agent the person delegated to names it as a gateway',
+  job.check('2. a gateway not also registered as an agent cannot redeem ' +
+    'an ID-JAG it asked for itself, though an agent the person delegated ' +
+    'to names it as a gateway',
   function () {});
   log.debug('Leaving asApplication().');
 }
@@ -261,7 +264,8 @@ async function asApplication(w, value) {
 async function main() {
   log.debug('Entering main().');
   for (const form of [FORMS.APPLICATION, FORMS.AGENT]) {
-    log.info('=== the gateway registered as an ' + form + ' ===');
+    log.info('=== the gateway, an application' +
+      (form === FORMS.AGENT ? ', also registered as an agent' : '') + ' ===');
     const w = await setUp(form);
     const value = await issued(w);
     await (form === FORMS.AGENT ? asAgent : asApplication)(w, value);

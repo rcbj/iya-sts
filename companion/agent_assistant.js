@@ -142,10 +142,14 @@ function argumentsOf(text) {
 
 // The body a gateway handed on when a person has to approve the call.
 // The published gateway returns the authorization server's JSON as the
-// HTTP body. The lab's own gateway names its reason beside that body.
-function approvalOf(error) {
+// HTTP body. The lab's own gateway names its reason beside that body. A tool
+// service that asks for itself answers it as its tool's error (`result`).
+function approvalOf(error, result) {
   log.debug("Entering approvalOf().");
-  const texts = [];
+  const texts = result && result.isError === true
+    ? [].concat(result.content || []).map(function (one) {
+      return String((one || {}).text || "");
+    }) : [];
   if (error && error.message) {
     texts.push(String(error.message));
   }
@@ -616,7 +620,8 @@ class AgentAssistant {
    */
   async askApproval(run, tool, args, response) {
     log.debug("Entering AgentAssistant.askApproval().");
-    const body = approvalOf((response || {}).error);
+    const body = approvalOf((response || {}).error,
+                            (response || {}).result);
     if (!body) {
       log.debug("Leaving AgentAssistant.askApproval(). Not one.");
       return null;
