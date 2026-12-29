@@ -200,6 +200,16 @@ async function redeemed(D) {
     assert.strictEqual(ok.status, 200, K.shown(ok));
     assert.ok(ok.json.access_token);
   });
+  const kinds = [await introspect(D, ok.json.access_token),
+                 await introspect(D, ok.json.refresh_token),
+                 await introspect(D, ok.json.id_token)];
+  check("6a. introspection answers about its access token and its refresh " +
+        "token, and not about its ID Token (RFC 7662 section 2)", function () {
+    assert.ok(ok.json.refresh_token && ok.json.id_token, K.shown(ok));
+    assert.strictEqual(kinds[0].json.active, true, kinds[0].text);
+    assert.strictEqual(kinds[1].json.active, true, kinds[1].text);
+    assert.deepStrictEqual(kinds[2].json, { active: false }, kinds[2].text);
+  });
   const replay = await redeem(D, code);
   check("6b. its identical repeat is refused invalid_grant (single use)",
         function () {

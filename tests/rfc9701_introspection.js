@@ -712,7 +712,7 @@ function childMain() {
       username: 'r97-alice', client_id: 'r97-client', typ: 'Bearer',
       aud: 'r97-api', scope: 'r97-api', iat: now, nbf: now, exp: now + 600,
       jti: 'r97-act-' + crypto.randomBytes(6).toString('hex'),
-      act: chain, may_act: mayAct });
+      act: chain, may_act: mayAct }, {}, { header: { typ: 'at+jwt' } });
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: delegated } });
     note(r.status === 200 && r.json.active === true &&
