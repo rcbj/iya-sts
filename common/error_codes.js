@@ -13927,6 +13927,19 @@ const CODES = [
     spec: 'invalid_request (HTTP 400) for a token exchange, a Native SSO ' +
       'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
       'grant' },
+  { code: 'STS-OAUTH-1130',
+    summary: 'A token exchange was refused for now because the token ' +
+      'register, which says whom a subject_token with a pairwise or an ' +
+      'ephemeral subject is about, could not be read. Nothing was issued, ' +
+      'and the same request works once the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1131',
+    summary: 'A token exchange was refused because its subject_token, with ' +
+      'a pairwise or an ephemeral subject, is about nobody the directory ' +
+      'holds: the person was deleted, or, in product, the token register ' +
+      'does not say whom the token is about and its sign-on session has ' +
+      'ended.',
+    spec: 'invalid_grant (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

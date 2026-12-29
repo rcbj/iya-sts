@@ -519,6 +519,9 @@ const tokens = realms.map({
     if (record && record.sub) {
       out.push('s:' + String(record.sub));
     }
+    if (record && record.person) {
+      out.push('s:' + String(record.person));
+    }
     if (record && record.sessionId) {
       out.push('sid:' + String(record.sessionId));
     }
@@ -1151,6 +1154,12 @@ function recordJwt(payload, signed, context) {
   // `grantOfJti()` answers it in place of `refresh_token`.
   if (issuedUnder.originGrant) {
     record.originGrant = String(issuedUnder.originGrant);
+  }
+  // WHOM IT IS ABOUT, where its `sub` is not that person's own: a client
+  // told a pairwise or an ephemeral subject. The person's public subject,
+  // stated by the issuer. The token does not say it, and no client is told.
+  if (issuedUnder.person && String(issuedUnder.person) !== record.sub) {
+    record.person = String(issuedUnder.person);
   }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
@@ -3493,6 +3502,7 @@ function withSubjectsResolved(fn) {
   };
   tokens.forEach(function (record) {
     note(record.sub);
+    note(record.person);
   });
   allArtifacts().forEach(function (record) {
     note(record.subject);
@@ -3592,6 +3602,7 @@ async function withSubjectsResolvedAsync(fn, alsoSubjects, memo) {
   };
   tokens.forEach(function (record) {
     note(record.sub);
+    note(record.person);
   });
   allArtifacts().forEach(function (record) {
     note(record.subject);
@@ -3733,7 +3744,7 @@ function userCountsResolved(holderClients) {
     }
   });
   tokens.forEach(function (record) {
-    const key = holderKeyOf(record.username, record.sub);
+    const key = holderOfRecord(record);
     if (!key) {
       return;
     }
@@ -3962,6 +3973,32 @@ function holderKeyOf(username, sub) {
   }
   log.debug("Leaving holderKeyOf(). By name.");
   return wholeIdentityOf(username || subject).key;
+}
+
+/**
+ * Returns the key of the person a token record is about: the register's own
+ * word (`person`) where the token's `sub` is one only its client is told.
+ *
+ * @param record - the token record
+ * @returns the key
+ */
+function holderOfRecord(record) {
+  // A hot path (once per token read): no Entering/Leaving pair.
+  return holderKeyOf(record.username, record.person || record.sub);
+}
+
+/**
+ * Returns the username a token record is about: its own, or the name of the
+ * person the register says it is about.
+ *
+ * @param record - the token record
+ * @returns the username, or ''
+ */
+function personNameOf(record) {
+  log.debug("Entering personNameOf().");
+  log.debug("Leaving personNameOf().");
+  return String(record.username ||
+                (record.person ? nameForSubject(record.person) : '') || '');
 }
 
 // ---------------------------------------------------------------------------
@@ -6467,7 +6504,7 @@ function recordsHeldBy(name) {
   // records its index questions answered, and only the filter is left.
   if (preloadedHeld && preloadedHeld.has(wanted)) {
     const kept = preloadedHeld.get(wanted).filter(function (record) {
-      return !!record && holderKeyOf(record.username, record.sub) === key;
+      return !!record && holderOfRecord(record) === key;
     });
     log.debug("Leaving recordsHeldBy(). " + kept.length + ", read already.");
     return kept;
@@ -6494,7 +6531,7 @@ function recordsHeldBy(name) {
   const out = [];
   keys.forEach(function (k) {
     const record = tokens.get(k);
-    if (record && holderKeyOf(record.username, record.sub) === key) {
+    if (record && holderOfRecord(record) === key) {
       out.push(record);
     }
   });
@@ -6632,7 +6669,7 @@ async function userRowsOfAsync(keys) {
     list.forEach(function (key, i) {
       held.set(key, answers[i]);
       answers[i].forEach(function (record) {
-        also.push(record.sub);
+        also.push(record.person || record.sub);
       });
     });
   }
@@ -6730,7 +6767,8 @@ function holdsLiveIssuance(username, sub) {
     // and is not a person's of the same name.
     const theirs = !applicationOfToken(record) &&
                    ((name && record.username === name) ||
-                    (subject && record.sub === subject));
+                    (subject && (record.sub === subject ||
+                                  record.person === subject)));
     const state = theirs ? tokenStateOf(record, nowMs) : '';
     if (state === 'valid' || state === 'no expiry stated') {
       live = true;
@@ -8428,7 +8466,7 @@ function collectUserKeys() {
     }
   };
   tokens.forEach(function (record) {
-    add(holderKeyOf(record.username, record.sub));
+    add(holderOfRecord(record));
   });
   // On demand (#820), the holders this process HOLDS, not only those of
   // the tokens held. Not every holder: the store's are known only by their
@@ -8511,8 +8549,7 @@ function buildUserRowsResolved(onlyKey) {
   const tokenRecords = wanted !== null && tokens.onDemandLive()
     ? recordsHeldBy(wanted) : tokens;
   tokenRecords.forEach(function (record) {
-    const row = rowFor(wholeIdentityOf(
-      holderKeyOf(record.username, record.sub)));
+    const row = rowFor(wholeIdentityOf(holderOfRecord(record)));
     if (!row) return;
     // Both spellings are recorded as forms when they differ, so the page can
     // show that this row's `sub` is what the tokens say.
@@ -8677,7 +8714,7 @@ function fileHoldings(out) {
   log.debug("Entering fileHoldings().");
   const nowMs = Date.now();
   const file = function (record) {
-    const held = out.get(holderKeyOf(record.username, record.sub));
+    const held = out.get(holderOfRecord(record));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
                                    viewOfTokenRecord(record, 'holding')));
@@ -8789,7 +8826,9 @@ function restsOnOrThrow(jti) {
   const record = (jti && tokens.getOrThrow(String(jti))) || {};
   log.debug("Leaving restsOnOrThrow().");
   return { sessionId: String(record.sessionId || ''),
-    sessionAuthenticated: record.sessionAuthenticated !== false };
+    sessionAuthenticated: record.sessionAuthenticated !== false,
+    person: String(record.person || ''),
+    grant: String(record.originGrant || record.grant || '') };
 }
 
 // AND WHICH GRANT IT DESCENDS FROM, by the same jti (#1072): UserInfo reads
@@ -9117,8 +9156,9 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
     }).concat(subject ? ['s:' + subject] : []));
   const unread = under.unread || unasked;
   under.records.forEach(function (record) {
-    if (holderKeyOf(record.username, record.sub) !== key &&
-        !(subject && record.sub === subject)) {
+    if (holderOfRecord(record) !== key &&
+        !(subject && (record.sub === subject ||
+                      record.person === subject))) {
       return;
     }
     if (!record || !record.revocable || record.revoked ||
@@ -9679,6 +9719,8 @@ module.exports = {
   // that are handed this register.
   personKeyOf: personKeyOf,
   holderKeyOf: holderKeyOf,
+  holderOfRecord: holderOfRecord,
+  personNameOf: personNameOf,
   renameIdentity: renameIdentity,
   forgetIdentity: forgetIdentity,
   userRows: userRows,
