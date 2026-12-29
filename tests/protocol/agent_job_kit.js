@@ -419,8 +419,14 @@ function stamp() {
 
 // The operations these jobs' agents run with nobody asked. The realm says what
 // an operation does, and one it does not list needs a person's approval
-// (`xacml/agent_class_rule.ts`).
-const CLASSES = 'read=read,list=read';
+// (`xacml/agent_class_rule.ts`). A scope that is an application's permission
+// is the operation of that name, so the permissions the jobs make for an agent
+// to use unasked are here too, with this service's own that an agent's client
+// administers it by. One that needs an approval, `pay` say, is not.
+const CLASSES = ['read', 'list', 'agw.read', 'agw.write', 'notes', 'provision',
+  'agx.read', 'agx.write', 'ses.read', 'chain.read', 'payroll.read',
+  'admin:read', 'admin:write', 'admin:security', 'scim:read', 'scim:write']
+  .map((one) => one + '=read').join(',');
 
 /**
  * Classifies the operations a job uses, in the realm it uses them in. The two
@@ -465,6 +471,7 @@ async function classified(base, run) {
 
 module.exports = {
   claimConsole: claimConsole,
+  CLASSES: CLASSES,
   classify: classify,
   classified: classified,
   leaveGroup: leaveGroup,

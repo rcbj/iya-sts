@@ -279,16 +279,22 @@ async function subjects() {
 
 async function audiences() {
   log.debug('Entering audiences().');
+  // The resource is mapped to the server that is asked, each time, so that
+  // what refuses is the assertion's audience and not the mapping, which is
+  // asked first.
+  await mapTool('default');
   await kit.refusedAs(BASE, 'STS-AGENT-0615', function () {
     return redeem(state.a, '');
   }, refused('invalid_grant'));
   job.check('1. an assertion for Resource Authorization Server A is ' +
     'refused at the identity provider', function () {});
+  await mapTool(SERVER_B);
   await kit.refusedAs(BASE, 'STS-AGENT-0615', function () {
     return redeem(state.a, SERVER_B);
   }, refused('invalid_grant'));
   job.check('1. and at Resource Authorization Server B, before B\'s policy',
     function () {});
+  await mapTool(SERVER_A);
   const kept = await redeem(state.a, SERVER_A);
   job.check('2. redeemed at A, A\'s policy keeps one scope of the two the ' +
     'realm would allow', function () {
