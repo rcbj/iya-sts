@@ -11,12 +11,11 @@
 //! with the console action's (`STS-ADMIN-0567`), as Node's
 //! `refusedBy()` does.
 //!
-//! **AN ACT DOES NOT WAIT FOR THE PUSH IT RAISED.** A request of
-//! `/admin-api` holds the registers' lock until it is answered
-//! ([`crate::family::Door::act`] waits for it), and a receiver may take as
-//! long as it likes. The event is signed and queued, the act answers what
-//! Node says of a push that waits for its operation, and the push follows
-//! (`send.rs`).
+//! **WHAT IS SENT BY HAND IS WAITED FOR, WITH NOTHING HELD.** The answer says
+//! what the receiver said. A request of `/admin-api` has the registers to
+//! itself, and a receiver may take as long as it likes: so the event is
+//! signed, queued and committed, the registers are let go of, and the act goes
+//! on once the push has come to something ([`Here::came_of`]).
 //!
 //! None of this may run on a crypto thread, which the signature itself
 //! needs; `sts-mgmt-api` answers these four families on the request's own
@@ -46,6 +45,7 @@ use sts_ssf::{caep, queue, surface};
 use tokio::runtime::Handle;
 
 use super::here::Here;
+use super::send::Reported;
 use super::stores::{field, object, Object};
 use super::Ssf;
 
@@ -387,6 +387,7 @@ impl Here {
         let (changed, report) = self
             .change_status_reported(rt, record, to)
             .map_err(|no| Refused::all(codes::STS_SSF_0046, no.errors))?;
+        let report = self.said_of(rt, report);
         let now = field(&changed.record, "status");
         self.audit(json!({ "action": "ssf.stream.status", "target": id,
                            "summary": format!("The stream is now {now}") }));
@@ -427,6 +428,7 @@ impl Here {
             ..Event::default()
         };
         let report = self.transmit_reported(rt, &record, &event);
+        let report = self.said_of(rt, report);
         if report["ok"] != json!(true) {
             return Err(Refused {
                 more: json!({ "report": report }),
@@ -463,6 +465,7 @@ impl Here {
             toe: None,
         };
         let report = self.transmit_reported(rt, record, &event);
+        let report = self.said_of(rt, report);
         let (ok, why) = (report["ok"] == json!(true), text(&report, "why"));
         let jti = text(&report, "jti");
         let message = if !ok {
@@ -764,6 +767,10 @@ impl Here {
         }
     }
 
+    fn said_of(&self, rt: &Handle, one: Reported) -> Json {
+        self.came_of(rt, vec![one]).pop().unwrap_or_default()
+    }
+
     // What is said of an event sent by hand to every stream that takes it.
     fn sent_by_hand(
         &self,
@@ -772,10 +779,11 @@ impl Here {
         event: &Event,
         name: &str,
     ) -> Json {
-        let reports: Vec<Json> = to
+        let sent = to
             .iter()
             .map(|record| self.transmit_reported(rt, record, event))
             .collect();
+        let reports = self.came_of(rt, sent);
         let sent = reports.iter().filter(|r| r["ok"] == json!(true)).count();
         let errors: Vec<Json> = if sent > 0 {
             Vec::new()

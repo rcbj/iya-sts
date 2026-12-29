@@ -39,7 +39,7 @@ use crate::properties::{
 };
 use crate::refusal::Refusal;
 use crate::rights::{Caller, Object, Rights};
-use crate::runs::{self, Control, Halt};
+use crate::runs::{self, Control, Halt, Owner};
 use crate::{js, openapi};
 
 type Members = Map<String, Json>;
@@ -904,7 +904,7 @@ impl ReportApi {
             );
         };
         if plan.sync && !as_job {
-            return match self.answered_now(who, &plan) {
+            return match self.answered_now(&plan) {
                 Ok(made) => {
                     accepted(&Json::Null);
                     Ok(Reply::File(file(media_of(&plan.format), made)))
@@ -940,7 +940,7 @@ impl ReportApi {
         };
         let job = reports.submit(&Submit {
             owner: &who.subject,
-            application: who.application,
+            owner_kind: crate::jobs::kind(who.application),
             owner_realm: &who.realm,
             document: &document,
             parameters: parameters.as_ref(),
@@ -959,16 +959,15 @@ impl ReportApi {
         .into())
     }
 
-    /// A query answered in its own request.
+    /// A query answered in its own request. It is read as nobody, so a
+    /// source that is read as the report's owner refuses it.
     fn answered_now(
         &self,
-        who: &Caller,
         plan: &crate::query::Plan,
     ) -> Result<Vec<u8>, Refusal> {
         let parts = self.reports().parts();
         let limits = &parts.limits;
-        let control =
-            Control::new(plan, limits, &who.username, &who.realm, &|| None);
+        let control = Control::new(plan, limits, Owner::default(), &|| None);
         let read =
             runs::read(plan, &parts.catalog, parts.ports.as_ref(), &control);
         let rows = read.map_err(|why| match why {

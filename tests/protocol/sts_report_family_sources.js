@@ -22,7 +22,9 @@
 //      is refused (STS-REPORT-0054); past `authzen.searchMaxCandidates` only
 //      the first are decided, which is recorded (STS-AUTHZEN-0045); each run
 //      is a search of its owner's in the audit log.
-//   R. refused (STS-REPORT-0055) for an owner of another realm, and with
+//   R. refused (STS-REPORT-0055) for an owner of another realm; for an
+//      application, which is not a person; for everybody where the query is
+//      answered in its own request, which is read as nobody; and with
 //      `authzen.searchEnabled` off.
 //
 // OWNED HERE (local: true): the reports are this service's own.
@@ -41,6 +43,7 @@ const OTHER = "rfs-other-" + K.STAMP;
 const SERVICE = "rfs-service-" + K.STAMP;
 const ANN = "rfs-ann-" + K.STAMP;
 const FRONT = "rfs-front";
+const APP = "rfs-app";
 const BACK = "rfs-back";
 const CLOSED = "rfs-closed";
 const SEARCH_FIELDS = ["subjectType", "subjectId", "action", "resourceType",
@@ -72,7 +75,8 @@ const POLICY = [
   '            target clause who == "' + ANN + '"',
   '            target clause res == "' + FRONT + '" or res == "' + BACK +
     '"',
-  '            target clause caller == "' + OWNER + '"',
+  '            target clause caller == "' + OWNER + '" or caller == "' +
+    APP + '"',
   '            target clause app == "sts-report"',
   '        }',
   '        rule nobodyDeletes {',
@@ -104,17 +108,41 @@ async function person(base, name, groups) {
   log.debug("Leaving person().");
 }
 
+// An application that may run reports, with its own token.
+async function application() {
+  log.debug("Entering application().");
+  const secret = "Rfs-" + K.rand(24);
+  await K.app(realm, APP, { oauthClientId: [APP], oauthClientSecret: secret,
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthGrantType: ["client_credentials"],
+    oauthDelegatedPermission: ["urn:sts:report-api:report:use"] },
+    { protocols: ["oauth2"] });
+  await K.ok(api("/roles/add-member"), { role: "REPORT_USE",
+    kind: "application", member: APP }, "put " + APP + " in REPORT_USE");
+  const issued = await K.send(K.rb(realm) + "/oauth2/token", { form: {
+    grant_type: "client_credentials", client_id: APP, client_secret: secret,
+    scope: "report:use", resource: K.rb(realm) + "/report-api" } });
+  assert.strictEqual(issued.status, HttpStatus.OK, K.shown(issued));
+  log.debug("Leaving application().");
+  return { token: issued.json.access_token, key: null };
+}
+
 // One call to the realm's /report-api as a session, with a fresh proof;
-// made again once where the server asks for a nonce.
+// made again once where the server asks for a nonce. An application's token
+// is a bearer's.
 async function report(session, method, path, body) {
   log.debug("Entering report(). " + method + " " + path);
   const url = K.rb(realm) + "/report-api" + path;
   let r = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    r = await K.send(url, { method: method, json: body, headers: {
-      Accept: "application/json",
-      Authorization: "DPoP " + session.token,
-      DPoP: session.key.proof(method, url, session.token) } });
+    r = await K.send(url, { method: method, json: body,
+      headers: Object.assign({ Accept: "application/json" }, session.key
+        ? { Authorization: "DPoP " + session.token,
+            DPoP: session.key.proof(method, url, session.token) }
+        : { Authorization: "Bearer " + session.token }) });
+    if (!session.key) {
+      break;
+    }
     session.key.keepNonce(r);
     if (r.status !== HttpStatus.UNAUTHORIZED || !/use_dpop_nonce/.test(
       String(r.headers.get("www-authenticate") || "") + r.text)) {
@@ -341,6 +369,42 @@ async function refusals(owner) {
                        JSON.stringify(c.answer.job));
     assert.ok(c.rose >= 1, "it rose " + c.rose);
   });
+  const app = await application();
+  c = await K.coded(realm, "STS-REPORT-0055", function () {
+    return asJob(app, asked);
+  });
+  check("R3. an application is refused, which the policy would permit: a " +
+        "search is asked as a person (STS-REPORT-0055)", function () {
+    assert.strictEqual(c.answer.job.status, "failed",
+                       JSON.stringify(c.answer.job));
+    assert.strictEqual(c.answer.job.error, "forbidden",
+                       JSON.stringify(c.answer.job));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
+    assert.ok(!(c.answer.json || {}).rows, K.shown(c.answer));
+    assert.ok(c.rose >= 1, "it rose " + c.rose);
+  });
+  for (const one of [
+    asked,
+    query("authzenActions", SEARCH_FIELDS, { subjectType: "user",
+      subjectId: ANN, resourceType: "application", resourceId: FRONT }),
+    query("authzenSubjects", SEARCH_FIELDS, { subjectType: "user",
+      action: "audit", resourceType: "application", resourceId: BACK })]) {
+    c = await K.coded(realm, "STS-REPORT-0055", function () {
+      return report(owner, "POST", "/queries",
+                    Object.assign({ mode: "sync" }, one));
+    });
+    check("R4. " + one.source + " answered in its own request is refused " +
+          "for a person the policy permits (STS-REPORT-0055)", function () {
+      assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST,
+                         K.shown(c.answer));
+      assert.strictEqual(c.answer.json.error, "forbidden");
+      assert.strictEqual(c.answer.json.error_description, "An AuthZEN " +
+        "search runs as the report's owner, who has to be a person of this " +
+        "realm; this report's owner is unknown.");
+      assert.ok(!/STS-REPORT/.test(c.answer.text), c.answer.text);
+      assert.ok(c.rose >= 1, "it rose " + c.rose);
+    });
+  }
   await K.set(realm, "authzen.searchEnabled", false);
   c = await K.coded(realm, "STS-REPORT-0055", function () {
     return report(owner, "POST", "/queries", asked);
@@ -377,4 +441,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 15);
+K.main(test, 19);

@@ -155,6 +155,8 @@ pub struct FamilyDeps {
     pub(crate) devices: Arc<crate::devices::Register>,
     /// The passkey profiles, as the sign-in service reads them.
     pub passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
+    /// The steps after a sign-in, and how far each person is with them.
+    pub post_login: Arc<sts_authn_api::post_login::PostLoginRegister>,
     /// Sessions bound to a key their browser holds.
     pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// Where the registers say what changed; Shared Signals hears it.

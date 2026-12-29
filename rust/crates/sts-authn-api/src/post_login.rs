@@ -533,6 +533,42 @@ impl PostLoginRegister {
         row
     }
 
+    /// `eachProgressAsync()`: the realm's rows one at a time, as the person,
+    /// the activity and what is held, until `one` answers false. No row but
+    /// the one in hand is copied.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn each_progress(
+        &self,
+        mut one: impl FnMut(&str, &str, &Json) -> bool,
+    ) {
+        for key in self.progress.keys() {
+            let Some((username, activity)) = key.rsplit_once('|') else {
+                continue;
+            };
+            // Gone since the names were read.
+            let Some(row) = self.progress.get(&key) else {
+                continue;
+            };
+            let is_row = !username.is_empty() && row.is_object();
+            if is_row && !one(username, activity, &row) {
+                return;
+            }
+        }
+    }
+
+    /// The profile that reaches a person now, by their groups alone, and the
+    /// days it allows for an activity (`timingOf()`); none for one nobody
+    /// answers for.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn allowed_now(&self, username: &str, activity: &str) -> (String, f64) {
+        let realm = sts_core::realm::current_id();
+        let rules = self.policy().for_person(&realm, username, "");
+        let asked = self.asked().find(|one| one.id() == activity);
+        let days = asked.map_or(0.0, |one| one.timing(&rules).1);
+        let name = rules["name"].as_str().unwrap_or_default();
+        (name.to_string(), days)
+    }
+
     /// `forgetPerson(username)`: a person made again under the name starts
     /// without the deleted one's progress. A key for each activity, never a
     /// walk.

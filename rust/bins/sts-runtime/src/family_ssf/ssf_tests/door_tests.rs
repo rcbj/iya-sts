@@ -235,20 +235,28 @@ async fn pushed_once_it_is_kept(atomic: bool) {
         let row = rows.into_iter().find(|(id, _)| *id == ids[1]).unwrap();
         row.1["counters"][what].as_u64().unwrap_or(0)
     };
-    // An act does not wait for a receiver that takes its time, nor does
-    // the act after it: both are answered and no push has ended.
-    for _ in 0..2 {
-        let act = json!({ "stream_id": ids[1] });
+    // An act is answered with what its receiver said, and holds nothing
+    // while that one takes its time: both pushes are under way at once, and
+    // an act about another stream is answered before either has ended.
+    let act = |id: &str| {
         let path = "/admin-api/ssf/verify".to_string();
-        let (code, said) = on.admin_act(path, act).await;
+        on.admin_act(path, json!({ "stream_id": id }))
+    };
+    let meanwhile = async {
+        assert_eq!(to.until("/slow", 2).await.len(), 2);
+        let other = act(&ids[0]).await;
+        let ended = (counted("delivered"), counted("failed"));
+        gate.add_permits(2);
+        (other, ended)
+    };
+    let (first, second, (other, ended)) =
+        tokio::join!(act(&ids[1]), act(&ids[1]), meanwhile);
+    assert_eq!(ended, (0, 0));
+    for (code, said) in [first, second, other] {
         assert_eq!(code, 200, "{said}");
-        let why = said["report"]["why"].as_str().unwrap();
-        assert!(why.starts_with("Queued, and pushed once"), "{said}");
-        assert_eq!(said["report"]["delivered"], json!(false));
+        assert_eq!(said["report"]["delivered"], json!(true), "{said}");
+        assert_eq!(said["report"]["status"], json!(202), "{said}");
     }
-    assert_eq!((counted("delivered"), counted("failed")), (0, 0));
-    gate.add_permits(2);
-    assert_eq!(to.until("/slow", 2).await.len(), 2);
     // Every push is settled: each was counted, and nothing is queued.
     let settled = async {
         while counted("delivered") != 2 {

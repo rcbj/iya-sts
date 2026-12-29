@@ -76,15 +76,49 @@ impl From<Refusal> for Halt {
     }
 }
 
+/// Whom a job's report is read as (#1176). A query answered in its own
+/// request is read as nobody.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Owner<'a> {
+    pub username: &'a str,
+    /// The realm they live in, where it is another.
+    pub realm: &'a str,
+    /// `user`, `application`, or '' where the row does not say.
+    pub kind: &'a str,
+}
+
+impl Owner<'_> {
+    /// Whether an AuthZEN search may be asked as this owner: the policy is
+    /// asked about a person of the realm `here`, by name.
+    ///
+    /// # Errors
+    /// There is no owner, they live in another realm, or the job does not
+    /// record them as a person.
+    #[tracing::instrument(level = "debug")]
+    pub fn person_of(&self, here: &str) -> Result<(), Refusal> {
+        let who = if self.username.is_empty() {
+            "unknown"
+        } else if !self.realm.is_empty() && self.realm != here {
+            "of another realm"
+        } else if self.kind != "user" {
+            "not a person"
+        } else {
+            return Ok(());
+        };
+        let said = format!(
+            "An AuthZEN search runs as the report's owner, who has to be a \
+             person of this realm; this report's owner is {who}."
+        );
+        Err(Refusal::new(codes::STS_REPORT_0055, "forbidden", said).logged())
+    }
+}
+
 /// What a read is bounded by, and in whose name it is made.
 pub struct Control<'a> {
     started: Instant,
     budget: Duration,
     sync: bool,
-    /// The username the report is read as (#1176).
-    pub owner: String,
-    /// The realm they live in, where it is another.
-    pub owner_realm: String,
+    pub owner: Owner<'a>,
     /// What else ends it.
     stop: &'a (dyn Fn() -> Option<Halt> + Send + Sync),
 }
@@ -94,8 +128,7 @@ impl<'a> Control<'a> {
     pub fn new(
         plan: &Plan,
         limits: &crate::limits::Limits,
-        owner: &str,
-        owner_realm: &str,
+        owner: Owner<'a>,
         stop: &'a (dyn Fn() -> Option<Halt> + Send + Sync),
     ) -> Control<'a> {
         let most = if plan.sync {
@@ -107,8 +140,7 @@ impl<'a> Control<'a> {
             started: Instant::now(),
             budget: Duration::from_millis(most.unsigned_abs()),
             sync: plan.sync,
-            owner: owner.to_string(),
-            owner_realm: owner_realm.to_string(),
+            owner,
             stop,
         }
     }
@@ -461,8 +493,11 @@ impl Reports {
         let control = Control::new(
             &plan,
             &parts.limits,
-            &username,
-            text(job, "ownerRealm"),
+            Owner {
+                username: &username,
+                realm: text(job, "ownerRealm"),
+                kind: text(job, "ownerKind"),
+            },
             &stop,
         );
         let rows = read(&plan, &parts.catalog, &*parts.ports, &control)?;
@@ -919,7 +954,7 @@ impl Reports {
         };
         let queued = self.submit(&Submit {
             owner: text(row, "owner"),
-            application: row["ownerKind"] == "application",
+            owner_kind: text(row, "ownerKind"),
             owner_realm: text(row, "ownerRealm"),
             document: &row["document"],
             parameters: bag,
@@ -1053,4 +1088,42 @@ fn note(row: &mut Json, said: &str) {
     let over = kept.len().saturating_sub(FAILURES);
     kept.drain(..over);
     row["failures"] = json!(kept);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_is_asked_only_as_a_person_of_the_realm() {
+        let ann = Owner {
+            username: "ann",
+            realm: "",
+            kind: "user",
+        };
+        assert_eq!(ann.person_of("here"), Ok(()));
+        let named = Owner {
+            realm: "here",
+            ..ann
+        };
+        assert_eq!(named.person_of("here"), Ok(()));
+        let elsewhere = Owner {
+            realm: "there",
+            ..ann
+        };
+        let kind = |kind| Owner { kind, ..ann };
+        for (owner, who) in [
+            // What a query answered in its own request is read as.
+            (Owner::default(), "unknown"),
+            (elsewhere, "of another realm"),
+            (kind("application"), "not a person"),
+            (kind(""), "not a person"),
+        ] {
+            let no = owner.person_of("here").unwrap_err();
+            assert_eq!(no.code, codes::STS_REPORT_0055);
+            assert_eq!(no.error, "forbidden");
+            let ends = format!("this report's owner is {who}.");
+            assert!(no.description.ends_with(&ends), "{}", no.description);
+        }
+    }
 }
