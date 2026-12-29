@@ -39,7 +39,10 @@
 //     waits, asking again neither runs it nor asks her again, she approves,
 //     and the same call is made once. The same bill again waits again, she
 //     denies it, and it is not paid twice.
-// 11. The record: the delegation map, the session's audit trail and the
+// 11. She takes the paying delegation back after the payment: the next call
+//     is refused with the token it already had, and paying again is refused
+//     outright rather than waiting for her (rcbj, 2026-12-29).
+// 12. The record: the delegation map, the session's audit trail and the
 //     agent's schemas.
 //
 // THE GATEWAY IS AN APPLICATION, AS IN THE VIDEO (rcbj, 2026-12-28): no
@@ -868,7 +871,7 @@ async function waits(s, own) {
   const redeems = AT_SERVER.indexOf(s.gateway.name) >= 0;
   if (!redeems && !(await s.can('approves'))) {
     log.debug('Leaving waits(). The gateway cannot.');
-    return;
+    return null;
   }
   const askPay = function (id) {
     // A call a person approves says what it does: the transaction, in
@@ -936,9 +939,36 @@ async function waits(s, own) {
   await s.denies('alice', 'assistant', twice, 'payroll-pay',
                  'invoice-1042-again');
   log.debug('Leaving waits().');
+  return { grant: grant, askPay: askPay };
 }
 
-// ------------------------------------------------------- 11. the record
+// ----------------------------- 11. taken back after the payment
+// rcbj, 2026-12-29: no scene showed a delegation that had paid being taken
+// back. An approval is for one payment, and taking the delegation back
+// after it leaves nothing of it standing: the token the assistant already
+// holds is refused, and a new payment is refused outright, not put to Alice.
+async function takenBack(s, paying, ask) {
+  log.debug('Entering takenBack().');
+  const again = await ask({ pauseAt: 'call' });
+  s.waits(again, '11. it begins again, under the paying delegation');
+  const page = await s.people.alice.delegation(paying.grant.id, 'revoke');
+  const since = Date.now();
+  const late = await s.goOn('assistant', again);
+  await s.stopped(late, 'payroll-read', '11. its next call is refused with ' +
+                  'the token it already had');
+  const paid = await paying.askPay('invoice-1043');
+  await s.stopped(paid, 'payroll-pay', '11. paying again is refused, and ' +
+                  'nobody is paid');
+  const asked = await rowsOf(s, 'agent.approval.requested', since);
+  s.check('11. the paying delegation is revoked, and Alice is not asked',
+    function () {
+      assert.ok(page.indexOf('Revoked') >= 0, page.slice(0, 300));
+      assert.strictEqual(asked.length, 0, JSON.stringify(asked).slice(0, 800));
+    });
+  log.debug('Leaving takenBack().');
+}
+
+// ------------------------------------------------------- 12. the record
 async function record(s, session) {
   log.debug('Entering record().');
   // The console's delegation map is drawn from two facts the management
@@ -953,7 +983,7 @@ async function record(s, session) {
                              encodeURIComponent(session));
   const agent = await admins(s, '/agents?agent=' +
                              encodeURIComponent(assistant.id));
-  s.check('11. the delegations name Alice and the assistant, and the ' +
+  s.check('12. the delegations name Alice and the assistant, and the ' +
     'assistant\'s application names the gateway', function () {
       const text = JSON.stringify(held);
       assert.ok(text.indexOf(s.people.alice.username) >= 0,
@@ -967,7 +997,7 @@ async function record(s, session) {
                 named.indexOf(s.world.gatewayClient) >= 0,
                 'the gateway: ' + named.slice(0, 600));
     });
-  s.check('11. the session\'s audit trail has the decisions', function () {
+  s.check('12. the session\'s audit trail has the decisions', function () {
     const rows = trail.events || trail.rows || [];
     assert.ok(rows.length >= 2, JSON.stringify(trail).slice(0, 400));
     assert.ok(rows.some(function (row) {
@@ -976,7 +1006,7 @@ async function record(s, session) {
       return row.action;
     }).join(' '));
   });
-  s.check('11. the agent\'s record has its schemas', function () {
+  s.check('12. the agent\'s record has its schemas', function () {
     assert.ok(Object.prototype.hasOwnProperty.call(agent, 'schemas'),
               Object.keys(agent).join(' '));
   });
@@ -1012,7 +1042,10 @@ async function scenario(s) {
   const ask = await suspended(s, grant);
   await supervised(s, ask);
   await revoked(s, grant, ask);
-  await waits(s, s.site.own);
+  const paying = await waits(s, s.site.own);
+  if (paying) {
+    await takenBack(s, paying, ask);
+  }
   await record(s, first.mine.sessionId);
   s.check('4. an audience that names no authorization server, or names a ' +
     'client, is not issued an assertion', function () {
