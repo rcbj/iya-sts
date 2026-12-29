@@ -46,7 +46,10 @@ const SETTINGS = ['delegation.protectedGroups', 'delegation.actorRole',
   'roles.agentSupervisorGroup', 'roles.remotePepGroup',
   'roles.xacmlUserGroup', 'roles.authzenPepGroup',
   'roles.pivKeyRecoveryGroup', 'admin.readGroup', 'admin.writeGroup',
-  'admin.securityGroup', 'selfService.defaultGroups'];
+  'admin.securityGroup', 'selfService.defaultGroups',
+  'pki.sshGroupPrincipals', 'selfService.defaultRoles',
+  'agents.accountablePerson', 'agents.registrationSponsor',
+  'oid4vci.offerUsername'];
 const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555555';
 const writer = Object.assign({}, WebKit.context({}, true),
                              { security: true });
@@ -198,8 +201,11 @@ async function values(t) {
   };
   same(t, [await offered('sProtected'), await offered('sActorRole'),
            await offered('sAccess'), await offered('sSignal'),
-           await offered('lUser'), await offered('lSubject.one')],
-       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann'],
+           await offered('lUser'), await offered('lSubject.one'),
+           await offered('sSshPrincipals'), await offered('sDefaultRoles'),
+           await offered('sSponsor')],
+       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann',
+        'Payers', 'readers', 'ann ghost'],
        'B. each field is offered what it is compared with');
   const at = cellOf('sProtected', 'typed');
   const rt = runtimeOf(lists);
@@ -297,8 +303,10 @@ async function names(t) {
            await said('xMatch-subjectid.p', SUBJECT, lists),
            await said('xMatch-subjectid.p', SUBJECT, nobody),
            await said('xMatch-subjectid.p', 'client-1', lists),
-           await said('lUser', 'ann', lists)],
-       ['ann', 'ann', 'consoleKit.find.unnamed', 'Orders', 'Ann Ames'],
+           await said('lUser', 'ann', lists),
+           await said('sAccountable', 'ann', lists)],
+       ['ann', 'ann', 'consoleKit.find.unnamed', 'Orders', 'Ann Ames',
+        'Ann Ames'],
        'E. a subject has a name beside it, or is said to be nobody\'s');
   same(t, [await said('lSubject.one', '{"format":', lists)].map((one) =>
     one === 'ann'), [false], 'E. and a text that is not finished names no one');

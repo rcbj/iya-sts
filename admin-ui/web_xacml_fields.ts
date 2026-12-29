@@ -135,13 +135,26 @@ const SETTINGS: Record<string, string> = {
   'roles.pivKeyRecoveryGroup': 'sPivRecovery',
   'admin.readGroup': 'sAdminRead', 'admin.writeGroup': 'sAdminWrite',
   'admin.securityGroup': 'sSecurityAdmin',
-  // And the one that names several.
-  'selfService.defaultGroups': 'sDefaultGroups'
+  // And the ones that name several.
+  'selfService.defaultGroups': 'sDefaultGroups',
+  'pki.sshGroupPrincipals': 'sSshPrincipals',
+  // A list of roles, by their names.
+  'selfService.defaultRoles': 'sDefaultRoles',
+  // A person, by their username: the realm's own, named beside the box.
+  'agents.accountablePerson': 'sAccountable',
+  'agents.registrationSponsor': 'sSponsor',
+  'oid4vci.offerUsername': 'sOfferUser'
 };
 
-// The settings of SETTINGS whose value is a list of group names.
+// The settings of SETTINGS whose value is a list of group names, the ones
+// whose value is a list of role names, and the ones that name a person.
+// `tests/console_setting_searches.js` holds that every setting naming a
+// group, a role, an application or a person is in SETTINGS or says why not.
 const GROUP_LISTS = ['delegation.protectedGroups',
-                     'selfService.defaultGroups'];
+                     'selfService.defaultGroups', 'pki.sshGroupPrincipals'];
+const ROLE_LISTS = ['selfService.defaultRoles'];
+const PEOPLE = ['agents.accountablePerson', 'agents.registrationSponsor',
+                'oid4vci.offerUsername'];
 
 // The fields that are searched where they stand.
 const LIVE: Record<string, Json> = {
@@ -154,6 +167,10 @@ const LIVE: Record<string, Json> = {
 Object.keys(SETTINGS).forEach((key) => {
   LIVE[SETTINGS[key]] = GROUP_LISTS.indexOf(key) >= 0
     ? { name: key, kind: 'groupnames', list: true, max: 8192 }
+    : ROLE_LISTS.indexOf(key) >= 0
+    ? { name: key, kind: 'roles', list: true, max: 8192 }
+    : PEOPLE.indexOf(key) >= 0
+    ? { name: key, kind: 'usernames', named: true, max: 256 }
     : /Group$/.test(key) ? { name: key, kind: 'groupnames', max: 256 }
     : { name: key, kind: key === 'delegation.actorRole' ? 'roles'
       : 'policies' };
