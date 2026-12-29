@@ -831,7 +831,9 @@ class ProviderCommands {
     log.debug("Entering ProviderCommands.signedToken(). " + row.clientId);
     // From the client's attributes (#290), whoever set them.
     const registered: Json = applications.clientConfigOf(row.clientId);
-    const alg = String(registered.id_token_signed_response_alg || 'RS256');
+    // Signed as the client's ID Token is, the default included (#3598).
+    const alg = String(registered.id_token_signed_response_alg ||
+                       helpers.idTokenDefaultAlg());
     if (alg === 'none') {
       log.debug("Leaving ProviderCommands.signedToken(). alg none.");
       throw errorCodes.mark(new Error('this client registered ' +
@@ -1200,7 +1202,9 @@ class ProviderCommands {
       return fail('STS-OAUTH-0767', 'no issuer is known for this realm');
     }
     const registered: Json = applications.clientConfigOf(run.clientId);
-    const alg = String(registered.id_token_signed_response_alg || 'RS256');
+    // Signed as the client's ID Token is, the default included (#3598).
+    const alg = String(registered.id_token_signed_response_alg ||
+                       helpers.idTokenDefaultAlg());
     const maxResumes = this.setting('oauth2.commandStreamResumes');
     let token = '';
     let tokenExp = 0;

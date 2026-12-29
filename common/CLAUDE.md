@@ -935,10 +935,20 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   stored**: it is read only at a build, and a stored value reads as an
   operator's choice and switches off each use case's preference
   (`algorithmsForUseCase()`).
-* **What a specification fixes stays.** An ID Token without a registered
+* **What a specification fixes stays.** ~~An ID Token without a registered
   `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
-  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
-  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  certification)~~ — **REVERSED BY #3598 (rcbj, 2026-12-29): such an ID
+  Token is ES384 too**, by `oauth2.idTokenSigningAlg` (`ES384`, per realm,
+  RS256 a setting away; it departs from Registration section 2 knowingly).
+  `helpers.idTokenDefaultAlg()` is its one reader, asked after the client's
+  registration and FAPI's PS256, by `idToken()`, the groups endpoint, the
+  Back-Channel Logout Token and the Command Token (each signed as the
+  client's ID Token is); an algorithm the realm may not sign with is RS256
+  (`STS-KEYS-0302`, once), never `defaultJoseAlg()`. The conformance suite
+  asks RS256 only of a client that registers it (`oidcc-idtoken-rs256`). No
+  upgrade pin: an upgraded install moves too, and the release note says how
+  to put RS256 back. `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, is still NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
   (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
   has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
   has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP

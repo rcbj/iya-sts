@@ -4773,6 +4773,44 @@ function usableSigningAlg(alg) {
   return instead;
 }
 
+// THE ID TOKEN'S DEFAULT ALGORITHM (#3598): `oauth2.idTokenSigningAlg`, ES384
+// unless an administrator puts back RS256, OpenID Connect's own default. It
+// is the default of the ID Token and of what is signed as the client's ID
+// Token is — the Back-Channel Logout Token, the Command Token, the groups
+// endpoint's answer — so they cannot disagree about it. A caller asks the
+// client's registration first and the FAPI profile's default second.
+//
+// Asked in the ID Token's context, so `keys.pqcOnly` leaves RS256 usable
+// here as it does in `id_token_signing_alg_values_supported`. A value the
+// realm may not sign with is RS256 rather than `usableSigningAlg()`'s realm
+// default: RS256 is the one algorithm every ID Token verifier is owed, and
+// `keys.signingAlgorithms` always lists it.
+/**
+ * The algorithm an ID Token is signed with when its client registered none:
+ * `oauth2.idTokenSigningAlg` where the realm may sign with it, else RS256.
+ *
+ * @returns the JWS algorithm
+ */
+function idTokenDefaultAlg() {
+  log.debug("Entering idTokenDefaultAlg().");
+  const set = String(config.value('oauth2.idTokenSigningAlg'));
+  const cause = signaturePolicy.signCause('jose', set, { idToken: true });
+  if (!cause) {
+    log.debug("Leaving idTokenDefaultAlg(). " + set + ".");
+    return set;
+  }
+  const said = 'STS-KEYS-0302:' + set + ':' + String(realms.currentId());
+  if (!signatureRefusalsSaid.has(said)) {
+    signatureRefusalsSaid.add(said);
+    log.warn(errorCodes.tag('STS-KEYS-0302') + 'helpers: the "' +
+             String(realms.currentId()) + '" realm signs ID Tokens RS256 ' +
+             'where oauth2.idTokenSigningAlg names ' + set + ': ' +
+             cause.message);
+  }
+  log.debug("Leaving idTokenDefaultAlg(). RS256 instead.");
+  return 'RS256';
+}
+
 /**
  * The write rule of `keys.signingAlgorithms`: a list must include RS256.
  *
@@ -12558,6 +12596,7 @@ module.exports = {
   signingAlgAllowlist: signingAlgAllowlist,
   signingAlgListed: signingAlgListed,
   usableSigningAlg: usableSigningAlg,
+  idTokenDefaultAlg: idTokenDefaultAlg,
   kidOf: kidOf,
   groupKidOf: groupKidOf,
   pqKeyFrom: pqKeyFrom,
