@@ -20654,7 +20654,10 @@ door asks it: `settle()` (and so every `settleIssuance()` door),
 `oauth2.ts`'s `approvedSubject()`. It decides WHO may use the approval and
 never WHEN it is spent: a use by the gateway's agent spends the approved
 agent's own row, under its own key and claim, so it is once whichever of the
-two gets there. Holds and the rest are the asking agent's chain's, which
+two gets there. At AuthZEN a spent carried row is #3560's `spends` with the
+row's id, found only with an asker and only where `carries()` says, so the
+service's yes claims it in `heldOnce()` exactly as it would for the approved
+agent, and external authorization, with no asker, finds nothing to spend. Holds and the rest are the asking agent's chain's, which
 holds the approved link. `agents.approvalCarriesToGateway` off is exactly the
 behaviour before it. `tests/agent_approval_carry_over.js`.
 

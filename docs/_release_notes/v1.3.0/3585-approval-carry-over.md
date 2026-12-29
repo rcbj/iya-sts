@@ -8,11 +8,12 @@ person approved a transaction for, the approval counts for the gateway's agent
 too. The gateway's agent has to be on a delegation passed on by that agent and
 named as its gateway in `oauthAgentGateway`, the call has to be for the same
 transaction and audience, and the person who approved has to be the one the
-delegation begins with. The approval is spent once, whichever of the two agents
-uses it, and a hold, a suspension, a revocation or a compromise mark anywhere in
-the chain still refuses. Audit rows name both agents. AuthZEN, external
-authorization, the token exchange and the exchange of a token issued on an
-approval all decide it the same way.
+delegation begins with. The approval is used up once, at the same point as for
+the agent itself, whichever of the two agents gets there first, and a hold, a
+suspension, a revocation or a compromise mark anywhere in the chain still
+refuses. Audit rows name both agents. AuthZEN, external authorization, the token
+exchange and the exchange of a token issued on an approval all decide it the
+same way.
 
 The realm setting `agents.approvalCarriesToGateway` turns it off, and is on by
 default. Off, the gateway's agent needs an approval of its own. New refusals are

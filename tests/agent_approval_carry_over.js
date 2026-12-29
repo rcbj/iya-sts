@@ -31,6 +31,12 @@
 //   7. a token issued on the assistant's approval, exchanged by the
 //      gateway's agent: carried, recorded, once for the transaction, and
 //      not carried with the setting off
+//   8. AT THE LAST CHECKPOINT (#3560's claim): the service's question about
+//      the gateway's agent is yes on the assistant's spent approval, by the
+//      same claim, so once whichever of the two agents it is about, and of
+//      two at once exactly one
+//   9. external authorization before it, about either agent, does not use
+//      up the service's yes
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -135,7 +141,7 @@ function askGateway(k, w, transaction, over) {
              session: o.session || w.gatewaySession,
              transaction: transaction, scopes: SCOPES,
              audiences: o.audiences || AUDIENCES } },
-  { kind: 'pep', name: 'a-pep', clientId: '' });
+  { kind: 'pep', name: 'a-pep', clientId: '' }, o.asker || null);
   log.debug('Leaving askGateway().');
   return answer ? Object.assign({ facts: answer.facts,
     carried: answer.carried }, answer.verdict) : null;
@@ -226,19 +232,34 @@ async function otherTransactions(t, k) {
   log.debug('Leaving otherTransactions().');
 }
 
+// The service at the usual resource, as the one that asks AuthZEN about a
+// spent approval: without an asker none is found (#3560).
+function payrollService(t, k) {
+  log.debug('Entering payrollService().');
+  const made_ = k.applications.createApplication({
+    identifier: 'carry-payroll', kind: 'oauth2-client', name: 'carry-payroll',
+    protocols: ['oauth2'], fields: { oauthClientId: ['carry-payroll'],
+      oauthAudience: [RESOURCE] } });
+  t.check(made_.ok === true, 'fixture: the payroll service',
+    JSON.stringify(made_));
+  log.debug('Leaving payrollService().');
+  return { application: 'carry-payroll', own: ['carry-payroll'] };
+}
+
 async function aHold(t, k) {
   log.debug('Entering aHold().');
+  const asker = payrollService(t, k);
   const w = made(k);
   const detail = transactions.whole('cv-6', 'read', RESOURCE);
   const at = await assistantToken(t, k, w, detail);
-  t.check(askGateway(k, w, detail).permit === true,
+  t.check(askGateway(k, w, detail, { asker: asker }).permit === true,
     'fixture: before the hold the approval carries over');
   const placed = await k.holds.place({ userId: w.owner.dn,
     hostId: w.agent.host, hosts: [{ id: w.agent.host }],
     reason: 'agent_approval_carry_over' }, 'the-admin');
   t.check(!!placed && placed.ok === true, 'fixture: the hold is placed',
     JSON.stringify(placed));
-  const held = askGateway(k, w, detail);
+  const held = askGateway(k, w, detail, { asker: asker });
   t.check(!!held && held.permit === false && !held.carried,
     '4. a hold at the assistant\'s host, above in the chain, refuses the ' +
     'gateway\'s agent', JSON.stringify(held));
@@ -390,6 +411,7 @@ async function assistantToken(t, k, w, detail) {
 
 async function approvedToken(t, k) {
   log.debug('Entering approvedToken().');
+  const asker = payrollService(t, k);
   const w = made(k);
   const detail = transactions.whole('cv-10', 'read', RESOURCE);
   const at = await assistantToken(t, k, w, detail);
@@ -420,7 +442,8 @@ async function approvedToken(t, k) {
   t.check(!!said && said.detail.carriedFrom === w.agent.urn &&
     said.detail.carriedTo === w.gateway.urn,
   '7. and its audit row names both agents', JSON.stringify(said));
-  const decided = askGateway(k, w, detail, { session: on.sessionId });
+  const decided = askGateway(k, w, detail, { session: on.sessionId,
+    asker: asker });
   t.check(!!decided && decided.permit === true && !!decided.carried,
     '7. the AuthZEN decision about that token permits on the carry-over',
     JSON.stringify(decided));
@@ -434,6 +457,201 @@ async function approvedToken(t, k) {
   log.debug('Leaving approvedToken().');
 }
 
+// AT THE LAST CHECKPOINT (#3560's claim point): the service behind the
+// gateway asks AuthZEN about the gateway's agent, with the token the gateway
+// exchanged. The carried approval is the assistant's own, claimed by the
+// same yes, once, whichever of the two agents the question is about. A
+// gateway that asks by external authorization first leaves that yes alone.
+const GATE = 'https://carry-gate.example/';
+const BEHIND = 'https://carry-behind.example/';
+const BILL = BEHIND + 'bill';
+const CLAIM_TERMS = Object.freeze({ approval: 'ciba', resources: [BILL],
+  audiences: [GATE, BEHIND, RESOURCE] });
+const SERVICE = Object.freeze({ application: 'carry-behind',
+                                own: ['carry-behind'] });
+const CALLER = { kind: 'application', name: 'carry-pep', door: 'bearer',
+                 identifier: 'carry-pep', clientId: 'carry-pep',
+                 roles: ['AUTHZEN_PEPS'] };
+
+function applicationAt(t, k, name, address, behind) {
+  log.debug('Entering applicationAt(). ' + name);
+  const made = k.applications.createApplication({ identifier: name,
+    kind: 'oauth2-client', name: name, protocols: ['oauth2'],
+    fields: { oauthClientId: [name], oauthAudience: [address],
+      appAllowedToDelegateTo: behind || [] } });
+  t.check(made.ok === true, 'fixture: the application ' + name,
+    JSON.stringify(made));
+  log.debug('Leaving applicationAt().');
+}
+
+// The assistant's approval of a transaction for the gateway's audience,
+// spent by its exchange.
+async function spentByAssistant(t, k, w, id) {
+  log.debug('Entering spentByAssistant(). ' + id);
+  const approvals = require('../common/agent_approvals');
+  const transaction = transactions.whole(id, 'read', BILL);
+  const settle = function () {
+    return approvals.settle({ agentId: w.agent.urn,
+      relationshipId: w.relationship, sessionId: w.session,
+      scopes: SCOPES, audiences: [GATE], transaction: transaction,
+      approval: 'ciba', subject: w.owner.dn, risk: 'LOW',
+      refusal: function () {
+        return null;
+      } });
+  };
+  await settle();
+  const row = approvals.waitingFor(w.owner.name).filter(function (one) {
+    return one.transactionId === id;
+  })[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true,
+                                    { amr: ['pwd'] }), 'approval ' + id);
+  const spent = await settle();
+  t.check(!!spent && spent.ok === true,
+    'fixture: the assistant spends ' + id, JSON.stringify(spent));
+  log.debug('Leaving spentByAssistant().');
+  return { transaction: transaction, id: row.id };
+}
+
+// The surface, with the realm's own policy saying yes and the real claims.
+function surfaceOf() {
+  log.debug('Entering surfaceOf().');
+  const authzen = require('../authzen/authzen');
+  const deps = authzen.AuthzenSurface.defaultDeps();
+  const surface = new authzen.AuthzenSurface(Object.assign({}, deps, {
+    caller: Object.assign(Object.create(deps.caller), {
+      applicationOf: function () {
+        return { application: SERVICE.application };
+      } }) }));
+  surface.decideEvaluation = function () {
+    return { outcome: { fault: false, decision: true, why: '',
+      xacmlDecision: 'Permit', discharged: [], undischargeable: [],
+      obligations: [], obligationProblems: [], advice: [] },
+    faultCode: '', decidedBy: null };
+  };
+  log.debug('Leaving surfaceOf().');
+  return surface;
+}
+
+// One question, asked as the endpoint asks it: claimed, then evaluated.
+async function serviceAsks(surface, body) {
+  log.debug('Entering serviceAsks().');
+  const got = await surface.numbered([body], CALLER, function () {
+    return [surface.evaluateOne(body, CALLER, surface.rows(), 'request-1',
+                                'the test')];
+  });
+  log.debug('Leaving serviceAsks().');
+  return got[0];
+}
+
+// What the service is shown: the gateway's agent's token, or the
+// assistant's exchanged one, for the service's audience.
+function bodyAbout(w, who, transaction, session) {
+  log.debug('Entering bodyAbout(). ' + who);
+  const gw = who === 'gateway';
+  log.debug('Leaving bodyAbout().');
+  return { subject: { type: 'agent', id: gw ? w.gateway.urn : w.agent.urn },
+    action: { name: 'read' }, resource: { type: 'api', id: BILL },
+    context: { sts_agent: { delegation: gw ? w.link : w.relationship,
+      session: session, transaction: transaction,
+      scopes: ['payroll.read'], audiences: [BEHIND] } } };
+}
+
+function onward(k, urn, relationshipId, from) {
+  log.debug('Entering onward().');
+  const made = world.must(k.sessions.open({ agentId: urn,
+    delegationId: relationshipId, audience: BEHIND, from: from }), 'session');
+  log.debug('Leaving onward().');
+  return made.session.id;
+}
+
+async function atTheLastCheckpoint(t, k) {
+  log.debug('Entering atTheLastCheckpoint().');
+  const audit = require('../common/audit');
+  applicationAt(t, k, 'carry-behind', BEHIND);
+  applicationAt(t, k, 'carry-gate', GATE, ['carry-behind']);
+  const w = made(k, CLAIM_TERMS);
+  const surface = surfaceOf();
+  const gatewaySession = onward(k, w.gateway.urn, w.link, '');
+  const assistantOnward = onward(k, w.agent.urn, w.relationship, w.session);
+
+  const one = await spentByAssistant(t, k, w, 'cv-last-1');
+  const yes = await serviceAsks(surface,
+    bodyAbout(w, 'gateway', one.transaction, gatewaySession));
+  t.check(!!yes && yes.decision === true,
+    '8. the service\'s question about the gateway\'s agent is yes on the ' +
+    'carried approval', JSON.stringify(yes));
+  const row = audit.list().filter(function (r) {
+    return r && r.action === 'authzen.decision' && r.detail &&
+      r.detail.approvalCarriedTo === w.gateway.urn;
+  })[0];
+  t.check(!!row && row.detail.approvalCarriedFrom === w.agent.urn &&
+    row.detail.approvalId === one.id,
+  '8. and its audit row names both agents', JSON.stringify(row));
+  const again = await serviceAsks(surface,
+    bodyAbout(w, 'gateway', one.transaction, gatewaySession));
+  t.check(!!again && again.decision === false,
+    '8. once: the gateway\'s agent is not answered yes again',
+    JSON.stringify(again));
+  const other = await serviceAsks(surface,
+    bodyAbout(w, 'assistant', one.transaction, assistantOnward));
+  t.check(!!other && other.decision === false,
+    '8. nor is the assistant: it is the same claim', JSON.stringify(other));
+
+  const two = await spentByAssistant(t, k, w, 'cv-last-2');
+  const first = await serviceAsks(surface,
+    bodyAbout(w, 'assistant', two.transaction, assistantOnward));
+  t.check(!!first && first.decision === true,
+    '8. fixture: the assistant is answered yes first', JSON.stringify(first));
+  const then = await serviceAsks(surface,
+    bodyAbout(w, 'gateway', two.transaction, gatewaySession));
+  t.check(!!then && then.decision === false,
+    '8. and then the gateway\'s agent is not', JSON.stringify(then));
+
+  const three = await spentByAssistant(t, k, w, 'cv-last-3');
+  const both = await Promise.all([
+    serviceAsks(surface, bodyAbout(w, 'gateway', three.transaction,
+                                   gatewaySession)),
+    serviceAsks(surface, bodyAbout(w, 'assistant', three.transaction,
+                                   assistantOnward))]);
+  t.equal(both.filter(function (got) {
+    return got && got.decision === true;
+  }).length, 1, '8. the two agents asked about at once are one yes');
+
+  // External authorization asks with no asker: it finds no spent approval
+  // carried over, and claims nothing of the service's.
+  const ext = require('../authzen/ext_authz');
+  const door = new ext.ExtAuthz(Object.assign({}, ext.ExtAuthz.defaultDeps(),
+    { authzen: function () {
+      return surface;
+    } }));
+  const four = await spentByAssistant(t, k, w, 'cv-last-4');
+  const viaGateway = function (who, session, over) {
+    const body = bodyAbout(w, who, four.transaction, session);
+    return door.ask('read', 'api', BILL, { subject: body.subject,
+      agent: Object.assign(body.context.sts_agent, over || {}),
+      claims: { exp: Math.floor(Date.now() / 1000) + 300 } }, CALLER,
+    SERVICE.application, 'request-1', null);
+  };
+  const asked = await viaGateway('gateway', gatewaySession);
+  t.check(asked !== undefined,
+    'fixture: the gateway\'s agent is asked about by external authorization',
+    JSON.stringify(asked));
+  const passed = await viaGateway('assistant', w.session,
+    { delegation: w.relationship, scopes: SCOPES, audiences: [GATE] });
+  t.equal(passed, null, '9. external authorization about the assistant\'s ' +
+    'token the gateway passes on is answered yes');
+  const after = await serviceAsks(surface,
+    bodyAbout(w, 'gateway', four.transaction, gatewaySession));
+  t.check(!!after && after.decision === true,
+    '9. and neither question spent it: the service\'s question about the ' +
+    'gateway\'s agent is still yes, once', JSON.stringify(after));
+  const last = await serviceAsks(surface,
+    bodyAbout(w, 'gateway', four.transaction, gatewaySession));
+  t.check(!!last && last.decision === false, '9. once',
+    JSON.stringify(last));
+  log.debug('Leaving atTheLastCheckpoint().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -441,7 +659,8 @@ async function run(t) {
     ['carry-other', otherTransactions], ['carry-hold', aHold],
     ['carry-person', anotherPerson],
     ['carry-once', spentOnceAtTodaysSpendPoint],
-    ['carry-token', approvedToken]];
+    ['carry-token', approvedToken],
+    ['carry-last', atTheLastCheckpoint]];
   for (const one of each) {
     await world.inRealm(k, one[0], function () {
       return one[1](t, k);
