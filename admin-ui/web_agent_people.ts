@@ -77,7 +77,10 @@ const FIELDS: Record<string, Field> = {
   host: { name: 'host', kind: 'hosts' },
   // Where a hold is placed.
   hostId: { name: 'hostId', kind: 'hosts' },
-  // An agent host's own.
+  // An agent host's own: the application it runs, by its identifier (#3521).
+  // `clientId` is what the page of an agent with no host names it by.
+  application: { name: 'application', kind: 'applications',
+                 form: 'settings', max: 256 },
   clientId: { name: 'clientId', kind: 'applications', form: 'settings',
               max: 256 },
   spiffeIds: { name: 'spiffeIds', kind: 'spiffe', many: true, typed: true,

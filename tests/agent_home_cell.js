@@ -187,8 +187,14 @@ function main() {
       return w.delegate(olga.dn, agent);
     });
     const host = await ask(all, function () {
+      // A host names an application (#3521).
+      const runs = 'agk-elsewhere-' + w.stamp;
+      w.must(w.load('common/applications').createApplication({
+        identifier: runs, protocols: ['oauth2'],
+        fields: { oauthClientId: [runs] } }), '3. an application');
       return w.must(w.hosts.create({ administrator: true, name: 'agk',
-        realm: 'example' }, { displayName: 'elsewhere', owners: [olga.dn] }),
+        realm: 'example' }, { displayName: 'elsewhere', owners: [olga.dn],
+        application: runs }),
       '3. a host they own').host;
     });
     note(!!host && host.owners.join() === olga.dn, '3. and it names them');

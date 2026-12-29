@@ -90,6 +90,8 @@ async function hostCases(t, node) {
   log.debug("Entering hostCases().");
   const hosts = require('../common/agent_hosts');
   const Hosts = hosts.constructor;
+  // Each client id is its own application's (#3521).
+  hosts.deps.applications = Hosts.namesakeApplications;
   const made = hosts.create(ADMIN, { displayName: 'Gateway',
     owners: [ALICE], clientId: 'gateway' });
   await node.minted.flush();

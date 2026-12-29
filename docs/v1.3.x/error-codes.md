@@ -5707,7 +5707,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0563` | Whether an event about an AI agent concerns an application could not be decided, so it was withheld from that application's stream (#3028). | none (a log line) |
 | `STS-AGENT-0564` | A federation partner's verified event reported an agent compromised and the agent could not be suspended (#3028). | none (recorded with the received event) |
 | `STS-AGENT-0565` | An agent was reported compromised and the mark that says so could not be stored (#3028). The agent is suspended all the same. | none (recorded with the received event) |
-| `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
+| `STS-AGENT-0580` *(retired)* | An agent host names an OAuth client another host already has (#3028). Retired 2026-12-28: a host names an application (#3521), and one another host has is STS-AGENT-0926. | — |
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
@@ -5896,6 +5896,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0912` | An identity assertion was not redeemed: its authorization_details claim is not one entry of type agent_transaction. The assertion is given back. | HTTP 400 invalid_grant |
 | `STS-AGENT-0920` | A call was sent again with the state of one that waits for a person, and no request of that agent, session and call waits (#3328). The state is wrong, belongs to another call or caller, or its request is gone. | the gateway answers its client 403 |
 | `STS-AGENT-0921` | Whether a call that waits for a person was approved could not be read, or what the other nodes wrote could not be, so the call was refused and nobody was asked (#3328). | the gateway answers its client 503 |
+| `STS-AGENT-0922` | An agent host was created, or changed, without naming the application it runs, and none could be found for it: every host names one (#3521). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0923` | An agent host named an application that is not in the realm's register (#3521). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0924` | An agent host named an application and a client id that is not one of that application's (#3521). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0925` | An agent host named a client id and no application, and no application, or more than one, registers that client id (#3521). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0926` | An agent host named an application another host already has, by that application or by one of its client ids (#3521). | HTTP 400 on /admin-api/agent-hosts |
 | `STS-AGENT-0982` | A token exchange presented an agent's token issued for one approved transaction, and a token for that transaction was already issued by another exchange, the first exchange had not finished yet (temporarily_unavailable: try again), or whether it was could not be read (#3028). The same exchange again, by the same client with the same token for the same audience and the same DPoP key or client certificate, is answered the same token until it expires or is revoked. | RFC 8693 section 2.2.2: invalid_grant, or temporarily_unavailable |
 | `STS-AGENT-0983` | A token exchange presented an agent's token issued for one approved transaction that has no exp or no jti, so it is not exchanged (#3028). | RFC 8693 section 2.2.2: invalid_grant |
 | `STS-AGENT-0984` | A token exchange presented an agent's token issued for one approved transaction and asked for an audience other than the token's own or the transaction's resource (#3028). | RFC 8693 section 2.2.2: invalid_target |

@@ -19,7 +19,10 @@
 //    as the second argument. The input has no hostId. A different
 //    case is not that client. No session is opened.
 // 2. Two hosts with that client id. hostForClient returns ''.
-//    evaluate is called with one argument.
+//    evaluate is called with one argument. Since #3521 a host names an
+//    application and the client id is the application's, so "two hosts"
+//    is two that name one application (two nodes at the same moment), or
+//    two applications that register one client id, each with a host.
 // 3. hostId: 'evil' on the grant, the token, the resource server,
 //    the resource owner, or the RST does not become that argument.
 // 4. No agent party. hostForClient throws if it is called. It is
@@ -53,6 +56,40 @@ const AGENT_URN = 'urn:uuid:' + AGENT_ID;
 const AGENT_DN = 'cn=' + AGENT_ID + ',ou=agents,dc=example,dc=com';
 const PERSON = 'uid=accepted-ada,ou=users,dc=example,dc=com';
 const MOVED = 'accepted-host-moved';
+const THIRD = 'accepted-host-third';
+// One client id two applications register (#3521).
+const SHARED = 'accepted-host-shared';
+const SHARED_APPS = ['accepted-host-shared-a', 'accepted-host-shared-b'];
+
+// The application register the hosts read (#3521): every identifier is an
+// application whose client id is the same string, except SHARED, which two
+// applications register and none is named.
+function register() {
+  log.debug('Entering register().');
+  const namesake = hosts.constructor.namesakeApplications();
+  const shared = function (name) {
+    return { identifier: name, fields: { oauthClientId: [SHARED] } };
+  };
+  const out = {
+    get: function (name) {
+      if (name === SHARED) {
+        return null;
+      }
+      if (SHARED_APPS.indexOf(name) >= 0) {
+        return shared(name);
+      }
+      return namesake.get(name);
+    },
+    everyForClientId: function (clientId) {
+      if (String(clientId || '').trim() === SHARED) {
+        return SHARED_APPS.map(shared);
+      }
+      return namesake.everyForClientId(clientId);
+    }
+  };
+  log.debug('Leaving register().');
+  return out;
+}
 
 function admin() {
   log.debug('Entering admin().');
@@ -70,8 +107,8 @@ function admin() {
 
 function fresh() {
   log.debug('Entering fresh().');
-  const store = new hosts.constructor(
-    hosts.constructor.localStores());
+  const store = new hosts.constructor(Object.assign(
+    hosts.constructor.localStores(), { applications: register }));
   log.debug('Leaving fresh().');
   return store;
 }
@@ -87,12 +124,14 @@ function make(store, clientId, name) {
   return made;
 }
 
-// A second host with a client another one has. A create is refused; two
-// nodes that each made one at the same moment leave this.
+// A second host with an application another one has (the client id's own,
+// #3521). A create is refused; two nodes that each made one at the same
+// moment leave this.
 function twin(store, clientId, name) {
   log.debug('Entering twin().');
   const made = make(store, 'for-a-moment', name);
   store.deps.hosts.change(made.host.id, function (row) {
+    row.application = clientId;
     row.clientId = clientId;
   });
   log.debug('Leaving twin().');
@@ -277,12 +316,37 @@ function indexChecks(t) {
     store.hostForClient(MOVED) === id,
     'updating the client id moves the index',
     store.hostForClient(MOVED));
+  // The host names its application (#3521): clearing the client id leaves
+  // the host found by the client ids its application registers, and moving
+  // it to another application is what drops the old index.
   const cleared = store.update(admin(), id, { clientId: '' });
   t.check(cleared && cleared.ok === true &&
-    store.hostForClient(MOVED) === '' &&
+    cleared.host.application === MOVED && cleared.host.clientId === '' &&
+    store.hostForClient(MOVED) === id &&
     store.hostForClient('') === '',
-    'clearing the client id drops the index',
-    store.hostForClient(MOVED));
+    'clearing the client id keeps the application\'s index',
+    JSON.stringify([store.hostForClient(MOVED), cleared && cleared.host]));
+  const elsewhere = store.update(admin(), id, { application: THIRD });
+  t.check(elsewhere && elsewhere.ok === true &&
+    store.hostForClient(MOVED) === '' &&
+    store.hostForClient(THIRD) === id,
+    'moving the host to another application drops the old index',
+    store.hostForClient(MOVED) + ' ' + store.hostForClient(THIRD));
+  const left = store.create(admin(), { displayName: 'Shared A',
+    owners: [ALICE], application: SHARED_APPS[0] });
+  const right = store.create(admin(), { displayName: 'Shared B',
+    owners: [ALICE], application: SHARED_APPS[1] });
+  const alone = store.create(admin(), { displayName: 'Shared',
+    owners: [ALICE], clientId: SHARED });
+  t.check(left && left.ok === true && right && right.ok === true &&
+    left.host.id !== right.host.id &&
+    store.hostForClient(SHARED) === '' &&
+    store.hostsOfClient(SHARED).length === 2 &&
+    alone && alone.ok === false,
+    'two applications that register one client id, each with a host, ' +
+      'are not a host, and that client id alone names no application',
+    JSON.stringify([store.hostForClient(SHARED),
+      store.hostsOfClient(SHARED), alone]));
   const gone = store.delete(admin(), otherId);
   t.check(gone && gone.ok === true &&
     store.hostForClient(OTHER) === '',
@@ -428,6 +492,10 @@ function run(t) {
   const previousEvaluate = exchange.evaluate;
   const previousList = agents.list;
   const previousHost = hosts.hostForClient;
+  const previousRegister = hosts.deps.applications;
+  // The hosts here name the application of their client id (#3521); the
+  // shared instance reads the register below until the test ends.
+  hosts.deps.applications = register;
   const grants = grantsEngine();
   const trust = trustEngine();
   try {
@@ -472,6 +540,7 @@ function run(t) {
     for (let i = 0; i < left.length; i += 1) {
       release(ids, left[i]);
     }
+    hosts.deps.applications = previousRegister;
   }
   t.check(exchange.evaluate === previousEvaluate &&
     agents.list === previousList &&
