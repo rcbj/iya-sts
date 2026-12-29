@@ -406,8 +406,9 @@ async function make(root, spec, gateway, state) {
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
       Object.assign({ lab: id, base: base, caPem: anchors(),
         discovery: SEEING,
-        // `urn`: the gateway's own name in a token's chain where it is an
-        // agent (the agent form), so it asks about the agent behind it.
+        // `urn`: the gateway's own name in a token's chain where it is also
+        // registered as an agent (the agent form), so it asks about the
+        // agent behind it.
         gateway: Object.assign({ audience: w.audience, client: own,
           pep: pep,
           urn: w.agents.gateway && w.agents.gateway.id &&
@@ -773,8 +774,10 @@ async function make(root, spec, gateway, state) {
   // `spec.gatewayForm` is the kit's, one of GATEWAY_FORMS.
   w.gatewayForm = spec.gatewayForm === 'agent' ? 'agent' : 'application';
   if (w.gatewayForm === 'agent') {
-    // THE GATEWAY AS AN AGENT, the older form: registered and active, its
-    // client its credential, on a host of its own. Each agent hands it a
+    // THE GATEWAY ALSO REGISTERED AS AN AGENT, the older form: it keeps its
+    // application, which is the agent's credential, and is registered and
+    // active as an agent too, on a host of its own (rcbj, 2026-12-29: the
+    // gateway is always an application). Each agent hands it a
     // delegation below its own (`grant()`), and a token's `act` names it by
     // its agent's urn.
     const holder = w.people[(spec.people || [])[0]] || w.people.admin;

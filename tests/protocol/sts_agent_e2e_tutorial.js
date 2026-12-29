@@ -612,9 +612,10 @@ async function standsIn(s, grant, ras) {
   };
   const got = await asGateway(gw, read);
   s.check('5. the gateway, ' + (w.gatewayForm === 'agent'
-    ? 'an agent, exchanges the assistant\'s token on the delegation the ' +
-      'assistant handed it' : 'an application, exchanges the assistant\'s ' +
-      'token on Alice\'s delegation'), function () {
+    ? 'an application also registered as an agent, exchanges the ' +
+      'assistant\'s token on the delegation the assistant handed it'
+    : 'an application, exchanges the assistant\'s token on Alice\'s ' +
+      'delegation'), function () {
     assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 400));
     const c = decoded(got.json.access_token).claims;
     assert.strictEqual(c.sub, s.subject);

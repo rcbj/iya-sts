@@ -545,9 +545,9 @@ async function noOther(s) {
   const own = sessions.filter(function (one) {
     return whose(one) === 'gateway';
   });
-  // A gateway that is an application (rcbj, 2026-12-28) is no agent and has
-  // no session at all; one registered as an agent (the agent form) has the
-  // sessions its exchanges opened.
+  // A gateway that is only an application (rcbj, 2026-12-28) has no agent
+  // session at all; one also registered as an agent (the agent form) has
+  // the sessions its exchanges opened.
   if (s.agents.gateway.standsIn) {
     assert.strictEqual(own.length, 0, 'an application has an agent ' +
       'session: ' + JSON.stringify(own).slice(0, 300));
