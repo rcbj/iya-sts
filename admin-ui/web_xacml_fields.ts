@@ -176,6 +176,20 @@ Object.keys(SETTINGS).forEach((key) => {
       : 'policies' };
 });
 
+// THE LISTS OF PAIRS WHOSE KEY NAMES SOMETHING (#3524): each line's key box
+// is searched for where it stands. A list of pairs opts in with a row here,
+// naming what its key is. The token of line n is `<token>.entry.<n>.key`,
+// and the box it fills is the setting's own `<key>.entry.<n>.key`
+// (`web_setting_entries.ts`), so everything a line draws carries
+// `.entry.<n>.` and is renamed with it when Add copies the blank line.
+const ENTRY_KEYS: Record<string, Json> = {
+  'oauth2.clientSecretAutoRotate': { token: 'eRotate', kind: 'applications' }
+};
+Object.keys(ENTRY_KEYS).forEach((key) => {
+  LIVE[ENTRY_KEYS[key].token] = { name: '', entries: key,
+                                  kind: ENTRY_KEYS[key].kind, max: 256 };
+});
+
 const FIELDS: Record<string, Json> = {
   // Whose AuthZEN scope or callbacks are set: a name or a DN.
   xCaller: { name: 'caller', kinds: ['people', 'applications'], named: true },
@@ -461,6 +475,33 @@ class XacmlFields {
   static ofSetting(key: string): string {
     return Object.prototype.hasOwnProperty.call(SETTINGS, key)
       ? SETTINGS[key] : '';
+  }
+
+  /**
+   * The search of a line's key, for a list of pairs whose key names
+   * something.
+   *
+   * @param key - the setting
+   * @param n - the line's number, from 1
+   * @returns the search's attribute, or '' for a setting that has none
+   */
+  static ofEntryKey(key: string, n: number): string {
+    return Object.prototype.hasOwnProperty.call(ENTRY_KEYS, key)
+      ? ENTRY_KEYS[key].token + '.entry.' + String(n) + '.key' : '';
+  }
+
+  /**
+   * The name of the box a line's key search fills.
+   *
+   * @param token - the search's attribute
+   * @returns `<key>.entry.<n>.key`, or '' for a token of no list of pairs
+   */
+  static entryNameOf(token: string): string {
+    const at = String(token).indexOf('.');
+    const field = XacmlFields.isLive(token)
+      ? LIVE[String(token).split('.')[0]] : null;
+    return field && field.entries && at > 0
+      ? field.entries + String(token).slice(at) : '';
   }
 
   // One person: the answer has their subject, which no list has.

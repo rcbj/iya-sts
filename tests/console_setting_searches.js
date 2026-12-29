@@ -22,10 +22,12 @@
 // something else (a SPIRE group, an SPN, an SMTP account) is in EXEMPT with
 // its reason.
 //
-//   A. Each such setting is searched (`XacmlFields.ofSetting()`), or is in
+//   A. Each such setting is searched (`XacmlFields.ofSetting()`, or for a
+//      list of pairs whose key names something `ofEntryKey()`), or is in
 //      EXEMPT; not both.
 //   B. Each one that is searched is drawn with its search on the
-//      Configuration page, as the table's own row.
+//      Configuration page, as the table's own row: a list of pairs on the
+//      key of every line it holds, and of the blank line Add copies.
 //   C. EXEMPT names only settings the service has, and only ones the rule
 //      above catches: a reason nothing needs fails.
 //   D. And the checks fail where they should: a new setting of the kind
@@ -59,9 +61,6 @@ const EXEMPT = {
     'editable box; it names the account the bootstrap makes if absent',
   'keys.vaultCertRole': 'a role of the secret store\'s certificate login, ' +
     'not of this directory',
-  'oauth2.clientSecretAutoRotate': 'BLOCKED: pairs of a client id and a ' +
-    'destination, drawn by the pairs editor (#3256), whose key has no ' +
-    'search',
   'oauth2.registeredClientIdPrefix': 'the start of client ids not yet ' +
     'minted',
   'oid4vp.clientId': 'this service\'s own Verifier client_id, which no ' +
@@ -86,6 +85,14 @@ const EXEMPT = {
     'JSON',
   'mail.smtpUser': 'the mail relay\'s SMTP AUTH username'
 };
+
+// Whether a setting has a search of its own.
+function searched(key) {
+  log.debug('Entering searched(). ' + key);
+  const out = !!Fields.ofSetting(key) || !!Fields.ofEntryKey(key, 1);
+  log.debug('Leaving searched().');
+  return out;
+}
 
 function same(t, got, want, what) {
   log.debug('Entering same().');
@@ -112,8 +119,8 @@ function uncovered(rows, exempt) {
   const has = (key) => Object.prototype.hasOwnProperty.call(exempt, key);
   const caught = rows.filter(names).map((row) => String(row.key));
   const out = {
-    neither: caught.filter((key) => !Fields.ofSetting(key) && !has(key)),
-    both: caught.filter((key) => !!Fields.ofSetting(key) && has(key))
+    neither: caught.filter((key) => !searched(key) && !has(key)),
+    both: caught.filter((key) => searched(key) && has(key))
   };
   log.debug('Leaving uncovered().');
   return out;
@@ -138,25 +145,40 @@ function covered(t) {
   same(t, found.neither, [], 'A. every setting that names a group, a role, ' +
        'an application or a person has a search or a reason');
   same(t, found.both, [], 'A. and none has both');
-  const searched = config.SETTINGS.filter(names)
-    .filter((row) => !!Fields.ofSetting(String(row.key)));
-  t.check(searched.length >= 15, 'A. the settings searched are found',
-          searched.map((row) => row.key).join(', '));
+  const rows = config.SETTINGS.filter(names)
+    .filter((row) => searched(String(row.key)));
+  t.check(rows.length >= 17, 'A. the settings searched are found',
+          rows.map((row) => row.key).join(', '));
   log.debug('Leaving covered().');
-  return searched;
+  return rows;
 }
 
-function drawn(t, searched) {
+function drawn(t, rows) {
   log.debug('Entering drawn().');
   const T = WebKit.context({}, true).t;
-  const missing = searched.filter(function (row) {
-    const html = SettingsForms.row(Object.assign({}, row, { text: '',
+  // A list of pairs is drawn holding two lines, so that it has lines 1 and
+  // 2 and the blank line 3.
+  const boxes = function (row) {
+    log.debug('Entering boxes(). ' + row.key);
+    const pairs = !!(row.entries && row.entries.key);
+    const html = SettingsForms.row(Object.assign({}, row, {
+      text: pairs ? 'one' + row.entries.separator + 'two' : '',
       editable: true, source: 'default', tags: [] }), '/admin/config', {}, T);
     const tokens = (html.match(/ name="fgfind\.[^"]*"/g) || [])
       .map((one) => one.slice(' name="fgfind.'.length, -1));
-    return tokens.map(AgentPeople.nameOf).indexOf(row.key) < 0;
+    log.debug('Leaving boxes().');
+    return { pairs: pairs, names: tokens.map(AgentPeople.nameOf) };
+  };
+  const missing = rows.filter(function (row) {
+    const found = boxes(row);
+    return found.pairs ? JSON.stringify(found.names) !== JSON.stringify(
+      [1, 2, 3].map((n) => row.key + '.entry.' + n + '.key'))
+      : found.names.indexOf(row.key) < 0;
   }).map((row) => row.key);
   same(t, missing, [], 'B. each is drawn with its search, as its own row');
+  same(t, rows.filter((row) => row.entries && row.entries.key)
+    .map((row) => row.key), ['oauth2.clientSecretAutoRotate'],
+  'B. a list of pairs among them, by its key');
   log.debug('Leaving drawn().');
 }
 
