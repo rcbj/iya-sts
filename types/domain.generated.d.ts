@@ -84,6 +84,9 @@ declare namespace IyaDomain {
     tenantValue?: string;
     jwks?: string;
     jwksUri?: string;
+    issuerMetadata?: boolean;
+    binding?: string;
+    rules?: string[];
     sponsor?: string;
     scopes?: string[];
     audiences?: string[];
@@ -666,6 +669,7 @@ declare namespace IyaDomain {
     allowedScope?: string[];
     identityAssertionAudience?: string[];
     sealOriginClients?: string;
+    workloadGrantAudience?: string[];
     permissionBaseUri?: string;
     permission?: string[];
     roleGatedPermission?: string[];

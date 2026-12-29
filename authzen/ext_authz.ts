@@ -178,7 +178,7 @@ interface ExtAuthzDeps {
 class ExtAuthz {
   static readonly CHECK_PATH = CHECK_PATH;
 
-  static readonly CALL_SCOPE = 'ext-authz-approved-call';
+  static readonly CALL_SCOPE = AuthzenProperties.GATEWAY_CALL_SCOPE;
 
   private codec: Json = null;
 

@@ -4982,6 +4982,19 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.
+* **A token whose `sub` only its client is told** (pairwise or ephemeral) is
+  exchanged and refreshed for the person behind it (`personBehind()`). A
+  pairwise `sub` cannot be turned back, so the issuer tells the token
+  register whom the token is about (`person` on the record, `about_person` in
+  the options), and that is carried through every exchange and refresh. The
+  issuance gate, the role-gated scopes, the delegation policy, their
+  `may_act`, their consent and the home cell are asked about that person; the
+  token and every refusal go on naming nobody (`unnamed()`, which a new
+  refusal built from `issuanceSubjectOf()` owes). A deleted person's token is
+  refused, and in product one nobody can be found for (STS-OAUTH-1131). A
+  reader of the register asks `stats.holderOfRecord()` or `personNameOf()`
+  whose a record is, never its `username` and `sub`. A new grant built on a
+  presented token owes the same.
 
 `tests/native_sso.js` and `tests/protocol/sts_native_sso.js` (local) hold it.
 
@@ -7112,6 +7125,29 @@ subject is an ID Token this server issued to the authenticated client, or
 a refresh token it issued to that same client. An access token is not
 one. The answer has `token_type` `N_A` and carries no refresh token. A
 refresh token that fails its own check is recorded under that check.
+
+**A workload grant is issued to an agent about itself** (#3517,
+`workload_grant_issue.ts`), from the agent's own token and nothing about a
+person. It has a list of servers of its own, `oauthWorkloadGrantAudience`,
+apart from `oauthIdentityAssertionAudience`: taking a person's identity to a
+server and going there as oneself are two permissions. The policies are asked
+with the grant `client_credentials`, not the exchange it arrived as, because
+that is what they call an agent asking alone, and their `undelegated` rule
+refuses anything else. An agent that may run with nobody present is judged on
+that delegation (`mayCarry()`), and one that needs an approval is refused:
+the other server has nobody to ask. Two things of the draft are left out on
+purpose: the token endpoint's URL as `aud`, which it allows and RFC 7523bis
+is removing, and `aud_tenant`, because a realm here is an issuer of its own.
+`tests/workload_grant_issue.js`, `tests/protocol/sts_agent_wag.js`.
+
+**Whose keys, who may present one, and what its claims allow** are the
+registration's (#3517). `issuer_metadata.ts` answers the WHOLE document of a
+registered issuer, asks RFC 8414's address and then OpenID Connect
+Discovery's, and does not try the second when the first names another issuer.
+`binding` may only be stricter than the assertion's own `cnf`, which always
+holds; `none` is for a `wag`. An `id-jag` with no `cnf` is still refused where
+`oauth2.identityAssertionBinding` requires one, whatever the registration
+says. `rules` are one more holder in `limits` and never a grant.
 
 **An identity assertion may carry ONE transaction, and the person approves
 it when it is REDEEMED** (#3028, rcbj's decisions of 2026-12-28). The draft

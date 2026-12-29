@@ -455,7 +455,8 @@ class IdentityAssertionIssue {
       return transaction;
     }
     const asked = IdentityAssertionIssue.allowed(forWhat, agent, audience,
-      { clientId: clientId, username: person.username, claims: claims });
+      { clientId: clientId, username: person.username, claims: claims },
+      transaction && transaction.ok === true ? transaction.wanted : null);
     if (asked.ok === false) {
       log.debug("Leaving IdentityAssertionIssue.prepare(). Not allowed.");
       return asked;
@@ -737,9 +738,11 @@ class IdentityAssertionIssue {
   // refusal. An agent's client also needs the person's live delegation,
   // which narrows what it asked for. Another client's scopes are not
   // narrowed here: they are the other server's words, and it decides them.
+  // The transaction the assertion carries goes with the question: a scope
+  // that names an operation somebody has to approve is dropped without it.
   private static allowed(input: Json, agent: Json, audience: string,
-      who: Json): { ok: true, scopes: string[], resources: string[] } |
-        Refused {
+      who: Json, transaction: Json): { ok: true, scopes: string[],
+        resources: string[] } | Refused {
     log.debug("Entering IdentityAssertionIssue.allowed().");
     const scopes: string[] = Array.from(new Set(String(input.scope || '')
       .split(/\s+/).filter(Boolean)));
@@ -762,7 +765,7 @@ class IdentityAssertionIssue {
     const left = require('../common/agent_issuance').mayCarry({
       agentId: agent.agentId, relationshipId: agent.relationshipId,
       audience: audience, scopes: scopes, targets: resources,
-      clientIds: [who.clientId], credentials: true,
+      transaction: transaction, clientIds: [who.clientId], credentials: true,
       door: 'identity-assertion',
       grant: 'urn:ietf:params:oauth:grant-type:token-exchange' });
     if (!left || left.ok !== true) {
@@ -772,8 +775,38 @@ class IdentityAssertionIssue {
         'The person\'s delegation to this agent, or this service\'s ' +
         'policy, does not allow what was asked for.');
     }
+    const kept = transaction ? IdentityAssertionIssue.forTransaction(
+      left.scopes, left.targets, transaction, agent) : left.scopes;
+    if (left.scopes.length && !kept.length) {
+      // An assertion that names no scope limits none where it is redeemed.
+      log.debug("Leaving IdentityAssertionIssue.allowed(). No scope left.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0942',
+        'access_denied',
+        'None of the scopes asked for is one that transaction needs.');
+    }
     log.debug("Leaving IdentityAssertionIssue.allowed(). An agent.");
-    return { ok: true, scopes: left.scopes, resources: left.targets };
+    return { ok: true, scopes: kept, resources: left.targets };
+  }
+
+  // The scopes an assertion for one transaction carries, which are those the
+  // token of an approved one has (`OAuth2Server.transactionScopes()`): of the
+  // scopes that name an operation, the transaction's own at its service, and
+  // those the realm classes only `read`. The server that redeems it may not
+  // narrow it, so no other operation is put in front of it.
+  private static forTransaction(scopes: string[], targets: string[],
+      transaction: Json, agent: Json): string[] {
+    log.debug("Entering IdentityAssertionIssue.forTransaction().");
+    const { OAuth2Server } = require('./oauth2');
+    const held = require('../common/agent_delegations').liveById(
+      agent.relationshipId);
+    const { operation, resource } = transaction;
+    const out: string[] = String(OAuth2Server.transactionScopes(scopes,
+      operation, resource, held.ok === true ? held.relationship : null,
+      OAuth2Server.transactionAudiences(targets, resource, operation)))
+      .split(' ').filter(Boolean);
+    log.debug("Leaving IdentityAssertionIssue.forTransaction(). " +
+              out.length + " of " + scopes.length);
+    return out;
   }
 
   // The one transaction the assertion carries, or null where the request
@@ -781,7 +814,7 @@ class IdentityAssertionIssue {
   // `agent_transaction`, one an ordinary client asks for, or one outside
   // the person's delegation to the client's agent.
   private static transactionOf(input: Json, agent: Json):
-      { ok: true, entry: Json } | Refused | null {
+      { ok: true, entry: Json, wanted: Json } | Refused | null {
     log.debug("Entering IdentityAssertionIssue.transactionOf().");
     const details = Array.isArray(input.details) ? input.details : [];
     if (!details.length) {
@@ -828,7 +861,9 @@ class IdentityAssertionIssue {
         'transaction.');
     }
     log.debug("Leaving IdentityAssertionIssue.transactionOf().");
-    return { ok: true, entry: details[0] };
+    return { ok: true, entry: details[0], wanted: {
+      operation: entry.actions[0], resource: entry.identifier,
+      id: entry.transaction_id } };
   }
 
   // The resources, when they name registered applications, must map to
@@ -1225,7 +1260,9 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Its grant.");
       return IdentityAssertionIssue.refusal(String(standing.code),
-        String(standing.error), String(standing.description));
+        String(standing.error), String(standing.description),
+        standing.error === 'temporarily_unavailable'
+          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST);
     }
     const limited = IdentityAssertionIssue.limited(claims, input, audience);
     if (limited) {

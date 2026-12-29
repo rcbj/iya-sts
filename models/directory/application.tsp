@@ -631,6 +631,20 @@ model Application {
     what: "TRUE: the list of applications an identity assertion was issued from is encrypted (`sts_oc`), so that only this service can read it, on an assertion issued to this application, or that lists this application, for an authorization server outside this trust realm. Anything else: the list is the plain claim `sts_origin_clients`, which that server can read, unless oauth2.sealOriginClients encrypts it on every token of the realm. The assertion ends with those applications either way. Not settable by a registration."
   })
   oauthSealOriginClients?: string;
+  // THE AUTHORIZATION SERVERS AN AGENT MAY GO TO AS ITSELF (#3517). Apart
+  // from the list above, because taking a person's identity somewhere and
+  // going there as oneself are two permissions
+  // (`oauth-oidc/workload_grant_issue.ts`).
+  @protectedField(#{why: "It says which authorization servers an agent may be issued a signed statement about itself for."})
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    families: #["oauth2", "oidc"],
+    familyWhy: "Only /oauth2/token issues a workload authorization grant, to an agent's OAuth client.",
+    from: "the console, the management API, or by hand",
+    what: "THE AUTHORIZATION SERVERS THE AGENT OF THIS CLIENT MAY BE ISSUED A WORKLOAD AUTHORIZATION GRANT FOR (draft-carleton-workload-authz-grant): one issuer identifier per value, written as for `oauthIdentityAssertionAudience` (STS-REG-0390 otherwise) and compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:wag. An audience not listed here is refused invalid_target (STS-AGENT-0972). The other server registers this realm as an agent platform and decides what the agent may do there. Empty, or for a client that is no agent's, none is issued."
+  })
+  oauthWorkloadGrantAudience?: string[];
   // --- delegated permissions: the RESOURCE half, then the CLIENT half -----
   //
   // THREE ATTRIBUTES THAT ARE ONE FEATURE, AND THEY ARE THE FIRST THING IN

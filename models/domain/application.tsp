@@ -83,6 +83,8 @@ model OAuthClient {
 
   @fromAttr(#{attr: "oauthSealOriginClients"})
   `sealOriginClients`?: string;
+  @fromAttr(#{attr: "oauthWorkloadGrantAudience"})
+  `workloadGrantAudience`?: string[];
 
   @fromAttr(#{attr: "oauthPermissionBaseUri"})
   `permissionBaseUri`?: string;

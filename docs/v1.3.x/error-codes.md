@@ -2869,6 +2869,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
 | `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, an identity assertion, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
+| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 
 ## STS-SAML
 
@@ -5722,7 +5724,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
-| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant, which this service does not issue, or for an identity assertion at an authorization server that redeems one and does not issue one (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion at an authorization server that redeems them and does not issue one (#3028). | — |
 | `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
 | `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
 | `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
@@ -5939,6 +5941,18 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0967` | An identity assertion was refused because the authorization server it was presented to has a trust policy, and trust policies are turned off. | HTTP 400 invalid_grant |
 | `STS-AGENT-0968` | An identity assertion did not meet a trust policy: it carries an identifier in a format the policy does not accept, or no email address that is verified and in a registered domain where the policy needs one. | HTTP 400 invalid_grant |
 | `STS-AGENT-0969` | An identity assertion was refused because the owner of its email address's domain does not let that issuer speak for its people, or publishes no policy. | HTTP 400 invalid_grant |
+| `STS-AGENT-0970` | A workload authorization grant was not issued: the client that asked for it did not authenticate (#3517). | HTTP 401 invalid_client |
+| `STS-AGENT-0971` | A workload authorization grant was not issued: the request names no audience, several, or a value that holds a list (#3517). | HTTP 400 invalid_target |
+| `STS-AGENT-0972` | A workload authorization grant was not issued: the client's application does not list the audience in oauthWorkloadGrantAudience, or the audience is this authorization server itself (#3517). | HTTP 400 invalid_target |
+| `STS-AGENT-0973` | A workload authorization grant was not issued: the client that asked is not the credential of an agent of this realm (#3517). | HTTP 400 unauthorized_client |
+| `STS-AGENT-0974` | A workload authorization grant was not issued: the subject_token is not the agent's own, is no longer good, or was sent without the key it is bound to (#3517). | HTTP 400 invalid_request |
+| `STS-AGENT-0975` | A workload authorization grant was not issued: the delegation the agent acts on needs a person's approval, which the other authorization server cannot ask for (#3517). | HTTP 400 access_denied |
+| `STS-AGENT-0976` | A workload authorization grant was not issued: the request carries authorization_details or an actor_token, which such a grant has no place for (#3517). | HTTP 400 invalid_request |
+| `STS-AGENT-0977` | A workload authorization grant was not issued: something the request is judged by could not be read (#3517). | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0978` | A workload authorization grant was refused: its platform's registration has rules, and none of them holds for what the grant says about its agent and the resource it is for (#3517). | HTTP 400 access_denied |
+| `STS-AGENT-0979` | A platform's assertion was refused: its registration requires assertions that name a key, and this one has no cnf (#3517). | HTTP 400 invalid_grant |
+| `STS-AGENT-0980` | A platform's assertion could not be verified: the metadata its issuer publishes, which says where its keys are, could not be used. STS-AGENT-0981 says why (#3517). | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0981` | The metadata of a registered agent platform's issuer could not be fetched, names another issuer, or has no https jwks_uri (#3517). | none — a log line |
 | `STS-AGENT-0982` | A token exchange presented an agent's token issued for one approved transaction, and a token for that transaction was already issued by another exchange, the first exchange had not finished yet (temporarily_unavailable: try again), or whether it was could not be read (#3028). The same exchange again, by the same client with the same token for the same audience and the same DPoP key or client certificate, is answered the same token until it expires or is revoked. | RFC 8693 section 2.2.2: invalid_grant, or temporarily_unavailable |
 | `STS-AGENT-0983` | A token exchange presented an agent's token issued for one approved transaction that has no exp or no jti, so it is not exchanged (#3028). | RFC 8693 section 2.2.2: invalid_grant |
 | `STS-AGENT-0984` | A token exchange presented an agent's token issued for one approved transaction and asked for an audience other than the token's own or the transaction's resource (#3028). | RFC 8693 section 2.2.2: invalid_target |
@@ -6919,6 +6933,8 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
 | `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
 | `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
+| `STS-AUTHZEN-0201` | A question about a call that a person had approved was answered no, because the approval was already answered with a yes once. The service received a token that a gateway exchanged for the approved one. | HTTP 200, decision false |
+| `STS-AUTHZEN-0202` | A question about a call that a person had approved was answered no, because it could not be read or recorded whether the approval was already answered with a yes. | HTTP 200, decision false |
 
 ## STS-FGA
 
@@ -7958,6 +7974,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0384` | A value for oauthIdentityAssertionAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling). | HTTP 400 (the management API) |
 | `STS-REG-0386` | A registration a client makes for itself (RFC 7591, or through an OpenID Federation) was refused: the realm holds applications.tokenEndsMax records of ended tokens. A withdrawal or a deletion is never refused; the records go as the sweep removes them. | RFC 7591 section 3.2.2 has no error for it; temporarily_unavailable, 503 |
 | `STS-REG-0387` | A create or an edit of an application gave as its oauthClientId a name this service puts on a token issued to no client (an OpenID4VCI wallet that named none, or an agent platform grant that named none). No application may hold one. Nothing was written. | HTTP 400 |
+| `STS-REG-0390` | A value for oauthWorkloadGrantAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling) (#3517). | HTTP 400 (the management API) |
 
 ## STS-DBG
 

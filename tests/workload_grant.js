@@ -21,6 +21,10 @@
 //    once however many ask together, and no more than its limit. What would
 //    refuse the agent refuses first, and none is made.
 //
+// 8. Whose keys, who may present one, and what its claims allow (#3517): the
+//    issuer's own metadata and nothing else that answers for it, each
+//    binding, and rules that only take away.
+//
 // The example is a records service, not the ticket's.
 // ===========================================================================
 
@@ -477,6 +481,178 @@ function childMain() {
       note(off.code === 'STS-AGENT-0625' && off.error === 'invalid_grant' &&
         count() === 2, '7. and none once the registration says no',
       JSON.stringify(off));
+      // --- 8. Metadata, binding and rules (#3517).
+      const http = w.load('federation/federation_http');
+      const Metadata = w.load('oauth-oidc/issuer_metadata');
+      const real = http.fetchPublished;
+      let published = {};
+      let asked = [];
+      http.fetchPublished = function (url) {
+        asked.push(url);
+        const found = published[url];
+        return Promise.resolve({ ok: !!found,
+          status: found ? HttpStatus.OK : 0,
+          why: found ? '' : 'nobody is there', contentType: '', kind: '',
+          url: url, body: Buffer.from(typeof found === 'string' ? found
+            : JSON.stringify(found || '')) });
+      };
+      const far = w.outside.issuer('https://far.agk.test/' + w.stamp);
+      const RFC8414 = 'https://far.agk.test/.well-known/' +
+        'oauth-authorization-server/' + w.stamp;
+      const OIDC = far.issuer + '/.well-known/openid-configuration';
+      const KEYS = 'https://far.agk.test/keys';
+      const distant = w.agent('distant');
+      const remote = w.register({ name: 'Far', profile: 'wag',
+        issuer: far.issuer, issuerMetadata: true,
+        sponsor: 'alice-' + w.stamp, host: distant.host });
+      w.must(w.agents.act('issueCredential', { id: distant.id,
+        kind: 'workload', issuer: far.issuer, subject: SUB }, 'agk'),
+      'the distant workload');
+      w.delegate(w.alice, distant);
+      const farther = function (claims, header) {
+        return wag(claims, header, far);
+      };
+      const good = { issuer: far.issuer, jwks_uri: KEYS };
+      const serve = function (documents) {
+        Metadata.forget(far.issuer);
+        published = Object.assign({ [KEYS]: far.jwks }, documents);
+        asked = [];
+      };
+      note(remote.issuerMetadata === true && !remote.jwks &&
+        !remote.jwksUri, '8. a registration needs no key of its own',
+      JSON.stringify(remote));
+      serve({ [RFC8414]: good });
+      await w.accepted('8. its keys are found from RFC 8414 metadata',
+        farther());
+      await w.accepted('8. and again', farther());
+      note(JSON.stringify(asked) === JSON.stringify([RFC8414, KEYS]),
+        '8. and each document is fetched once', JSON.stringify(asked));
+      serve({ [OIDC]: good });
+      await w.accepted('8. or from OpenID Connect Discovery', farther());
+      note(asked.indexOf(RFC8414) === 0 && asked.indexOf(OIDC) === 1,
+        '8. which is asked second', JSON.stringify(asked));
+      serve({ [RFC8414]: '<html>not here</html>', [OIDC]: good });
+      await w.accepted('8. also where the first answers a page', farther());
+      const unusable = {
+        'names another issuer': { issuer: far.issuer + '/', jwks_uri: KEYS },
+        'names no issuer': { jwks_uri: KEYS },
+        'names no keys': { issuer: far.issuer },
+        'names keys that are not at an https URL': { issuer: far.issuer,
+          jwks_uri: 'http://far.agk.test/keys' } };
+      for (const what of Object.keys(unusable)) {
+        serve({ [RFC8414]: unusable[what], [OIDC]: good });
+        const got = await w.refusedFor('8. a grant whose issuer\'s metadata ' +
+          what, 'STS-AGENT-0980', farther());
+        note(got.status === HttpStatus.SERVICE_UNAVAILABLE &&
+          !got.help && asked.length === 1,
+        '8. as something to ask again, and nobody else is asked',
+        JSON.stringify([got, asked]));
+      }
+      serve({});
+      await Promise.all([0, 1, 2].map(function () {
+        return w.ask(farther());
+      }));
+      await w.ask(farther());
+      note(asked.length === 2, '8. an issuer that does not answer is not ' +
+        'asked again for each grant', JSON.stringify(asked));
+      serve({ [RFC8414]: good });
+      await w.refusedFor('8. a grant signed with a key its metadata does ' +
+        'not lead to', 'STS-AGENT-0614', wag({ iss: far.issuer },
+        { kid: undefined }, issuer));
+      http.fetchPublished = real;
+
+      // Who may present one. The registration is changed and nothing else.
+      const day = w.outside.issuer('https://day.agk.test/' + w.stamp);
+      const clerk = w.agent('clerk');
+      const desk = w.register({ name: 'Day', profile: 'wag',
+        issuer: day.issuer, jwks: JSON.stringify(day.jwks),
+        sponsor: 'alice-' + w.stamp, host: clerk.host });
+      w.must(w.agents.act('issueCredential', { id: clerk.id,
+        kind: 'workload', issuer: day.issuer, subject: SUB }, 'agk'),
+      'the clerk\'s workload');
+      w.delegate(w.alice, clerk, { scopes: [w.READ, w.WRITE] });
+      const daily = function (claims) {
+        return wag(claims, {}, day);
+      };
+      const set = function (body) {
+        return w.must(w.platforms.act('update', Object.assign({
+          id: desk.id }, body), 'agk'), 'a changed desk').platform;
+      };
+      note(desk.binding === 'request', '8. a registration that does not say ' +
+        'who may present a grant means whoever proves a key',
+      JSON.stringify(desk));
+      const NOBODY = { jkt: '' };
+      const NAMED = { cnf: { jkt: w.JKT } };
+      set({ binding: 'assertion' });
+      const unnamed = await w.refusedFor('8. where a grant has to name a ' +
+        'key, one that does not', 'STS-AGENT-0979', daily());
+      note(unnamed.error === 'invalid_grant' &&
+        /\bcnf\b/.test(unnamed.sentence) &&
+        /agent-tokens\.html#when-a-workload-grant-is-refused$/
+          .test(unnamed.help), '8. saying which member, and where to read on',
+      JSON.stringify(unnamed));
+      await w.accepted('8. and one that names the proven key is valid',
+        daily(NAMED));
+      await w.refusedFor('8. one that names a key nobody proved',
+        'STS-AGENT-0617', daily(NAMED), NOBODY);
+      set({ binding: 'none' });
+      await w.accepted('8. where no key is needed, a grant with none is ' +
+        'valid', daily(), NOBODY);
+      await w.refusedFor('8. and one that names a key is still only its ' +
+        'holder\'s', 'STS-AGENT-0617', daily(NAMED), NOBODY);
+      await w.refusedFor('8. and not another key\'s', 'STS-AGENT-0617',
+        daily(NAMED), { jkt: 'B'.repeat(43) });
+      set({ binding: 'request' });
+      await w.refusedFor('8. and with the request\'s key needed again, none',
+        'STS-AGENT-0617', daily(), NOBODY);
+
+      // What its claims allow.
+      const RULES = [{ claim: 'roles', value: 'reader', scopes: [w.READ] },
+        { claim: 'level', value: '2', scopes: [w.WRITE],
+          audiences: ['https://other.example'] }];
+      const whole = await w.accepted('8. with no rules a claim changes ' +
+        'nothing', daily({ roles: ['nobody'] }), BOTH);
+      note(whole && whole.scope.split(' ').sort().join(' ') ===
+        [w.READ, w.WRITE].sort().join(' '), '8. and both scopes are issued',
+      JSON.stringify(whole));
+      set({ rules: RULES });
+      const reads = await w.accepted('8. a rule\'s scope is issued to an ' +
+        'agent with its claim', daily({ roles: ['x', 'reader'] }), BOTH);
+      note(reads && reads.scope === w.READ, '8. and no other scope',
+        JSON.stringify(reads));
+      const unsaid = await w.accepted('8. a request that names no scope',
+        daily({ roles: 'reader' }), { scope: '' });
+      note(unsaid && unsaid.scope === w.READ, '8. is for the rule\'s',
+        JSON.stringify(unsaid));
+      const none8 = await w.refusedFor('8. an agent for whom no rule holds',
+        'STS-AGENT-0978', daily({ roles: ['Reader'] }), BOTH);
+      note(none8.error === 'access_denied', '8. as access denied');
+      await w.refusedFor('8. an agent that says nothing',
+        'STS-AGENT-0978', daily(), BOTH);
+      await w.refusedFor('8. a rule for another audience does not count ' +
+        'here: that agent', 'STS-AGENT-0978', daily({ level: '2' }), BOTH);
+      await w.refusedFor('8. nor beside another rule: its scope',
+        'STS-AGENT-0106', daily({ level: '2', roles: ['reader'] }),
+        { scope: w.WRITE });
+      set({ rules: [{ claim: 'roles', value: 'reader',
+        scopes: [w.READ, 'records.erase'] }] });
+      await w.refusedFor('8. a rule adds no scope the registration leaves ' +
+        'out', 'STS-AGENT-0106', daily({ roles: 'reader' }),
+      { scope: 'records.erase' });
+      note(set({ rules: [] }).rules.length === 0,
+        '8. and the rules can be taken off');
+      // A rule the register would have refused, already in the directory.
+      for (const bad of ['{not a rule', '{"claim":"roles"}']) {
+        const back = w.stored('AgentPlatform', desk.id,
+          'stsAgentPlatformRule', [bad]);
+        await w.refusedFor('8. with the stored rule ' + bad + ' the ' +
+          'registration is none, and its grant', 'STS-AGENT-0600',
+        daily({ roles: 'reader' }));
+        back();
+      }
+      await w.accepted('8. and it is one again without it', daily());
+      note(once && !/STS-/.test(JSON.stringify(unnamed.sentence)),
+        '8. no refusal says its code');
     });
 }
 
