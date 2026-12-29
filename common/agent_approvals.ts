@@ -1021,24 +1021,38 @@ class AgentApprovals {
 
   // One audit row about a request: what it was, and never a credential.
   // An audit row keeps twelve facts and drops the rest: this has them all.
+  // `extra` (a carried spend's two agents, #3585) takes the place of the
+  // chain, which the row's ask already recorded, and of the empty facts,
+  // so that the twelve still hold the payment and who answered.
   private record(row: ApprovalRow, action: string, actor: string,
       outcome: string, summary: string, code?: string, extra?: Json): void {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.record(). " + action);
+    const detail: Json = { approvalId: row.id,
+      relationshipId: row.relationshipId,
+      sessionId: row.sessionId, transactionHash: row.hash,
+      agents: row.agents.join(', '),
+      transactionId: row.transaction.transaction_id,
+      operation: row.transaction.actions[0],
+      resource: row.transaction.identifier,
+      standingId: row.standingId,
+      asked: row.asked.join(', '), answeredBy: row.answeredBy,
+      payment: row.transaction.payee ? row.transaction.amount + ' ' +
+        row.transaction.currency + ' to ' + row.transaction.payee
+        : '' };
+    if (extra) {
+      delete detail.agents;
+      Object.keys(detail).forEach(function (key) {
+        if (detail[key] === '' || detail[key] === undefined) {
+          delete detail[key];
+        }
+      });
+      Object.assign(detail, extra);
+    }
     this.deps.audit().record(Object.assign({
       category: 'authentication', action: action, actor: actor,
       target: row.agentId, outcome: outcome, summary: summary,
-      detail: { approvalId: row.id, relationshipId: row.relationshipId,
-                sessionId: row.sessionId, transactionHash: row.hash,
-                agents: row.agents.join(', '),
-                transactionId: row.transaction.transaction_id,
-                operation: row.transaction.actions[0],
-                resource: row.transaction.identifier,
-                standingId: row.standingId,
-                asked: row.asked.join(', '), answeredBy: row.answeredBy,
-                payment: row.transaction.payee ? row.transaction.amount + ' ' +
-                  row.transaction.currency + ' to ' + row.transaction.payee
-                  : '', ...extra }
+      detail: detail
     }, code ? { errorCode: code } : {}));
     require('./agent_correlation').append(row.sessionId, 'approval', row.id);
     log.debug("Leaving AgentApprovals.record().");
@@ -1474,8 +1488,7 @@ class AgentApprovals {
         'An approval given for ' + carried.from + ' was spent on one ' +
         'token of ' + carried.to + ', its gateway, through the carry-over ' +
         'to the gateway.', undefined, { carriedFrom: carried.from,
-          carriedTo: carried.to,
-          carriedRelationshipId: asked.relationshipId });
+          carriedTo: carried.to });
     } else {
       this.record(spent, 'agent.approval.spent', spent.agentId, 'success',
         'An approval was spent on one token.');

@@ -20,7 +20,9 @@
 //      the assistant's but two levels down: no carry-over
 //   3. another transaction id, another member under the same id, and
 //      another operation: no carry-over
-//   4. a hold at the assistant's host refuses the gateway's agent
+//   4. a hold at the assistant's host refuses the gateway's agent, at
+//      AuthZEN and at its exchange of the approved token, and claims
+//      nothing: lifted, the approval carries over
 //   5. the person who answered is not the chain's principal: refused
 //   6. SPENT ONCE, AT TODAY'S SPEND POINT (`settle()`, a token exchange
 //      that names the transaction). These follow wherever the approval is
@@ -227,22 +229,32 @@ async function otherTransactions(t, k) {
 async function aHold(t, k) {
   log.debug('Entering aHold().');
   const w = made(k);
-  const asked = transactions.whole('cv-6', 'read', RESOURCE);
-  await approved(t, k, w, asked);
-  t.check(askGateway(k, w, asked).permit === true,
+  const detail = transactions.whole('cv-6', 'read', RESOURCE);
+  const at = await assistantToken(t, k, w, detail);
+  t.check(askGateway(k, w, detail).permit === true,
     'fixture: before the hold the approval carries over');
-  const hold = world.must(await k.holds.place({ userId: w.owner.dn,
-    hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
-  'hold').hold;
-  const held = askGateway(k, w, asked);
-  t.check(!!held && held.permit === false,
+  const placed = await k.holds.place({ userId: w.owner.dn,
+    hostId: w.agent.host, hosts: [{ id: w.agent.host }],
+    reason: 'agent_approval_carry_over' }, 'the-admin');
+  t.check(!!placed && placed.ok === true, 'fixture: the hold is placed',
+    JSON.stringify(placed));
+  const held = askGateway(k, w, detail);
+  t.check(!!held && held.permit === false && !held.carried,
     '4. a hold at the assistant\'s host, above in the chain, refuses the ' +
     'gateway\'s agent', JSON.stringify(held));
-  const spend = await settleAs(Object.assign({}, w), 'gateway', asked);
-  t.check(!!spend && spend.ok !== true,
-    '4. and its exchange is not issued on the approval either',
-    JSON.stringify(spend));
-  t.check(!!hold, 'fixture: the hold was placed');
+  const exchanged = await at.asGateway();
+  t.check(!!exchanged && exchanged.approved !== true &&
+    !exchanged.carriedDetails,
+    '4. and the gateway\'s exchange is not issued on the approval either',
+    JSON.stringify(exchanged));
+  const lifted = await k.holds.restore({ holdId: placed.hold.id,
+    hosts: [{ id: w.agent.host }] }, 'the-admin');
+  t.check(!!lifted && lifted.ok === true, 'fixture: the hold is lifted',
+    JSON.stringify(lifted));
+  const after = await at.asGateway();
+  t.check(!!after && after.approved === true && !!after.carriedDetails,
+    '4. lifted, the refused exchange claimed nothing, and the approval ' +
+    'carries over', JSON.stringify(after));
   log.debug('Leaving aHold().');
 }
 
@@ -298,8 +310,9 @@ async function spentOnceAtTodaysSpendPoint(t, k) {
     return one && one.action === 'agent.approval.spent' && one.detail &&
       one.detail.approvalId === row.id;
   })[0];
-  t.check(!!said && said.detail.carriedFrom === w.agent.urn &&
-    said.detail.carriedTo === w.gateway.urn,
+  t.check(!!said && said.target === w.agent.urn &&
+    said.actor === w.gateway.urn && said.detail.carriedFrom === w.agent.urn &&
+    said.detail.carriedTo === w.gateway.urn && !!said.detail.answeredBy,
   '6. the spend\'s audit row names both agents', JSON.stringify(said));
   t.equal(k.errorCodes.codeOf(await settleAs(w, 'gateway', first)),
     'STS-AGENT-0495', '6. a second use by the gateway\'s agent is refused');
@@ -341,11 +354,11 @@ function baseOf() {
     require('../common/realms').currentPrefix();
 }
 
-async function approvedToken(t, k) {
-  log.debug('Entering approvedToken().');
+// The assistant's exchange naming the transaction, asked, approved and
+// issued; and the gateway's agent's exchange of that token, as a function.
+async function assistantToken(t, k, w, detail) {
+  log.debug('Entering assistantToken().');
   const approvals = require('../common/agent_approvals');
-  const w = made(k);
-  const detail = transactions.whole('cv-10', 'read', RESOURCE);
   const exchange = function (over) {
     return Promise.resolve(world.exchange(w, over, 'agentProjection'));
   };
@@ -370,6 +383,20 @@ async function approvedToken(t, k) {
     return exchange({ clientId: w.gateway.client, subject: token,
       ownToken: true, details: null, base: baseOf() });
   };
+  log.debug('Leaving assistantToken().');
+  return { exchange: exchange, token: token, asGateway: asGateway,
+    row: row };
+}
+
+async function approvedToken(t, k) {
+  log.debug('Entering approvedToken().');
+  const w = made(k);
+  const detail = transactions.whole('cv-10', 'read', RESOURCE);
+  const at = await assistantToken(t, k, w, detail);
+  const exchange = at.exchange;
+  const token = at.token;
+  const asGateway = at.asGateway;
+  const row = at.row;
   world.must(setting(false), 'the setting off');
   let off;
   try {

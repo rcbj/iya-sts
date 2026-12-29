@@ -3203,6 +3203,14 @@
     "en": "bd3ae7ff26663b42",
     "text": "當是「服務」而非人員將認證標記為遭入侵或停用帳戶時（風險評分），也寄信給該領域 Admin Write 名冊中每位有地址的成員。"
   },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "批核亦適用於閘道的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的批核。"
+  },
   "listenerMain.minVersion|description": {
     "en": "325bb2a3c0cc0f3b",
     "text": "僅適用於主連接埠監聽器：tls.minVersion。預設值 inherit 依循 tls.minVersion；其他任何值只對此監聽器生效。LDAPS 與主要 HTTPS 連接埠會協商的最低協定版本。TLSv1.2 是 node 自己的預設值，也是 FAPI 2.0 允許的下限（只要客戶端提供 TLS 1.3，就會優先使用）；TLSv1.3 會拒絕所有無法使用它的客戶端，這通常是部署想要的設定，卻通常不是為舊客戶端偵錯的人想要的。兩個較舊的值之所以存在，是為了能演練客戶端的降級處理，且需要仍允許它們的 OpenSSL 安全層級。"
