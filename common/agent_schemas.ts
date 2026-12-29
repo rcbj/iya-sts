@@ -149,6 +149,9 @@ interface SchemaDeps {
   agents(): Json;
   delegations(): Json;
   operations(): Json;
+  // The classes of a stored chain, the one resolver's over the hosts of its
+  // agents (#3584), or null when they could not be read.
+  chainClasses(asking: Json): Json[] | null;
   lock(): Json;
   audit(): Json;
   now(): number;
@@ -208,6 +211,8 @@ class AgentSchemas {
       agents: (): Json => require('./agents'),
       delegations: (): Json => require('./agent_delegations'),
       operations: (): Json => require('./agent_operations'),
+      chainClasses: (asking: Json): Json[] | null =>
+        require('./agent_question').classesFor(asking),
       lock: (): Json => require('./registration_lock'),
       audit: (): Json => require('./audit'),
       now: (): number => Date.now(),
@@ -748,22 +753,29 @@ class AgentSchemas {
       throw new Error('the delegations of the agent could not be read');
     }
     const realm = rules.ofRealm();
+    const chainClasses = this.deps.chainClasses;
     const own = rules.forbiddenOf(held.governance.forbiddenOperations, []);
     const never = new Set<string>();
     realm.forbidden.operations.concat(own.operations).forEach(
       function (one: string): void {
         rules.spellings(one).forEach((text: string) => never.add(text));
       });
-    const classes = realm.classes.concat(
-      rules.classesOf('agent', held.governance.operationClasses));
+    // The realm's and the hosts' are the chain's, row by row (#3584).
+    const classes = rules.classesOf('agent',
+      held.governance.operationClasses);
     const now = this.deps.now();
     const found = new Map<string, Need>();
     answered.relationships.forEach(function (row: Json): void {
       if (row.status === 'revoked' || !(Date.parse(row.expiresAt) > now)) {
         return;
       }
-      let more = classes.concat(rules.classesOf(row.id,
-                                                row.operationClasses));
+      const base = chainClasses({ relationshipId: row.id,
+        agentId: held.identifier });
+      if (!base) {
+        throw new Error('the classes of a delegation could not be read');
+      }
+      let more = base.concat(classes, rules.classesOf(row.id,
+                                                      row.operationClasses));
       // A delegation passed on keeps the classes of the ones before it.
       for (let up = row.parent, n = 0; up && n < 16; n += 1) {
         const parent = register.read(up);

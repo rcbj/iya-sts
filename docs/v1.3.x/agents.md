@@ -891,8 +891,11 @@ leads to [the page that registers one](#registering-a-host--adminagent-hostsnew)
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,
-`spiffeIds` and `supervisors`, the host's
-[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors). In place of `application` it takes a `clientId`, and the host
+`spiffeIds`, `supervisors`, the host's
+[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors), and
+`operationClasses`, the host's
+[own operation classes](agent-governance.md#a-hosts-own-operation-classes),
+which a Security Administrator names. In place of `application` it takes a `clientId`, and the host
 names the one application that registers that client id; a client id no
 application registers, or two do, is refused. The application has to be in
 the realm's register.
@@ -1330,8 +1333,8 @@ refuses without it, and the create is `POST /admin-api/agents/create`.
 **Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
 search, and says of each whether it reports: a session of its client is live,
 one was, or none has been opened yet. The page of one host has a tab for its
-settings, the agents that run on it, its live sessions, its owners,
-operators and Agent Supervisors, and its removal.
+settings and its own operation classes, the agents that run on it, its live
+sessions, its owners, operators and Agent Supervisors, and its removal.
 
 **End** ends one session and revokes the tokens issued in it. **Delete the
 host** ends all of them and removes the holds at the host, and its agents are

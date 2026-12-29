@@ -961,7 +961,8 @@ class AgentExchange {
   /**
    * The scopes asked for that name an operation, each judged by that
    * operation's class as GNAP's actions are (`AgentOperations.
-   * scopeOperation()`). Any other scope (`openid`, say) is a scope.
+   * scopeOperation()`), in the classes of the delegation's chain (#3584).
+   * Any other scope (`openid`, say) is a scope.
    *
    * @param scopes - the scopes asked for
    * @param relationship - the delegation, where there is one
@@ -976,9 +977,15 @@ class AgentExchange {
       unknown[];
     const audiences = (Array.isArray(audience) ? audience : [audience])
       .filter(Boolean).map(String);
+    // An operation a host of the delegation's chain classes is one too
+    // (#3584): the chain's classes, read once for every scope; none read,
+    // every scope names one.
+    const id = String((this.record(relationship) || {}).id || '');
+    const classes = id ? require('../common/agent_question').classesFor(
+      { relationshipId: id }) : undefined;
     const out = scopes.filter(function (scope: string): boolean {
       return operations.scopeOperation(scope, { operations: listed,
-        audiences: audiences }) !== '';
+        audiences: audiences, classes: classes }) !== '';
     });
     log.debug("Leaving AgentExchange.operationScopes(). " + out.length);
     return out;

@@ -15124,8 +15124,8 @@
     "text": "Åtgärdsklasser"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Vad en åtgärd gör, som åtgärd=klass: read, reversible eller consequential. Åtkomstpolicyn om AI-agenter (agent-authorization) säger vilka klasser en agent kör på egen hand: read och reversible om den inte ändras. En åtgärd av någon annan klass kräver att en person godkänner just den handlingen, och det gör även en som inte anges här. Tomt, standardvärdet, kräver alla åtgärder det. En agent eller en delegering kan bara göra en åtgärd strängare. Bara en säkerhetsadministratör får ändra detta."
+    "en": "83a95900be15fae0",
+    "text": "Vad en åtgärd gör, som åtgärd=klass: read, reversible eller consequential. Åtkomstpolicyn om AI-agenter (agent-authorization) säger vilka klasser en agent kör på egen hand: read och reversible om den inte ändras. En åtgärd av någon annan klass kräver att en person godkänner just den handlingen, och det gör även en som inte anges här. Tomt, standardvärdet, kräver alla åtgärder det. En agent eller en delegering kan bara göra en åtgärd strängare. En agentvärd kan namnge egna klasser (Operation classes på värdens sida, eller operationClasses i /admin-api/agent-hosts, #3584): var och en ersätter den här klassen för åtgärden för agenterna på värden, och en åtgärd den inte namnger behåller klassen här. När agenterna i en delegeringskedja körs på flera värdar, eller på ingen, räknas den strängaste klassen bland deras värdar och den här inställningen. Bara en säkerhetsadministratör får ändra detta, eller en värds."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

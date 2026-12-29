@@ -98,6 +98,18 @@
 // owns or operates a host is not made its supervisor by the same change: the
 // register tells the policy so (`supervises-own-host`), and the policy
 // refuses it.
+//
+// A HOST MAY CLASS OPERATIONS OF ITS OWN (#3584, rcbj 2026-12-29), in the
+// shape of the realm's `agents.operationClasses` and checked as it is
+// (`AgentOperations.take()`): `operation=class`, at most 64. Its entry for an
+// operation replaces the realm's for that operation, for the agents on it;
+// one it does not name keeps the realm's, and none at all is the realm's.
+// What a chain then needs is `AgentOperations.forChain()`'s, the strictest
+// of its hosts. A host's classes can make an operation laxer than the
+// realm's, so writing them is a Security Administrator's act
+// (`setOperationClasses`), as the realm's setting is, besides the update;
+// they merge by their own write count like every other field, and
+// two-person approval holds a change to them.
 // ---------------------------------------------------------------------------
 
 import stsCrypto = require('./crypto');
@@ -204,6 +216,13 @@ const TOO_MANY_ROLES = 'Name at most ' + LIST_CAP + ' roles.';
 
 const TOO_MANY_SPIFFE = 'Name at most ' + LIST_CAP + ' SPIFFE IDs.';
 
+const NAME_CLASSES = 'Name the operation classes as a list of ' +
+  'operation=class, each class read, reversible or consequential, at most ' +
+  LIST_CAP + '.';
+
+/** The act that writes a host's own operation classes (#3584). */
+const SET_CLASSES = 'setOperationClasses';
+
 const LIVE_FULL = 'This host already has ' + LIVE_CAP +
   ' live sessions.';
 
@@ -283,6 +302,11 @@ interface HostRow {
    */
   supervisors?: string[];
   /**
+   * Its own operation classes (#3584), `operation=class`. Absent on a host
+   * stored before them, which inherits the realm's.
+   */
+  operationClasses?: string[];
+  /**
    * The application's registry identifier (#3521). '' only on a host stored
    * before it, which is found by its client id.
    */
@@ -335,6 +359,7 @@ interface HostView {
   operators: string[];
   roles: string[];
   supervisors: string[];
+  operationClasses: string[];
   application: string;
   clientId: string;
   spiffeIds: string[];
@@ -415,10 +440,11 @@ interface ListNo {
 
 /** The fields an update changes, each merged by its own write count. */
 const FIELDS = ['displayName', 'owners', 'operators', 'roles',
-  'spiffeIds', 'clientId', 'application', 'supervisors'];
+  'spiffeIds', 'clientId', 'application', 'supervisors', 'operationClasses'];
 
 /** What a field a host stored before it was added holds. */
-const ABSENT: Record<string, unknown> = { application: '', supervisors: [] };
+const ABSENT: Record<string, unknown> = { application: '', supervisors: [],
+                                          operationClasses: [] };
 
 /**
  * What a host's claim is filed under: its application, or the client id of a
@@ -454,7 +480,8 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   };
   FIELDS.forEach(function (name) {
     // A host stored before #3521 has no `application` and no count of it,
-    // and one stored before #3523 no `supervisors`.
+    // one stored before #3523 no `supervisors`, and one stored before #3584
+    // no `operationClasses`.
     const one = AgentStore.later(
       { rev: mine.revs[name] || 0, value: valueOf(mine, name) },
       { rev: theirs.revs[name] || 0, value: valueOf(theirs, name) });
@@ -1066,6 +1093,7 @@ class AgentHosts {
       operators: this.placesOf(row.operators),
       roles: row.roles.slice(),
       supervisors: this.placesOf(row.supervisors || []),
+      operationClasses: (row.operationClasses || []).slice(),
       application: row.application || '',
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
@@ -1160,6 +1188,29 @@ class AgentHosts {
     }
     log.debug("Leaving AgentHosts.parseDnList(). " + values.length);
     return { ok: true, values: values };
+  }
+
+  /**
+   * A host's own operation classes (#3584), checked as the realm's setting
+   * is: `operation=class`, each class `read`, `reversible` or
+   * `consequential`, at most 64 and each at most 1024 characters. A string
+   * is one entry; an empty list is none, which inherits the realm's.
+   *
+   * @param value - the body's member
+   * @returns the entries, or a refusal
+   */
+  private parseClasses(value: unknown): ListOk | ListNo {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.parseClasses().");
+    const taken = require('./agent_operations').take(
+      typeof value === 'string' ? [value] : value, true);
+    if (!taken) {
+      const refused = this.refuse('STS-AGENT-1010', NAME_CLASSES);
+      log.debug("Leaving AgentHosts.parseClasses(). Refused.");
+      return { ok: false, result: refused };
+    }
+    log.debug("Leaving AgentHosts.parseClasses(). " + taken.length);
+    return { ok: true, values: taken };
   }
 
   /**
@@ -1402,6 +1453,22 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.create(). Their own supervisor.");
       return ownRefused;
     }
+    let operationClasses: string[] = [];
+    if (this.has(body, 'operationClasses')) {
+      const parsed = this.parseClasses(body.operationClasses);
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.create(). Classes refused.");
+        return parsed.result;
+      }
+      operationClasses = parsed.values;
+    }
+    // Classes of its own can relax the realm's: a Security Administrator's.
+    const classesRefused = operationClasses.length
+      ? this.barred(caller, '', SET_CLASSES) : null;
+    if (classesRefused) {
+      log.debug("Leaving AgentHosts.create(). Not the classes.");
+      return classesRefused;
+    }
     let roles: string[] = [];
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -1449,6 +1516,7 @@ class AgentHosts {
       operators: this.boundOf(operators),
       roles: roles,
       supervisors: this.boundOf(supervisors),
+      operationClasses: operationClasses,
       application: mapped.application,
       clientId: clientId,
       spiffeIds: spiffeIds,
@@ -1985,6 +2053,23 @@ class AgentHosts {
   }
 
   /**
+   * A host's own operation classes (#3584), as stored.
+   *
+   * @param id - the host's id
+   * @returns `operation=class` entries, [] for a host that names none, and
+   *   null for no such host
+   */
+  operationClassesOf(id: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.operationClassesOf().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    const out = row ? (row.operationClasses || []).slice() : null;
+    log.debug("Leaving AgentHosts.operationClassesOf(). " +
+      (out && out.length));
+    return out;
+  }
+
+  /**
    * The ids of the hosts that name any of these DNs among their own Agent
    * Supervisors (#3523), from the index, in one order in every process.
    *
@@ -2163,6 +2248,26 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.update(). Their own supervisor.");
       return ownRefused;
     }
+    let operationClasses = row.operationClasses || [];
+    if (this.has(body, 'operationClasses')) {
+      const parsed = this.parseClasses(body.operationClasses);
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.update(). Classes refused.");
+        return parsed.result;
+      }
+      // Only a change is the Security Administrator's: the console's form
+      // sends them back as they are.
+      const operations = require('./agent_operations');
+      const changed = JSON.stringify(operations.keyOf(parsed.values)) !==
+        JSON.stringify(operations.keyOf(operationClasses));
+      const classesRefused = changed ? this.barred(caller, id, SET_CLASSES)
+        : null;
+      if (classesRefused) {
+        log.debug("Leaving AgentHosts.update(). Not the classes.");
+        return classesRefused;
+      }
+      operationClasses = parsed.values;
+    }
     let roles = row.roles;
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -2214,7 +2319,8 @@ class AgentHosts {
       spiffeIds: spiffeIds,
       clientId: mapped.clientId,
       application: mapped.application,
-      supervisors: this.boundOf(supervisors)
+      supervisors: this.boundOf(supervisors),
+      operationClasses: operationClasses
     };
     // Only a field that changed counts as written, so a rename here and
     // an owner removed on another node are both kept.

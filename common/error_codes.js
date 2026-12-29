@@ -28718,6 +28718,20 @@ const CODES = [
       '10092) was asked for with an access token issued for one ' +
       'transaction, which is for that operation at its own service alone.',
     spec: 'HTTP 400 invalid_request' },
+  { code: 'STS-AGENT-1010',
+    summary: 'An agent host was created or changed with operation classes ' +
+      'of its own that are not a list of operation=class, each class ' +
+      'read, reversible or consequential, at most 64 (#3584).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-1011',
+    summary: 'The operation classes an agent host stores could not be ' +
+      'read, so nothing was decided about an agent of a chain that runs ' +
+      'on it (#3584). The host has to be given classes that are ones.',
+    spec: 'refused at the door that asked, as an unreadable register' },
+  { code: 'STS-AGENT-1012',
+    summary: 'An operator of an agent host tried to change its operation ' +
+      'classes, which a Security Administrator changes (#3584).',
+    spec: 'HTTP 403 on /admin-api/agent-hosts' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

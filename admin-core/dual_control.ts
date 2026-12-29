@@ -405,6 +405,62 @@ function hostSupervisorsNow(body: Json): string[] | null {
     }))).sort();
 }
 
+// THE OPERATION CLASSES AN AGENT HOST NAMES (#3584), which replace the
+// realm's for its agents and so may make an operation laxer, as a change to
+// `agents.operationClasses` may. The classes a body gives, in one form; what
+// is not a list of them is held too, and refused by the register.
+function hostClassesIn(body: Json): string[] | null {
+  log.debug("Entering hostClassesIn().");
+  const given = (body || {}).operationClasses;
+  const out: string[] | null = require('../common/agent_operations').keyOf(
+    typeof given === 'string' ? [given] : given);
+  log.debug("Leaving hostClassesIn(). " + !!out);
+  return out;
+}
+
+// The classes the host a body names has now, in the same form; null for no
+// such host.
+function hostClassesNow(body: Json): string[] | null {
+  log.debug("Entering hostClassesNow().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const held: string[] | null = require('../common/agent_hosts')
+    .operationClassesOf(id);
+  const out: string[] | null = held === null ? null
+    : require('../common/agent_operations').keyOf(held);
+  log.debug("Leaving hostClassesNow(). " + !!out);
+  return out;
+}
+
+// Whether an update of a host changes its operation classes.
+function hostClassesChanged(body: Json): boolean {
+  log.debug("Entering hostClassesChanged().");
+  if (!Object.prototype.hasOwnProperty.call(body || {}, 'operationClasses')) {
+    log.debug("Leaving hostClassesChanged(). Not sent.");
+    return false;
+  }
+  const now = hostClassesNow(body);
+  const given = hostClassesIn(body);
+  const out = now === null || given === null ||
+    JSON.stringify(now) !== JSON.stringify(given);
+  log.debug("Leaving hostClassesChanged(). " + out);
+  return out;
+}
+
+// Whether an update of a host changes its Agent Supervisors (#3523).
+function hostSupervisorsChanged(body: Json): boolean {
+  log.debug("Entering hostSupervisorsChanged().");
+  if (!Object.prototype.hasOwnProperty.call(body || {}, 'supervisors')) {
+    log.debug("Leaving hostSupervisorsChanged(). Not sent.");
+    return false;
+  }
+  const now = hostSupervisorsNow(body);
+  const out = now === null ||
+    JSON.stringify(now) !== JSON.stringify(hostSupervisorsIn(body));
+  log.debug("Leaving hostSupervisorsChanged(). " + out);
+  return out;
+}
+
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
   'administrator role or supervises agents, or switch off the protection ' +
@@ -543,27 +599,32 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     alsoIn: function (): string {
       return realms.DEFAULT_ID;
     } },
-  // WHO SUPERVISES AN AGENT HOST'S AGENTS (#3523): a host created with
-  // supervisors of its own, and an update that changes them. A body that
-  // sends them back as they are is not held, so the console's form, which
-  // sends every field, holds only what it changes.
+  // WHO SUPERVISES AN AGENT HOST'S AGENTS (#3523), AND THE OPERATION CLASSES
+  // IT NAMES (#3584): a host created with either of its own, and an update
+  // that changes either. A body that sends them back as they are is not
+  // held, so the console's forms, which send every field of theirs, hold
+  // only what they change.
   { operationId: 'createAgentHost',
-    what: 'Create an agent host with Agent Supervisors of its own',
+    what: 'Create an agent host with Agent Supervisors or operation ' +
+      'classes of its own',
     when: function (body: Json): boolean {
-      return hostSupervisorsIn(body).length > 0;
+      const classes = hostClassesIn(body);
+      return hostSupervisorsIn(body).length > 0 || classes === null ||
+        classes.length > 0;
     } },
   { operationId: 'updateAgentHost',
-    what: 'Change the Agent Supervisors of an agent host',
+    what: 'Change the Agent Supervisors or the operation classes of an ' +
+      'agent host',
     when: function (body: Json): boolean {
-      if (!Object.prototype.hasOwnProperty.call(body || {}, 'supervisors')) {
-        return false;
-      }
-      const now = hostSupervisorsNow(body);
-      return now === null ||
-        JSON.stringify(now) !== JSON.stringify(hostSupervisorsIn(body));
+      return hostSupervisorsChanged(body) || hostClassesChanged(body);
     },
+    // What a host held before #3584 was approved on reads as it did: the
+    // supervisors alone, while the host names no classes.
     basis: function (body: Json): string {
-      return JSON.stringify(hostSupervisorsNow(body));
+      const classes = hostClassesNow(body);
+      return classes !== null && classes.length > 0
+        ? JSON.stringify([hostSupervisorsNow(body), classes])
+        : JSON.stringify(hostSupervisorsNow(body));
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group

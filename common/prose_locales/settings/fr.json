@@ -15124,8 +15124,8 @@
     "text": "Classes d’opérations"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Seul un administrateur de la sécurité peut modifier ce paramètre."
+    "en": "83a95900be15fae0",
+    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Un hôte d’agents peut nommer ses propres classes (Operation classes sur la page de l’hôte, ou operationClasses dans /admin-api/agent-hosts, #3584) : chacune remplace cette classe de l’opération pour les agents de l’hôte, et une opération qu’il ne nomme pas garde la classe d’ici. Quand les agents d’une chaîne de délégation s’exécutent sur plusieurs hôtes, ou sur aucun, c’est la classe la plus stricte parmi leurs hôtes et ce paramètre qui compte. Seul un administrateur de la sécurité peut modifier ce paramètre, ou celles d’un hôte."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

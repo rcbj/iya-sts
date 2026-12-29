@@ -204,6 +204,43 @@ sign=consequential`. **It is empty at first, so every operation needs an
 approval until it is classified.** An agent and a delegation can have lists of
 their own. They can only make an operation stricter.
 
+### A host's own operation classes
+
+An [agent host](agents.md#agent-hosts) can name classes of its own, in the
+same `operation=class` form (**Operation classes** on the host's page, or
+`operationClasses` in `/admin-api/agent-hosts`). For the agents on that host:
+
+- **Each entry replaces the realm's class of that operation.** A host that
+  names `send=consequential` makes `send` need an approval on that host, even
+  where the realm says `send=read`, and `send=read` makes it run alone there.
+- **An operation the host does not name keeps the realm's class.** A host that
+  names nothing, the default, uses the realm's classes.
+
+**In a chain, the strictest class counts.** An operation is looked up on the
+host of every agent of the stored delegation chain, and in the realm's own
+setting for an agent on no host. Every class any of them gives counts, so if
+any one says a person must approve, a person approves. A host lower in a chain
+cannot relax what a host above it decided. An agent on more than one host is
+looked up on each of them, and its hosts are those of every client and
+platform it has a credential of, a revoked one included. An operation that
+one host classes and another does not is unclassified on the other, which
+needs an approval too.
+
+The lookup costs one read of each host of the chain, which the delegation
+depth bounds. A host that cannot be read, or whose classes cannot be read
+(`STS-AGENT-1011`), refuses the agent. The same classes are asked everywhere
+an operation's class matters: the approval an operation needs, the scopes a
+token keeps, a token for one approved transaction, AuthZEN and external
+authorization, token exchange, and the operations the user portal offers.
+
+Only a Security Administrator names or changes a host's classes, as with the
+realm's setting; an operator never does (`STS-AGENT-1012`). A list that is not
+`operation=class` is refused (`STS-AGENT-1010`). Under
+[two-person approval](admin-console.md) a host created with classes, and a
+change to them, is held for a second administrator. The operations the realm
+lists in `GET /admin-api/agent-operations` and the accountability record are
+the realm's own; a host's are on the host.
+
 Which classes run alone is the parameter `runsAlone` of the
 [`agent-authorization`](agents.md#the-policy) policy. A policy stored before
 this release does not have the rule, and the built-in one is asked beside it.

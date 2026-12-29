@@ -15124,8 +15124,8 @@
     "text": "操作类别"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "操作的作用，格式为 操作=类别：read、reversible 或 consequential。关于 AI 代理的访问控制策略（agent-authorization）规定代理可以自行执行哪些类别；除非更改，否则为 read 和 reversible。任何其他类别的操作都需要由人员批准该次具体操作，未在此列出的操作也是如此。留空（默认）时，所有操作都需要批准。代理或委托只能使某项操作更加严格。只有安全管理员可以更改。"
+    "en": "83a95900be15fae0",
+    "text": "操作的作用，格式为 操作=类别：read、reversible 或 consequential。关于 AI 代理的访问控制策略（agent-authorization）规定代理可以自行执行哪些类别；除非更改，否则为 read 和 reversible。任何其他类别的操作都需要由人员批准该次具体操作，未在此列出的操作也是如此。留空（默认）时，所有操作都需要批准。代理或委托只能使某项操作更加严格。代理主机可以指定自己的类别（主机页面上的 Operation classes，或 /admin-api/agent-hosts 中的 operationClasses，#3584）：每一项为该主机上的代理代替此处该操作的类别，主机未指定的操作保留此处的类别。委托链中的代理运行在多个主机上或不在任何主机上时，以其主机和此设置中最严格的类别为准。只有安全管理员可以更改此设置或主机的类别。"
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

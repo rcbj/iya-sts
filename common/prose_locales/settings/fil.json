@@ -15124,8 +15124,8 @@
     "text": "Mga klase ng operasyon"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Ang ginagawa ng isang operasyon, bilang operasyon=klase: read, reversible o consequential. Ang access-control policy tungkol sa mga AI na ahente (agent-authorization) ang nagsasabi kung aling mga klase ang pinapatakbo ng ahente nang mag-isa: read at reversible maliban kung baguhin ito. Ang operasyon ng alinmang ibang klase ay nangangailangan ng pag-apruba ng isang tao sa isang aksyong iyon, gayundin ang operasyong hindi nakalista rito. Kapag blangko, ang default, kailangan ito ng bawat operasyon. Ang ahente o delegasyon ay maaari lang maghigpit pa sa isang operasyon. Security Administrator lang ang makapagbabago nito."
+    "en": "83a95900be15fae0",
+    "text": "Ang ginagawa ng isang operasyon, bilang operasyon=klase: read, reversible o consequential. Ang access-control policy tungkol sa mga AI na ahente (agent-authorization) ang nagsasabi kung aling mga klase ang pinapatakbo ng ahente nang mag-isa: read at reversible maliban kung baguhin ito. Ang operasyon ng alinmang ibang klase ay nangangailangan ng pag-apruba ng isang tao sa isang aksyong iyon, gayundin ang operasyong hindi nakalista rito. Kapag blangko, ang default, kailangan ito ng bawat operasyon. Ang ahente o delegasyon ay maaari lang maghigpit pa sa isang operasyon. Maaaring magpangalan ang isang agent host ng sarili nitong mga klase (Operation classes sa pahina ng host, o operationClasses sa /admin-api/agent-hosts, #3584): bawat isa ay pumapalit sa klaseng ito ng operasyong iyon para sa mga ahente sa host, at ang operasyong hindi nito pinangalanan ay mananatili sa klase rito. Kapag tumatakbo ang mga ahente ng isang delegation chain sa ilang host, o sa wala, ang pinakamahigpit na klase sa kanilang mga host at sa setting na ito ang binibilang. Security Administrator lang ang makapagbabago nito, o ng sa isang host."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

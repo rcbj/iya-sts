@@ -27183,7 +27183,15 @@ const SETTINGS = [
                  'approval of that one action, and so does one that is not ' +
                  'listed here. Empty, the default, every operation does. ' +
                  'An agent or a delegation may only make an operation ' +
-                 'stricter. Only a Security Administrator may change it.' },
+                 'stricter. An agent host may name classes of its own ' +
+                 '(Operation classes on the host\'s page, or ' +
+                 'operationClasses in /admin-api/agent-hosts, #3584): each ' +
+                 'replaces this class of that operation for the agents on ' +
+                 'the host, and an operation it does not name keeps the ' +
+                 'class here. Where the agents of a delegation chain run ' +
+                 'on several hosts, or on none, the strictest class among ' +
+                 'their hosts and this setting counts. Only a Security ' +
+                 'Administrator may change it, or a host\'s.' },
   { key: 'agents.neverOperations', group: 'Agents',
     label: 'Operations no agent may do',
     env: 'STS_AGENTS_NEVER_OPERATIONS', type: 'csv', dflt: '',

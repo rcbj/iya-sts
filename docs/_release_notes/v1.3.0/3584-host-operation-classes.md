@@ -1,0 +1,33 @@
+---
+title: An agent host can set operation classes of its own, over the realm's
+kind: added
+issue: 3584
+---
+An agent host can name operation classes of its own, in the
+`operation=class` form of `agents.operationClasses`. For the agents on that
+host, each entry replaces the realm's class of that operation, and an
+operation the host does not name keeps the realm's class. Where the agents of
+a delegation chain run on different hosts, the operation is looked up on the
+host of every agent of the stored chain, and in the realm's setting for an
+agent on no host, and the strictest class counts: if any of them says a person
+must approve, a person approves, and a host lower in the chain cannot relax
+one above it.
+
+Every check that reads an operation's class asks the same layers: the approval
+an operation needs, the scopes a token keeps, a token for one approved
+transaction, AuthZEN and external authorization, token exchange, and the
+operations the user portal offers.
+
+`POST /admin-api/agent-hosts/create` and `update` take `operationClasses`, and
+the host's page in the console has a form for them. Only a Security
+Administrator names or changes them, and an operator never does
+(`STS-AGENT-1012`); a list that is not `operation=class` is refused
+(`STS-AGENT-1010`), and a host whose stored classes cannot be read refuses
+its agents (`STS-AGENT-1011`). Under two-person approval a host created with
+classes, and a change to them, waits for a second administrator. The
+description of `agents.operationClasses`, on the console and in
+[*Every setting*](configuration.md#every-setting), says a host can override
+it.
+
+**After upgrading:** nothing changes until a host names classes. A host made
+before this names none, and its agents keep the realm's classes.

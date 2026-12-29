@@ -15124,8 +15124,8 @@
     "text": "Clases de operaciones"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Qué hace una operación, con la forma operación=clase: read, reversible o consequential. La política de control de acceso sobre agentes de IA (agent-authorization) dice qué clases ejecuta un agente por sí solo: read y reversible, salvo que se cambie. Una operación de cualquier otra clase necesita que una persona apruebe esa acción concreta, y también una que no figure aquí. Vacío, el valor predeterminado, todas lo necesitan. Un agente o una delegación solo pueden hacer más estricta una operación. Solo un administrador de seguridad puede cambiarlo."
+    "en": "83a95900be15fae0",
+    "text": "Qué hace una operación, con la forma operación=clase: read, reversible o consequential. La política de control de acceso sobre agentes de IA (agent-authorization) dice qué clases ejecuta un agente por sí solo: read y reversible, salvo que se cambie. Una operación de cualquier otra clase necesita que una persona apruebe esa acción concreta, y también una que no figure aquí. Vacío, el valor predeterminado, todas lo necesitan. Un agente o una delegación solo pueden hacer más estricta una operación. Un host de agentes puede nombrar clases propias (Operation classes en la página del host, u operationClasses en /admin-api/agent-hosts, #3584): cada una sustituye a esta clase de esa operación para los agentes del host, y una operación que no nombra conserva la clase de aquí. Cuando los agentes de una cadena de delegación se ejecutan en varios hosts, o en ninguno, cuenta la clase más estricta entre sus hosts y este ajuste. Solo un administrador de seguridad puede cambiarlo, o las de un host."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_host_classes.js
+//
+// ===========================================================================
+// AN AGENT HOST'S OWN OPERATION CLASSES, OVER THE REALM'S (#3584), over the
+// real agent register, hosts, delegations, sessions and agent decision, in a
+// realm of its own. Every assertion is on what this test made.
+//
+// 1. The realm's classes alone, for an agent whose host names none.
+// 2. A host that names one operation: that operation takes the host's class,
+//    a stricter one and a laxer one, and the others keep the realm's.
+// 3. A chain across two hosts, the strict one above and then below: either
+//    order needs an approval, and two lax hosts do not.
+// 4. An agent on no host, under a host above, and above one: the realm's
+//    class counts for it (`classesFor()`, the walk a door without a question
+//    asks).
+// 5. A host whose classes cannot be read refuses (STS-AGENT-1011), and so
+//    does one the store does not return.
+// 6. The register's checks: the shape (STS-AGENT-1010), a Security
+//    Administrator's act, an operator never (STS-AGENT-1012), a string as
+//    one entry, an empty list giving the realm's back, two writers merged.
+// 7. Two-person approval holds a change of the classes and not their
+//    resending.
+// 8. The one resolver: no module but `agent_operations.ts` reads the realm's
+//    setting, and `ofRealm()` is asked only where the realm's layer is meant.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const fs = require('fs');
+const path = require('path');
+const world = require('./tools/agent_authz_world');
+const question = require('../common/agent_question');
+const operations = require('../common/agent_operations');
+const config = require('../common/config');
+
+const log = require('bunyan').createLogger({ name: 'agent_host_classes',
+  level: process.env.LOG_LEVEL || 'info' });
+
+// The realm's table for every case: `send` runs alone, `archive` is
+// reversible, `wipe` needs an approval.
+const REALM = 'read=read,list=read,openid=read,send=read,' +
+  'archive=reversible,wipe=consequential';
+const OPERATIONS = ['read', 'list', 'send', 'archive', 'wipe'];
+const SECURITY = { standing: ['administrator', 'security-administrator'],
+  kind: 'person', name: 'the-security-admin', dn: 'uid=sec,o=test',
+  keys: ['uid=sec,o=test'], door: 'admin-api' };
+const ADMIN = { standing: ['administrator'], kind: 'person',
+  name: 'the-admin', dn: 'uid=adm,o=test', keys: ['uid=adm,o=test'],
+  door: 'admin-api' };
+const STRICT = ['send=consequential'];
+const LAX = ['send=read'];
+
+// What the decision says of one operation: whether it runs, and the classes
+// it was given.
+function asked(k, urn, operation, over) {
+  log.debug('Entering asked(). ' + operation);
+  const got = world.ask(k, urn, Object.assign({ operation: operation },
+    over || {}));
+  const words = got && got.facts && Array.isArray(got.facts.classes)
+    ? operations.wordsFor(got.facts.classes, operation).sort() : null;
+  log.debug('Leaving asked().');
+  return { permit: !!(got && got.permit), code: got ? got.code : '',
+           words: words, got: got };
+}
+
+function classes(k, hostId, list) {
+  log.debug('Entering classes(). ' + hostId);
+  world.must(k.hosts.update(SECURITY, hostId, { operationClasses: list }),
+    'host classes');
+  log.debug('Leaving classes().');
+}
+
+// A chain: the owner to `top`, `top` to `below`; `below` acts on it.
+function chain(k, owner, top, below) {
+  log.debug('Entering chain().');
+  const first = world.grant(k, owner.dn, top.urn, { depth: 2,
+    delegates: [below.urn], operations: OPERATIONS });
+  const link = world.grant(k, top.urn, below.urn, { parent: first.id,
+    sponsor: owner.dn, operations: OPERATIONS });
+  world.session(k, below.urn, link.id);
+  log.debug('Leaving chain().');
+  return link;
+}
+
+function realmOnly(t, k) {
+  log.debug('Entering realmOnly().');
+  t.log.info('=== 1. the realm alone ===');
+  const w = world.ready(k, { operations: OPERATIONS });
+  const send = asked(k, w.agent.urn, 'send');
+  t.check(send.permit && JSON.stringify(send.words) === '["read"]',
+    '1. send is the realm\'s read, and runs alone', JSON.stringify(send));
+  const wipe = asked(k, w.agent.urn, 'wipe');
+  t.check(!wipe.permit && JSON.stringify(wipe.words) === '["consequential"]',
+    '1. wipe is the realm\'s consequential, and asks', JSON.stringify(wipe));
+  log.debug('Leaving realmOnly().');
+  return w;
+}
+
+function oneOperation(t, k, w) {
+  log.debug('Entering oneOperation().');
+  t.log.info('=== 2. a host that names one operation ===');
+  classes(k, w.agent.host, STRICT);
+  const send = asked(k, w.agent.urn, 'send');
+  t.check(!send.permit && JSON.stringify(send.words) === '["consequential"]',
+    '2. send takes the host\'s consequential, and asks',
+    JSON.stringify(send));
+  const archive = asked(k, w.agent.urn, 'archive');
+  t.check(archive.permit && JSON.stringify(archive.words) ===
+    '["reversible"]', '2. archive keeps the realm\'s reversible',
+  JSON.stringify(archive));
+  const list = asked(k, w.agent.urn, 'list');
+  t.check(list.permit && JSON.stringify(list.words) === '["read"]',
+    '2. list keeps the realm\'s read', JSON.stringify(list));
+  classes(k, w.agent.host, ['wipe=read']);
+  const wipe = asked(k, w.agent.urn, 'wipe');
+  t.check(wipe.permit && JSON.stringify(wipe.words) === '["read"]',
+    '2. a host\'s class replaces the realm\'s, laxer too',
+    JSON.stringify(wipe));
+  const back = asked(k, w.agent.urn, 'send');
+  t.check(back.permit && JSON.stringify(back.words) === '["read"]',
+    '2. an operation it no longer names is the realm\'s again',
+    JSON.stringify(back));
+  classes(k, w.agent.host, []);
+  const none = asked(k, w.agent.urn, 'wipe');
+  t.check(!none.permit && JSON.stringify(none.words) === '["consequential"]',
+    '2. an empty list gives the realm\'s back', JSON.stringify(none));
+  log.debug('Leaving oneOperation().');
+}
+
+function acrossHosts(t, k) {
+  log.debug('Entering acrossHosts().');
+  t.log.info('=== 3. a chain across two hosts ===');
+  const orders = [
+    ['strict above, lax below', STRICT, LAX, false],
+    ['lax above, strict below', LAX, STRICT, false],
+    ['lax above and below', LAX, LAX, true]];
+  orders.forEach(function (row, i) {
+    const owner = world.person(k, 'hc-owner-' + i);
+    const top = world.agent(k, owner);
+    const below = world.agent(k, owner);
+    classes(k, top.host, row[1]);
+    classes(k, below.host, row[2]);
+    chain(k, owner, top, below);
+    const send = asked(k, below.urn, 'send');
+    const asks = send.words && send.words.indexOf('consequential') >= 0;
+    t.check(send.permit === row[3] && asks === !row[3],
+      '3. ' + row[0] + (row[3] ? ': runs alone' : ': needs an approval'),
+      JSON.stringify(send));
+  });
+  log.debug('Leaving acrossHosts().');
+}
+
+function noHost(t, k) {
+  log.debug('Entering noHost().');
+  t.log.info('=== 4. an agent on no host ===');
+  world.must(config.setOverride('agents.operationClasses',
+    REALM.replace('send=read', 'send=consequential')), 'classes');
+  try {
+    const owner = world.person(k, 'hc-bare');
+    const hosted = world.agent(k, owner);
+    const bare = world.agent(k, owner, { host: false });
+    classes(k, hosted.host, LAX);
+    const under = chain(k, owner, hosted, bare);
+    const words = (one) => operations.wordsFor(one || [], 'send').sort();
+    const got = question.classesFor({ relationshipId: under.id });
+    t.check(!!got && words(got).indexOf('consequential') >= 0 &&
+      words(got).indexOf('read') >= 0,
+    '4. on no host under a lax host, the realm\'s class counts too',
+    JSON.stringify(got && words(got)));
+    const owner2 = world.person(k, 'hc-bare2');
+    const bareTop = world.agent(k, owner2, { host: false });
+    const hostedBelow = world.agent(k, owner2);
+    classes(k, hostedBelow.host, LAX);
+    const over = chain(k, owner2, bareTop, hostedBelow);
+    const above = question.classesFor({ relationshipId: over.id });
+    t.check(!!above && words(above).indexOf('consequential') >= 0,
+      '4. an agent on no host above a lax host: the realm\'s counts',
+      JSON.stringify(above && words(above)));
+    const decided = asked(k, hostedBelow.urn, 'send');
+    t.check(!decided.permit && decided.words.indexOf('consequential') >= 0,
+      '4. and the decision asks a person', JSON.stringify(decided));
+    const alone = question.classesFor({ agentId: hostedBelow.urn });
+    t.check(!!alone && JSON.stringify(words(alone)) === '["read"]',
+      '4. the lax host alone is the host\'s class',
+      JSON.stringify(alone && words(alone)));
+  } finally {
+    world.must(config.setOverride('agents.operationClasses', REALM),
+      'classes');
+  }
+  log.debug('Leaving noHost().');
+}
+
+function unreadable(t, k, w) {
+  log.debug('Entering unreadable().');
+  t.log.info('=== 5. a host that cannot be read ===');
+  const ask = function (change) {
+    const deps = k.decision.AgentDecision.defaultDeps();
+    const facts = question.AgentQuestion.defaultDeps();
+    const real = facts.hosts();
+    facts.hosts = function () {
+      return Object.assign(Object.create(real), { get: change(real) });
+    };
+    deps.question = new question.AgentQuestion(facts);
+    return world.ask(k, w.agent.urn, { operation: 'list',
+      decision: new k.decision.AgentDecision(deps) });
+  };
+  const bad = ask(function (real) {
+    return function (id, counted) {
+      const got = real.get(id, counted);
+      return got && got.ok ? { ok: true, host: Object.assign({}, got.host,
+        { operationClasses: ['send=maybe'] }) } : got;
+    };
+  });
+  t.check(bad && bad.permit === false && bad.code === 'STS-AGENT-1011',
+    '5. classes that are not ones refuse (STS-AGENT-1011)',
+    JSON.stringify(bad && { permit: bad.permit, code: bad.code }));
+  const gone = ask(function () {
+    return function () {
+      return k.errorCodes.mark({ ok: false, errors: ['No such host.'] },
+        'STS-AGENT-0248');
+    };
+  });
+  t.check(gone && gone.permit === false && !!gone.code,
+    '5. a host the store does not return refuses',
+    JSON.stringify(gone && { permit: gone.permit, code: gone.code }));
+  const fine = asked(k, w.agent.urn, 'list');
+  t.check(fine.permit, '5. the host itself still answers',
+    JSON.stringify(fine));
+  log.debug('Leaving unreadable().');
+}
+
+function register(t, k, w) {
+  log.debug('Entering register().');
+  t.log.info('=== 6. the register ===');
+  const id = w.agent.host;
+  const codeOf = (got) => k.errorCodes.codeOf(got);
+  const shapes = [['send=maybe'], ['=read'], [''], 'send', [7],
+    { send: 'read' }, Array.from({ length: 65 }, (_, i) => 'op' + i + '=read'),
+    ['x'.repeat(1030) + '=read']];
+  shapes.forEach(function (one) {
+    const got = k.hosts.update(SECURITY, id, { operationClasses: one });
+    t.check(got.ok === false && codeOf(got) === 'STS-AGENT-1010',
+      '6. refused: ' + JSON.stringify(one).slice(0, 40),
+      JSON.stringify(got));
+  });
+  const one = k.hosts.update(SECURITY, id, { operationClasses: 'Send=READ' });
+  t.check(one.ok === true && JSON.stringify(one.host.operationClasses) ===
+    '["Send=read"]', '6. a string is one entry', JSON.stringify(one));
+  const admin = k.hosts.update(ADMIN, id, { operationClasses: STRICT });
+  t.check(admin.ok === false && codeOf(admin) === 'STS-AGENT-0514',
+    '6. an administrator who is no Security Administrator is refused',
+    JSON.stringify(admin));
+  const same = k.hosts.update(ADMIN, id, { operationClasses: ['send=read'],
+    displayName: 'renamed' });
+  t.check(same.ok === true && same.host.displayName === 'renamed',
+    '6. classes sent back as they are are not a change',
+    JSON.stringify(same));
+  const made = k.hosts.create(ADMIN, { displayName: 'with classes',
+    owners: [w.owner.dn], clientId: 'nobody-' + Date.now(),
+    operationClasses: STRICT });
+  t.check(made.ok === false && codeOf(made) === 'STS-AGENT-0514',
+    '6. nor creates a host with them', JSON.stringify(made));
+  const operator = world.person(k, 'hc-operator');
+  world.must(k.hosts.update(ADMIN, id, { operators: [operator.dn] }),
+    'operator');
+  const byOperator = k.hosts.update({ name: operator.dn, dn: operator.dn },
+    id, { operationClasses: STRICT });
+  t.check(byOperator.ok === false &&
+    codeOf(byOperator) === 'STS-AGENT-1012',
+  '6. an operator never changes them (STS-AGENT-1012)',
+  JSON.stringify(byOperator));
+  // Two copies of one host, as two nodes hold it: the classes changed on
+  // one and the name on the other, merged either way round.
+  const Hosts = k.hosts.constructor;
+  const row = JSON.parse(JSON.stringify(k.hosts.deps.hosts.get(id)));
+  const nodeOf = function () {
+    const local = new Hosts(Object.assign({}, Hosts.localStores(),
+      { applications: k.hosts.deps.applications }));
+    local.deps.hosts.put(row.id, JSON.parse(JSON.stringify(row)));
+    return local;
+  };
+  const here = nodeOf();
+  const there = nodeOf();
+  const a = here.update(SECURITY, id, { operationClasses: STRICT });
+  const b = there.update(ADMIN, id, { displayName: 'second name' });
+  t.check(a.ok && b.ok, 'fixture: each copy is changed',
+    JSON.stringify([a, b]).slice(0, 400));
+  const merge = Hosts.HOST_ROWS.mergeRow;
+  const mine = here.deps.hosts.get(id);
+  const theirs = there.deps.hosts.get(id);
+  const both = [merge(mine, theirs), merge(theirs, mine)];
+  t.check(both.every((one) => JSON.stringify(one.operationClasses) ===
+    JSON.stringify(STRICT) && one.displayName === 'second name') &&
+    JSON.stringify(both[0]) === JSON.stringify(both[1]),
+  '6. classes on one copy and a rename on another are both kept',
+  JSON.stringify(both.map((one) => [one.operationClasses,
+    one.displayName])));
+  const old = Object.assign({}, row, { revs: Object.assign({}, row.revs) });
+  delete old.operationClasses;
+  delete old.revs.operationClasses;
+  t.check(Array.isArray(merge(old, old).operationClasses) &&
+    merge(old, mine).operationClasses.length === 1,
+  '6. a copy stored before #3584 merges as none',
+  JSON.stringify(merge(old, mine).operationClasses));
+  log.debug('Leaving register().');
+}
+
+function heldTwice(t, k, w) {
+  log.debug('Entering heldTwice().');
+  t.log.info('=== 7. two-person approval ===');
+  const dual = require('../admin-core/dual_control');
+  const control = new dual.DualControl(dual.DualControl.defaultDeps());
+  const update = control.rowOf('updateAgentHost');
+  const create = control.rowOf('createAgentHost');
+  const id = w.agent.host;
+  world.must(k.hosts.update(SECURITY, id, { operationClasses: STRICT }),
+    'strict');
+  const held = (row, body) => !!row && typeof row.when === 'function' &&
+    row.when(body, {});
+  t.check(held(update, { host: id, operationClasses: ['send=read'] }),
+    '7. a change of the classes is held', '');
+  t.check(!held(update, { host: id, operationClasses: STRICT }),
+    '7. the classes sent back as they are are not', '');
+  t.check(!held(update, { host: id, operationClasses: ['SEND=consequential'] }),
+    '7. nor in another case', '');
+  t.check(held(update, { host: id, operationClasses: ['send=maybe'] }),
+    '7. a list that is not one is held, and refused', '');
+  t.check(held(create, { displayName: 'x', operationClasses: STRICT }) &&
+    !held(create, { displayName: 'x' }) &&
+    !held(create, { displayName: 'x', operationClasses: [] }),
+  '7. a host created with classes is held, and one without is not', '');
+  const strictBasis = update.basis({ host: id });
+  world.must(k.hosts.update(SECURITY, id, { operationClasses: [] }),
+    'none');
+  const bareBasis = update.basis({ host: id });
+  t.check(strictBasis.indexOf('send=consequential') >= 0 &&
+    bareBasis === '[]',
+  '7. the classes are in what an approval rests on, and a host with none ' +
+  'is approved on what it was before #3584', strictBasis + ' ' + bareBasis);
+  log.debug('Leaving heldTwice().');
+}
+
+// The service's own sources, without the tests, the documents and what is
+// built.
+function sources(dir, out) {
+  log.debug('Entering sources().');
+  fs.readdirSync(dir, { withFileTypes: true }).forEach(function (one) {
+    const at = path.join(dir, one.name);
+    if (one.isDirectory()) {
+      if (['node_modules', 'tests', 'docs', 'node-ldapjs', 'embedded',
+        'generated', 'rust', 'sdk', '.git'].indexOf(one.name) < 0) {
+        sources(at, out);
+      }
+    } else if (/\.(ts|js)$/.test(one.name) && !/\.d\.ts$/.test(one.name)) {
+      out.push(at);
+    }
+  });
+  log.debug('Leaving sources().');
+  return out;
+}
+
+function oneResolver(t) {
+  log.debug('Entering oneResolver().');
+  t.log.info('=== 8. the one resolver ===');
+  const root = path.join(__dirname, '..');
+  const files = sources(root, []);
+  const rel = (one) => path.relative(root, one).replace(/\\/g, '/')
+    .replace(/\.js$/, '.ts');
+  // A compiled tree has both: the source is what is named.
+  const text = (one) => fs.readFileSync(one, 'utf8');
+  const setting = files.filter((one) =>
+    /['"]agents\.operationClasses['"]/.test(text(one))).map(rel)
+    .filter((one, i, all) => all.indexOf(one) === i).sort();
+  const allowed = ['common/agent_operations.ts', 'common/config.ts',
+    'common/security_operations.ts', 'env/defaults.ts'];
+  const stray = setting.filter((one) => allowed.indexOf(one) < 0);
+  t.check(setting.indexOf('common/agent_operations.ts') >= 0 &&
+    stray.length === 0, '8. only agent_operations.ts reads the setting',
+  JSON.stringify(stray));
+  // Each of these asks for the realm's layer on purpose, and says so.
+  const realmLayer = ['common/agent_accountability.ts',
+    'common/agent_operations.ts', 'common/agent_question.ts',
+    'common/agent_schemas.ts', 'mgmt-api/agents_api.ts',
+    'portal/portal_agent_delegations.ts'];
+  const asking = files.filter((one) => /\bofRealm\b/.test(text(one)))
+    .map(rel).filter((one, i, all) => all.indexOf(one) === i).sort();
+  const others = asking.filter((one) => realmLayer.indexOf(one) < 0);
+  t.check(others.length === 0, '8. ofRealm() only where the realm\'s ' +
+    'layer is meant', JSON.stringify(others));
+  const resolvers = files.filter((one) =>
+    /classesOf\(\s*(REALM|'realm'|"realm")/.test(text(one))).map(rel)
+    .filter((one, i, all) => all.indexOf(one) === i);
+  t.check(JSON.stringify(resolvers) === '["common/agent_operations.ts"]',
+    '8. no other module builds the realm\'s layer',
+    JSON.stringify(resolvers));
+  log.debug('Leaving oneResolver().');
+}
+
+function pure(t) {
+  log.debug('Entering pure().');
+  t.log.info('=== 0. the resolver by itself ===');
+  const realm = operations.classesOf(operations.REALM,
+    ['send=read', 'wipe=consequential']);
+  const words = (got, op) => operations.wordsFor(got, op).sort().join();
+  const lax = { id: 'h-lax', classes: ['send=read', 'peek=read'] };
+  const strict = { id: 'h-strict', classes: ['send=consequential'] };
+  const none = { id: 'h-none', classes: [] };
+  t.equal(words(operations.forChain([], realm), 'send'), 'read',
+    '0. no chain is the realm\'s layer');
+  t.equal(words(operations.forChain([[strict]], realm), 'send'),
+    'consequential', '0. one host replaces the operation it names');
+  t.equal(words(operations.forChain([[strict]], realm), 'wipe'),
+    'consequential', '0. and the others are the realm\'s');
+  t.equal(words(operations.forChain([[lax], [strict]], realm), 'send'),
+    'consequential,read', '0. two hosts: both count');
+  t.equal(words(operations.forChain([[strict], [lax]], realm), 'send'),
+    'consequential,read', '0. in either order');
+  t.equal(words(operations.forChain([[lax], []], realm), 'peek'),
+    'read,unclassified', '0. one the realm does not name, on no host, is ' +
+    'unclassified there');
+  t.equal(words(operations.forChain([[lax, none]], realm), 'peek'),
+    'read,unclassified', '0. an agent on two hosts is looked up on each');
+  t.equal(words(operations.forChain([[none]], realm), 'nothing'),
+    'unclassified', '0. nobody names it');
+  let thrown = '';
+  try {
+    operations.forChain([[{ id: 'h-bad', classes: ['send=maybe'] }]], realm);
+  } catch (e) {
+    thrown = require('../common/error_codes').codeOf(e);
+  }
+  t.equal(thrown, 'STS-AGENT-1011', '0. a host\'s bad classes throw, marked');
+  t.equal(operations.scopeOperation('peek', { classes:
+    operations.forChain([[lax]], realm) }), 'peek',
+  '0. a scope a host classes names an operation');
+  t.equal(operations.scopeOperation('peek', { classes:
+    operations.forChain([], realm) }), '',
+  '0. and not where only the realm\'s are asked');
+  t.equal(operations.scopeOperation('peek', { classes: null }), 'peek',
+    '0. classes that could not be read make every scope one');
+  log.debug('Leaving pure().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  pure(t);
+  oneResolver(t);
+  const k = world.registers();
+  log.debug('Leaving run().');
+  return world.inRealm(k, 'hcl', function () {
+    world.must(config.setOverride('agents.operationClasses', REALM),
+      'classes');
+    const w = realmOnly(t, k);
+    oneOperation(t, k, w);
+    acrossHosts(t, k);
+    noHost(t, k);
+    unreadable(t, k, w);
+    register(t, k, w);
+    heldTwice(t, k, w);
+  });
+}
+
+module.exports = {
+  name: 'agent_host_classes',
+  describe: 'an agent host\'s own operation classes replace the realm\'s ' +
+            'per operation, the strictest of a chain\'s hosts counts, and ' +
+            'every reader asks the one resolver (#3584)',
+  run: run
+};
