@@ -20657,9 +20657,16 @@ agent's own row, under its own key and claim, so it is once whichever of the
 two gets there. At AuthZEN a spent carried row is #3560's `spends` with the
 row's id, found only with an asker and only where `carries()` says, so the
 service's yes claims it in `heldOnce()` exactly as it would for the approved
-agent, and external authorization, with no asker, finds nothing to spend. Holds and the rest are the asking agent's chain's, which
-holds the approved link. `agents.approvalCarriesToGateway` off is exactly the
-behaviour before it. `tests/agent_approval_carry_over.js`.
+agent, and external authorization, with no asker, finds nothing to spend.
+**An approved row that is not yet spent carries only at a token exchange**
+(`settle()`, which spends it); a decision door answers that an approval is
+required until then, or every question about the gateway's agent would be a
+yes nobody claims (the #3595 review). Holds and the rest are the asking
+agent's chain's, which holds the approved link. The gateway is read at each
+use, so changing `oauthAgentGateway` moves the carry-over.
+`agents.approvalCarriesToGateway` off is exactly the behaviour before it, for
+every use from then on; a token already issued on a carried approval lives
+out `agents.approvedTokenLifetimeS`. `tests/agent_approval_carry_over.js`.
 
 **`agent_held_calls.ts` IS FOR A CALL THAT NAMES NO TRANSACTION (#3328)**: an
 agent's tool call, held by asking the agent to send it again. It makes the

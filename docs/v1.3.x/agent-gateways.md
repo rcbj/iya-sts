@@ -208,8 +208,9 @@ approval's lifetime ends. So a service that pays has to recognize a
 A gateway
 [also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
 delegation of its own. The agent's approval counts for it too, while
-`agents.approvalCarriesToGateway` is on, and is used up by the service's yes
-in the same way, once, whichever of the two agents the question is about.
+`agents.approvalCarriesToGateway` is on, once the approval has been spent by
+a token exchange. The service's yes then uses it up in the same way, once,
+whichever of the two agents the question is about.
 
 **After a stop, the agent works again by itself.** When the delegation is
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
@@ -239,11 +240,24 @@ approval was given for or the service its resource is under. The person who
 approved has to be the one the delegation begins with. A member of a backup
 approver group who approved gives no carry-over (`STS-AGENT-1020`), and the
 same `transaction_id` with any member changed is refused (`STS-AGENT-1021`).
-The approval is used up once, at the same point and by the same claim as
-for the agent itself, whichever of the two agents gets there first, and a hold,
-a suspension, a revocation or a compromise mark anywhere in the chain still
-refuses. The decision's audit row names both agents. An agent further below,
-or one not named in `oauthAgentGateway`, needs an approval of its own.
+
+**Only a token exchange spends an approval, and the service's yes claims
+it.** Until an exchange has spent the approval, by the agent or by the
+gateway's agent, AuthZEN, external authorization and a search still answer
+that a person has to approve the call, however often they are asked. Once it
+is spent, the service's yes is given once, by the same claim as for the agent
+itself, whichever of the two agents the question is about. External
+authorization does not use that yes up. A hold, a suspension, a revocation or
+a compromise mark anywhere in the chain still refuses. The audit rows name
+both agents. An agent further below, or one not named in
+`oauthAgentGateway`, needs an approval of its own.
+
+**The gateway is read when the approval is used, not when it is given.**
+Changing `oauthAgentGateway` on the agent's application moves the carry-over
+to the gateway it now names. Turning `agents.approvalCarriesToGateway` off
+stops every carry-over at once, but a token the gateway's agent was already
+issued on a carried approval stays good until it expires, at most
+`agents.approvedTokenLifetimeS` (300 seconds by default).
 
 Revoking the person's delegation stops the next call either way.
 

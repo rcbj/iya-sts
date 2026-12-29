@@ -37,6 +37,9 @@
 //      two at once exactly one
 //   9. external authorization before it, about either agent, does not use
 //      up the service's yes
+//  10. approved and NOT yet spent by the assistant's exchange: no decision
+//      door carries it, however often it is asked: AuthZEN with or without
+//      an asker, external authorization, or a search (1 asks it too)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -144,23 +147,39 @@ function askGateway(k, w, transaction, over) {
   { kind: 'pep', name: 'a-pep', clientId: '' }, o.asker || null);
   log.debug('Leaving askGateway().');
   return answer ? Object.assign({ facts: answer.facts,
-    carried: answer.carried }, answer.verdict) : null;
+    carried: answer.carried, obligation: answer.approval }, answer.verdict)
+    : null;
 }
 
 async function onAndOff(t, k) {
   log.debug('Entering onAndOff().');
+  const asker = payrollService(t, k);
   const w = made(k);
   const asked = transactions.whole('cv-1', 'read', RESOURCE);
   says(t, askGateway(k, w, asked), 'STS-AGENT-0443',
     '1. nothing approved: the gateway\'s agent is refused');
   const row = await approved(t, k, w, asked);
-  const yes = askGateway(k, w, asked);
+  // Approved and not yet spent: only an exchange spends it, so a decision
+  // door still says that an approval is required (#3595 review, M1).
+  [null, asker, null, asker].forEach(function (who, n) {
+    const before = askGateway(k, w, asked, { asker: who });
+    t.check(!!before && before.permit === false && !before.carried &&
+      before.code === 'STS-AGENT-0443' && !!before.obligation,
+    '1. approved and unspent, asked ' + (n + 1) + ' times (' +
+      (who ? 'with' : 'without') + ' an asker): an approval is still ' +
+      'required, and the answer says a person can give it',
+    JSON.stringify(before));
+  });
+  const spent = await settleAs(w, 'assistant', asked);
+  t.check(!!spent && spent.ok === true,
+    'fixture: the assistant\'s exchange spends it', JSON.stringify(spent));
+  const yes = askGateway(k, w, asked, { asker: asker });
   t.check(!!yes && yes.permit === true && !!yes.carried &&
     yes.carried.from === w.agent.urn && yes.carried.to === w.gateway.urn &&
     yes.carried.approvalId === row.id &&
     String(yes.why).indexOf(w.agent.urn) >= 0,
-  '1. on (the default): the approval carries over to the gateway\'s agent, ' +
-    'naming both agents', JSON.stringify(yes));
+  '1. on (the default), spent: the service\'s question about the gateway\'s ' +
+    'agent carries it over, naming both agents', JSON.stringify(yes));
   const audit = require('../authzen/authzen').AuthzenSurface.carriedDetail(
     yes.carried);
   t.check(audit.approvalCarriedFrom === w.agent.urn &&
@@ -173,7 +192,7 @@ async function onAndOff(t, k) {
     'own approval', JSON.stringify(own));
   world.must(setting(false), 'the setting off');
   try {
-    says(t, askGateway(k, w, asked), 'STS-AGENT-0443',
+    says(t, askGateway(k, w, asked, { asker: asker }), 'STS-AGENT-0443',
       '1. off: the gateway\'s agent needs an approval of its own, as before');
   } finally {
     world.must(setting(true), 'the setting on');
@@ -486,6 +505,26 @@ function applicationAt(t, k, name, address, behind) {
 
 // The assistant's approval of a transaction for the gateway's audience,
 // spent by its exchange.
+async function approvedOnly(t, k, w, id) {
+  log.debug('Entering approvedOnly(). ' + id);
+  const approvals = require('../common/agent_approvals');
+  const transaction = transactions.whole(id, 'read', BILL);
+  await approvals.settle({ agentId: w.agent.urn,
+    relationshipId: w.relationship, sessionId: w.session,
+    scopes: SCOPES, audiences: [GATE], transaction: transaction,
+    approval: 'ciba', subject: w.owner.dn, risk: 'LOW',
+    refusal: function () {
+      return null;
+    } });
+  const row = approvals.waitingFor(w.owner.name).filter(function (one) {
+    return one.transactionId === id;
+  })[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true,
+                                    { amr: ['pwd'] }), 'approval ' + id);
+  log.debug('Leaving approvedOnly().');
+  return { transaction: transaction, id: row.id };
+}
+
 async function spentByAssistant(t, k, w, id) {
   log.debug('Entering spentByAssistant(). ' + id);
   const approvals = require('../common/agent_approvals');
@@ -513,7 +552,7 @@ async function spentByAssistant(t, k, w, id) {
 }
 
 // The surface, with the realm's own policy saying yes and the real claims.
-function surfaceOf() {
+function surfaceOf(over) {
   log.debug('Entering surfaceOf().');
   const authzen = require('../authzen/authzen');
   const deps = authzen.AuthzenSurface.defaultDeps();
@@ -521,7 +560,7 @@ function surfaceOf() {
     caller: Object.assign(Object.create(deps.caller), {
       applicationOf: function () {
         return { application: SERVICE.application };
-      } }) }));
+      } }) }, over || {}));
   surface.decideEvaluation = function () {
     return { outcome: { fault: false, decision: true, why: '',
       xacmlDecision: 'Permit', discharged: [], undischargeable: [],
@@ -573,6 +612,49 @@ async function atTheLastCheckpoint(t, k) {
   const surface = surfaceOf();
   const gatewaySession = onward(k, w.gateway.urn, w.link, '');
   const assistantOnward = onward(k, w.agent.urn, w.relationship, w.session);
+  const ext = require('../authzen/ext_authz');
+  const door = new ext.ExtAuthz(Object.assign({}, ext.ExtAuthz.defaultDeps(),
+    { authzen: function () {
+      return surface;
+    } }));
+  const extAbout = function (who, transaction, session, over) {
+    const body = bodyAbout(w, who, transaction, session);
+    return door.ask('read', 'api', BILL, { subject: body.subject,
+      agent: Object.assign(body.context.sts_agent, over || {}),
+      claims: { exp: Math.floor(Date.now() / 1000) + 300 } }, CALLER,
+    SERVICE.application, 'request-1', null);
+  };
+  const search = require('../authzen/authzen').AuthzenSurface.defaultDeps()
+    .search;
+  const finds = function (body) {
+    const got = surfaceOf({ search: Object.assign(Object.create(search),
+      { candidates: function () {
+        return { values: ['read'], truncated: false };
+      } }) }).runSearch('action', { subject: body.subject,
+      resource: body.resource, context: body.context }, CALLER,
+    { checkScope: false, application: SERVICE.application,
+      where: 'the test', id: 's' });
+    return got.body ? JSON.stringify(got.body.results) : JSON.stringify(got);
+  };
+
+  // BEFORE THE ASSISTANT'S EXCHANGE (#3595 review, M1): approved and not
+  // spent, no decision door carries it, however often it is asked.
+  const unspent = await approvedOnly(t, k, w, 'cv-last-0');
+  for (let n = 1; n <= 2; n += 1) {
+    const service = await serviceAsks(surface,
+      bodyAbout(w, 'gateway', unspent.transaction, gatewaySession));
+    t.check(!!service && service.decision === false,
+      '10. unspent, the service\'s question ' + n + ' about the gateway\'s ' +
+      'agent is not yes', JSON.stringify(service));
+    const viaExt = await extAbout('gateway', unspent.transaction,
+                                  gatewaySession);
+    t.check(viaExt !== null,
+      '10. nor is external authorization ' + n + ' about it',
+      JSON.stringify(viaExt));
+    t.equal(finds(bodyAbout(w, 'gateway', unspent.transaction,
+                            gatewaySession)), '[]',
+    '10. nor does search ' + n + ' list the operation for it');
+  }
 
   const one = await spentByAssistant(t, k, w, 'cv-last-1');
   const yes = await serviceAsks(surface,
@@ -619,18 +701,9 @@ async function atTheLastCheckpoint(t, k) {
 
   // External authorization asks with no asker: it finds no spent approval
   // carried over, and claims nothing of the service's.
-  const ext = require('../authzen/ext_authz');
-  const door = new ext.ExtAuthz(Object.assign({}, ext.ExtAuthz.defaultDeps(),
-    { authzen: function () {
-      return surface;
-    } }));
   const four = await spentByAssistant(t, k, w, 'cv-last-4');
   const viaGateway = function (who, session, over) {
-    const body = bodyAbout(w, who, four.transaction, session);
-    return door.ask('read', 'api', BILL, { subject: body.subject,
-      agent: Object.assign(body.context.sts_agent, over || {}),
-      claims: { exp: Math.floor(Date.now() / 1000) + 300 } }, CALLER,
-    SERVICE.application, 'request-1', null);
+    return extAbout(who, four.transaction, session, over);
   };
   const asked = await viaGateway('gateway', gatewaySession);
   t.check(asked !== undefined,

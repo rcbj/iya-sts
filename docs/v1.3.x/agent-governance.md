@@ -225,10 +225,12 @@ What follows from it at the doors:
   is by default. The gateway's agent has to be on a delegation passed on by
   that agent, its client named in `oauthAgentGateway` on that agent's
   application, and asking for the same transaction and audience; and the
-  person who approved has to be the one the chain begins with. The approval
-  is still spent once, whichever of the two uses it, and a hold, a
-  suspension or a revocation anywhere in the chain still refuses. Turned
-  off, the gateway's agent needs an approval of its own.
+  person who approved has to be the one the chain begins with. Only a token
+  exchange spends it, and a decision about the gateway's agent counts it
+  only once it is spent, as one yes of the service's, whichever of the two
+  agents it is about. A hold, a suspension or a revocation anywhere in the
+  chain still refuses. Turned off, the gateway's agent needs an approval of
+  its own; a token it was already issued lives out its lifetime.
 
 ## What no agent may do
 

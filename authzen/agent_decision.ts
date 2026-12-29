@@ -55,7 +55,8 @@
 // asked about is a gateway also registered as an agent, directly below the
 // agent a person approved the transaction for, `agent_carry_over.ts` says
 // whether that approval counts for it, and the answer names both agents
-// (`carried`). A spent one is claimed where every other is, by the same
+// (`carried`). Only a spent one counts: one that no token exchange has spent
+// is still missing here. It is claimed where every other is, by the same
 // `spends` and the same claim of its id (`heldOnce()`), so it is one yes
 // whichever of the two agents is asked about; with no asker it is not found
 // spent, as `spentOn()` is not asked. A carry-over it refuses gives the
@@ -547,11 +548,12 @@ class AgentDecision {
   /**
    * The approval of the agent above, where it counts for this one as that
    * agent's gateway (#3585). It looks and spends nothing, as `approvalOf()`
-   * does. A row that no longer stands is no approval. A spent one counts
-   * only where `spentOn()` would have found it: with an asker, at the
-   * service the approval is carried to (`carries()`), and then it is what
-   * the yes claims (`spends`), so it is claimed once whichever agent the
-   * question is about.
+   * does. A row that no longer stands is no approval, nor is one that no
+   * token exchange has spent. A spent one counts only where `spentOn()`
+   * would have found it: with an asker, at the service the approval is
+   * carried to (`carries()`), and then it is what the yes claims
+   * (`spends`), so it is claimed once whichever agent the question is
+   * about.
    *
    * @param relationship - the delegation asked about
    * @param transaction - what the question says was approved
@@ -576,9 +578,14 @@ class AgentDecision {
       log.debug("Leaving AgentDecision.carriedOf(). It does not stand.");
       return null;
     }
+    // Approved and not yet spent: only a token exchange spends it
+    // (`settle()`), so no decision door counts it. Counted here, every
+    // question about the gateway's agent would be a yes nobody claims, until
+    // the approval's lifetime ends. The answer stays "a person has to
+    // approve", with its obligation, as for any approval that is missing.
     if (row.state !== 'spent') {
       log.debug("Leaving AgentDecision.carriedOf(). Not spent.");
-      return Object.assign({}, got, { spends: null });
+      return null;
     }
     const at = asker && this.carries(String(transaction.identifier),
       String(transaction.actions[0]), [].concat(row.audiences || []),
