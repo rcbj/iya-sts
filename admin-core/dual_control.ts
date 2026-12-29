@@ -255,6 +255,9 @@ interface HeldRow {
   // to the act as it was asked for, so one whose basis has changed since is
   // not run (STS-ADMIN-1140).
   basis?: (body: Json, ctx: RowContext) => string;
+  // What the approver is told beside `what`, read when it is held: what the
+  // act would do that its body does not say (#3589).
+  describe?: (body: Json) => string;
   // A realm, other than the one the act is made in, whose own setting also
   // holds it (a realm removed, or a realm's own settings written from
   // outside it).
@@ -470,6 +473,44 @@ function hostReachChanged(body: Json): boolean {
   return out;
 }
 
+// How many of the agents a host's classes would reach a held request names.
+const REACH_SHOWN = 20;
+
+// Whether a body sends a host's operation classes at all.
+function hostClassesSent(body: Json): boolean {
+  log.debug("Entering hostClassesSent().");
+  const out = Object.prototype.hasOwnProperty.call(body || {},
+    'operationClasses');
+  log.debug("Leaving hostClassesSent(). " + out);
+  return out;
+}
+
+// Whom a host's classes would reach after an update that sends them or
+// points the host elsewhere, as the approver reads it (#3589); '' for
+// another update.
+function hostReachText(body: Json): string {
+  log.debug("Entering hostReachText().");
+  const b = body || {};
+  if (!hostClassesSent(b) && !hostRepointed(b)) {
+    log.debug("Leaving hostReachText(). Not written.");
+    return '';
+  }
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const reach: string[] | null = require('../common/agent_hosts')
+    .reachAfter(id, b);
+  const all = reach || [];
+  const pairs = all.slice(0, REACH_SHOWN).map((one) => {
+    const at = one.indexOf(' ');
+    return one.slice(0, at) + ' (agent ' + one.slice(at + 1) + ')';
+  });
+  const more = all.length > REACH_SHOWN
+    ? ' and ' + (all.length - REACH_SHOWN) + ' more' : '';
+  const out = '; its classes would be the own layer of ' +
+    (pairs.length ? pairs.join(', ') + more : 'no agent');
+  log.debug("Leaving hostReachText(). " + pairs.length);
+  return out;
+}
+
 // Whether an update of a host changes its Agent Supervisors (#3523).
 function hostSupervisorsChanged(body: Json): boolean {
   log.debug("Entering hostSupervisorsChanged().");
@@ -643,16 +684,25 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
         hostRepointed(body) || hostReachChanged(body);
     },
     // What a host held before #3584 was approved on reads as it did: the
-    // supervisors alone, while the host names no classes. One that names
-    // classes was approved on them and on where it points (#3589).
+    // supervisors alone, while the host names no classes and the body
+    // neither sends them nor points it elsewhere. Otherwise it was approved
+    // on its classes, on where it points and on whom its classes would
+    // reach after it (#3589): a host pointed elsewhere, or an agent bound to
+    // a client of it, since the request was held makes the approval stale.
     basis: function (body: Json): string {
       const classes = hostClassesNow(body);
       const b = body || {};
       const id = String(b.host === undefined ? (b.id || '') : b.host);
-      return classes !== null && classes.length > 0
+      const hosts = require('../common/agent_hosts');
+      return (classes !== null && classes.length > 0) || hostClassesSent(b)
+        || hostRepointed(b)
         ? JSON.stringify([hostSupervisorsNow(body), classes,
-          require('../common/agent_hosts').mappingOf(id)])
+          hosts.mappingOf(id), hosts.reachAfter(id, b)])
         : JSON.stringify(hostSupervisorsNow(body));
+    },
+    // Whom the classes would reach, for the approver (#3589).
+    describe: function (body: Json): string {
+      return hostReachText(body);
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group
@@ -1592,7 +1642,7 @@ class DualControl {
       status: 'pending',
       operationId: String(spec.operationId),
       what: String((spec.row && spec.row.what) || spec.operationId) +
-        String(spec.where || ''),
+        self.describedBy(spec) + String(spec.where || ''),
       // The realm it runs in, when it is not the one that holds it.
       realm: String(spec.realm || ''),
       // The other realm whose administrators may decide it.
@@ -1625,6 +1675,26 @@ class DualControl {
                             expiresAt: row.expiresAt } });
     log.debug("Leaving DualControl.hold(). " + row.id);
     return { held: true, request: self.viewOf(row) };
+  }
+
+  // What a held act's row tells the approver of it beside its `what`; ''
+  // where it says nothing more, or cannot be read.
+  private describedBy(spec: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.describedBy().");
+    let out = '';
+    try {
+      const row = spec.row as HeldRow | undefined;
+      out = row && typeof row.describe === 'function'
+        ? String(row.describe(spec.body || {}) || '') : '';
+    } catch (e) {
+      // The act is held on its basis either way: the text is only shown.
+      log.debug("Caught in DualControl.describedBy(): " +
+        ((e && (e as Error).message) || e));
+      out = '';
+    }
+    log.debug("Leaving DualControl.describedBy(). " + out.length);
+    return out;
   }
 
   // The audit row of an act that ran because nobody else could decide it.

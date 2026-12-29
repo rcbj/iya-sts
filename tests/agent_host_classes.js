@@ -41,6 +41,17 @@
 // 13. (#3589) `classesFor()` takes in the door's host where it is stricter.
 // 14. (#3589) The portal offers no operation when the classes cannot be
 //    read.
+// 15. (#3589) A held class change rests on where the host points, though it
+//    has no classes yet: pointing it elsewhere before approval makes the
+//    approval stale.
+// 16. (#3589) It rests on whom the classes would reach too, and the
+//    approver is shown it: an agent bound to a client of the host since
+//    makes the approval stale.
+// 17. (#3589) Two copies, one with the classes changed and one pointed
+//    elsewhere, merge into one copy's classes, application and reach, in
+//    either order.
+// 18. (#3589) An owner's routine edit, which sends no classes, still needs
+//    no Security Administrator after an agent is bound since.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -524,6 +535,91 @@ function portalUnread(t) {
   log.debug('Leaving portalUnread().');
 }
 
+function heldWhole(t, k) {
+  log.debug('Entering heldWhole().');
+  t.log.info('=== 15-18. what an approval of the classes rests on ===');
+  const dual = require('../admin-core/dual_control');
+  const control = new dual.DualControl(dual.DualControl.defaultDeps());
+  const row = control.rowOf('updateAgentHost');
+  const owner = world.person(k, 'hc-whole');
+  // 15. Classes held for a host that has none, then the host re-pointed.
+  const p = world.agent(k, owner);
+  const lax = { host: p.host, operationClasses: ['wipe=read'] };
+  t.check(row.when(lax, {}), 'fixture: the classes are held', '');
+  const before = row.basis(lax);
+  const elsewhere = 'hc-else-' + Date.now();
+  world.application(k, elsewhere);
+  world.must(k.hosts.update(ADMIN, p.host, { application: elsewhere }),
+    'repoint a host with no classes');
+  const after = row.basis(lax);
+  t.check(before !== after, '15. pointing a host with no classes elsewhere ' +
+    'after its classes were held makes the approval stale',
+  before + ' | ' + after);
+  // 16. Classes held, then a client added and bound to another agent.
+  const h = world.agent(k, owner);
+  classes(k, h.host, ['wipe=consequential']);
+  const change = { host: h.host, operationClasses: ['wipe=read'] };
+  const held = row.basis(change);
+  const shown = row.describe(change);
+  t.check(shown.indexOf(h.client) >= 0 && shown.indexOf(h.id) >= 0,
+    '16. the approver is shown whom the classes would reach', shown);
+  const free = 'hc-bind-' + Date.now();
+  world.must(k.applications.updateApplication(h.client, {
+    attribute: 'oauthClientId', mode: 'add', value: free }), 'add');
+  const m = world.agent(k, owner, { client: false });
+  world.must(k.agents.act('issueCredential', { id: m.id,
+    kind: 'oauth-client', ref: free }, 'the-admin'), 'bind');
+  const now = row.basis(change);
+  t.check(held !== now, '16. an agent bound to a client of the host since ' +
+    'the classes were held makes the approval stale', held + ' | ' + now);
+  t.check(row.describe(change).indexOf(m.id) >= 0,
+    '16. and the approver is shown that agent now', row.describe(change));
+  // 18. An owner edit that sends no classes, after that binding.
+  const view = world.must(k.hosts.get(h.host), 'host').host;
+  const routine = k.hosts.update(ADMIN, h.host, { displayName: 'routine',
+    application: view.application, spiffeIds: view.spiffeIds || [],
+    roles: view.roles || [] });
+  t.check(routine.ok === true && !row.when({ host: h.host,
+    displayName: 'routine', application: view.application }, {}),
+  '18. a routine edit after a new binding is neither refused nor held',
+  JSON.stringify(routine).slice(0, 300));
+  // 17. Two copies: classes on one, pointed elsewhere on the other.
+  const g = world.agent(k, owner);
+  classes(k, g.host, ['wipe=consequential']);
+  const y = world.agent(k, owner, { host: false });
+  const Hosts = k.hosts.constructor;
+  const stored = JSON.parse(JSON.stringify(k.hosts.deps.hosts.get(g.host)));
+  const nodeOf = function () {
+    const local = new Hosts(Object.assign({}, Hosts.localStores(),
+      { applications: k.hosts.deps.applications,
+        clientAgent: k.hosts.deps.clientAgent }));
+    local.deps.hosts.put(stored.id, JSON.parse(JSON.stringify(stored)));
+    return local;
+  };
+  const a = nodeOf();
+  const b = nodeOf();
+  const setA = a.update(SECURITY, g.host, { operationClasses: ['wipe=read'] });
+  const setB = b.update(SECURITY, g.host, { clientId: y.client });
+  t.check(setA.ok && setB.ok, 'fixture: each copy is changed',
+    JSON.stringify([setA, setB]).slice(0, 400));
+  const merge = Hosts.HOST_ROWS.mergeRow;
+  const mine = a.deps.hosts.get(g.host);
+  const theirs = b.deps.hosts.get(g.host);
+  const both = [merge(mine, theirs), merge(theirs, mine)];
+  const unit = (one) => JSON.stringify([one.application, one.clientId,
+    one.operationClasses, one.classesReach]);
+  t.check(both.every((one) => unit(one) === unit(mine) ||
+    unit(one) === unit(theirs)) && unit(both[0]) === unit(both[1]),
+  '17. the classes, application, client id and reach come from one copy, ' +
+  'in either order', JSON.stringify([unit(mine), unit(theirs),
+    unit(both[0]), unit(both[1])]));
+  t.check(both.every((one) => !(one.application === y.client &&
+    JSON.stringify(one.operationClasses) === '["wipe=read"]')),
+  '17. never the laxer classes at the application they were not set for',
+  JSON.stringify(both.map(unit)));
+  log.debug('Leaving heldWhole().');
+}
+
 function heldTwice(t, k, w) {
   log.debug('Entering heldTwice().');
   t.log.info('=== 7. two-person approval ===');
@@ -681,6 +777,7 @@ async function run(t) {
     namesAdded(t, k);
     doorClasses(t, k);
     portalUnread(t);
+    heldWhole(t, k);
   });
 }
 

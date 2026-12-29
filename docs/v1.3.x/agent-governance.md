@@ -257,9 +257,13 @@ that has classes at another application or client id is the same act. A list
 that is not `operation=class` is refused (`STS-AGENT-1010`). Under [two-person
 approval](admin-console.md), these are all held for a second administrator:
 creating a host with classes, changing them, pointing a host that has them
-elsewhere, and sending them again so they reach another agent. The operations
-the realm lists in `GET /admin-api/agent-operations` and the accountability
-record are the realm's own; a host's are on the host.
+elsewhere, and sending them again so they reach another agent. The held
+request names the agents the classes would apply to. The approval rests on
+what the host points at and on those agents: if the host is pointed elsewhere,
+or a client of it is bound to another agent, before the second administrator
+approves, the request is not run. The operations the realm lists in
+`GET /admin-api/agent-operations` and the accountability record are the
+realm's own; a host's are on the host.
 
 Which classes run alone is the parameter `runsAlone` of the
 [`agent-authorization`](agents.md#the-policy) policy. A policy stored before

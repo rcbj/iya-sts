@@ -453,10 +453,26 @@ interface ListNo {
   result: Refused;
 }
 
-/** The fields an update changes, each merged by its own write count. */
+/**
+ * The fields an update changes, each merged by its own write count, except
+ * those of `CLASSES_UNIT`.
+ */
 const FIELDS = ['displayName', 'owners', 'operators', 'roles',
   'spiffeIds', 'clientId', 'application', 'supervisors', 'operationClasses',
   'classesReach'];
+
+/**
+ * WHAT A HOST'S CLASSES ARE AND WHOM THEY REACH, MERGED AS ONE (#3589): the
+ * classes reach the agents of the application and client id they were set
+ * for, so a copy's classes taken with another copy's application would
+ * carry them to agents nobody approved them for. The four are written with
+ * one write count, and two copies' are merged whole, from one copy.
+ */
+const CLASSES_UNIT = ['application', 'clientId', 'operationClasses',
+  'classesReach'];
+
+/** The fields merged each by its own write count. */
+const APART = FIELDS.filter((name) => CLASSES_UNIT.indexOf(name) < 0);
 
 /** What a field a host stored before it was added holds. */
 const ABSENT: Record<string, unknown> = { application: '', supervisors: [],
@@ -495,7 +511,7 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
     return held === undefined || held === null
       ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : held;
   };
-  FIELDS.forEach(function (name) {
+  APART.forEach(function (name) {
     // A host stored before #3521 has no `application` and no count of it,
     // one stored before #3523 no `supervisors`, and one stored before #3584
     // no `operationClasses`.
@@ -504,6 +520,19 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
       { rev: theirs.revs[name] || 0, value: valueOf(theirs, name) });
     target[name] = one.value;
     out.revs[name] = one.rev;
+  });
+  // The unit, whole, from the copy that wrote it more often (#3589). A copy
+  // stored before #3589 counted each of its fields apart: the most of them
+  // is its count.
+  const unitOf = function (row: HostRow): { rev: number, value: unknown[] } {
+    return { rev: Math.max(...CLASSES_UNIT.map((name) =>
+      row.revs[name] || 0)), value: CLASSES_UNIT.map((name) =>
+      valueOf(row, name)) };
+  };
+  const unit = AgentStore.later(unitOf(mine), unitOf(theirs));
+  CLASSES_UNIT.forEach(function (name, i) {
+    target[name] = unit.value[i];
+    out.revs[name] = unit.rev;
   });
   // The claim goes with the application, or the client id, it took. Where
   // both have that one, the one that wrote it more often, and one order at a
@@ -2267,18 +2296,44 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.reachChanges(). No host.");
       return false;
     }
-    const after = this.classesAfter(body, row);
     if (!this.has(body, 'operationClasses') &&
-        !this.repointed(body, row, after)) {
+        !this.repointed(body, row, this.classesAfter(body, row))) {
       log.debug("Leaving AgentHosts.reachChanges(). Not written.");
       return false;
     }
-    const mapped = this.mapping(body, row);
-    const reach = mapped.ok === false ? [] : this.reachOf(
-      mapped.application, mapped.clientId, after);
+    const reach = this.reachAfter(idIn, bodyIn) || [];
     const out = reach.length > 0 &&
       JSON.stringify(reach) !== JSON.stringify(row.classesReach || []);
     log.debug("Leaving AgentHosts.reachChanges(). " + out);
+    return out;
+  }
+
+  /**
+   * WHOM A HOST'S CLASSES WOULD REACH AFTER AN UPDATE (#3589): the pairs
+   * `reachOf()` takes for the application, client id and classes the host
+   * has once the body is applied. Two-person approval rests on it, so an
+   * agent bound to a client of the host after a request was held makes the
+   * approval stale, and the approver is shown it. An update that would be
+   * refused for its application reaches nobody.
+   *
+   * @param idIn - the host
+   * @param bodyIn - the update
+   * @returns the pairs, or null for no such host
+   */
+  reachAfter(idIn: unknown, bodyIn: unknown): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.reachAfter().");
+    const row = this.deps.hosts.get(String(idIn || '').trim()
+      .toLowerCase());
+    const body = this.objectOf(bodyIn) || {};
+    if (!row) {
+      log.debug("Leaving AgentHosts.reachAfter(). No host.");
+      return null;
+    }
+    const mapped = this.mapping(body, row);
+    const out = mapped.ok === false ? [] : this.reachOf(mapped.application,
+      mapped.clientId, this.classesAfter(body, row));
+    log.debug("Leaving AgentHosts.reachAfter(). " + out.length);
     return out;
   }
 
@@ -2566,14 +2621,24 @@ class AgentHosts {
     const written = this.deps.hosts.change(id, function (copy) {
       const target = copy as unknown as Record<string, unknown>;
       const claimedAs = claimKeyOf(copy);
+      const unitRev = Math.max(...CLASSES_UNIT.map((name) =>
+        copy.revs[name] || 0));
+      let unitWritten = false;
       FIELDS.forEach(function (name) {
         const was = target[name] === undefined
           ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : target[name];
         if (JSON.stringify(was) !== JSON.stringify(next[name])) {
           target[name] = next[name];
           copy.revs[name] = (copy.revs[name] || 0) + 1;
+          unitWritten = unitWritten || CLASSES_UNIT.indexOf(name) >= 0;
         }
       });
+      // The unit is written once, whichever of it changed (#3589).
+      if (unitWritten) {
+        CLASSES_UNIT.forEach(function (name) {
+          copy.revs[name] = unitRev + 1;
+        });
+      }
       // The claim was of what the host no longer names.
       if (claimKeyOf(copy) !== claimedAs) {
         copy.clientClaim = null;
