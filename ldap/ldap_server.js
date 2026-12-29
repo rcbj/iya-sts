@@ -25845,8 +25845,9 @@ function aloneForClientIds(req, next, attributes, body) {
   }).then(function (answer) {
     if (!answered && answer.ok === false) {
       const why = 'the document of this client_id is being read; try again';
-      answerOnce(ldapRefusal(req, errorCodes.codeOf(answer), 'a write to ' +
-        req.dn.toString() + ' was refused: ' + why, new ldap.BusyError(why),
+      answerOnce(ldapRefusal(req, 'STS-OAUTH-1114', 'a write to ' +
+        req.dn.toString() + ' was refused: ' + why,
+        coded('STS-OAUTH-1114', new ldap.BusyError(why)),
         req.dn.toString()));
     }
   }).catch(function (e) {
