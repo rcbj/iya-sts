@@ -866,8 +866,8 @@ be one.
 
 | Binding | Who may present an assertion |
 |---|---|
-| `assertion` | Only the holder of the key the assertion names in `cnf`. A stolen assertion is useless, so choose this where the platform can do it |
-| `request` | Whoever proves a key with a DPoP proof or a client certificate. The token is bound to that key. This is what a new registration has until it says otherwise |
+| `assertion` | Only the holder of the key the assertion names in `cnf`. A stolen assertion is useless, so choose this where the platform can do it. The console proposes it for a new registration |
+| `request` | Whoever proves a key with a DPoP proof or a client certificate. The token is bound to that key. This is what a registration made through `/admin-api` has when it does not say |
 | `none` | Anybody, and the token is a bearer token. For a `wag` platform whose agents hold no key |
 
 An assertion that names a key can only be used by its holder, whatever the

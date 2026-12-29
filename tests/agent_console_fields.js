@@ -268,6 +268,14 @@ function drafts(t) {
   html = PlatformsPage.render({ platforms: [], state: state }, ctx);
   same(t, [valuesOf(html, 'host'), valuesOf(html, 'audiences')],
        [['h1'], ['x']], 'C. an outside platform\'s host');
+  const chosen = (one) => (/<select[^>]*name="binding"[\s\S]*?<\/select>/
+    .exec(one)[0].match(/value="[a-z]+" selected/g) || []);
+  same(t, [chosen(html), chosen(PlatformsPage.render({ platforms: [
+    { id: 'p', profile: 'wag', binding: 'request' }] },
+  Object.assign({}, ctx, { query: { platform: 'p' } })))],
+  [['value="assertion" selected'], ['value="request" selected']],
+  'C. a new platform is proposed as one whose assertions name their key, ' +
+    'and a registered one keeps what it has');
   const many = (more) => HoldsPage.render({ filter: { agent: 'a' },
     hostsMore: more, hosts: [{ id: 'h1', displayName: 'One',
                                mayPlace: true }] }, ctx);
