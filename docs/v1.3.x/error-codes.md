@@ -5915,7 +5915,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0941` | No identity assertion was issued: the client is an agent's own and the person has no live delegation to that agent, or the agent register could not be asked. Nothing was signed. | HTTP 400 access_denied |
 | `STS-AGENT-0942` | No identity assertion was issued: the person's delegation to the agent, or the agent policies, leave nothing of what was asked for. Nothing was signed. | HTTP 400 access_denied |
 | `STS-AGENT-0943` | No identity assertion was issued: this service has no identifier of the person that it may tell that authorization server. The client is pairwise or ephemeral and identity_assertion_targets names no relyingParty for the server, or the SAML name is transient. Nothing was signed. | HTTP 400 invalid_target |
-| `STS-AGENT-0944` | No identity assertion was issued: the SAML 2.0 assertion presented is not one this realm issued to the application of the client that asks, is outside its validity, or its sign-on session has ended. Nothing was signed. | HTTP 400 invalid_request |
+| `STS-AGENT-0944` | No identity assertion was issued: the SAML 2.0 assertion presented is not one this realm issued to the application of the client that asks, is outside its validity, or its sign-on session has ended. Nothing was signed. | HTTP 400 invalid_request; invalid_grant where the session ended while the request was judged |
 | `STS-AGENT-0945` | A JWT DPoP grant was refused: the request carries no DPoP proof. The assertion was not spent. | HTTP 400 invalid_dpop_proof |
 | `STS-AGENT-0946` | A JWT DPoP grant was refused: the assertion names no key, or another key than the DPoP proof's. The assertion was not spent. | HTTP 400 invalid_grant |
 | `STS-AGENT-0947` | A JWT bearer grant was refused: the assertion is bound to a DPoP key, so it has to be presented with the JWT DPoP grant type. The assertion was not spent. | HTTP 400 invalid_grant |
@@ -5933,7 +5933,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0959` | A client asked to continue work to an authorization server or a resource that the record, or the chain as it was begun, does not allow. Nothing was signed. | HTTP 400 invalid_target |
 | `STS-AGENT-0960` | A client asked to continue work with a scope that the record, or the chain as it was begun, does not allow, or with none where none is recorded. Nothing was signed. | HTTP 400 invalid_scope |
 | `STS-AGENT-0961` | Work was not continued because the cell the person is homed in refused it. Nothing was signed. | HTTP 400 unauthorized_client |
-| `STS-AGENT-0962` | A request about continued work could not be judged, because a register or the store shared by the processes could not be asked. Nothing was signed. | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0962` | A request for an identity assertion, or about continued work, could not be judged, because a register, the directory or the store shared by the processes could not be asked. Nothing was signed. | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0963` | The keys of an Identity Continuation Assertion's issuer could not be fetched from the jwksUri recorded for it. Nothing was signed. | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0964` | A client asked for an Identity Continuation Assertion with a token that is not one it can continue from: not an access token or Transaction Token of this server's for an API that client operates, no longer standing, or not issued for an identity assertion this server lets work go on from; or the request held a parameter it may not. Nothing was signed. | HTTP 400 invalid_request |
 | `STS-AGENT-0965` | A client asked for an Identity Continuation Assertion at an authorization server that is not configured to accept identity assertions. Nothing was signed. | HTTP 400 unauthorized_client |
@@ -5967,6 +5967,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1005` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token issued for one transaction, which is for that operation at its own service alone. | HTTP 400 invalid_request |
 | `STS-AGENT-1006` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 | `STS-AGENT-1007` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1013` | An identity assertion was not issued because the token presented is about nobody this realm holds now. Nothing was signed. | HTTP 400 invalid_grant |
 
 ## STS-HWTOKEN
 

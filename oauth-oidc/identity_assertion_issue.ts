@@ -116,6 +116,15 @@ interface Refused {
   extra?: Json;
 }
 
+// Why nobody is named: the person is gone, or the directory did not say.
+type Missing = 'gone' | 'unread';
+
+interface Person {
+  username: string;
+  localSub: string;
+  missing?: Missing;
+}
+
 /** Everything an assertion will say, before it is signed. */
 interface Prepared {
   ok: true;
@@ -126,7 +135,7 @@ interface Prepared {
   life: number;
   // What the subject token said, the person, and the agent whose client asks.
   claims: Json;
-  person: { username: string, localSub: string };
+  person: Person;
   agentId: string;
   /** The person's delegation to that agent, or ''. */
   relationshipId: string;
@@ -424,8 +433,18 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.prepare(). No key.");
       return bound;
     }
-    const person = input.opened ? input.opened.person
+    const person: Person = input.opened ? input.opened.person
       : IdentityAssertionIssue.personOf(claims, input);
+    if (person.missing) {
+      log.debug("Leaving IdentityAssertionIssue.prepare(). About nobody.");
+      return person.missing === 'unread'
+        ? IdentityAssertionIssue.refusal('STS-AGENT-0962',
+          'temporarily_unavailable', 'The request could not be judged. Try ' +
+          'again.', HttpStatus.SERVICE_UNAVAILABLE)
+        : IdentityAssertionIssue.refusal('STS-AGENT-1013', 'invalid_grant',
+          'The subject_token is about nobody this authorization server ' +
+          'holds now.');
+    }
     if (person.username && require('../common/account_state')
       .isDisabled(person.username)) {
       log.debug("Leaving IdentityAssertionIssue.prepare(). Disabled.");
@@ -608,16 +627,19 @@ class IdentityAssertionIssue {
   // Who the subject token is about: the username, and the public `sub`. A
   // pairwise `sub` is one-way, so the sign-on session says who it is; an
   // ephemeral one is mapped back. Neither known is nobody.
-  private static personOf(claims: Json, input: Json):
-      { username: string, localSub: string } {
+  private static personOf(claims: Json, input: Json): Person {
     log.debug("Entering IdentityAssertionIssue.personOf().");
     const sub = String(claims.sub || '');
     const ephemeral = String(require('./pairwise_subjects').localFor(sub) ||
                              '');
+    const now = IdentityAssertionIssue.nameNow(ephemeral || sub);
+    if (now.missing) {
+      log.debug("Leaving IdentityAssertionIssue.personOf(). " + now.missing);
+      return { username: '', localSub: '', missing: now.missing };
+    }
     const session = claims.sid && typeof input.sessionOf === 'function'
       ? input.sessionOf(String(claims.sid)) : null;
-    const username = String(claims.username ||
-      helpers.nameForSubject(ephemeral || sub) ||
+    const username = String(now.username || claims.username ||
       (session && session.username) || '');
     const own = username ? helpers.subjectForName(username) : '';
     log.debug("Leaving IdentityAssertionIssue.personOf(). " + !!username);
@@ -625,6 +647,68 @@ class IdentityAssertionIssue {
     // the one `sub` its token carries.
     return { username: username, localSub: String(own || ephemeral ||
       (/^urn:/i.test(sub) ? sub : '')) };
+  }
+
+  /**
+   * What the person a `urn:uuid:` subject names is called NOW. The subject is
+   * the entry and a name beside it may be an old one, or somebody else's by
+   * now, so the name is read off the subject wherever there is one.
+   *
+   * @param sub - the subject
+   * @returns `username`, '' for any other form of subject; and `missing`,
+   *   'gone' where the subject is nobody's and 'unread' where the directory
+   *   could not say
+   */
+  static nameNow(sub: string): { username: string, missing?: Missing } {
+    log.debug("Entering IdentityAssertionIssue.nameNow().");
+    let out: { username: string, missing?: Missing } = { username: '' };
+    try {
+      out.username = String(helpers.nameForSubjectOrThrow(sub) || '');
+      if (!out.username && /^urn:uuid:/i.test(sub)) {
+        out = { username: '', missing: 'gone' };
+      }
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.nameNow(): " +
+                ((e && (e as Error).message) || e));
+      out = { username: '', missing: 'unread' };
+    }
+    log.debug("Leaving IdentityAssertionIssue.nameNow().");
+    return out;
+  }
+
+  /**
+   * Whom the subject token names, for the question that is asked before
+   * anything is judged (`IdentityContinuation.issue()`). It says nothing of
+   * whether the request is allowed: `prepare()` does, and reads it all again.
+   *
+   * @param input - `issue()`'s
+   * @returns `whoIs()`, or '' where the token is no good or names nobody
+   */
+  static namedBy(input: Json): string {
+    log.debug("Entering IdentityAssertionIssue.namedBy().");
+    const clientId = String(input.clientId || '');
+    const audience = IdentityAssertionIssue.oneAudience(input.audiences);
+    const opened = input.clientAuthenticated === true && clientId
+      ? IdentityAssertionIssue.subject(input, clientId, audience
+        ? Targets.issuerNamed(input.profileId, audience) : '') : null;
+    const who = opened && opened.ok === true ? IdentityAssertionIssue.whoIs(
+      IdentityAssertionIssue.personOf(opened.claims, input)) : '';
+    log.debug("Leaving IdentityAssertionIssue.namedBy(). " + !!who);
+    return who;
+  }
+
+  /**
+   * What a home cell is asked about a person by: their entry, which a rename
+   * does not change, and their name only where they have none.
+   *
+   * @param person - the person
+   * @returns their `urn:uuid:` subject, or their username, or ''
+   */
+  static whoIs(person: Person): string {
+    log.debug("Entering IdentityAssertionIssue.whoIs().");
+    log.debug("Leaving IdentityAssertionIssue.whoIs().");
+    return /^urn:uuid:/i.test(person.localSub) ? person.localSub
+      : person.username;
   }
 
   // The agent whose own client asks, and its live delegation from the

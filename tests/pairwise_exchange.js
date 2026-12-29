@@ -396,6 +396,20 @@ function child() {
            'product: 15. ' + client + ': a deleted person\'s ID Token is ' +
            'refused', gone.status + ' ' + gone.text.slice(0, 300));
     }
+    // The client's own tokens ended: its entry deleted and made again.
+    applications.deleteApplication('pwx-pairwise');
+    await new Promise(function (r) { setTimeout(r, 1100); });
+    clientOf('pwx-pairwise', { oauthSubjectType: 'pairwise' });
+    await refused('product: 16. an ended client\'s ID Token of a person who ' +
+      'is still here', 'pwx-dan', 'STS-OAUTH-1060', 'invalid_request',
+    function () {
+      return exchange('pwx-pairwise', tokens.product['pwx-pairwise pwx-dan']);
+    });
+    await refused('product: 17. and of one who was deleted', 'pwx-carol',
+      'STS-OAUTH-1131', 'invalid_grant', function () {
+        return exchange('pwx-pairwise',
+                        tokens.product['pwx-pairwise pwx-carol']);
+      });
     config.clearOverride('global.mode');
     server.close();
   })().catch(function (e) {
