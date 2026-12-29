@@ -623,8 +623,8 @@ const NOTHING = async function () {
 const lab = {
   name: 'lab', tag: 'lab', title: 'the lab\'s own gateway',
   inCompanion: true,
-  // The others ask for every scope of a service, whatever tool is called.
-  scopePerTool: true,
+  // It asks for every scope of a service, whatever tool is called, as the
+  // others do (`companion/agent_gateway.js`, `exchangeFor()`).
   limits: ['It is this repository\'s own, written to do every step.'],
   here: function () {
     log.debug('Entering here().');

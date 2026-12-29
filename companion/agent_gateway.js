@@ -220,6 +220,18 @@ class AgentGateway {
    * service's server, that server issued it, and an approval it carries is
    * that server's alone: two servers of one realm share no allow.
    *
+   * ONE EXCHANGE PER SERVICE, AS A PUBLISHED GATEWAY MAKES IT: the audience
+   * is the service's, and the scope is every scope of the service's tools,
+   * in the order they are configured, whichever tool is called.
+   * agentgateway's `backendAuth.oauthTokenExchange` is configured the same
+   * way, with one fixed list of scopes for a target. The realm keeps of them
+   * what the delegation and the policies allow. So the same token presented
+   * again is the same request again, byte for byte: the same client, the
+   * same subject token, audience and scope, no authorization_details and no
+   * requested_token_type. A token issued on an approval is exchanged that
+   * way too, and a scope list of the one operation alone would ask the
+   * realm for that operation with no transaction named.
+   *
    * @param {object} read - the caller's token
    * @param {object} tool - the tool
    * @returns {Promise<object>} as `AgentLabService.exchange()`
@@ -229,10 +241,17 @@ class AgentGateway {
     const film = this.lab.film;
     const server = film && film.redeems
       ? { server: { endpoint: film.redeem, issuer: film.audience } } : {};
-    log.debug("Leaving AgentGateway.exchangeFor().");
+    const scopes = [];
+    this.lab.config.tools.forEach(function (one) {
+      if (one.audience === tool.audience && one.scope &&
+          scopes.indexOf(one.scope) < 0) {
+        scopes.push(one.scope);
+      }
+    });
+    log.debug("Leaving AgentGateway.exchangeFor(). " + scopes.length);
     return this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, Object.assign({ audience: tool.audience,
-                                  scope: tool.scope }, server));
+                                  scope: scopes.join(" ") }, server));
   }
 
   /**
