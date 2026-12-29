@@ -21,7 +21,8 @@
 //   4. a resource that is a name is found at the service it was approved for,
 //      whatever that is called, and at no other
 //   5. the AuthZEN endpoint answers yes once: not again, not twice in one
-//      batch, not without the claim, and not when the claim cannot be made
+//      batch, not without the claim, not when the claim cannot be made, and
+//      no search lists it
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -223,7 +224,7 @@ async function names(t, k) {
 }
 
 // The surface with the realm's own policy permitting, and claims of its own.
-function surfaceOf(claim) {
+function surfaceOf(claim, over) {
   log.debug('Entering surfaceOf().');
   const authzen = require('../authzen/authzen');
   const deps = authzen.AuthzenSurface.defaultDeps();
@@ -231,7 +232,7 @@ function surfaceOf(claim) {
     caller: Object.assign(Object.create(deps.caller), {
       applicationOf: function () {
         return { application: 'app' };
-      } }) }, claim ? { claim: claim } : {}));
+      } }) }, claim ? { claim: claim } : {}, over || {}));
   surface.decideEvaluation = function () {
     return { outcome: { fault: false, decision: true, why: '',
       xacmlDecision: 'Permit', discharged: [], undischargeable: [],
@@ -262,6 +263,23 @@ async function once(t, k) {
     return Promise.reject(new Error('the claim store is down'));
   });
   const unread = await ask(broken, bodyOf(one.transaction));
+  // A search, of the one operation there is.
+  const search = require('../authzen/authzen').AuthzenSurface.defaultDeps()
+    .search;
+  const finds = function (body) {
+    const got = surfaceOf(null, { search: Object.assign(Object.create(search),
+      { candidates: function () {
+        return { values: ['read'], truncated: false };
+      } }) }).runSearch('action', { subject: body.subject,
+      resource: body.resource, context: body.context }, CALLER,
+    { checkScope: false, application: 'app', where: 'the test', id: 's' });
+    return got.body ? JSON.stringify(got.body.results) : JSON.stringify(got);
+  };
+  t.equal(finds(bodyOf(one.transaction, { session: w.session,
+    scopes: ['openid'], audiences: [world.RESOURCE] })),
+  '[{"name":"read"}]', '5. a search lists what the approved token may do');
+  t.equal(finds(bodyOf(one.transaction)), '[]',
+    '5. and not what an exchanged one is told once');
   t.check(unread.decision === false && unread.undecided === true,
     '5. no claim can be made, and that is no yes', JSON.stringify(unread));
   const direct = surface.evaluateOne(bodyOf(one.transaction), CALLER,

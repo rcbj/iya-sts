@@ -1434,8 +1434,8 @@ agent may do what BOTH allow.
   gateway can be given many tokens on one approval. The approval's id is
   claimed before the evaluation, in the scope external authorization claims in,
   so it is once at both doors (0201, and 0202 when it cannot be read). An
-  evaluation that reaches `agentGate()` without a claim is refused. A search is
-  no action and claims nothing. A gateway registered as an agent has a
+  evaluation that reaches `agentGate()` without a claim is refused. A search claims
+  nothing, so it lists no such yes. A gateway registered as an agent has a
   delegation of its own, and an approval of the agent's before it is not
   found for it.
 * **The facts and the policies are the ones every door asks**

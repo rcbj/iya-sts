@@ -1517,7 +1517,9 @@ class AuthzenSurface {
         one.action.name = candidate;
       }
       const agent = self.decideAgent(one, caller);
-      if (agent && agent.verdict.permit !== true) {
+      // A yes on a spent approval is given once and is claimed first. A search
+      // claims nothing, so it does not list one.
+      if (agent && (agent.verdict.permit !== true || agent.spends)) {
         return;
       }
       const decided = self.decideEvaluation(one, caller.name, application);
