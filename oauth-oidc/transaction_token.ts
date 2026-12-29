@@ -757,6 +757,10 @@ class TransactionToken {
         ['uncovered', 'scope-lost'].indexOf(first && first.reason) >= 0
           ? 'invalid_scope' : 'invalid_request', String(marked.errors[0]));
     }
+    // What it issues on is written down, as every issuance's is.
+    if (!refused) {
+      require('../common/agent_issuance').recordIssued(about);
+    }
     log.debug("Leaving TransactionToken.asAgent(). " + !refused);
     return { refused: refused, risk: String(facts.risk || ''),
              agentId: String(facts.agentId || ''),
