@@ -159,6 +159,34 @@ async function redirectGrant(client, who, extra, opts) {
                                        extra || {}), opts);
 }
 
+// An ID Token's signature, checked with node against the JWK its header's
+// kid names and by the header's own alg — ES384 by default since iya-sts
+// #3598, RS256 or PS256 where the realm or the client says so.
+function idTokenVerifies(parts, header, jwk) {
+  log.debug("Entering idTokenVerifies(). alg=" + header.alg);
+  const hash = { 256: "sha256", 384: "sha384", 512: "sha512" }[
+    String(header.alg).slice(2)];
+  const input = Buffer.from(parts[0] + "." + parts[1]);
+  const signature = Buffer.from(parts[2], "base64url");
+  const key = nodeCrypto.createPublicKey({ key: jwk, format: "jwk" });
+  let good = false;
+  if (/^RS/.test(header.alg)) {
+    good = nodeCrypto.verify(hash, input, key, signature);
+  } else if (/^PS/.test(header.alg)) {
+    good = nodeCrypto.verify(hash, input, { key: key,
+      padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: nodeCrypto.constants.RSA_PSS_SALTLEN_DIGEST }, signature);
+  } else if (/^ES/.test(header.alg)) {
+    good = nodeCrypto.verify(hash, input,
+                             { key: key, dsaEncoding: "ieee-p1363" },
+                             signature);
+  } else if (header.alg === "EdDSA") {
+    good = nodeCrypto.verify(null, input, key, signature);
+  }
+  log.debug("Leaving idTokenVerifies(). " + good);
+  return good;
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving GNAP at " + GRANT);
@@ -816,12 +844,9 @@ async function test() {
           const header = JSON.parse(Buffer.from(parts[0], "base64url"));
           const jwk = jwks.keys.filter(function (
               k) { return k.kid === header.kid; })[0];
-          const ok1 = nodeCrypto.verify("sha256",
-            Buffer.from(parts[0] + "." + parts[1]),
-            nodeCrypto.createPublicKey({ key: jwk,
-                                         format: "jwk" }),
-            Buffer.from(parts[2], "base64url"));
-          assert.ok(ok1, "the ID Token signature verifies");
+          assert.ok(jwk, "no JWKS key " + header.kid);
+          assert.ok(idTokenVerifies(parts, header, jwk),
+                    "the " + header.alg + " ID Token signature verifies");
           const claims = JSON.parse(Buffer.from(parts[1], "base64url"));
           // The owner's urn:uuid:<entryUUID> since 2026-09-14.
           assert.strictEqual(claims.sub, ownerSubject);

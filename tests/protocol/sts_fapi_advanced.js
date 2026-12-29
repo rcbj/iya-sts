@@ -313,12 +313,19 @@ function verifyWithJwks(jwt, jwks) {
            claims: JSON.parse(Buffer.from(parts[1], "base64url").toString()) };
 }
 
-function halfHash(value) {
-  log.debug("Entering halfHash().");
-  const digest = nodeCrypto.createHash("sha256").update(String(value), "ascii")
+// OIDC Core 3.1.3.6's left half, of the hash of the ID Token header's own
+// alg: SHA-256 for PS256 and ES256, the two this profile allows (FAPI 1.0
+// Advanced section 8.6), read from the header rather than assumed.
+const HASH_OF = { PS256: "sha256", ES256: "sha256" };
+
+function halfHash(value, alg) {
+  log.debug("Entering halfHash(). alg=" + alg);
+  const hash = HASH_OF[alg];
+  assert.ok(hash, "this job hashes no ID Token signed " + alg);
+  const digest = nodeCrypto.createHash(hash).update(String(value), "ascii")
     .digest();
   log.debug("Leaving halfHash().");
-  return digest.subarray(0, 16).toString("base64url");
+  return digest.subarray(0, digest.length / 2).toString("base64url");
 }
 
 // THE STATIC PORTAL'S SIGN-IN (#568): in the browser, as the public client
@@ -724,8 +731,10 @@ async function test() {
     assert.ok(back && back.get("code") && back.get("id_token"),
               r.status + " " + r.location);
     const idt = verifyWithJwks(back.get("id_token"), jwks);
-    assert.strictEqual(idt.claims.c_hash, halfHash(back.get("code")));
-    assert.strictEqual(idt.claims.s_hash, halfHash(hybrid.state));
+    assert.strictEqual(idt.claims.c_hash,
+                       halfHash(back.get("code"), idt.header.alg));
+    assert.strictEqual(idt.claims.s_hash,
+                       halfHash(hybrid.state, idt.header.alg));
   });
 
   log.info("=== h. oauth2.fapiRequireMtls ===");
