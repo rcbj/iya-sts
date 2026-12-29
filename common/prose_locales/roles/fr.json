@@ -103,6 +103,14 @@
     "en": "45abfea4c617fd17",
     "text": "Un Policy Enforcement Point AuthZEN : quiconque est membre du groupe nommé par `roles.authzenPepGroup` (par défaut « authzen-peps ») — une personne, un compte de service ou une application appelant avec son propre jeton d’accès. C’est ce qu’exige l’AuthZEN Authorization API sous `/access/v1`, et rien d’autre : il ne lit aucune politique ni les attributs d’aucune personne, c’est pourquoi il n’est ni XACML_USER ni REMOTE_PEPS."
   },
+  "roles.builtIn.PIV_KEY_RECOVERY.what": {
+    "en": "f2c6cc9cd65c5fc0",
+    "text": "Un récupérateur de clés PIV de gestion de clés séquestrées : quiconque est membre du groupe nommé par `roles.pivKeyRecoveryGroup` (par défaut « piv-key-recovery »). C’est ce qu’exige, en plus d’Admin Write, la récupération de la clé piv-key-management séquestrée d’une autre personne par /admin-api/hardware-tokens/recover-key ou par la console, et rien d’autre : cette clé déchiffre le courrier du détenteur. Le détenteur récupère la sienne sur le portail sans ce rôle."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "e676bfe56a0e3adf",
+    "text": "Un superviseur d’agents : une personne du groupe nommé par `roles.agentSupervisorGroup`, qui est vide tant qu’un administrateur n’en nomme pas un. Un hôte d’agents peut nommer ses propres superviseurs, qui remplacent ceux du realm pour les agents qui s’y trouvent. Dans le portail utilisateur, il pose et lève des blocages, suspend et reprend un agent ou une délégation, met un agent en quarantaine et l’en libère, et fait l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Il ne donne aucun accès à la console d’administration et n’autorise aucune permission."
+  },
   "roles.builtIn.OWNER_READ.what": {
     "en": "ff8296bdbd88d5ad",
     "text": "Un PROPRIÉTAIRE (#607) : quiconque un rôle, un groupe, un compte de service ou une application de ce domaine nomme comme propriétaire, directement ou par un groupe dont il est membre. Autorise la permission owner:read : lire, via /admin-api, les objets dont il est propriétaire et rien d’autre. Calculé au moment de la décision."
@@ -194,13 +202,5 @@
   "roles.console.security.what": {
     "en": "238007ebd246b860",
     "text": "Modifier la sécurité : enregistrer ou réinitialiser une politique dans Annuaire → Politiques, désigner une politique sur une application, un groupe ou une personne, attribuer ou retirer ce rôle, et agir sur le compte d'une personne qui le détient. Admin Write ne peut faire aucune de ces actions. IL INCLUT LA LECTURE ET NON L'ÉCRITURE, de sorte qu'il peut être détenu par quelqu'un qui n'est pas administrateur par ailleurs."
-  },
-  "roles.builtIn.PIV_KEY_RECOVERY.what": {
-    "en": "f2c6cc9cd65c5fc0",
-    "text": "Un récupérateur de clés PIV de gestion de clés séquestrées : quiconque est membre du groupe nommé par `roles.pivKeyRecoveryGroup` (par défaut « piv-key-recovery »). C’est ce qu’exige, en plus d’Admin Write, la récupération de la clé piv-key-management séquestrée d’une autre personne par /admin-api/hardware-tokens/recover-key ou par la console, et rien d’autre : cette clé déchiffre le courrier du détenteur. Le détenteur récupère la sienne sur le portail sans ce rôle."
-  },
-  "roles.builtIn.AGENT_SUPERVISOR.what": {
-    "en": "37018cc9b9a31e56",
-    "text": "Un superviseur d’agents : une personne du groupe nommé par `roles.agentSupervisorGroup`, qui est vide tant qu’un administrateur n’en nomme pas un. Dans le portail utilisateur, il pose et lève des blocages, suspend et reprend un agent ou une délégation, met un agent en quarantaine et l’en libère, et fait l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Il ne donne aucun accès à la console d’administration et n’autorise aucune permission."
   }
 }

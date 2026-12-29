@@ -11504,8 +11504,8 @@
     "text": "Groupe des superviseurs d’agents"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Ils sont avertis des blocages, de la quarantaine et des examens à faire à la place des administrateurs. Vide, la valeur par défaut, signifie personne : les administrateurs font cela et sont avertis."
+    "en": "48da4d3149903f34",
+    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Ils supervisent les agents de chaque hôte qui n’en nomme aucun en propre, et les agents qui ne sont sur aucun hôte. Un hôte qui nomme ses propres superviseurs (Supervisors sur la page de l’hôte, ou supervisors dans /admin-api/agent-hosts) les a à la place de ceux du realm pour ses agents (#3523). Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Les avis de blocage, de quarantaine et d’examens à faire vont aux superviseurs de l’hôte, sinon à ceux du realm, sinon aux administrateurs. Vide, la valeur par défaut, signifie personne : là où un hôte n’en nomme pas non plus, les administrateurs font cela et sont avertis."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
