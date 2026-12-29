@@ -194,8 +194,10 @@ function childMain() {
       party('gateway', ALL, { appAllowedToDelegateTo: [idOf('ledger'),
                                                        idOf('silent')] });
       party('stranger', ALL);
+      party('gateway2', ALL, { appAllowedToDelegateTo: [idOf('ledger')] });
       const hop = w.agent('hop');
-      const places = ['ledger', 'silent', 'gateway', 'stranger'].map(place);
+      const places = ['ledger', 'silent', 'gateway', 'stranger',
+        'gateway2'].map(place);
       const at = function (name, one) {
         return place(name) + one;
       };
@@ -245,7 +247,22 @@ function childMain() {
         at('ledger', w.READ) + ' ' + at('ledger', w.WRITE),
       '1. an agent that asks for the service itself is answered as before',
       JSON.stringify(direct.ok ? claimsOf(direct) : direct).slice(0, 500));
-      [['a gateway whose application does not list the service',
+      const beside = through('gateway', 'ledger', { scope:
+        [at('gateway', w.WRITE), at('ledger', w.WRITE)].join(' ') });
+      note(beside.ok === true && claimsOf(beside).scope ===
+        at('ledger', w.WRITE), '1. the service\'s own scope beside the ' +
+        'gateway\'s: one approval is for the service alone',
+      JSON.stringify(beside.ok ? claimsOf(beside) : beside).slice(0, 500));
+      const both2 = { scope: [at('gateway', w.WRITE),
+        at('gateway2', w.WRITE)].join(' ') };
+      const chosen = through('gateway', 'ledger', named('gateway2', both2));
+      note(chosen.ok === true && claimsOf(chosen).scope ===
+        at('gateway2', w.WRITE), '1. of two gateways that lead there, the ' +
+        'one the request names as its resource',
+      JSON.stringify(chosen.ok ? claimsOf(chosen) : chosen).slice(0, 500));
+      [['the scopes of two gateways that lead there, and no resource',
+        through('gateway', 'ledger', both2)],
+      ['a gateway whose application does not list the service',
         through('stranger', 'ledger')],
       ['a service that has no permission of that name',
         through('gateway', 'silent')],

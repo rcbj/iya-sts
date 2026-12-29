@@ -607,7 +607,16 @@ while the transaction is at the service. The gateway's scope for that
 operation is carried when the gateway's application lists the service's
 application in `appAllowedToDelegateTo`, the transaction's resource is at that
 service, and both applications define a permission with the operation's name.
-The gateway's other permissions are left out, reading ones too.
+The gateway's other permissions are left out, reading ones too, except that a
+scope asked for by its bare name is kept where the realm classes that operation
+only as `read`. One approval is for one place: a request that names the scopes
+of two such gateways, or the service's own scope beside a gateway's, is issued
+no gateway's scope for the operation.
+
+**A gateway must honour `authorization_details`.** Its scope names the
+operation and not the service. Where two services behind it have an operation
+of that name, only the transaction in `authorization_details` says which one
+the person approved, on which resource and with what terms.
 
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in

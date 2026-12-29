@@ -7171,7 +7171,8 @@ that operation at the service behind it (#3611, `leadsTo()`): only by the
 realm's word, `appAllowedToDelegateTo` on the gateway's application
 (`AgentDecision.serviceBehind()`, the mapping an approval is carried by) and a
 permission of the operation's name on both. A scope whose name is not the
-operation's is not guessed at. `tests/identity_assertion_transaction.js`.
+operation's is not guessed at, and one approval is for one place: two gateways,
+or a gateway and the service itself, carry no gateway's scope. `tests/identity_assertion_transaction.js`.
 
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same
