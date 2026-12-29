@@ -28756,8 +28756,18 @@ const CODES = [
       'identifier or an OAuth client id of an application bound to an ' +
       'agent host naming Agent Supervisors of its own was refused while ' +
       'two-person approval is on; the console and /admin-api hold it for a ' +
-      'second administrator (#3586).',
+      'second administrator (#3586). An add of an application such a host ' +
+      'already names, and a delete of one it names, are refused the same ' +
+      'way.',
     spec: 'LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1033',
+    summary: 'An OpenID Federation registration could not claim its ' +
+      'client_id as an application name across the processes that write ' +
+      'one store: another writer held it past the wait, the coordination ' +
+      'store could not be asked, or the name is longer than it holds. ' +
+      'Nothing was registered (#3586).',
+    spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
+      'invalid_client_metadata for a name too long' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

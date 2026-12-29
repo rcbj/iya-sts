@@ -38,6 +38,16 @@
 //    (STS-AGENT-1032, 53) and a rename that keeps the names is not; where
 //    writes are authorized, an Admin Write bind is refused it and a
 //    Security Administrator's is not.
+// 13. A host keeps naming an application after it is forgotten, so a
+//    forget and a create of the same identifier are a re-point in two acts:
+//    on a host naming Agent Supervisors of its own the forget, the create
+//    and the LDIF import are each a Security Administrator's act and held
+//    under two-person approval, and an LDAP add and delete are refused
+//    under it (53) and need the role where writes are authorized (50); on a
+//    host naming none, nothing is.
+// 14. An OpenID Federation registration claims its client_id first: a
+//    writer holding the name makes it wait, and once that writer has
+//    written it the registration is refused, never both.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -346,6 +356,11 @@ function socketOf(ldap, port) {
     rename: function (who, dn, next) {
       return on(who, function (c, back) {
         c.modifyDN(dn, next, back);
+      });
+    },
+    del: function (who, dn) {
+      return on(who, function (c, back) {
+        c.del(dn, back);
       });
     }
   };
@@ -749,6 +764,151 @@ async function socketActs(t, k, s, cast, operator, security) {
   log.debug('Leaving socketActs().');
 }
 
+// --- an application forgotten and made again ------------------------------
+async function remade(t, k, s, operator) {
+  log.debug('Entering remade().');
+  const realms = require('../common/realms');
+  const mode = require('../common/mode');
+  const dualControl = require('../admin-core/dual_control');
+  const on = new dualControl.DualControl(
+    dualControl.DualControl.defaultDeps());
+  on.on = function () {
+    return true;
+  };
+  const held = function (operationId, body) {
+    return !!on.heldRowFor({ operationId: operationId, body: body });
+  };
+  const a = bound(k, true);
+  const plain = bound(k, false);
+  // The forget, while it is still there.
+  t.equal(gate('/applications/forget', { application: a.gnap }),
+    'agent-operations', '13. forgetting an application a host with Agent ' +
+    'Supervisors of its own names is a Security Administrator\'s act');
+  t.check(held('deleteApplication', { application: a.gnap }),
+    '13. and is held under two-person approval');
+  t.check(gate('/applications/forget', { application: plain.gnap }) ===
+    null && !held('deleteApplication', { application: plain.gnap }),
+  '13. forgetting one a host naming none names is neither');
+  // Forgotten, and the host still names it.
+  const exported = kit.must(k.applications.exportApplicationLdif(a.gnap, {}),
+    'the export');
+  kit.must(k.applications.deleteApplication(a.gnap, { actor: 'the-admin' }),
+    'the application forgotten');
+  const create = { identifier: a.gnap, name: a.gnap, protocols: ['gnap'],
+                   'field.gnapInstanceId': 'aan-again-' + hex() };
+  t.equal(gate('/applications/create', create), 'agent-operations',
+    '13. a create of the same identifier is a Security Administrator\'s act');
+  t.check(held('createApplication', create),
+    '13. and is held under two-person approval');
+  const ldif = { ldif: String(exported.ldif) };
+  t.equal(gate('/applications/import-ldif', ldif), 'agent-operations',
+    '13. an LDIF import of it is a Security Administrator\'s act');
+  t.check(held('importApplicationLdif', ldif),
+    '13. and is held under two-person approval');
+  const fresh = 'aan-fresh-' + hex();
+  const other = { identifier: fresh, name: fresh, protocols: ['gnap'] };
+  t.check(gate('/applications/create', other) === null &&
+    !held('createApplication', other),
+  '13. a create of an identifier no such host names is neither');
+  // Over the socket.
+  const dn = 'cn=' + a.gnap + ',' + k.ldap.applicationsDn();
+  const entry = { objectclass: ['top', 'applicationProcess'], cn: [a.gnap],
+                  appIdentifier: [a.gnap],
+                  gnapInstanceId: ['aan-again-' + hex()] };
+  const deleting = bound(k, true);
+  const here = realms.currentId();
+  realms.setOverride(here, 'admin.dualControl', true);
+  let added = null;
+  let deleted = null;
+  try {
+    added = await s.add(operator, dn, entry);
+    deleted = await s.del(operator, entryOf(k, deleting.gnap));
+  } finally {
+    realms.setOverride(here, 'admin.dualControl', false);
+  }
+  t.check(added.code === LDAP_UNWILLING && !k.applications.get(a.gnap),
+    '13. under two-person approval an LDAP add of it is unwillingToPerform ' +
+    '(53) and adds nothing', JSON.stringify(added));
+  t.check(deleted.code === LDAP_UNWILLING &&
+    !!k.applications.get(deleting.gnap), '13. and an LDAP delete of one ' +
+    'such a host names is too, and deletes nothing', JSON.stringify(deleted));
+  const real = mode.authorizesDirectoryWrites;
+  mode.authorizesDirectoryWrites = function () {
+    return true;
+  };
+  let writerAdd = null;
+  let writerDelete = null;
+  try {
+    writerAdd = await s.add(operator, dn, entry);
+    writerDelete = await s.del(operator, entryOf(k, deleting.gnap));
+  } finally {
+    mode.authorizesDirectoryWrites = real;
+  }
+  t.check(writerAdd.code === LDAP_INSUFFICIENT_ACCESS &&
+    writerDelete.code === LDAP_INSUFFICIENT_ACCESS &&
+    !k.applications.get(a.gnap) && !!k.applications.get(deleting.gnap),
+  '13. where writes are authorized, an Admin Write bind is refused both (50)',
+  JSON.stringify([writerAdd, writerDelete]));
+  realms.setOverride(here, 'admin.dualControl', true);
+  let plainDelete = null;
+  try {
+    plainDelete = await s.del(operator, entryOf(k, plain.gnap));
+  } finally {
+    realms.setOverride(here, 'admin.dualControl', false);
+  }
+  t.check(plainDelete.code === LDAP_SUCCESS && !k.applications.get(plain.gnap),
+    '13. an LDAP delete of one a host naming none names is not refused',
+    JSON.stringify(plainDelete));
+  log.debug('Leaving remade().');
+}
+
+// --- an OpenID Federation registration -------------------------------------
+async function federated(t, k) {
+  log.debug('Entering federated().');
+  const { double, restore } = activeClaims();
+  const oauth2 = require('../oauth-oidc/oauth2');
+  const server = oauth2;
+  const name = 'https://aan-rp-' + hex() + '.example';
+  // The shape `withdrawn_doors.js` registers with.
+  const metadata = { redirect_uris: [name + '/cb'], client_name: 'aan' };
+  const req = { protocol: 'http', headers: { host: '127.0.0.1' },
+                get: function (header) {
+                  return String(header).toLowerCase() === 'host'
+                    ? '127.0.0.1' : '';
+                } };
+  try {
+    const held = await double.claim({ applicationNames: [name],
+      realm: require('../common/realms').currentId(), waitMs: 0 });
+    kit.must(held, 'the other writer\'s claim');
+    let finished = false;
+    const registering = server.registerFederatedClient(req, name, metadata,
+      { type: 'automatic', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        trustAnchor: 'https://aan-anchor.example' }).then(function (got) {
+      finished = true;
+      return got;
+    });
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 200);
+    });
+    t.check(!finished, '14. an OpenID Federation registration waits while ' +
+      'another writer holds its client_id');
+    kit.must(k.applications.createApplication({ identifier: 'aan-fed-' +
+      hex(), kind: 'gnap-client', protocols: ['gnap'],
+      fields: { gnapInstanceId: [name] } }), 'the other writer\'s write');
+    held.settle(true);
+    const got = await registering;
+    const holders = k.applications.everyForName(name).concat(
+      k.applications.everyForClientId(name)).map((one) => one.identifier);
+    t.check(got && got.ok === false && holders.length === 1 &&
+      holders[0].indexOf('aan-fed-') === 0, '14. and once that writer has ' +
+      'written it, it is refused, and only the writer has the name',
+    JSON.stringify([got, holders]));
+  } finally {
+    restore();
+    log.debug('Leaving federated().');
+  }
+}
+
 async function inside(t) {
   log.debug('Entering inside().');
   require('../common/protocol_stack');
@@ -792,6 +952,12 @@ async function inside(t) {
       },
       function overSocket() {
         return socketActs(t, k, s, cast, operator.dn, security.dn);
+      },
+      function again() {
+        return remade(t, k, s, operator.dn);
+      },
+      function federation() {
+        return federated(t, k);
       }
     ];
     try {
@@ -812,7 +978,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 45);
+  ownProcess(t, __filename, 58);
   log.debug('Leaving run().');
 }
 
