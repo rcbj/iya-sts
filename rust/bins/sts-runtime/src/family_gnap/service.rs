@@ -37,7 +37,7 @@ use sts_gnap::ownership::{
     DirectoryFacts, Fetched, OwnershipPorts, MAX_CACHED_OWNERS,
 };
 use sts_gnap::proof::{Claimed, MtlsTrust, ProofHistory};
-use sts_gnap::push::{url_verdict, PushRefusal, PushSettings};
+use sts_gnap::push::{address_verdict, url_verdict, PushRefusal, PushSettings};
 use sts_gnap::rights::{
     Interaction, LeftOut, Nonconformance, Question, Ruling, Verdict,
 };
@@ -53,7 +53,6 @@ use sts_oauth::delegation_policy;
 use sts_pdp::issuance::Kind;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
-use sts_trust::ports::Outbound as _;
 
 use super::catalogue::{self, Catalogue};
 use super::stores::Stores;
@@ -1294,19 +1293,8 @@ impl Service for World {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn push_address(&self, uri: &str) -> Result<(), PushRefusal> {
         let url = url_verdict(uri, &self.push_settings())?;
-        let host = url.host_str().unwrap_or("");
-        let outbound = &self.parts.shared.deps.trust.outbound;
-        match outbound.vet_host(host, false).await {
-            Ok(_) => Ok(()),
-            Err(why) => Err(PushRefusal {
-                code: codes::STS_GNAP_0606,
-                why: format!(
-                    "the push finish URI {} will not be dialled: {why}",
-                    url.origin().ascii_serialization()
-                ),
-                status: None,
-            }),
-        }
+        let door = super::Pushing(self.parts.clone());
+        address_verdict(&door, &url).await
     }
     fn push_after_commit(&self, finish: Finish) {
         let push = self.outbox.clone();

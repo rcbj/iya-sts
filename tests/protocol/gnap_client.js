@@ -108,6 +108,11 @@ function signBytes(key, data) {
   log.debug("Entering signBytes().");
   const bytes = Buffer.from(data);
   const alg = key.alg;
+  // A key that signs for itself: a post-quantum one (a job's own).
+  if (typeof key.sign === "function") {
+    log.debug("Leaving signBytes(). By the key.");
+    return key.sign(bytes);
+  }
   if (/^HS/.test(alg)) {
     log.debug("Leaving signBytes().");
     return nodeCrypto.createHmac("sha" + alg.slice(2), key.secret)

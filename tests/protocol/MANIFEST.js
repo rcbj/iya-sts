@@ -2996,9 +2996,23 @@ const JOBS = [
   // STS_XML_SCHEMA_DIR, as sts_xml_schema_validation.js does.
   { file: 'sts_wstrust_metadata.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the four message protection maps in every combination and
+  // custom expressions, each request built and each answer opened by Apache
+  // WSS4J (wstrust_protection_matrix A to F). Slow: some 530 exchanges.
+  { file: 'sts_wstrust_protection_matrix.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): ML-DSA message signatures and ML-KEM encryption both ways
+  // at /sts, and a SAML assertion of both kinds (wstrust_saml_pqc).
+  { file: 'sts_wstrust_saml_pqc.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): WS-Federation's SAML 2.0 token names its session, and wauth
   // as a step-up (wsfed_saml2_token, wsfed_wauth_step_up).
   { file: 'sts_wsfed_rules.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a WS-Federation relying party's metadata consumed, and its
+  // token encrypted to what the document said (wsfed_rp_metadata,
+  // wsfed_token_encryption).
+  { file: 'sts_wsfed_encryption.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): one trip to the screen per SAML request, the AuthnRequest's
   // envelope, back-channel logout, the attribute authority, the metadata
@@ -3226,6 +3240,15 @@ const JOBS = [
   // global sign-out, a disabled account, a deleted client entry — in a
   // product realm (gnap_revocation).
   { file: 'sts_gnap_revocation_wire.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a GNAP key that is post-quantum, as a JWK and in a
+  // certificate, by httpsig, jwsd and jws (gnap_pq_key_proofs).
+  { file: 'sts_gnap_pq_key_proofs.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): macaroons and encrypted tokens over a rotation of the
+  // realm's secret, and where a push finish may go (gnap_key_rotation,
+  // gnap_push_address).
+  { file: 'sts_gnap_rotation_push.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): the access-type catalogue's door and each built-in rule of
   // a GNAP right by its code, and RFC 9396 reading the same catalogue at

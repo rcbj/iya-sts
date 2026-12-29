@@ -151,6 +151,35 @@ pub fn url_verdict(
     Ok(parsed)
 }
 
+/// `addressVerdict()`: whether the outbound policy would dial `target`, asked
+/// when a grant names it and again when the push is sent.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn address_verdict<D: PushDoor>(
+    door: &D,
+    target: &Url,
+) -> Result<D::Vetted, PushRefusal> {
+    let origin = target.origin().ascii_serialization();
+    let undialled = |why: &str| {
+        PushRefusal::new(
+            codes::STS_GNAP_0606,
+            format!("the push finish URI {origin} will not be dialled: {why}"),
+        )
+    };
+    if !door.outbound_allowed() {
+        return Err(undialled(
+            "federation.outbound is off, so this service makes no outbound \
+             request",
+        ));
+    }
+    let host = target.host_str().unwrap_or("");
+    door.vet(host).await.map_err(|why| {
+        undialled(match why.trim_end_matches('.') {
+            "" => "its host was refused",
+            why => why,
+        })
+    })
+}
+
 /// `pushFinish(url, message)`. `unit` is the open unit of work, when there
 /// is one: nothing is dialled from inside it.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -186,26 +215,8 @@ async fn attempt(
         ));
     }
     let target = url_verdict(url, settings)?;
+    let vetted = address_verdict(door, &target).await?;
     let origin = target.origin().ascii_serialization();
-    let undialled = |why: &str| {
-        PushRefusal::new(
-            codes::STS_GNAP_0606,
-            format!("the push finish URI {origin} will not be dialled: {why}"),
-        )
-    };
-    if !door.outbound_allowed() {
-        return Err(undialled(
-            "federation.outbound is off, so this service makes no outbound \
-             request",
-        ));
-    }
-    let host = target.host_str().unwrap_or("");
-    let vetted = door.vet(host).await.map_err(|why| {
-        undialled(match why.trim_end_matches('.') {
-            "" => "its host was refused",
-            why => why,
-        })
-    })?;
     if target.scheme() == "http" {
         tracing::warn!(
             "gnap: pushing an interaction finish to {origin} over plain http \
