@@ -244,6 +244,7 @@ var config = {
     loopbackPortWildcard: true,                    // Loopback port wildcard
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
+    sealOriginClients: false,                      // Seal the clients a token was issued from
     refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
     authorizationDetailsMaxEntries: 20,            // Most authorization_details entries in one request (RFC 9396)
