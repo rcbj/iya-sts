@@ -54,7 +54,10 @@
 //       refresh token, one naming no subject (a JARM response's shape) and
 //       one typed as a signed introspection response and a jwt_vc_json
 //       credential, STS-WSTRUST-0091;
-//   J2. an ID Token bound to a DPoP key (`typ: dpop+id_token`) is valid.
+//   J2. an ID Token bound to a DPoP key (`typ: dpop+id_token`) is valid;
+//   J3. six documents that name a person and are no token are invalid,
+//       and product refuses each as the credential and inside OnBehalfOf
+//       and ActAs, STS-WSTRUST-0026.
 //
 // AND THE ISSUER AND THE REVOCATION REGISTER:
 //
@@ -468,8 +471,41 @@ function seats(t) {
       credentialSubject: { id: 'did:example:ws-alice' } } })), false,
            'STS-WSTRUST-0091');
     status('J2', validate(signed({ cnf: { jkt: 'ws-jkt-' + process.pid },
-                                   nonce: 'ws-nonce' },
+                                   nonce: 'ws-nonce', azp: FRONT },
                                  { typ: 'dpop+id_token' })), true, '');
+    // J3: a document of another kind that names a person is invalid here,
+    // and product takes it neither as a credential nor inside OnBehalfOf
+    // or ActAs. Development believes any JWT there, so it is not asked.
+    const documents = [
+      ['a Logout Token', { events: { [LOGOUT_EVENT]: {} }, sid: 'ws-sid' },
+        { typ: 'logout+jwt' }],
+      ['a Command Token', { command: 'suspend' }, { typ: 'command+jwt' }],
+      ['a UserInfo response', { typ: 'UserInfo' }],
+      ['a groups endpoint answer', { groups: ['g'], jti: undefined }],
+      ['a JWT that names no client', { nonce: 'n' }],
+      ['a statement with every member of an ID Token', { azp: FRONT },
+        { typ: 'software-statement+jwt' }]
+    ];
+    documents.forEach(function (one) {
+      status('J3 ' + one[0], validate(signed(one[1], one[2])), false,
+             'STS-WSTRUST-0091');
+      if (m !== 'product') {
+        return;
+      }
+      const own = bst(signed(Object.assign({ aud: IDP }, one[1]), one[2]));
+      const theirs = bst(signed(one[1], one[2]));
+      [['credential', ask(own, FRONT, '')],
+       ['OnBehalfOf', ask(front(), BACK, '<wst:OnBehalfOf>' + theirs +
+         '</wst:OnBehalfOf>')],
+       ['ActAs', ask(front(), BACK, '<wst14:ActAs xmlns:wst14="http://docs.' +
+         'oasis-open.org/ws-sx/ws-trust/200802">' + theirs +
+         '</wst14:ActAs>')]].forEach(function (seat) {
+        t.check(seat[1].status === HttpStatus.INTERNAL_SERVER_ERROR &&
+                seat[1].errorCode === 'STS-WSTRUST-0026',
+                'J3 (' + m + '). ' + one[0] + ' as the ' + seat[0] +
+                ' is refused, STS-WSTRUST-0026', said(seat[1]));
+      });
+    });
 
     // A: SAML assertions, and what is not a token.
     const SAML2 = 'http://docs.oasis-open.org/wss/oasis-wss-saml-token-' +

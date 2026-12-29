@@ -772,9 +772,12 @@ class GnapSubject {
       // with the same key; an access token carries `typ: 'Bearer'` and a
       // refresh token `typ: 'Refresh'`, and an ID Token carries NO `typ`
       // member since #118 (2026-09-22) — it said `typ: 'ID'`, which no
-      // specification defines. So a payload with any `typ`, or without the
-      // `sub` and `aud` OIDC Core section 2 requires, is not one.
-      if (claims.typ !== undefined || !claims.sub || !claims.aud ||
+      // specification defines. What else is signed with it, a Logout Token
+      // or a Command Token to the presenting client among them, names a
+      // person and vouches for nobody. `ownTokenKind()` is the one answer,
+      // the token exchange's too.
+      if (this.deps.loadOauth2().ownTokenKind(
+        String(assertion.value || ''), claims) !== 'id_token' ||
           (ctx.oauthIssuer && claims.iss !== ctx.oauthIssuer) ||
           (claims.exp && claims.exp + grace < helpers.nowSec())) {
         log.debug("Leaving GnapSubject.usernameFromAssertion(). Not a " +

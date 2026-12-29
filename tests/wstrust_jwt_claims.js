@@ -435,7 +435,8 @@ function jwtInside(t) {
     const sign = function (claims) {
       log.debug("Entering sign().");
       log.debug("Leaving sign().");
-      return helpers.signJwtAs(claims, 'RS256', null, {});
+      return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
     };
     const base = { sub: aliceSub, aud: FRONT, iat: now, exp: now + 300,
                    jti: 'wj-k2-' + m, iss: issuer };
@@ -496,7 +497,8 @@ function mayActInside(t) {
   const sign = function (claims) {
     log.debug("Entering sign().");
     log.debug("Leaving sign().");
-    return helpers.signJwtAs(claims, 'RS256', null, {});
+    return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
   };
   ['development', 'product'].forEach(function (m) {
     t.log.info('=== M. may_act inside OnBehalfOf / ActAs, ' + m + ' ===');
@@ -666,7 +668,8 @@ function jwtCredential(t) {
     const sign = function (claims) {
       log.debug("Entering sign().");
       log.debug("Leaving sign().");
-      return helpers.signJwtAs(claims, 'RS256', null, {});
+      return helpers.signJwtAs(claims, 'RS256', null,
+        { header: { typ: 'at+jwt' } });
     };
     const base = { sub: own.claims.sub, aud: FRONT, iat: now, exp: now + 300,
                    jti: 'wj-r3-' + m, iss: issuer };
