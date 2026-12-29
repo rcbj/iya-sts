@@ -572,8 +572,10 @@ const RISC = 'https://schemas.openid.net/secevent/risc/event-type/';
 const OWN = 'urn:iya:sts:secevent:event-type:';
 
 /**
- * The gateway's stream at the realm, pushed to the companion. It is its API's
- * application that asks, because that is what a delegation names.
+ * The gateway's stream at the realm, pushed to the companion. The gateway
+ * makes it as its own client, which holds its key: a gateway is an
+ * application (rcbj, 2026-12-28), and the address a delegation is for is
+ * its application's, so the realm tells that application's stream.
  *
  * @param {object} s - the scenario's side of the world
  * @returns {Promise<string>} the stream's id
@@ -582,34 +584,29 @@ async function subscribe(s) {
   log.debug('Entering subscribe().');
   assert.ok(s.front.caFile, testCa.skipReason());
   const wanted = 'ssf.read ssf.manage';
+  const own = s.world.gatewayClient;
   for (const one of wanted.split(' ').map(function (scope) {
     return { attribute: 'oauthAllowedScope', value: scope };
   }).concat({ attribute: 'oauthGrantType', value: 'client_credentials' })) {
     await kit.admin(s.base, '/applications/add',
-                    Object.assign({ application: s.gatewayApi }, one));
+                    Object.assign({ application: own }, one));
   }
   await ssfRoles.mapApplication(function (url, body) {
     return kit.call('POST', url, body);
-  }, s.base + '/admin-api', s.gatewayApi, wanted);
-  const got = await s.token(s.gatewayApi, { grant_type: 'client_credentials',
-                                            scope: wanted });
-  assert.ok(got.json.access_token, got.text.slice(0, 300));
+  }, s.base + '/admin-api', own, wanted);
   const authorization = 'Bearer ' + secret();
   s.secrets['the realm\'s word to the gateway'] = authorization;
-  const made = await kit.call('POST', s.base + '/ssf/stream', {
+  const made = await s.at('/_subscribe', { scope: wanted, stream: {
     delivery: { method: 'urn:ietf:rfc:8935', endpoint_url:
       s.front.at(s.lab + '/signals'), authorization_header: authorization },
     events_requested: [CAEP + 'session-revoked', RISC + 'account-disabled',
       OWN + 'agent-status-changed', OWN + 'agent-delegation-changed',
-      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] },
-  { Authorization: 'Bearer ' + got.json.access_token });
-  assert.strictEqual(made.status, HttpStatus.CREATED,
+      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] } });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  assert.strictEqual(made.json.status, HttpStatus.CREATED,
                      made.text.slice(0, 400));
-  const taken = await s.at('/_signals', { audience: [].concat(made.json.aud)[0],
-    authorization: authorization });
-  assert.strictEqual(taken.status, HttpStatus.OK, taken.text.slice(0, 300));
   log.debug('Leaving subscribe().');
-  return made.json.stream_id;
+  return made.json.stream.stream_id;
 }
 
 const NOTHING = async function () {

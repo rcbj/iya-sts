@@ -459,7 +459,11 @@ async function account(s, action) {
 async function resumed(s, given) {
   log.debug('Entering resumed().');
   const out = [];
-  for (const one of Object.values(s.agents)) {
+  // The gateway is an application, never an agent (rcbj, 2026-12-28): there
+  // is nothing of its own to resume.
+  for (const one of Object.values(s.agents).filter(function (it) {
+    return !it.standsIn;
+  })) {
     const agent = (await kit.call('GET', s.base + '/admin-api/agents?agent=' +
       encodeURIComponent(one.id))).json.agent;
     log.info('agent ' + one.urn + ' is ' + agent.lifecycle);

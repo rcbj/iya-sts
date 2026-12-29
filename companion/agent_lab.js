@@ -47,6 +47,9 @@
 //   POST signals                        what the realm tells the gateway
 //                                       (agent_signals.js), and `_signals`,
 //                                       the stream it comes on
+//   POST _subscribe                     `{ scope, stream }`: the gateway
+//                                       makes its own stream at the realm,
+//                                       as its own client, and takes it
 //   POST bus/{name}, backends/{name}    a back end that knows no token of
 //                                       this kind, and the bus in front
 //                                       (agent_backends.js). A service's tool
@@ -104,7 +107,8 @@ const { AgentBridge } = require("./agent_bridge.js");
 const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
+const HttpStatus = { OK: 200, CREATED: 201, BAD_REQUEST: 400, NOT_FOUND: 404,
+                     CONFLICT: 409 };
 
 const log = util.logger("iya-sts-companion-agent-lab");
 
@@ -356,6 +360,54 @@ class Lab {
     log.debug("Entering Lab.faultOf(). " + party);
     log.debug("Leaving Lab.faultOf().");
     return this.faults.get(party) || "";
+  }
+
+  /**
+   * The gateway's own stream at the realm (SSF 1.0): it asks for a token as
+   * its own client, which holds the key, and makes the stream with it. A
+   * gateway is an application (rcbj, 2026-12-28), and what a delegation is
+   * for is its application, so the stream is that application's.
+   *
+   * @param {object} b - `scope`, the scopes the stream is made with, and
+   *   `stream`, the body of `POST /ssf/stream`, whose delivery names this
+   *   lab's `signals` and the header the realm is to send
+   * @returns {Promise<object>} `{ status, body }`: `{ ok, status, stream }`
+   */
+  async subscribe(b) {
+    log.debug("Entering Lab.subscribe().");
+    const stream = b.stream && typeof b.stream === "object" ? b.stream : {};
+    const header = String((stream.delivery || {}).authorization_header ||
+                          "");
+    const got = header ? await this.service.token(
+      this.config.gateway.client, { grant_type: "client_credentials",
+                                    scope: String(b.scope || "") })
+      : { error: "a stream has a delivery with an authorization_header" };
+    if (!got.token) {
+      log.debug("Leaving Lab.subscribe(). " + got.error);
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: String(got.error) } };
+    }
+    let r = null;
+    let made = {};
+    try {
+      r = await this.service.send(this.service.base + "/ssf/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+                   Accept: "application/json",
+                   Authorization: "Bearer " + got.token },
+        body: JSON.stringify(stream) });
+      made = JSON.parse(r.text);
+    } catch (e) {
+      log.debug("Caught in Lab.subscribe(): " + ((e && e.message) || e));
+      made = {};
+    }
+    const status = r ? r.status : 0;
+    const why = status === HttpStatus.CREATED ? this.signals.setup({
+      audience: [].concat(made.aud || [])[0], authorization: header })
+      : "the realm answered " + status;
+    log.debug("Leaving Lab.subscribe(). " + (why || "Made."));
+    return { status: why ? HttpStatus.BAD_REQUEST : HttpStatus.OK,
+             body: { ok: !why, why: why, status: status, stream: made } };
   }
 
   /**
@@ -795,6 +847,8 @@ class AgentLab {
     } else if (!lab) {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
+    } else if (req.method === "POST" && under === "/_subscribe") {
+      out = await lab.subscribe(given);
     } else if (req.method === "POST" && under === "/film-identity") {
       out = lab.filmIdentity(given);
     } else if (about) {
