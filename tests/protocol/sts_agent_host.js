@@ -389,8 +389,8 @@ async function hostRules(cast) {
   const nobody = await call('POST', HOSTS + '/create',
     Object.assign({}, wanted, { owners: ['nobody-' + STAMP] }));
   check('an owner the directory does not hold is refused', function () {
-    refused(nobody, HttpStatus.BAD_REQUEST, 'An owner or an operator has ' +
-      'to be a person or a group in this directory.');
+    refused(nobody, HttpStatus.BAD_REQUEST, 'An owner, an operator or a ' +
+      'supervisor has to be a person or a group in this directory.');
   });
   const none = await call('GET', HOSTS);
   check('neither left a host', function () {
