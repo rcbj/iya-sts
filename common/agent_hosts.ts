@@ -2149,6 +2149,48 @@ class AgentHosts {
   }
 
   /**
+   * The hosts an application is bound to that name rules of their own for
+   * its agents: Agent Supervisors of their own (#3523). A change of the
+   * names the application answers to moves agents onto or off such a host,
+   * so it is a Security Administrator's act (#3586). By the index: the hosts
+   * that name the application, and those stored before #3521 under one of
+   * its client ids. A store that cannot be read throws, and the caller
+   * counts it as bound.
+   *
+   * @param identifier - the application's identifier
+   * @param clientIds - its OAuth client ids
+   * @returns the hosts' ids
+   */
+  ownRuleHostsOf(identifier: string, clientIds: string[]): string[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.ownRuleHostsOf().");
+    const out: string[] = [];
+    const add = function (id: string): void {
+      const row = hosts.get(id);
+      if (row && (row.supervisors || []).length && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    };
+    const application = this.text(identifier);
+    if (application) {
+      hosts.keys('app:' + application).forEach(add);
+    }
+    (clientIds || []).forEach((clientId) => {
+      const key = this.text(clientId);
+      if (key) {
+        hosts.keys('client:' + key).forEach(function (id) {
+          const row = hosts.get(id);
+          if (row && !row.application && row.clientId === key) {
+            add(id);
+          }
+        });
+      }
+    });
+    log.debug("Leaving AgentHosts.ownRuleHostsOf(). " + out.length);
+    return out.sort();
+  }
+
+  /**
    * The ids of the hosts that name any of these DNs among their own Agent
    * Supervisors (#3523), from the index, in one order in every process.
    *

@@ -405,6 +405,29 @@ function chainFromAnotherClient(t, ctx) {
   log.debug('Leaving chainFromAnotherClient().');
 }
 
+// A write the register refuses since #3586, where it names a name another
+// application answers to: made as a registration from before that rule,
+// with the lookup the refusal asks stubbed for the moment.
+function writtenBefore3586(applications, write) {
+  log.debug('Entering writtenBefore3586().');
+  const real = { name: applications.everyForName,
+                 client: applications.everyForClientId };
+  applications.everyForName = function () {
+    return [];
+  };
+  applications.everyForClientId = function () {
+    return [];
+  };
+  try {
+    const out = write();
+    log.debug('Leaving writtenBefore3586().');
+    return out;
+  } finally {
+    applications.everyForName = real.name;
+    applications.everyForClientId = real.client;
+  }
+}
+
 // A GATEWAY IN FRONT OF THE AGENT IS AN APPLICATION (rcbj, 2026-12-28):
 // presenting the agent's own token, it stands in for the agent only when the
 // agent's application names it in `oauthAgentGateway` and the token is
@@ -524,8 +547,12 @@ function standsIn(t, ctx) {
   // client_id, and the registration that does names no gateway.
   const unlisted = applications.updateApplication(CLIENT, { attribute:
     'oauthClientId', mode: 'remove', value: CLIENT, actor: ACTOR });
-  const alias = applications.createApplication({ identifier: CLIENT_ALIAS,
-    fields: { oauthClientId: [CLIENT] } });
+  // An application whose client id is another's identifier is refused
+  // since #3586; this one is from before.
+  const alias = writtenBefore3586(applications, function () {
+    return applications.createApplication({ identifier: CLIENT_ALIAS,
+      fields: { oauthClientId: [CLIENT] } });
+  });
   const aliased = ask();
   t.check(unlisted && unlisted.ok === true && alias && alias.ok === true &&
     refusedAsChain(aliased),
@@ -536,8 +563,10 @@ function standsIn(t, ctx) {
   applications.updateApplication(CLIENT, { attribute:
     'oauthClientId', mode: 'add', value: CLIENT, actor: ACTOR });
   // Two registrations listing the agent's client_id leave it nobody's.
-  const twin = applications.createApplication({ identifier: CLIENT_TWIN,
-    fields: { oauthClientId: [CLIENT], oauthAgentGateway: [CLIENT_GW] } });
+  const twin = writtenBefore3586(applications, function () {
+    return applications.createApplication({ identifier: CLIENT_TWIN,
+      fields: { oauthClientId: [CLIENT], oauthAgentGateway: [CLIENT_GW] } });
+  });
   const twinned = ask();
   t.check(twin && twin.ok === true && refusedAsChain(twinned),
     '11. two applications listing the agent\'s client_id give no stand-in',

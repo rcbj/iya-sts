@@ -14142,6 +14142,22 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
     return 'it writes ' + named.join(', ') + ', which names a policy ' +
            'or says what one is told';
   }
+  // THE NAMES OF AN APPLICATION BOUND TO A HOST WITH RULES OF ITS OWN
+  // (#3586): a modify of them, or a rename of the entry, moves agents onto or
+  // off a host that names Agent Supervisors of its own. See
+  // ownRuleHostsOfEntry().
+  if (held && isUnder(dn, applicationsDn()) &&
+      target !== normalizeDn(applicationsDn()) &&
+      (operation === 'rename' || (operation === 'modify' &&
+        types.some(function (type) {
+          return applicationOwnNames().concat(applicationClientNames())
+            .indexOf(type) >= 0;
+        }))) && ownRuleHostsOfEntry(held).length) {
+    log.debug('Leaving securityNeedOf(). A host with rules of its own.');
+    return 'it changes the names of an application whose agent host names ' +
+           'Agent Supervisors of its own, which moves agents onto or off ' +
+           'that host';
+  }
   if (isUnder(dn, applicationsDn()) && target !== normalizeDn(
       applicationsDn()) && (operation !== 'modify' ||
       types.some(function (type) {
@@ -22008,30 +22024,21 @@ function claimingTheAdd(handler) {
       return all.concat(attr.values || []);
     }, []);
     return inRealmOf(dn, function () {
-      return claimCreate({ dn: dn, uids: uids });
+      // AND AN APPLICATION'S NAMES (#3586): see applicationNameClash().
+      const given = {};
+      (req.attributes || []).forEach(function (attr) {
+        given[String(attr.type)] = attr.values || [];
+      });
+      const named = normalizeDn(parentDn(dn)) ===
+        normalizeDn(applicationsDn())
+        ? applicationNamesBrought({}, given).map(function (one) {
+          return one.name;
+        }) : [];
+      return claimCreate({ dn: dn, uids: uids, applicationNames: named });
     }).then(function (held) {
       if (!held.ok) {
         return inRealmOf(dn, function () {
-          if (held.reason === 'name') {
-            // The log keeps a prefix. The value that found this was 65,000
-            // characters, and the whole of it is not a useful record (#1402).
-            const shown = String(dn).slice(0, 80);
-            return next(ldapRefusal(req, 'STS-LDAP-0210',
-              'an add of ' + shown +
-              '… was refused: the name is longer than the create ' +
-              'coordinator holds',
-              new ldap.AdminLimitExceededError(
-                createClaims.refusalMessage(held)), dn));
-          }
-          if (held.reason === 'store') {
-            return next(ldapRefusal(req, 'STS-LDAP-0093', 'an add of ' + dn +
-              ' was refused: ' + createClaims.refusalMessage(held),
-              new ldap.UnavailableError(createClaims.refusalMessage(held)),
-              dn));
-          }
-          return next(ldapRefusal(req, 'STS-LDAP-0092', 'an add of ' + dn +
-            ' was refused: ' + createClaims.refusalMessage(held),
-            new ldap.EntryAlreadyExistsError(dn), dn));
+          return next(claimRefusal(req, 'an add', dn, held));
         });
       }
       const end = res.end;
@@ -25293,6 +25300,256 @@ function refuseHeldName(req, operation, dn, holder) {
     new ldap.EntryAlreadyExistsError(holder.dn), dn);
 }
 
+// ---------------------------------------------------------------------------
+// AN APPLICATION'S NAMES ARE ITS OWN (#3586). A credential calls an
+// application by an OAuth client id it registers, by its identifier or by a
+// GNAP instance identifier, and its agent's host is the host of whichever
+// application answers to that name (`agent_hosts.ts`, `hostsOfClient()`).
+// So an identifier or a GNAP instance identifier one entry brings that
+// another holds as any of the three, or a client id one brings that another
+// holds as its identifier or a GNAP instance identifier, would answer for
+// both: the agent's host is then two hosts, which is none, or the other's,
+// whose holds and supervisors then govern it. Refused at every writer: the
+// registry's `writeApplication()` (the console, `/admin-api`, an LDIF
+// import), an LDAP add, a modify and a rename.
+//
+// **ONLY A NAME THE WRITE BRINGS** is asked about, so an entry that shares
+// one already is not refused every other change. Two entries listing one
+// client id is not this: that is warned where it is read (STS-REG-0026).
+// Read off the registry's indexes, `everyForName()` and
+// `everyForClientId()`, so it costs the same whatever the realm holds; a
+// registry that cannot be read refuses (STS-AGENT-1031). Where several
+// processes write one store, the names are claimed first, as a create's are
+// (`directory_create_claims.ts`): an add in `claimingTheAdd()`, a modify and
+// a rename in `withApplicationNamesClaimed()`, `/admin-api` in
+// `runClaimed()`.
+// ---------------------------------------------------------------------------
+// Functions rather than constants, for agentNameAttributes()'s reason: the
+// seeds write applications while this module is still loading.
+function applicationOwnNames() {
+  log.debug('Entering applicationOwnNames().');
+  log.debug('Leaving applicationOwnNames().');
+  return ['appidentifier', 'gnapinstanceid'];
+}
+
+function applicationClientNames() {
+  log.debug('Entering applicationClientNames().');
+  log.debug('Leaving applicationClientNames().');
+  return ['oauthclientid'];
+}
+
+// The names a write brings: `[{ attribute, name }]`, the attribute
+// lower-cased. `before` and `after` are attributes of any case.
+function applicationNamesBrought(before, after) {
+  log.debug('Entering applicationNamesBrought().');
+  const lower = function (attributes) {
+    const out = {};
+    Object.keys(attributes || {}).forEach(function (key) {
+      const type = key.split(';')[0].toLowerCase();
+      out[type] = (out[type] || []).concat(valuesOf(attributes[key])
+        .map(function (one) {
+          return String(one).trim();
+        }).filter(Boolean));
+    });
+    return out;
+  };
+  const had = lower(before);
+  const has = lower(after);
+  const out = [];
+  applicationOwnNames().concat(applicationClientNames())
+    .forEach(function (attribute) {
+      (has[attribute] || []).forEach(function (name) {
+        if ((had[attribute] || []).indexOf(name) < 0 &&
+            !out.some(function (one) {
+              return one.attribute === attribute && one.name === name;
+            })) {
+          out.push({ attribute: attribute, name: name });
+        }
+      });
+    });
+  log.debug('Leaving applicationNamesBrought(). ' + out.length);
+  return out;
+}
+
+// Another application holding a name the write brings: `{ name, holder }`,
+// the holder's identifier, `{ unreadable }` where the registry could not be
+// read, or null. `self` is the DN the entry has now.
+function applicationNameClash(self, before, after) {
+  log.debug('Entering applicationNameClash(). ' + self);
+  const brought = applicationNamesBrought(before, after);
+  const mine = normalizeDn(self);
+  let clash = null;
+  try {
+    brought.forEach(function (one) {
+      if (clash) {
+        return;
+      }
+      const own = applicationOwnNames().indexOf(one.attribute) >= 0;
+      const holders = applications.everyForName(one.name)
+        .concat(own ? applications.everyForClientId(one.name) : [])
+        .filter(function (view) {
+          return !!view && normalizeDn(String(view.dn || '')) !== mine;
+        });
+      if (holders.length) {
+        clash = { name: one.name,
+                  holder: String(holders[0].identifier || holders[0].dn) };
+      }
+    });
+  } catch (e) {
+    log.debug('Caught in applicationNameClash(): ' + ((e && e.message) || e));
+    clash = { unreadable: String((e && e.message) || e) };
+  }
+  log.debug('Leaving applicationNameClash(). ' +
+            (clash ? (clash.name || 'unreadable') : 'none'));
+  return clash;
+}
+
+// The sentence a clash is refused with, at every door.
+function applicationClashSentence(clash) {
+  log.debug('Entering applicationClashSentence().');
+  log.debug('Leaving applicationClashSentence().');
+  return clash.unreadable
+    ? 'Whether another application already answers to a name this change ' +
+      'gives could not be read, so nothing was changed. Try again.'
+    : '"' + clash.name + '" already names the application "' +
+      clash.holder + '", as its identifier, a GNAP instance identifier or ' +
+      'an OAuth client id. An application\'s names are its own: choose ' +
+      'another, or take it off "' + clash.holder + '" first.';
+}
+
+function refuseApplicationClash(req, operation, dn, clash) {
+  log.debug('Entering refuseApplicationClash().');
+  const code = clash.unreadable ? 'STS-AGENT-1031' : 'STS-AGENT-1030';
+  log.debug('Leaving refuseApplicationClash().');
+  return ldapRefusal(req, code, 'a ' + operation + ' of ' + dn +
+    (clash.unreadable ? ' could not be checked for another application\'s ' +
+      'names (' + clash.unreadable + ')'
+      : ' named "' + clash.name + '", a name of "' + clash.holder + '"'),
+    clash.unreadable
+      ? coded('STS-AGENT-1031',
+        new ldap.UnavailableError(applicationClashSentence(clash)))
+      : coded('STS-AGENT-1030',
+        new ldap.ConstraintViolationError(applicationClashSentence(clash))),
+    dn);
+}
+
+// The refusal of a claim a create, a modify or a rename asked for: `what`
+// is "an add", "a modify" or "a rename".
+function claimRefusal(req, what, dn, held) {
+  log.debug('Entering claimRefusal(). ' + what);
+  if (held.reason === 'name') {
+    // The log keeps a prefix. The value that found this was 65,000
+    // characters, and the whole of it is not a useful record (#1402).
+    const shown = String(dn).slice(0, 80);
+    log.debug('Leaving claimRefusal(). Too long.');
+    return ldapRefusal(req, 'STS-LDAP-0210',
+      what + ' of ' + shown +
+      '… was refused: the name is longer than the create ' +
+      'coordinator holds',
+      new ldap.AdminLimitExceededError(
+        createClaims.refusalMessage(held)), dn);
+  }
+  if (held.reason === 'store') {
+    log.debug('Leaving claimRefusal(). The store.');
+    return ldapRefusal(req, 'STS-LDAP-0093', what + ' of ' + dn +
+      ' was refused: ' + createClaims.refusalMessage(held),
+      new ldap.UnavailableError(createClaims.refusalMessage(held)), dn);
+  }
+  log.debug('Leaving claimRefusal(). Held elsewhere.');
+  return ldapRefusal(req, 'STS-LDAP-0092', what + ' of ' + dn +
+    ' was refused: ' + createClaims.refusalMessage(held),
+    new ldap.EntryAlreadyExistsError(dn), dn);
+}
+
+// THE NAMES A MODIFY OR A RENAME BRINGS, CLAIMED where several processes
+// write one store (`createClaims.active()`): the operation is made again
+// inside the claim by `again(next)`, once, and nothing it did before asking
+// has changed anything. Answers null where nothing needs claiming, and the
+// caller goes on.
+function withApplicationNamesClaimed(req, res, next, operation, dn, brought,
+                                     again) {
+  log.debug('Entering withApplicationNamesClaimed(). ' + operation);
+  if (!brought.length || req.stsApplicationNamesClaimed ||
+      !createClaims.active()) {
+    log.debug('Leaving withApplicationNamesClaimed(). Nothing to claim.');
+    return null;
+  }
+  // Said, so `performOperation()` waits for `next` (the bind's way).
+  req.stsAsyncOperation = true;
+  req.stsApplicationNamesClaimed = true;
+  log.debug('Leaving withApplicationNamesClaimed(). Claiming.');
+  return claimCreate({ applicationNames: brought.map(function (one) {
+    return one.name;
+  }) }).then(function (held) {
+    if (!held.ok) {
+      return next(claimRefusal(req, 'a ' + operation, dn, held));
+    }
+    const end = res.end;
+    res.end = function () {
+      held.settle(true);
+      return end.apply(res, arguments);
+    };
+    return again(function (err) {
+      if (err) {
+        held.settle(false);
+      }
+      return next(err);
+    });
+  }, function (e) {
+    log.debug('Caught in withApplicationNamesClaimed(): ' +
+              ((e && e.message) || e));
+    return next(claimRefusal(req, 'a ' + operation, dn,
+                             { reason: 'store', what: dn }));
+  });
+}
+
+// THE HOSTS WITH RULES OF THEIR OWN AN APPLICATION ENTRY IS BOUND TO (#3586,
+// `agent_hosts.ts`, `ownRuleHostsOf()`): a change of its names moves agents
+// onto or off them, which is a Security Administrator's act
+// (securityNeedOf()) and, under two-person approval, one this socket refuses
+// (repointLdapRefusal()). Hosts that cannot be read count as bound.
+function ownRuleHostsOfEntry(stored) {
+  log.debug('Entering ownRuleHostsOfEntry().');
+  let out = [];
+  try {
+    const attributes = (stored && stored.attributes) || {};
+    out = require('../common/agent_hosts').ownRuleHostsOf(
+      String(valuesOf(attributes.appidentifier)[0] || ''),
+      valuesOf(attributes.oauthclientid));
+  } catch (e) {
+    log.debug('Caught in ownRuleHostsOfEntry(): ' + ((e && e.message) || e));
+    out = ['(unreadable)'];
+  }
+  log.debug('Leaving ownRuleHostsOfEntry(). ' + out.length);
+  return out;
+}
+
+// A change of those names while two-person approval is on: the console and
+// `/admin-api` hold it for a second administrator (`dual_control.ts`), and
+// this socket has nobody to answer "it waits" to, so it refuses it, as
+// roleHolderLdapRefusal() does. `before` and `after` are the entry's
+// attributes, `after` {} for an entry leaving ou=applications.
+function repointLdapRefusal(req, operation, stored, before, after) {
+  log.debug('Entering repointLdapRefusal(). ' + operation);
+  if (config.value(TWO_PERSON_SETTING) !== true) {
+    log.debug('Leaving repointLdapRefusal(). Two-person approval is off.');
+    return null;
+  }
+  const moved = applicationNamesBrought(before, after)
+    .concat(applicationNamesBrought(after, before));
+  if (!moved.length || !ownRuleHostsOfEntry(stored).length) {
+    log.debug('Leaving repointLdapRefusal(). Not one.');
+    return null;
+  }
+  log.debug('Leaving repointLdapRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-AGENT-1032', 'a ' + operation + ' of ' +
+    stored.dn + ' would change the names of an application whose agent ' +
+    'host names Agent Supervisors of its own, while two-person approval is ' +
+    'on', coded('STS-AGENT-1032', new ldap.UnwillingToPerformError(
+      'This change moves agents onto or off an agent host that names Agent ' +
+      'Supervisors of its own.' + TWO_PERSON_WAITS)), stored.dn);
+}
+
 // The same, for a username the write brings that would be written like
 // another person's as a Kerberos principal: see principalNamesake().
 function namesakeOfWrite(dn, after) {
@@ -25597,6 +25854,15 @@ function ldapAddNow(req, res, next) {
   if (addGives) {
     log.debug('Leaving the LDAP add handler. An administrator role.');
     return next(addGives);
+  }
+  // A name another application answers to (#3586): see
+  // applicationNameClash(). The add's names were claimed with its DN.
+  if (normalizeDn(parentDn(dn)) === normalizeDn(applicationsDn())) {
+    const addClash = applicationNameClash(dn, {}, attributes);
+    if (addClash) {
+      log.debug('Leaving the LDAP add handler. A name of another.');
+      return next(refuseApplicationClash(req, 'add', dn, addClash));
+    }
   }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
@@ -26403,6 +26669,34 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. An administrator role.');
     return next(modifyGives);
   }
+  // An application's names are its own (#3586): see
+  // applicationNameClash(). Claimed first where several processes write one
+  // store, and the modify made again inside the claim; nothing above has
+  // changed anything. After the role's refusal, which says where that is
+  // done.
+  if (isUnder(stored.dn, applicationsDn()) &&
+      normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
+    const claiming = withApplicationNamesClaimed(req, res, next, 'modify', dn,
+      applicationNamesBrought(stored.attributes, working), function (then) {
+        return ldapModifyNow(req, res, then);
+      });
+    if (claiming) {
+      log.debug('Leaving the LDAP modify handler. Claiming its names.');
+      return claiming;
+    }
+    const modifyClash = applicationNameClash(stored.dn, stored.attributes,
+                                             working);
+    if (modifyClash) {
+      log.debug('Leaving the LDAP modify handler. A name of another.');
+      return next(refuseApplicationClash(req, 'modify', dn, modifyClash));
+    }
+    const modifyRepoint = repointLdapRefusal(req, 'modify', stored,
+                                             stored.attributes, working);
+    if (modifyRepoint) {
+      log.debug('Leaving the LDAP modify handler. Held on the console.');
+      return next(modifyRepoint);
+    }
+  }
   // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
   // nodes (`common/security_roster.ts`): claimed, and the whole modify made
   // again inside the claim, once — nothing above has changed anything.
@@ -26706,6 +27000,12 @@ server.modify('', function (req, res, next) {
 
 // --- modifyDN (rename) -----------------------------------------------------
 server.modifyDN('', function (req, res, next) {
+  return ldapModifyDnNow(req, res, next);
+});
+
+// The rename itself, made again inside a claim of the names it brings
+// (#3586, withApplicationNamesClaimed()).
+function ldapModifyDnNow(req, res, next) {
   log.debug('Entering the LDAP modifyDN handler.');
   const dn = req.dn.toString();
   const newRdn = req.newRdn.toString();
@@ -26851,6 +27151,59 @@ server.modifyDN('', function (req, res, next) {
     log.debug('Leaving the LDAP modifyDN handler. An administrator role.');
     return next(renameGives);
   }
+  // An application's names are its own (#3586): an entry moved into
+  // ou=applications brings every name it holds, and a new RDN of one of
+  // them brings its value. See applicationNameClash(). After the role's
+  // refusal, which says where that is done.
+  if (normalizeDn(parentDn(target)) === normalizeDn(applicationsDn())) {
+    const renameNames = attributeSnapshot(stored);
+    rdnPairs(splitRdns(target)[0] || '').forEach(function (pair) {
+      renameNames[pair.attribute] = valuesOf(renameNames[pair.attribute])
+        .concat(unescapeDnValue(pair.value));
+    });
+    const renameWas = normalizeDn(parentDn(dn)) ===
+      normalizeDn(applicationsDn()) ? stored.attributes : {};
+    const claiming = withApplicationNamesClaimed(req, res, next, 'rename', dn,
+      applicationNamesBrought(renameWas, renameNames), function (then) {
+        return ldapModifyDnNow(req, res, then);
+      });
+    if (claiming) {
+      log.debug('Leaving the LDAP modifyDN handler. Claiming its names.');
+      return claiming;
+    }
+    const renameClash = applicationNameClash(dn, renameWas, renameNames);
+    if (renameClash) {
+      log.debug('Leaving the LDAP modifyDN handler. A name of another.');
+      return next(refuseApplicationClash(req, 'rename', dn, renameClash));
+    }
+  }
+  // A rename that changes the names of an application on a host with rules
+  // of its own, or takes it out of ou=applications (#3586).
+  if (normalizeDn(parentDn(dn)) === normalizeDn(applicationsDn())) {
+    const renameAfter = {};
+    if (normalizeDn(parentDn(target)) === normalizeDn(applicationsDn())) {
+      Object.assign(renameAfter, attributeSnapshot(stored));
+      if (req.deleteOldRdn) {
+        rdnPairs(splitRdns(dn)[0] || '').forEach(function (pair) {
+          const old = unescapeDnValue(pair.value).toLowerCase();
+          renameAfter[pair.attribute] = valuesOf(
+            renameAfter[pair.attribute]).filter(function (one) {
+            return one.toLowerCase() !== old;
+          });
+        });
+      }
+      rdnPairs(splitRdns(target)[0] || '').forEach(function (pair) {
+        renameAfter[pair.attribute] = valuesOf(renameAfter[pair.attribute])
+          .concat(unescapeDnValue(pair.value));
+      });
+    }
+    const renameRepoint = repointLdapRefusal(req, 'rename', stored,
+                                             stored.attributes, renameAfter);
+    if (renameRepoint) {
+      log.debug('Leaving the LDAP modifyDN handler. Held on the console.');
+      return next(renameRepoint);
+    }
+  }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
   // Moved into one of the agents' containers, so are its parties.
@@ -26974,7 +27327,7 @@ server.modifyDN('', function (req, res, next) {
   res.end();
   log.debug('Leaving the LDAP modifyDN handler. The entry was renamed.');
   return next();
-});
+}
 
 // --- compare ---------------------------------------------------------------
 server.compare('', function (req, res, next) {
@@ -28734,6 +29087,26 @@ function writeApplication(identifier, attributes, options) {
     ? options.owned : applications.ownedAttributeNames();
   const written = existing
     ? withUnownedAttributes(existing, attributes, owned) : attributes;
+  // A name another application answers to (#3586): see
+  // applicationNameClash(). Not asked of the service's own seeds
+  // (`byService`, and anything written while this module loads, when the
+  // registry it reads is not installed yet), whose names are fixed and
+  // written before an operator's.
+  const seeded = !moduleLoaded || !!(options && options.byService);
+  const clash = seeded ? null
+    : applicationNameClash(dn, existing ? existing.attributes : {}, written);
+  if (clash) {
+    log.info(errorCodes.tag(clash.unreadable ? 'STS-AGENT-1031'
+      : 'STS-AGENT-1030') + 'ldap: not writing ' + dn + ': ' +
+      (clash.unreadable ? 'another application\'s names could not be read (' +
+        clash.unreadable + ').'
+        : '"' + clash.name + '" is a name of "' + clash.holder + '".'));
+    log.debug('Leaving writeApplication(). A name of another.');
+    return errorCodes.mark({ ok: false,
+                             errors: [applicationClashSentence(clash)] },
+                           clash.unreadable ? 'STS-AGENT-1031'
+                             : 'STS-AGENT-1030');
+  }
   // A client id it no longer lists leaves with where its agent ran kept
   // (#3028).
   if (existing && !keptAgentHostsBefore(existing, written)) {
@@ -35706,7 +36079,8 @@ function groupDnFor(displayName) {
 // username are this file's to decide. `username` is a person created by name
 // (`createUser()`'s DN and the name itself), `group` a group by display name,
 // `dn` an entry by DN with the `uid` values an LDAP add carries — the names
-// the add handler's one-entry-per-person check reads.
+// the add handler's one-entry-per-person check reads — and
+// `applicationNames` the names an application write brings (#3586).
 // ---------------------------------------------------------------------------
 function createClaimSpec(what) {
   log.debug("Entering createClaimSpec().");
@@ -35732,9 +36106,16 @@ function createClaimSpec(what) {
       });
     }
   }
+  // AN APPLICATION'S NAMES (#3586), as `applicationNameClash()` asks
+  // about them: its identifier, its GNAP instance identifiers and its OAuth
+  // client ids, matched exactly.
+  const applicationNames = (o.applicationNames || []).map(function (one) {
+    return String(one == null ? '' : one).trim();
+  }).filter(Boolean);
   log.debug("Leaving createClaimSpec().");
   return { realm: realms.currentId(), dns: dns,
-           usernames: usernames.filter(Boolean) };
+           usernames: usernames.filter(Boolean),
+           applicationNames: applicationNames };
 }
 
 // AND `alice` FOR `alice@<this realm>` (#3349), so that a create of each

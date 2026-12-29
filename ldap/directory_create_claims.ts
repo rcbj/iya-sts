@@ -56,6 +56,13 @@
 // claims and two deletes, each its own transaction. `arbitratedHere()`
 // argues the line; the arbiter's header lists the rules both paths keep.
 //
+// **AN APPLICATION'S NAMES TOO (#3586)**: its identifier, GNAP instance
+// identifiers and OAuth client ids are each one application's, and a write
+// that brings one is claimed under `applicationNames` — an LDAP add here, a
+// modify and a rename in `ldap_server.js`'s `withApplicationNamesClaimed()`,
+// and `/admin-api/applications/*` in `runClaimed()` — so two writers giving
+// one name to two applications cannot both pass `applicationNameClash()`.
+//
 // The doors: an LDAP add (`ldap_server.js`, at registration), a SCIM create
 // (`scim/scim.ts`), `POST /admin-api/users/create` and
 // `/admin-api/groups/create` — and since 2026-09-14 a SCIM Bulk create
@@ -118,7 +125,8 @@ config.registerLogger(log);
 
 // One value to claim.
 interface Wanted {
-  scope: 'directory.dn' | 'directory.username';
+  scope: 'directory.dn' | 'directory.username' |
+    'directory.application-name';
   value: string;
 }
 
@@ -127,6 +135,9 @@ interface ClaimSpec {
   realm?: string;
   dns?: string[];
   usernames?: string[];
+  // An application's names (#3586): its identifier, GNAP instance
+  // identifiers and OAuth client ids, matched exactly.
+  applicationNames?: string[];
   waitMs?: number;
 }
 
@@ -453,6 +464,15 @@ class DirectoryCreateClaims {
         wanted.push({ scope: 'directory.username', value: value });
       }
     });
+    (o.applicationNames || []).forEach(function (name) {
+      const value = String(name == null ? '' : name).trim();
+      if (value && !wanted.some(function (one) {
+        return one.scope === 'directory.application-name' &&
+          one.value === value;
+      })) {
+        wanted.push({ scope: 'directory.application-name', value: value });
+      }
+    });
     if (!wanted.length || !this.active()) {
       log.debug("Leaving DirectoryCreateClaims.claim(). Nothing to claim " +
                 "here.");
@@ -469,8 +489,7 @@ class DirectoryCreateClaims {
       return one.value.length > maxChars;
     })[0];
     if (tooLong) {
-      const kind = tooLong.scope === 'directory.dn' ? 'the DN '
-        : 'the username ';
+      const kind = DirectoryCreateClaims.kindOf(tooLong);
       log.info(errorCodes.tag('STS-LDAP-0210') + 'ldap: a create of ' +
                kind + tooLong.value.slice(0, 80) +
                '… was refused: the name is longer than the create ' +
@@ -568,8 +587,16 @@ class DirectoryCreateClaims {
                : (reasonName === 'name' ? 'STS-LDAP-0210'
                  : 'STS-LDAP-0092')),
              what: what.value,
-             whatKind: what.scope === 'directory.dn' ? 'the DN '
-               : 'the username ' };
+             whatKind: DirectoryCreateClaims.kindOf(what) };
+  }
+
+  // How a log line names what was claimed.
+  private static kindOf(one: Wanted): string {
+    log.debug("Entering DirectoryCreateClaims.kindOf().");
+    log.debug("Leaving DirectoryCreateClaims.kindOf().");
+    return one.scope === 'directory.dn' ? 'the DN '
+      : (one.scope === 'directory.application-name'
+        ? 'the application name ' : 'the username ');
   }
 
   // A held claim: `release(succeeded)` gives it back, once whatever the

@@ -1,0 +1,825 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_application_names.js
+//
+// ===========================================================================
+// AN APPLICATION'S NAMES ARE ITS OWN, AND ON A HOST WITH RULES OF ITS OWN
+// THEY ARE A SECURITY ADMINISTRATOR'S TO CHANGE (#3586).
+//
+// A credential finds its agent's host through whichever application answers
+// to the name it carries: an OAuth client id, an identifier or a GNAP
+// instance identifier (`agent_hosts.ts`, `hostsOfClient()`). The real
+// registers and doors, in a realm of their own.
+//
+// 1. A create through /admin-api that names another application's
+//    identifier, GNAP instance identifier or client id is refused
+//    (STS-AGENT-1030), each way round; a create with names of its own is
+//    not, and nor is an application's own name given twice.
+// 2. A set and an add through /admin-api, the same.
+// 3. The console's form (`update-fields`), the same.
+// 4. An LDIF import, the same.
+// 5. An LDAP add, a modify and a rename over the socket: constraintViolation
+//    (19), with the sentence, and the entry as it was.
+// 6. An entry that shares a name already is not refused another change.
+// 7. A registry that cannot be read refuses (STS-AGENT-1031; LDAP 52).
+// 8. Where several processes write one store, each door claims the names
+//    first: a writer holding one makes the door wait, and when it has
+//    written and let go the door refuses (1030) — never both.
+// 9. The index of names is trimmed as the question is.
+// 10. On an application whose host names Agent Supervisors of its own, a
+//    change of its names is a Security Administrator's act at /admin-api;
+//    the same values sent back, and a host naming none, are not.
+// 11. Under two-person approval those changes are held, and nothing else
+//    is; with it off nothing is.
+// 12. Over the socket: under two-person approval such a modify is refused
+//    (STS-AGENT-1032, 53) and a rename that keeps the names is not; where
+//    writes are authorized, an Admin Write bind is refused it and a
+//    Security Administrator's is not.
+// ===========================================================================
+
+const nodeCrypto = require('crypto');
+const kit = require('./tools/agent_authz_world');
+const { ownProcess } = require('./tools/own_process');
+const HttpStatus = require('../common/http_status');
+
+const log = require('bunyan').createLogger({
+  name: 'agent_application_names', level: process.env.LOG_LEVEL || 'info' });
+
+const ADMIN = { administrator: true, name: 'the-admin' };
+const CLASH = 'STS-AGENT-1030';
+const UNREADABLE = 'STS-AGENT-1031';
+const ROUTE = '/admin-api/applications/:action';
+const LDAP_MS = 10000;
+// LDAP result codes (RFC 4511 section 4.1.9).
+const LDAP_SUCCESS = 0;
+const LDAP_INSUFFICIENT_ACCESS = 50;
+const LDAP_UNAVAILABLE = 52;
+const LDAP_UNWILLING = 53;
+const LDAP_CONSTRAINT = 19;
+
+function hex() {
+  log.debug('Entering hex().');
+  log.debug('Leaving hex().');
+  return nodeCrypto.randomBytes(4).toString('hex');
+}
+
+// --- /admin-api, through its own handler --------------------------------
+function responseFor(req) {
+  log.debug('Entering responseFor().');
+  const captured = { status: 0, text: '' };
+  const res = {
+    req: req,
+    locals: { apiCaller: { kind: 'person', name: 'aan-admin',
+                           sub: 'aan-admin', clientId: 'sts-admin-console' } },
+    status: function status(code) {
+      log.debug('Entering status().');
+      captured.status = code;
+      log.debug('Leaving status().');
+      return res;
+    },
+    type: function type() {
+      log.debug('Entering type().');
+      log.debug('Leaving type().');
+      return res;
+    },
+    set: function set() {
+      log.debug('Entering set().');
+      log.debug('Leaving set().');
+      return res;
+    },
+    setHeader: function setHeader() {
+      log.debug('Entering setHeader().');
+      log.debug('Leaving setHeader().');
+      return res;
+    },
+    send: function send(text) {
+      log.debug('Entering send().');
+      captured.text = String(text || '');
+      log.debug('Leaving send().');
+      return res;
+    }
+  };
+  log.debug('Leaving responseFor().');
+  return { res: res, captured: captured };
+}
+
+async function api(action, payload) {
+  log.debug('Entering api(). ' + action);
+  const adminApi = require('../mgmt-api/admin_api');
+  const errorCodes = require('../common/error_codes');
+  const handler = (adminApi.ROUTES || []).filter(function (entry) {
+    return entry.method === 'POST' &&
+      String(entry.path || entry.route || '') === ROUTE;
+  })[0].handler;
+  const req = { method: 'POST', params: { action: action }, query: {},
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload), path: '' };
+  const built = responseFor(req);
+  const answered = handler(req, built.res);
+  if (answered && typeof answered.then === 'function') {
+    await answered;
+  }
+  for (let i = 0; i < 400 && !built.captured.status; i++) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 5);
+    });
+  }
+  let body = {};
+  try {
+    body = JSON.parse(built.captured.text || '{}');
+  } catch (e) {
+    log.debug('Caught in api(): ' + ((e && e.message) || e));
+    body = { raw: built.captured.text };
+  }
+  log.debug('Leaving api(). ' + built.captured.status);
+  return { status: built.captured.status, body: body,
+           code: errorCodes.codeOf(built.res) };
+}
+
+function refusedAs(got, code) {
+  log.debug('Entering refusedAs().');
+  log.debug('Leaving refusedAs().');
+  return got.status === HttpStatus.BAD_REQUEST && got.code === code &&
+    !!got.body && got.body.ok === false;
+}
+
+function show(got) {
+  log.debug('Entering show().');
+  log.debug('Leaving show().');
+  return JSON.stringify({ status: got.status, code: got.code,
+    errors: got.body && got.body.errors }).slice(0, 500);
+}
+
+// A GNAP application and an OAuth one, each with names of its own.
+function apps(k) {
+  log.debug('Entering apps().');
+  const out = { gnap: 'aan-gnap-' + hex(), instance: 'aan-inst-' + hex(),
+                oauth: 'aan-oauth-' + hex(), client: 'aan-client-' + hex() };
+  kit.must(k.applications.createApplication({ identifier: out.gnap,
+    kind: 'gnap-client', name: out.gnap, protocols: ['gnap'],
+    fields: { gnapInstanceId: [out.instance] } }), 'the GNAP application');
+  kit.must(k.applications.createApplication({ identifier: out.oauth,
+    kind: 'oauth2-client', name: out.oauth,
+    fields: { oauthClientId: [out.client] } }), 'the OAuth application');
+  log.debug('Leaving apps().');
+  return out;
+}
+
+function namesOf(k, identifier) {
+  log.debug('Entering namesOf().');
+  const row = k.applications.get(identifier);
+  const fields = (row && row.fields) || {};
+  log.debug('Leaving namesOf().');
+  return row ? [].concat(fields.gnapInstanceId || [],
+                         fields.oauthClientId || []).map(String).sort() : null;
+}
+
+async function creates(t, k) {
+  log.debug('Entering creates().');
+  const a = apps(k);
+  const tries = [
+    ['an instance identifier that is another\'s identifier',
+     { gnapInstanceId: a.gnap }],
+    ['an instance identifier that is another\'s instance identifier',
+     { gnapInstanceId: a.instance }],
+    ['an instance identifier that is another\'s client id',
+     { gnapInstanceId: a.client }],
+    ['a client id that is another\'s identifier', { oauthClientId: a.gnap }],
+    ['a client id that is another\'s instance identifier',
+     { oauthClientId: a.instance }]
+  ];
+  for (const one of tries) {
+    const fresh = 'aan-new-' + hex();
+    const body = { identifier: fresh, name: fresh, protocols: ['gnap'] };
+    Object.keys(one[1]).forEach(function (name) {
+      body['field.' + name] = one[1][name];
+    });
+    const got = await api('create', body);
+    t.check(refusedAs(got, CLASH) && !k.applications.get(fresh),
+      '1. a create naming ' + one[0] + ' is refused (' + CLASH + ') and ' +
+      'nothing is created', show(got));
+  }
+  for (const taken of [a.instance, a.client]) {
+    const got = await api('create', { identifier: taken, name: taken,
+                                      protocols: ['gnap'] });
+    t.check(refusedAs(got, CLASH) && !k.applications.get(taken),
+      '1. a create whose identifier is another\'s ' +
+      (taken === a.client ? 'client id' : 'instance identifier') +
+      ' is refused', show(got));
+  }
+  const own = 'aan-own-' + hex();
+  const fine = await api('create', { identifier: own, name: own,
+    protocols: ['gnap'], 'field.gnapInstanceId': 'aan-own-inst-' + hex(),
+    'field.oauthClientId': own });
+  t.check(fine.status === HttpStatus.OK && !!k.applications.get(own),
+    '1. a create with names of its own, its client id its own identifier, ' +
+    'is not refused', show(fine));
+  t.check(JSON.stringify(namesOf(k, a.gnap)) ===
+    JSON.stringify([a.instance]), '1. the other application is as it was',
+  JSON.stringify(namesOf(k, a.gnap)));
+  log.debug('Leaving creates().');
+}
+
+async function sets(t, k) {
+  log.debug('Entering sets().');
+  const a = apps(k);
+  const set = await api('set', { application: a.oauth,
+    attribute: 'gnapInstanceId', value: a.instance });
+  t.check(refusedAs(set, CLASH) && namesOf(k, a.oauth).indexOf(a.instance) <
+    0, '2. a set of another\'s instance identifier is refused', show(set));
+  const added = await api('add', { application: a.oauth,
+    attribute: 'oauthClientId', value: a.instance });
+  t.check(refusedAs(added, CLASH) && namesOf(k, a.oauth).indexOf(a.instance) <
+    0, '2. an add of a client id that is another\'s instance identifier is ' +
+    'refused', show(added));
+  const setName = await api('add', { application: a.gnap,
+    attribute: 'oauthClientId', value: a.oauth });
+  t.check(refusedAs(setName, CLASH), '2. an add of a client id that is ' +
+    'another\'s identifier is refused', show(setName));
+  const self = await api('add', { application: a.gnap,
+    attribute: 'oauthClientId', value: a.gnap });
+  t.check(self.status === HttpStatus.OK &&
+    namesOf(k, a.gnap).indexOf(a.gnap) >= 0, '2. an application\'s own ' +
+    'identifier as its client id is not', show(self));
+  log.debug('Leaving sets().');
+}
+
+async function form(t, k) {
+  log.debug('Entering form().');
+  const a = apps(k);
+  const saved = await api('update-fields', { application: a.oauth,
+    present: 'gnapInstanceId', 'field.gnapInstanceId': a.gnap });
+  t.check(saved.status === HttpStatus.BAD_REQUEST &&
+    namesOf(k, a.oauth).indexOf(a.gnap) < 0 &&
+    JSON.stringify(saved.body).indexOf('already names') >= 0,
+  '3. the console\'s form giving another\'s identifier is refused, with the ' +
+    'sentence', show(saved));
+  log.debug('Leaving form().');
+}
+
+async function imported(t, k) {
+  log.debug('Entering imported().');
+  const a = apps(k);
+  const spare = 'aan-ldif-' + hex();
+  kit.must(k.applications.createApplication({ identifier: spare,
+    kind: 'gnap-client', name: spare, protocols: ['gnap'] }), 'the spare');
+  const exported = kit.must(k.applications.exportApplicationLdif(spare, {}),
+    'the export');
+  kit.must(k.applications.deleteApplication(spare, { actor: 'the-admin' }),
+    'the spare deleted');
+  // A GNAP client is created with its identifier as its instance
+  // identifier, so the file carries one, and the file is changed to name the
+  // other's.
+  const text = String(exported.ldif).replace(/^gnapInstanceId: .*$/m,
+    'gnapInstanceId: ' + a.instance);
+  const got = await api('import-ldif', { ldif: text });
+  const made = k.applications.get(spare);
+  t.check(refusedAs(got, CLASH) && !made,
+    '4. an LDIF import naming another\'s instance identifier is refused',
+    show(got) + ' ' + JSON.stringify(made && made.fields) + ' ' +
+    JSON.stringify(text));
+  if (made) {
+    k.applications.deleteApplication(spare, { actor: 'the-admin' });
+  }
+  const plain = await api('import-ldif', { ldif: String(exported.ldif) });
+  t.check(plain.status === HttpStatus.OK && !!k.applications.get(spare),
+    '4. the same file without it is imported', show(plain));
+  log.debug('Leaving imported().');
+}
+
+// --- the directory's own socket ------------------------------------------
+function socketOf(ldap, port) {
+  log.debug('Entering socketOf().');
+  const ldapjs = require('ldapjs');
+  const on = function (who, act) {
+    return new Promise(function (resolve) {
+      const client = ldapjs.createClient({ url: 'ldap://127.0.0.1:' + port,
+        reconnect: false, timeout: LDAP_MS, connectTimeout: LDAP_MS });
+      let done = false;
+      const finish = function (answer) {
+        if (done) {
+          return;
+        }
+        done = true;
+        clearTimeout(timer);
+        client.destroy();
+        resolve(answer);
+      };
+      const timer = setTimeout(function () {
+        finish({ code: 'timeout', diagnostic: '' });
+      }, LDAP_MS * 2);
+      client.on('error', function (e) {
+        finish({ code: 'error', diagnostic: (e && e.message) || String(e) });
+      });
+      client.bind(who, 'x', function (e) {
+        if (e) {
+          finish({ code: 'bind ' + e.code, diagnostic: '' });
+          return;
+        }
+        act(client, function (err) {
+          finish({ code: err ? err.code : LDAP_SUCCESS,
+                   diagnostic: err ? String(err.diagnosticMessage || '') :
+                     '' });
+        });
+      });
+    });
+  };
+  const change = function (operation, type, values) {
+    return new ldapjs.Change({ operation: operation,
+      modification: new ldapjs.Attribute({ type: type, values: values }) });
+  };
+  log.debug('Leaving socketOf().');
+  return {
+    add: function (who, dn, attributes) {
+      return on(who, function (c, back) {
+        c.add(dn, attributes, back);
+      });
+    },
+    modify: function (who, dn, operation, type, values) {
+      return on(who, function (c, back) {
+        c.modify(dn, [change(operation, type, values)], back);
+      });
+    },
+    rename: function (who, dn, next) {
+      return on(who, function (c, back) {
+        c.modifyDN(dn, next, back);
+      });
+    }
+  };
+}
+
+function entryOf(k, identifier) {
+  log.debug('Entering entryOf().');
+  const row = k.applications.get(identifier);
+  log.debug('Leaving entryOf().');
+  return row ? String(row.dn) : '';
+}
+
+async function overTheSocket(t, k, s, operator) {
+  log.debug('Entering overTheSocket().');
+  const a = apps(k);
+  const fresh = 'aan-sock-' + hex();
+  const dn = 'cn=' + fresh + ',' + k.ldap.applicationsDn();
+  const added = await s.add(operator, dn, { objectclass: ['top',
+    'applicationProcess'], cn: [fresh], appIdentifier: [fresh],
+  gnapInstanceId: [a.gnap] });
+  t.check(added.code === LDAP_CONSTRAINT &&
+    added.diagnostic.indexOf('already names') >= 0 &&
+    !/STS-[A-Z0-9]+-\d{4}/.test(added.diagnostic) &&
+    !k.applications.get(fresh), '5. an LDAP add naming another\'s ' +
+    'identifier as its instance identifier is constraintViolation (19), ' +
+    'with the sentence and no code, and adds nothing',
+  JSON.stringify(added));
+  const modified = await s.modify(operator, entryOf(k, a.oauth), 'add',
+    'gnapInstanceId', [a.instance]);
+  t.check(modified.code === LDAP_CONSTRAINT &&
+    namesOf(k, a.oauth).indexOf(a.instance) < 0, '5. an LDAP modify adding ' +
+    'another\'s instance identifier is refused (19) and changes nothing',
+  JSON.stringify(modified));
+  const replaced = await s.modify(operator, entryOf(k, a.oauth), 'replace',
+    'appIdentifier', [a.instance]);
+  t.check(replaced.code === LDAP_CONSTRAINT &&
+    !!k.applications.get(a.oauth), '5. an LDAP modify renaming the ' +
+    'identifier to another\'s instance identifier is refused',
+  JSON.stringify(replaced));
+  const elsewhere = 'cn=' + fresh + ',' + k.ldap.groupsDn();
+  kit.must({ ok: (await s.add(operator, elsewhere, { objectclass: ['top',
+    'applicationProcess'], cn: [fresh], appIdentifier: [fresh],
+  gnapInstanceId: [a.client] })).code === LDAP_SUCCESS },
+  'an entry outside ou=applications');
+  const moved = await s.rename(operator, elsewhere, 'cn=' + fresh + ',' +
+    k.ldap.applicationsDn());
+  t.check(moved.code === LDAP_CONSTRAINT && !k.applications.get(fresh),
+    '5. an LDAP rename moving into ou=applications an entry naming ' +
+    'another\'s client id is refused (19), and it stays where it was',
+  JSON.stringify(moved));
+  log.debug('Leaving overTheSocket().');
+}
+
+// Writes that the registry's lookups do not see: a name two applications
+// shared before #3586.
+function unchecked(k, fn) {
+  log.debug('Entering unchecked().');
+  const real = { name: k.applications.everyForName,
+                 client: k.applications.everyForClientId };
+  k.applications.everyForName = function () {
+    return [];
+  };
+  k.applications.everyForClientId = function () {
+    return [];
+  };
+  try {
+    return fn();
+  } finally {
+    k.applications.everyForName = real.name;
+    k.applications.everyForClientId = real.client;
+    log.debug('Leaving unchecked().');
+  }
+}
+
+async function shared(t, k) {
+  log.debug('Entering shared().');
+  const a = apps(k);
+  const other = 'aan-shared-' + hex();
+  unchecked(k, function () {
+    return kit.must(k.applications.createApplication({ identifier: other,
+      kind: 'gnap-client', name: other, protocols: ['gnap'],
+      fields: { gnapInstanceId: [a.gnap] } }), 'a name shared before');
+  });
+  const got = await api('set', { application: other,
+    attribute: 'description', value: 'still here ' + hex() });
+  t.check(got.status === HttpStatus.OK, '6. an entry that shares a name ' +
+    'already is not refused another change', show(got));
+  log.debug('Leaving shared().');
+}
+
+async function unreadable(t, k, s, operator) {
+  log.debug('Entering unreadable().');
+  const a = apps(k);
+  const real = k.applications.everyForName;
+  k.applications.everyForName = function () {
+    throw new Error('the registry is away');
+  };
+  let got = null;
+  let sock = null;
+  try {
+    got = await api('set', { application: a.oauth,
+      attribute: 'gnapInstanceId', value: 'aan-any-' + hex() });
+    sock = await s.modify(operator, entryOf(k, a.oauth), 'replace',
+      'gnapInstanceId', ['aan-any-' + hex()]);
+  } finally {
+    k.applications.everyForName = real;
+  }
+  t.check(refusedAs(got, UNREADABLE) && namesOf(k, a.oauth).length === 1,
+    '7. a registry that cannot be read refuses the add (' + UNREADABLE + ')',
+    show(got));
+  // A modify of a name asks first where the entry's agents ran, through
+  // the same lookups (#3028), so it is refused there, before anything is
+  // written: unwillingToPerform (53), or unavailable (52).
+  t.check([LDAP_UNAVAILABLE, LDAP_UNWILLING].indexOf(sock.code) >= 0 &&
+    namesOf(k, a.oauth).length === 1,
+  '7. and the LDAP modify is refused before anything is written',
+  JSON.stringify(sock));
+  log.debug('Leaving unreadable().');
+}
+
+// Claims that the doors must take, decided in this process's memory as an
+// active-active store would decide them: the module's facades, which every
+// door asks, forward to an instance whose store is a double.
+function activeClaims() {
+  log.debug('Entering activeClaims().');
+  const claims = require('../ldap/directory_create_claims');
+  const DCC = claims.DirectoryCreateClaims;
+  const double = new DCC(Object.assign(DCC.defaultDeps(), {
+    isActiveActive: function () {
+      return true;
+    },
+    clusterMode: function () {
+      return 'active-active';
+    },
+    loadPersistence: function () {
+      return { clusterStore: function () {
+        return {};
+      }, syncNow: function () {
+        return Promise.resolve();
+      }, flushWhenReleased: function () {
+        return Promise.resolve({});
+      } };
+    }
+  }));
+  const real = { active: claims.active, claim: claims.claim };
+  claims.active = function () {
+    return double.active();
+  };
+  claims.claim = function (spec) {
+    return double.claim(spec);
+  };
+  log.debug('Leaving activeClaims().');
+  return { double: double, restore: function () {
+    claims.active = real.active;
+    claims.claim = real.claim;
+  } };
+}
+
+async function raced(t, k, s, operator) {
+  log.debug('Entering raced().');
+  const { double, restore } = activeClaims();
+  try {
+    const doors = {
+      '/admin-api create': function (name) {
+        const fresh = 'aan-race-' + hex();
+        return api('create', { identifier: fresh, name: fresh,
+          protocols: ['gnap'], 'field.gnapInstanceId': name })
+          .then(function (got) {
+            return { refused: refusedAs(got, CLASH), said: show(got) };
+          });
+      },
+      'LDAP add': function (name) {
+        const fresh = 'aan-race-' + hex();
+        return s.add(operator, 'cn=' + fresh + ',' + k.ldap.applicationsDn(),
+          { objectclass: ['top', 'applicationProcess'], cn: [fresh],
+            appIdentifier: [fresh], gnapInstanceId: [name] })
+          .then(function (got) {
+            return { refused: got.code === LDAP_CONSTRAINT,
+                     said: JSON.stringify(got) };
+          });
+      },
+      'LDAP modify': function (name, a) {
+        return s.modify(operator, entryOf(k, a.oauth), 'add',
+          'gnapInstanceId', [name]).then(function (got) {
+          return { refused: got.code === LDAP_CONSTRAINT,
+                   said: JSON.stringify(got) };
+        });
+      }
+    };
+    for (const door of Object.keys(doors)) {
+      const a = apps(k);
+      const name = 'aan-raced-' + hex();
+      // ANOTHER WRITER holds the name: claimed, and its application written
+      // while it holds it.
+      const held = await double.claim({ applicationNames: [name],
+        realm: require('../common/realms').currentId(), waitMs: 0 });
+      kit.must(held, 'the other writer\'s claim');
+      let answeredAt = 0;
+      const pending = doors[door](name, a).then(function (got) {
+        answeredAt = Date.now();
+        return got;
+      });
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 200);
+      });
+      const waited = answeredAt === 0;
+      const winner = 'aan-winner-' + hex();
+      kit.must(k.applications.createApplication({ identifier: winner,
+        kind: 'gnap-client', name: winner, protocols: ['gnap'],
+        fields: { gnapInstanceId: [name] } }), 'the other writer\'s write');
+      const releasedAt = Date.now();
+      await held.settle(true);
+      const got = await pending;
+      t.check(waited && answeredAt >= releasedAt && got.refused,
+        '8. ' + door + ': it waits for the writer holding the name, and ' +
+        'once that one has written it is refused (' + CLASH + ')',
+      JSON.stringify({ waited: waited, after: answeredAt - releasedAt,
+                       got: got }));
+      const holders = k.applications.everyForName(name).concat(
+        k.applications.everyForClientId(name)).map((one) => one.identifier);
+      t.check(JSON.stringify(holders) === JSON.stringify([winner]),
+        '8. ' + door + ': and only the writer that held it has the name',
+        JSON.stringify(holders));
+    }
+  } finally {
+    restore();
+    log.debug('Leaving raced().');
+  }
+}
+
+async function trimmed(t, k, s, operator) {
+  log.debug('Entering trimmed().');
+  const fresh = 'aan-trim-' + hex();
+  const padded = 'aan-padded-' + hex();
+  const got = await s.add(operator, 'cn=' + fresh + ',' +
+    k.ldap.applicationsDn(), { objectclass: ['top', 'applicationProcess'],
+    cn: [fresh], appIdentifier: [fresh], gnapInstanceId: [' ' + padded +
+      ' '] });
+  const found = k.applications.everyForName(padded);
+  t.check(got.code === LDAP_SUCCESS && found.length === 1 &&
+    found[0].identifier === fresh && k.applications.everyForName(' ' +
+    padded).length === 1, '9. a GNAP instance identifier stored with spaces ' +
+    'is found by the name, trimmed either side', JSON.stringify([got,
+    found.map((one) => one.identifier)]));
+  log.debug('Leaving trimmed().');
+}
+
+// --- a host with rules of its own ----------------------------------------
+function bound(k, supervisors) {
+  log.debug('Entering bound().');
+  const owner = kit.person(k, 'aan-owner-' + hex());
+  const a = apps(k);
+  kit.must(k.hosts.create(ADMIN, Object.assign({ displayName: 'aan host',
+    owners: [owner.dn], application: a.gnap }, supervisors
+    ? { supervisors: [kit.person(k, 'aan-watch-' + hex()).dn] } : {})),
+  'the host');
+  log.debug('Leaving bound().');
+  return a;
+}
+
+function gate(path, body) {
+  log.debug('Entering gate(). ' + path);
+  const adminApi = require('../mgmt-api/admin_api');
+  const asked = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
+  const change = asked.securityChangeOf({ method: 'POST', query: {},
+    path: path, headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body) });
+  log.debug('Leaving gate().');
+  return change ? change.kind : null;
+}
+
+function securityActs(t, k) {
+  log.debug('Entering securityActs().');
+  const a = bound(k, true);
+  const plain = bound(k, false);
+  const acts = [
+    ['an add of a GNAP instance identifier', '/applications/add',
+     { application: a.gnap, attribute: 'gnapInstanceId',
+       value: 'aan-x-' + hex() }],
+    ['a removal of one', '/applications/remove',
+     { application: a.gnap, attribute: 'gnapInstanceId', value: a.instance }],
+    ['an add of an OAuth client id', '/applications/add',
+     { application: a.gnap, attribute: 'oauthClientId',
+       value: 'aan-c-' + hex() }],
+    ['a rename of the identifier', '/applications/set',
+     { application: a.gnap, attribute: 'appIdentifier',
+       value: 'aan-r-' + hex() }],
+    ['the form changing them', '/applications/update-fields',
+     { application: a.gnap, present: 'gnapInstanceId',
+       'field.gnapInstanceId': 'aan-f-' + hex() }]
+  ];
+  acts.forEach(function (one) {
+    const kind = gate(one[1], one[2]);
+    t.check(kind === 'agent-operations', '10. on a host naming Agent ' +
+      'Supervisors of its own, ' + one[0] + ' is a Security ' +
+      'Administrator\'s act', String(kind));
+  });
+  t.equal(gate('/applications/update-fields', { application: a.gnap,
+    present: 'gnapInstanceId', 'field.gnapInstanceId': a.instance }), null,
+  '10. the form sending them back as they are is not');
+  t.equal(gate('/applications/add', { application: plain.gnap,
+    attribute: 'gnapInstanceId', value: 'aan-y-' + hex() }), null,
+  '10. nor is the same add on a host that names none');
+  t.equal(gate('/applications/set', { application: a.gnap,
+    attribute: 'description', value: 'x' }), null,
+  '10. nor another attribute of the bound application');
+  log.debug('Leaving securityActs().');
+  return { a: a, plain: plain };
+}
+
+function heldForTwo(t, k, cast) {
+  log.debug('Entering heldForTwo().');
+  const dualControl = require('../admin-core/dual_control');
+  const on = new dualControl.DualControl(
+    dualControl.DualControl.defaultDeps());
+  on.on = function () {
+    return true;
+  };
+  const held = function (control, operationId, body) {
+    return !!control.heldRowFor({ operationId: operationId, body: body });
+  };
+  const a = cast.a;
+  t.check(held(on, 'addApplicationValue', { application: a.gnap,
+    attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }) &&
+    held(on, 'removeApplicationValue', { application: a.gnap,
+      attribute: 'gnapInstanceId', value: a.instance }) &&
+    held(on, 'setApplicationAttribute', { application: a.gnap,
+      attribute: 'oauthClientId', value: 'aan-h-' + hex() }) &&
+    held(on, 'updateApplicationFields', { application: a.gnap,
+      present: 'gnapInstanceId', 'field.gnapInstanceId': 'aan-h-' + hex() }),
+  '11. under two-person approval each change of the names of an ' +
+    'application on such a host is held');
+  t.check(!held(on, 'updateApplicationFields', { application: a.gnap,
+    present: 'gnapInstanceId', 'field.gnapInstanceId': a.instance }) &&
+    !held(on, 'setApplicationAttribute', { application: a.gnap,
+      attribute: 'description', value: 'x' }) &&
+    !held(on, 'addApplicationValue', { application: cast.plain.gnap,
+      attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }),
+  '11. the names sent back, another attribute, and a host naming none are ' +
+    'not');
+  const off = new dualControl.DualControl(
+    dualControl.DualControl.defaultDeps());
+  off.on = function () {
+    return false;
+  };
+  t.check(!held(off, 'addApplicationValue', { application: a.gnap,
+    attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }),
+  '11. and with it off nothing is');
+  log.debug('Leaving heldForTwo().');
+}
+
+async function socketActs(t, k, s, cast, operator, security) {
+  log.debug('Entering socketActs().');
+  const realms = require('../common/realms');
+  const mode = require('../common/mode');
+  const a = cast.a;
+  const here = realms.currentId();
+  realms.setOverride(here, 'admin.dualControl', true);
+  let moved = null;
+  let kept = null;
+  try {
+    moved = await s.modify(operator, entryOf(k, a.gnap), 'replace',
+      'gnapInstanceId', ['aan-s-' + hex()]);
+    kept = await s.rename(operator, entryOf(k, a.gnap), 'cn=aan-moved-' +
+      hex() + ',' + k.ldap.applicationsDn());
+  } finally {
+    realms.setOverride(here, 'admin.dualControl', false);
+  }
+  t.check(moved.code === LDAP_UNWILLING &&
+    /two-person/i.test(moved.diagnostic) &&
+    JSON.stringify(namesOf(k, a.gnap)) === JSON.stringify([a.instance]),
+  '12. under two-person approval an LDAP modify of its names is ' +
+    'unwillingToPerform (53) and changes nothing', JSON.stringify([moved,
+    namesOf(k, a.gnap), a.instance]));
+  t.check(kept.code === LDAP_SUCCESS, '12. and a rename that keeps them is ' +
+    'not refused', JSON.stringify(kept));
+  const real = mode.authorizesDirectoryWrites;
+  mode.authorizesDirectoryWrites = function () {
+    return true;
+  };
+  let writer = null;
+  let securityAdmin = null;
+  const next = 'aan-v-' + hex();
+  try {
+    writer = await s.modify(operator, entryOf(k, a.gnap), 'replace',
+      'gnapInstanceId', ['aan-w-' + hex()]);
+    writer.names = namesOf(k, a.gnap);
+    securityAdmin = await s.modify(security, entryOf(k, a.gnap), 'replace',
+      'gnapInstanceId', [next]);
+  } finally {
+    mode.authorizesDirectoryWrites = real;
+  }
+  t.check(writer.code === LDAP_INSUFFICIENT_ACCESS &&
+    JSON.stringify(writer.names) === JSON.stringify([a.instance]),
+  '12. where writes are authorized, an Admin Write bind is refused it (50)',
+  JSON.stringify([writer, a.instance]));
+  t.check(securityAdmin.code === LDAP_SUCCESS &&
+    JSON.stringify(namesOf(k, a.gnap)) === JSON.stringify([next]),
+  '12. and a Security Administrator\'s bind is not',
+  JSON.stringify([securityAdmin, namesOf(k, a.gnap)]));
+  log.debug('Leaving socketActs().');
+}
+
+async function inside(t) {
+  log.debug('Entering inside().');
+  require('../common/protocol_stack');
+  const k = kit.registers();
+  const rbac = require('../admin-ui/admin_rbac');
+  await kit.inRealm(k, 'aannames', async function () {
+    const operator = kit.person(k, 'aan-operator-' + hex());
+    const realm = require('../common/realms').currentId();
+    kit.must(rbac.grant(operator.name, 'write', {
+      via: 'agent_application_names', actor: 'aan', realm: realm }),
+    'Admin Write');
+    const security = kit.person(k, 'aan-security-' + hex());
+    for (const role of ['write', 'security']) {
+      kit.must(rbac.grant(security.name, role, {
+        via: 'agent_application_names', actor: 'aan', realm: realm }), role);
+    }
+    const opened = k.ldap.listen();
+    const ready = await opened.whenReady;
+    const s = socketOf(k.ldap, ready.port);
+    let cast = null;
+    const parts = [
+      creates, sets, form, imported,
+      function socket() {
+        return overTheSocket(t, k, s, operator.dn);
+      },
+      shared,
+      function cannotRead() {
+        return unreadable(t, k, s, operator.dn);
+      },
+      function race() {
+        return raced(t, k, s, operator.dn);
+      },
+      function trim() {
+        return trimmed(t, k, s, operator.dn);
+      },
+      function acts() {
+        cast = securityActs(t, k);
+      },
+      function two() {
+        return heldForTwo(t, k, cast);
+      },
+      function overSocket() {
+        return socketActs(t, k, s, cast, operator.dn, security.dn);
+      }
+    ];
+    try {
+      for (const part of parts) {
+        try {
+          await part(t, k);
+        } catch (e) {
+          log.debug('Caught in inside(): ' + ((e && e.message) || e));
+          t.check(false, part.name + ' ran to its end', e && e.stack);
+        }
+      }
+    } finally {
+      k.ldap.close();
+    }
+  });
+  log.debug('Leaving inside().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  ownProcess(t, __filename, 45);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_application_names',
+  describe: 'An application\'s names are its own, and on a host with rules ' +
+    'of its own a Security Administrator changes them (#3586)',
+  run: run,
+  inside: inside
+};

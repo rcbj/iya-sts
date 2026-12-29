@@ -21,7 +21,8 @@
 // 3. A hold at the host stops the agent at every door: GNAP's derivation,
 //    a renewal, a token in use (introspection) and AuthZEN. Lifted, all
 //    four are good again.
-// 4. A name two applications answer to is both hosts: a hold at either
+// 4. A second application naming the first one's identifier is refused;
+//    one written before #3586 that does is both hosts: a hold at either
 //    counts, and neither is the one host.
 // 5. Under a hold, the instance identifier changed and then the application
 //    deleted: the agent stays held, and where it ran was kept first.
@@ -218,12 +219,35 @@ async function shared(t, k) {
   log.debug('Entering shared().');
   const owner = kit.person(k, 'gh-owner-' + hex());
   const w = gnapWorld(k, owner);
-  // A second application lists the first one's identifier as its instance
-  // identifier, on a host of its own.
+  // A second application that lists the first one's identifier as its
+  // instance identifier is refused since #3586 (agent_application_names.js
+  // holds every door); one written before, which the registry did not see
+  // for the moment, lists it on a host of its own.
   const other = 'gnap-other-' + hex();
-  kit.must(k.applications.createApplication({ identifier: other,
-    kind: 'gnap-client', name: other, protocols: ['gnap'],
-    fields: { gnapInstanceId: [w.identifier] } }), 'the other application');
+  const make = function () {
+    return k.applications.createApplication({ identifier: other,
+      kind: 'gnap-client', name: other, protocols: ['gnap'],
+      fields: { gnapInstanceId: [w.identifier] } });
+  };
+  const refused = make();
+  t.check(!!refused && refused.ok === false &&
+    k.errorCodes.codeOf(refused) === 'STS-AGENT-1030',
+  '4. a second application naming the first one\'s identifier is refused',
+  JSON.stringify(refused));
+  const real = { name: k.applications.everyForName,
+                 client: k.applications.everyForClientId };
+  k.applications.everyForName = function () {
+    return [];
+  };
+  k.applications.everyForClientId = function () {
+    return [];
+  };
+  try {
+    kit.must(make(), 'the other application, written before #3586');
+  } finally {
+    k.applications.everyForName = real.name;
+    k.applications.everyForClientId = real.client;
+  }
   const second = kit.must(k.hosts.create(ADMIN, { displayName: 'other host',
     owners: [owner.dn], application: other }), 'the other host').host.id;
   t.check(same(k.hosts.hostsOfClient(w.identifier), [w.agent.host, second]),

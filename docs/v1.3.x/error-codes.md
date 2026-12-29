@@ -5965,6 +5965,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1005` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token issued for one transaction, which is for that operation at its own service alone. | HTTP 400 invalid_request |
 | `STS-AGENT-1006` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 | `STS-AGENT-1007` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1030` | A write was refused because it gave an application an identifier, a GNAP instance identifier or an OAuth client id that is already a name of another application in the realm, so an agent's credential would answer for both (#3586). | HTTP 400 on /admin-api/applications; LDAP constraintViolation (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1031` | A write that gives an application a name was refused because whether another application already answers to it could not be read (#3586). | HTTP 400 on /admin-api/applications; LDAP unavailable (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1032` | An LDAP write that changes the identifier, a GNAP instance identifier or an OAuth client id of an application bound to an agent host naming Agent Supervisors of its own was refused while two-person approval is on; the console and /admin-api hold it for a second administrator (#3586). | LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 
 ## STS-HWTOKEN
 

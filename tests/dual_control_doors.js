@@ -153,10 +153,9 @@ const NOT_HELD = {
   addRoleOwner: 'an owner of a console role changes nothing in it',
   removeRoleOwner: 'takes away',
   // An application: a role's members are the role's.
-  createApplication: 'no membership', setApplicationAttribute: 'no membership',
-  addApplicationValue: 'no membership',
-  removeApplicationValue: 'no membership',
-  updateApplicationFields: 'no membership',
+  // Its names are held when its host names supervisors of its own (#3586),
+  // so the four acts that change them are rows of the table.
+  createApplication: 'no membership',
   importApplicationLdif: 'no membership',
   confirmApplicationReturnAddress: 'no membership',
   discardApplicationReturnAddress: 'no membership',

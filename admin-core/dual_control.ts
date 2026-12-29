@@ -405,6 +405,96 @@ function hostSupervisorsNow(body: Json): string[] | null {
     }))).sort();
 }
 
+// ---------------------------------------------------------------------------
+// THE NAMES OF AN APPLICATION BOUND TO A HOST WITH RULES OF ITS OWN (#3586,
+// rcbj's #3589 re-point rule, applied to the application's side). Its
+// identifier, GNAP instance identifiers and OAuth client ids are what an
+// agent's credential finds the host by, so adding or removing one, or
+// renaming the identifier, moves agents onto or off a host that names Agent
+// Supervisors of its own. `SecurityOperations.applicationNamesChanged()`
+// says which the body changes; the application's present names and those
+// hosts are the basis an approver agrees to. Hosts that cannot be read
+// count as bound, which holds the act.
+// ---------------------------------------------------------------------------
+function applicationNamesNow(body: Json): { row: Json;
+                                            current: (a: string) => string[];
+                                            clientIds: string[] } | null {
+  log.debug("Entering applicationNamesNow().");
+  const identifier = String((body || {}).application || '').trim();
+  const row: Json = identifier
+    ? require('../common/applications').get(identifier) : null;
+  if (!row) {
+    log.debug("Leaving applicationNamesNow(). No such application.");
+    return null;
+  }
+  const fields = row.fields || {};
+  const current = function (attribute: string): string[] {
+    log.debug("Entering current().");
+    if (attribute === 'appidentifier') {
+      log.debug("Leaving current(). The identifier.");
+      return [String(row.identifier)];
+    }
+    const key = Object.keys(fields).filter(function (name) {
+      return name.toLowerCase() === attribute;
+    })[0];
+    log.debug("Leaving current().");
+    return key ? [].concat(fields[key]).map(String) : [];
+  };
+  log.debug("Leaving applicationNamesNow().");
+  return { row: row, current: current, clientIds: current('oauthclientid') };
+}
+
+function ownRuleHostsNow(names: { row: Json; clientIds: string[] }):
+    string[] {
+  log.debug("Entering ownRuleHostsNow().");
+  let out: string[] = [];
+  try {
+    out = require('../common/agent_hosts').ownRuleHostsOf(
+      String(names.row.identifier), names.clientIds);
+  } catch (e) {
+    log.debug("Caught in ownRuleHostsNow(): " + ((e && e.message) || e));
+    out = ['(unreadable)'];
+  }
+  log.debug("Leaving ownRuleHostsNow(). " + out.length);
+  return out;
+}
+
+function repointsOwnRuleHost(action: string, body: Json): boolean {
+  log.debug("Entering repointsOwnRuleHost(). " + action);
+  const names = applicationNamesNow(body);
+  const moved = names
+    ? SecurityOperations.applicationNamesChanged(action, body || {},
+                                                 names.current) : [];
+  const out = !!names && moved.length > 0 && ownRuleHostsNow(names).length > 0;
+  log.debug("Leaving repointsOwnRuleHost(). " + out);
+  return out;
+}
+
+function repointBasis(body: Json): string {
+  log.debug("Entering repointBasis().");
+  const names = applicationNamesNow(body);
+  log.debug("Leaving repointBasis().");
+  return names ? JSON.stringify([
+    ['appidentifier', 'gnapinstanceid', 'oauthclientid'].map(function (one) {
+      return names.current(one).slice(0).sort();
+    }), ownRuleHostsNow(names)]) : 'null';
+}
+
+// The rows of the four acts that write an application's names.
+function repointRow(operationId: string, action: string): HeldRow {
+  log.debug("Entering repointRow(). " + operationId);
+  log.debug("Leaving repointRow().");
+  return { operationId: operationId,
+    what: 'Change the names of an application whose agent host names ' +
+          'Agent Supervisors of its own',
+    when: function (body: Json): boolean {
+      return repointsOwnRuleHost(action, body);
+    },
+    basis: function (body: Json): string {
+      return repointBasis(body);
+    } };
+}
+
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
   'administrator role or supervises agents, or switch off the protection ' +
@@ -565,6 +655,12 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     basis: function (body: Json): string {
       return JSON.stringify(hostSupervisorsNow(body));
     } },
+  // AN APPLICATION'S NAMES, where its host names Agent Supervisors of its
+  // own (#3586): see repointsOwnRuleHost().
+  repointRow('setApplicationAttribute', 'set'),
+  repointRow('addApplicationValue', 'add'),
+  repointRow('removeApplicationValue', 'remove'),
+  repointRow('updateApplicationFields', 'update-fields'),
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group
   // named. Those settings are the process's (`perProcess`), so no realm

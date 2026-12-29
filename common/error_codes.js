@@ -28738,6 +28738,26 @@ const CODES = [
       'ran on could not be recorded first (#3028).',
     spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
       'unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1030',
+    summary: 'A write was refused because it gave an application an ' +
+      'identifier, a GNAP instance identifier or an OAuth client id that ' +
+      'is already a name of another application in the realm, so an ' +
+      'agent\'s credential would answer for both (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP constraintViolation ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1031',
+    summary: 'A write that gives an application a name was refused because ' +
+      'whether another application already answers to it could not be ' +
+      'read (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP unavailable ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1032',
+    summary: 'An LDAP write that changes the identifier, a GNAP instance ' +
+      'identifier or an OAuth client id of an application bound to an ' +
+      'agent host naming Agent Supervisors of its own was refused while ' +
+      'two-person approval is on; the console and /admin-api hold it for a ' +
+      'second administrator (#3586).',
+    spec: 'LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
