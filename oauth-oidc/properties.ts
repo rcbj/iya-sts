@@ -249,6 +249,8 @@ class OauthOidcProperties {
   // its host cannot be reached, and how long before it is asked again.
   static readonly CLIENT_DOCUMENT_STALE_MS = 24 * 60 * 60 * 1000;
   static readonly CLIENT_DOCUMENT_RETRY_MS = 60 * 1000;
+  /** The grain of a token's `iat`, which is a whole second. */
+  static readonly IAT_GRAIN_MS = 1000;
   // The same file: how many documents one host may be asked for in a minute
   // by one realm, every node counted together.
   static readonly CLIENT_DOCUMENT_HOST_LIMIT = 60;

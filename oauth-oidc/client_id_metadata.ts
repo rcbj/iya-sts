@@ -68,13 +68,14 @@
 //     (`endDelisted()`), and accepting it again brings nothing back.
 //
 // **AN END AND A NEW START ARE TWO INSTANTS** (#3426). The end is recorded
-// before the new facts are written, and that the client is good again only
-// once they are committed. What another node issues by the old keys between
-// the two is refused, with the margin a withdrawn registration has. WHERE THE
-// KEYS ARE AT A `jwks_uri` THE ENTRY DOES NOT CHANGE, and another process may
-// hold the old set for its cache's whole lifetime. So the row carries when
-// they were replaced: a process that holds an older set drops it, and the
-// client is answered 503 until the margin has passed.
+// before the new facts are written. WHEN EVERY KEY WAS REPLACED, a process
+// that has not heard of it yet may still issue by the old one, and one that
+// holds an old set from a `jwks_uri` may for its cache's whole lifetime. So
+// the row carries when they were replaced: the client is answered 503 until
+// the margin of the end has passed, every token of the old key is refused by
+// then, and a process that holds an older set drops it. When the keys stayed
+// and the tokens had ended for another reason, the client is good again as
+// soon as that is committed.
 //
 // **EVERY ADDRESS A DOCUMENT NAMES IS CHECKED WHEN IT IS CONNECTED TO**, not
 // only when the document is read: a name may answer a public address to the
@@ -128,7 +129,7 @@ const DROPPED = ['client_secret', 'client_secret_expires_at',
 // url -> { v, url, fetchedAt, until, digest, credentials, redirects, name,
 //          consentAfter, changedAt, refusedAt, refusedCode, logo,
 //          ended (its tokens ended and it has not started again), keysAt
-//          (when every key at its jwks_uri was replaced), heldUntil }
+//          (when every key was replaced), heldUntil }
 const rows = realms.map({ persist: 'oauth2.clientIdDocuments' });
 // sha256 of the image -> { type, data (base64), at }
 const logos = realms.map({ persist: 'oauth2.clientIdLogos',
@@ -628,7 +629,6 @@ class ClientIdMetadata {
                chosen.methods, jwks),
              // Its keys are at an address that did not answer.
              unread: !jwks && !!metadata.jwks_uri,
-             byUri: !metadata.jwks && !!metadata.jwks_uri,
              redirects: ClientIdMetadata.listed(metadata.redirect_uris),
              logoUri: typeof metadata.logo_uri === 'string'
                ? metadata.logo_uri : '' };
@@ -906,7 +906,10 @@ class ClientIdMetadata {
           'store it');
       }
     }
-    const hold = replaced && read.byUri === true;
+    // An `iat` is a whole second, so a token of the first one after the
+    // margin would read as issued before it: a second more.
+    const heldUntil = replaced ? now() + CommonProperties.TOKEN_END_MARGIN_MS +
+      OauthOidcProperties.IAT_GRAIN_MS : 0;
     const next = { v: 1, url: url, fetchedAt: at,
                    until: at + read.lifetimeS * 1000, digest: digest,
                    credentials: credentials, redirects: read.redirects,
@@ -916,10 +919,10 @@ class ClientIdMetadata {
                    changedAt: different || before.digest !== digest
                      ? at : Number(before.changedAt) || at,
                    refusedAt: 0, refusedCode: '',
-                   ended: !hold && (replaced || !!before.ended),
-                   keysAt: hold ? at : Number(before.keysAt) || 0,
-                   heldUntil: hold ? at + CommonProperties.TOKEN_END_MARGIN_MS
-                                   : 0,
+                   ended: !replaced && !!before.ended,
+                   keysAt: replaced ? at : Number(before.keysAt) || 0,
+                   heldUntil: heldUntil ||
+                              Number(before.heldUntil) || 0,
                    logo: String(before.logo || ''),
                    logoUri: String(before.logoUri || '') };
     rows.set(url, next);

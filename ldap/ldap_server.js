@@ -304,6 +304,7 @@ const audit = require('../common/audit');
 // Every refusal an LDAP handler answers, and every failure this module has on
 // its own, carries an STS-LDAP-* code — see common/error_codes.js. A leaf.
 const errorCodes = require('../common/error_codes');
+const ClientIdUrl = require('../oauth-oidc/client_id_url');
 const logInterval = require('../common/log_interval');
 const cacheRegistry = require('../common/cache_registry');
 const AgentDelegationIndex = require('../common/agent_delegation_index');
@@ -25810,11 +25811,69 @@ function screenedThen(req, next, passwords, run) {
   });
 }
 
+// A client_id THIS REALM ALSO TAKES FROM A METADATA DOCUMENT (#3516). A write
+// under ou=applications that names one runs while no process is registering
+// it from its document, as an administrator's act does
+// (`ClientIdMetadata.alone()`). Any other write runs at once, as it did.
+function aloneForClientIds(req, next, attributes, body) {
+  log.debug('Entering aloneForClientIds().');
+  const values = normalizeDn(req.dn.toString())
+    .endsWith(',' + normalizeDn(applicationsDn()))
+    ? ldapValuesByType(attributes) : {};
+  const urls = [].concat(values.oauthclientid || [],
+                         values.appidentifier || [])
+    .filter(function (one) {
+      return ClientIdUrl.accepts(one);
+    });
+  if (!urls.length) {
+    log.debug('Leaving aloneForClientIds(). None.');
+    return body(next);
+  }
+  // `performOperation()` waits for `next`, which is called once.
+  req.stsAsyncOperation = true;
+  let answered = false;
+  const answerOnce = function (err) {
+    log.debug('Entering answerOnce().');
+    answered = true;
+    log.debug('Leaving answerOnce().');
+    return next(err);
+  };
+  log.debug('Leaving aloneForClientIds(). Waiting for the claim.');
+  return require('../oauth-oidc/client_id_metadata').alone(urls, function () {
+    body(answerOnce);
+    return { ok: true };
+  }).then(function (answer) {
+    if (!answered && answer.ok === false) {
+      const why = 'the document of this client_id is being read; try again';
+      answerOnce(ldapRefusal(req, errorCodes.codeOf(answer), 'a write to ' +
+        req.dn.toString() + ' was refused: ' + why, new ldap.BusyError(why),
+        req.dn.toString()));
+    }
+  }).catch(function (e) {
+    const code = errorCodes.codeOf(e);
+    const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
+      code === 'STS-LDAP-0175';
+    log.error(errorCodes.tag(store ? code : 'STS-LDAP-0143') + 'ldap: a ' +
+              'write to ' + req.dn.toString() + ' could not be completed: ' +
+              ((e && e.stack) || e));
+    if (!answered) {
+      answerOnce(store
+        ? coded(code, new ldap.UnavailableError('the directory could not ' +
+                                                'be read'))
+        : coded('STS-LDAP-0143', new ldap.OperationsError('the write ' +
+                                                 'could not be completed')));
+    }
+  });
+}
+
 server.add('', function (req, res, next) {
   const run = function () {
     return screenedThen(req, next, clearPasswordsIn(req.attributes),
       function (answer) {
-        return ldapAddNow(req, res, answer);
+        return aloneForClientIds(req, answer, req.attributes,
+          function (done) {
+            return ldapAddNow(req, res, done);
+          });
       });
   };
   if (!addAsksFirst(req)) {
@@ -26674,7 +26733,14 @@ server.modify('', function (req, res, next) {
     }).map(function (change) {
       return change.modification;
     })), function (answer) {
-    return ldapModifyNow(req, res, answer);
+    return aloneForClientIds(req, answer, (req.changes || [])
+      .filter(function (change) {
+        return change.operation !== 'delete';
+      }).map(function (change) {
+        return change.modification;
+      }), function (done) {
+      return ldapModifyNow(req, res, done);
+    });
   });
 });
 

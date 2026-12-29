@@ -14138,7 +14138,7 @@ const CODES = [
       'them, or that the realm no longer accepts, could not all be ended, ' +
       'or the end could not be stored (#3516). The client is refused until ' +
       'they are; the next request tries again. Also the answer for a minute ' +
-      'after a client replaced every key at its jwks_uri.',
+      'after a client replaced every key.',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1118',
     summary: 'A write of oauth2.clientIdMetadataAllowed or ' +

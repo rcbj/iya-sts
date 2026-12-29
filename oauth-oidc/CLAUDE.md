@@ -7443,11 +7443,12 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   so far ends, by the rule of a withdrawn registration (#3426): the instant is
   recorded (`applications.endClientTokens()`), so a token the revocation does
   not reach, a code or a pushed request from before is refused at use. One key
-  kept is a rotation. **That the client is good again is recorded only after
-  what replaced the old facts is committed** (`clientRegisteredAgain()`).
-  Where the keys are at a `jwks_uri` another process may hold the old set, so
-  the client is 503 for the margin of the end and every process drops a set
-  older than the replacement (`client_jwks.js`'s `forgetOlder()`).
+  kept is a rotation. **After a replacement the client is 503 for the margin
+  of the end** (`heldUntil`): another process may still issue by the old key
+  until it has heard, and may hold an old `jwks_uri` set for longer, so each
+  drops a set older than the replacement (`client_jwks.js`'s
+  `forgetOlder()`). Where the keys stayed, the client is good again once that
+  is committed (`applications.clientRegisteredAgain()`), never before.
 * **A `client_id` the realm stops accepting ends the same way.** Its tokens
   are refused at once (`applications.tokensEnded()`), and `endDelisted()`
   records the end when the setting changes, with the clean-up job behind it,
@@ -7469,7 +7470,9 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   `common/registration_lock.ts`'s cluster claim, outside the request's own
   unit (`writeScope.independent()`), or the first request's own refusal would
   take the client from everybody who waited. An administrator's act that puts
-  such a URL on an application takes the same claim (`alone()`).
+  such a URL on an application takes the same claim (`alone()`), and so do an
+  LDIF import and an LDAP add or modify under `ou=applications`
+  (`aloneForClientIds()` in `ldap/ldap_server.js`).
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
   `consent_required`; `oauth2.consentRequired` off still turns it off.
 * **The JWT `typ` of an assertion is checked for these clients only** (section

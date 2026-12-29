@@ -393,6 +393,18 @@ async function changedKey(realm, host, client) {
   };
   await agents.admin(realm.base, "/applications/refresh-client-document",
                      { application: client.id });
+  // Nothing is issued until the margin of the end, a minute, has passed.
+  let held = await refresh(next);
+  K.check("6. every key replaced: the client is told to try again",
+          function () {
+    assert.ok(held.status === HttpStatus.SERVICE_UNAVAILABLE &&
+              held.json.error === "temporarily_unavailable", K.shown(held));
+  });
+  for (let i = 0; i < 90 && held.status === HttpStatus.SERVICE_UNAVAILABLE;
+       i += 1) {
+    await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+    held = await refresh(next);
+  }
   const old = await refresh(client.key);
   K.check("6. after the client replaced its key, the old one is refused",
           function () {

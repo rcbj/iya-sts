@@ -17280,6 +17280,30 @@ function exportApplicationLdif(identifier, options) {
 }
 
 /**
+ * The identifiers an LDIF file would register: every `appIdentifier` and
+ * `oauthClientId` of its records.
+ *
+ * @param text - the LDIF
+ * @returns the names; none when it cannot be read, which the import refuses
+ */
+function identifiersInLdif(text) {
+  log.debug("Entering identifiersInLdif().");
+  const out = [];
+  try {
+    ldifCodec().fromLdif(String(text == null ? '' : text), log)
+      .forEach(function (record) {
+        const attrs = record.attributes || {};
+        out.push.apply(out, [].concat(attrs.appidentifier || [],
+                                      attrs.oauthclientid || []).map(String));
+      });
+  } catch (e) {
+    log.debug("Caught in identifiersInLdif(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving identifiersInLdif(). " + out.length);
+  return out;
+}
+
+/**
  * Creates an application from an LDIF document holding one record, through
  * the same checks a console create makes. Never overwrites.
  *
@@ -22924,5 +22948,6 @@ module.exports = {
   // #546: one application out to an LDIF file and back in.
   exportApplicationLdif: exportApplicationLdif,
   importApplicationLdif: importApplicationLdif,
+  identifiersInLdif: identifiersInLdif,
   PORTABLE_CREDENTIALS: PORTABLE_CREDENTIALS
 };

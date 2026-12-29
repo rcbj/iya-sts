@@ -2366,7 +2366,7 @@ answer, a document that was good is used for up to one more day.
 | The change | What happens |
 |---|---|
 | A key is added, and an old one stays | The client goes on working. This is how to rotate a key |
-| Every key is replaced, or the client stops using one | Everything it was issued before ends: access tokens, refresh tokens and authorization codes. When the keys are at a `jwks_uri`, the client is answered `503` for a minute |
+| Every key is replaced, or the client stops using one | Everything it was issued before ends: access tokens, refresh tokens and authorization codes. The client is answered `503` for a minute |
 | The document names another `client_id` | The same, and the client is refused |
 | A redirect URI is removed | It is no longer accepted |
 | The document cannot be used for another reason | The client is refused until it can. `oauth2.clientIdMetadataRevokeOnRefusal` revokes its tokens too |

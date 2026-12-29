@@ -123,6 +123,7 @@ function childMain() {
           response.headers = Object.assign(
             { 'content-type': 'application/json' }, page.headers || {});
           response.destroy = function () { return response; };
+          response.setEncoding = function () { return response; };
           onResponse(response);
           response.emit('data', Buffer.isBuffer(page.body) ? page.body
             : Buffer.from(typeof page.body === 'string' ? page.body
@@ -167,6 +168,12 @@ function childMain() {
         one = made;
       }
       return install.apply(this, arguments);
+    };
+    // The margin of an end, a minute, is waited out below.
+    const MARGIN = 1000;
+    require(ROOT + '/common/properties').TOKEN_END_MARGIN_MS = MARGIN;
+    const settled = function () {
+      return new Promise(function (r) { setTimeout(r, MARGIN + 1100); });
     };
     require(ROOT + '/common/protocol_stack');
     const app = require(ROOT + '/common/app');
@@ -574,6 +581,12 @@ function childMain() {
       redirect_uris: ['https://app.example/new'] }) };
     await expire(A);
     const beforeChange = Date.now() - 1;
+    r = await token(A, kc);
+    note(r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+         applications.tokensEnded(A, Date.now()) === true,
+         'F4a. every key replaced: nothing is issued until the end\'s ' +
+         'margin has passed', r.status + ' ' + r.text);
+    await settled();
     r = await token(A, ka);
     note(r.status === HttpStatus.UNAUTHORIZED && await active(first) === false,
          'F4. every key replaced: the old key is refused and what the ' +
@@ -908,6 +921,30 @@ function childMain() {
     note(!held.ok && heldDials === 0 && dials(OUTLET) === 1,
          'M7. and so is a delivery', JSON.stringify(held) + dials(OUTLET));
 
+    // A Shared Signals stream of such a client pushes to public addresses.
+    const Signals = require(ROOT + '/ssf/ssf').SharedSignals;
+    const pushOptions = function (record) {
+      return Signals.prototype.pushOptionsFor.call({ deps: {
+        log: { debug: function () {} }, applications: applications,
+        streams: { ownerSetting: function () { return {}; } } } },
+        Object.assign({ delivery: {} }, record)).publicOnly;
+    };
+    const HOOK = 'https://flip5.example/events';
+    pages[HOOK] = { body: '', status: HttpStatus.ACCEPTED };
+    flips('flip5.example', 0);
+    config.setOverride('ssf.pushDelivery', 'true');
+    const push = require(ROOT + '/ssf/ssf_http').pushSet;
+    const heldPush = await push(HOOK, 'x', { publicOnly: true });
+    const hookDials = dials(HOOK);
+    await push(HOOK, 'x', {});
+    note(!heldPush.ok && hookDials === 0 && dials(HOOK) === 1 &&
+         pushOptions({ createdBy: at('flipkeys') }) === true &&
+         pushOptions({ createdBy: 'urn:uuid:x',
+                       ownerPerson: { client: at('flipkeys') } }) === true &&
+         pushOptions({ createdBy: P }) === false,
+         'M9. and a push of its Shared Signals stream',
+         JSON.stringify(heldPush) + hookDials + dials(HOOK));
+
     // --- N. The end, and the new start ---------------------------------------
     const N = at('ending');
     const n1 = key();
@@ -915,8 +952,10 @@ function childMain() {
     pages[N] = { body: keyed(N, n1) };
     r = await token(N, n1);
     const early = r.json.access_token;
-    pages[N] = { body: keyed(N, n2) };
+    pages[N] = { body: document(at('someone')) };
     await expire(N);
+    await admit(N);
+    pages[N] = { body: keyed(N, n1) };
     const realCommit = one.deps.commit;
     let during = null;
     one.deps.commit = async function () {
@@ -925,13 +964,13 @@ function childMain() {
     r = await admit(N);
     note(r && r.code === 'STS-OAUTH-1117' && r.transient &&
          applications.tokensEnded(N, Date.now()) === true,
-         'N1. until the new key is stored, nothing issued is good',
-         JSON.stringify(r));
+         'N1. valid again with the key it had: until that is stored, ' +
+         'nothing issued is good', JSON.stringify(r));
     one.deps.commit = async function () {
       during = applications.tokensEnded(N, Date.now());
       await realCommit();
     };
-    r = await token(N, n2);
+    r = await token(N, n1);
     one.deps.commit = realCommit;
     note(during === true && r.status === HttpStatus.OK &&
          await active(r.json.access_token) === true &&
@@ -955,17 +994,17 @@ function childMain() {
          applications.tokensEnded(byUri, Date.now()) === true,
          'N4. every key there replaced: refused for the margin of the end',
          JSON.stringify(r));
-    clock += 61 * 1000;
-    note(await admit(byUri) === null &&
-         applications.tokensEnded(byUri, Date.now() + 61 * 1000) === false,
-         'N5. and served after it');
+    await settled();
+    r = await token(byUri, n2);
+    note(r.status === HttpStatus.OK && await active(r.json.access_token),
+         'N5. and served after it', r.text);
     await clientJwks.ensure(SET, '', true);
     note(clientJwks.forgetOlder(SET, Date.now() - 60 * 1000) === false &&
          clientJwks.forgetOlder(SET, Date.now() + 1) === true &&
          clientJwks.cachedKeys(SET) === null,
          'N6. a set fetched before the replacement is dropped');
 
-    r = await token(N, n2);
+    r = await token(N, n1);
     const listedToken = r.json.access_token;
     const wasActive = await active(listedToken);
     set('clientIdMetadataAllowed', 'https://other.example');
@@ -974,7 +1013,7 @@ function childMain() {
          r.text);
     await new Promise(function (resolve) { setTimeout(resolve, 100); });
     set('clientIdMetadataAllowed', 'https://app.example');
-    r = await token(N, n2);
+    r = await token(N, n1);
     note(r.status === HttpStatus.OK && await active(listedToken) === false &&
          await active(r.json.access_token) === true,
          'N8. and putting it back does not bring that back', r.text);
@@ -999,6 +1038,50 @@ function childMain() {
       'field.oauthClientId': byHand });
     note(created.ok && await admit(byHand) === null && dials(byHand) === 0,
          'N10. and one who came first keeps it', JSON.stringify(created));
+
+    // Over LDAP, and from an LDIF file.
+    const ldap = require(ROOT + '/ldap/ldap_server');
+    const ready = await ldap.listen().whenReady;
+    const connection = require('ldapjs').createClient({ url:
+      'ldap://127.0.0.1:' + ready.port, reconnect: false });
+    connection.on('error', function (e) {
+      note(false, 'the LDAP connection', e.message);
+    });
+    const baseDn = ldap.baseDn();
+    const over = function (name, rest) {
+      return new Promise(function (resolve) {
+        connection[name].apply(connection, rest.concat(function (e) {
+          resolve(e ? e.name : 'done');
+        }));
+      });
+    };
+    const bound = await over('bind', ['cn=admin,' + baseDn, 'x']);
+    const entry = function (name, id) {
+      return ['cn=' + name + ',ou=applications,' + baseDn, {
+        cn: name, objectClass: ['top', 'stsApplication'],
+        appIdentifier: name, oauthClientId: id }];
+    };
+    const LRACE = at('ldap-race');
+    pages[LRACE] = Object.assign({ delay: 80 }, doc('ldap-race'));
+    const reading = admit(LRACE);
+    await new Promise(function (resolve) { setTimeout(resolve, 20); });
+    const whileRead = await over('add', entry('ldap-race-app', LRACE));
+    const wasRead = await reading;
+    note(bound === 'done' && whileRead === 'BusyError' && wasRead === null &&
+         !applications.get('ldap-race-app'),
+         'N11. nor over LDAP', [bound, whileRead, JSON.stringify(wasRead)]);
+    const byLdap = at('by-ldap');
+    pages[byLdap] = doc('by-ldap');
+    const added = await over('add', entry('ldap-app', byLdap));
+    note(added === 'done' && await admit(byLdap) === null &&
+         dials(byLdap) === 0, 'N12. where one who came first keeps it too',
+         added + ' ' + dials(byLdap));
+    connection.destroy();
+    note(JSON.stringify(applications.identifiersInLdif('dn: cn=x,' +
+           'ou=applications,' + baseDn + '\nappIdentifier: x\n' +
+           'oauthClientId: ' + byLdap + '\n')) ===
+         JSON.stringify(['x', byLdap]),
+         'N13. and an LDIF import knows which client_ids it brings');
 
     // --- I. The clean-up ----------------------------------------------------
     set('clientIdMetadataAllowed', 'https://app.example,' +
@@ -1052,6 +1135,7 @@ async function run(t) {
       cwd: ROOT, encoding: 'utf8', timeout: 180000,
       maxBuffer: 64 * 1024 * 1024,
       env: Object.assign(clean, { CIMD_ROOT: ROOT, CIMD_OUT: out,
+        LDAP_PORT: '0', LDAPS_PORT: '0',
         LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal' }) });
   let findings = [];
   try {

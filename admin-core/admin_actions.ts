@@ -9125,20 +9125,33 @@ class AdminActions {
     return text;
   }
 
+  // The LDIF an import posts: the text box, or the file's text.
+  private static ldifOf(body: any): string {
+    helpers.log.debug("Entering AdminActions.ldifOf().");
+    const file = body.file && typeof body.file === 'object'
+      ? String(body.file.text || '')
+      : (typeof body.file === 'string' ? body.file : '');
+    helpers.log.debug("Leaving AdminActions.ldifOf().");
+    return String(body.ldif || '').trim() ? String(body.ldif) : file;
+  }
+
   // The client_ids an act would put on an application that this realm would
   // also register from a Client ID Metadata Document (#3516). None, and
   // nothing waits, in a realm that takes no such documents.
   private documentClientIdsIn(action: string, identifier: string,
                               body: any): string[] {
-    const { log } = this.deps;
+    const { log, applications } = this.deps;
     log.debug("Entering AdminActions.documentClientIdsIn().");
-    if (['create', 'set', 'add', 'update-fields'].indexOf(action) < 0 ||
+    if (['create', 'set', 'add', 'update-fields', 'import-ldif']
+          .indexOf(action) < 0 ||
         !ClientIdUrl.enabled()) {
       log.debug("Leaving AdminActions.documentClientIdsIn(). None.");
       return [];
     }
     const named = action === 'create'
-      ? [String(body.identifier || identifier)] : [];
+      ? [String(body.identifier || identifier)]
+      : action === 'import-ldif'
+        ? applications.identifiersInLdif(AdminActions.ldifOf(body)) : [];
     const listed = body.attribute === 'oauthClientId' ? body.value
       : (this.applicationFieldsFrom(body) as any).oauthClientId;
     ([] as unknown[]).concat(listed === undefined ? [] : listed)
@@ -10092,11 +10105,8 @@ class AdminActions {
                            .toString('base64') }] };
     }
     if (action === 'import-ldif') {
-      const file = body.file && typeof body.file === 'object'
-        ? String(body.file.text || '')
-        : (typeof body.file === 'string' ? body.file : '');
-      const text = String(body.ldif || '').trim() ? String(body.ldif) : file;
-      const imported = applications.importApplicationLdif(text,
+      const imported = applications.importApplicationLdif(
+        AdminActions.ldifOf(body),
         { actor: actor });
       if (!imported || imported.ok === false) {
         log.debug("Leaving AdminActions.applicationsAction(). import-ldif " +
