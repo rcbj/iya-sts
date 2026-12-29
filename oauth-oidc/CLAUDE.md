@@ -7128,6 +7128,13 @@ this realm issued to that client's application is a subject since #3513
 draft describes later is computed only where the audience's record names a
 `relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent `jti` is the used-assertion history.
 
+**The names of the agent delegation use cases are defined once** (rcbj,
+2026-12-28), in `docs/v1.3.x/agent-identity.md`, *The kinds of agent
+delegation*: whose authority (person-to-agent, sponsor-to-agent,
+agent-to-agent, one per `situation`) and where (single-domain, or
+cross-domain: direct, continued or chained). Use those words and add no
+others.
+
 **CROSS-DOMAIN AGENT DELEGATION (#3513, 2026-12-28)** is this service's name,
 never on the wire, for the drafts built over that grant. Each is a setting
 naming its draft's revision, off by default except the key binding, and each

@@ -228,7 +228,7 @@ long as the realm still has the record of that ordinary token.
 
 What is on this page is one assertion for one other authorization server. For
 who acts, work that goes on to a third server, and which issuers to believe,
-see [Cross-Domain Agent Delegation](cross-domain-agents.md).
+see [Cross-domain agent delegation](cross-domain-agents.md).
 
 With the
 [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
@@ -459,8 +459,8 @@ Issuing and accepting one are audit records
 (`agent.identity-assertion.issued` and `agent.identity-assertion.accepted`),
 which join on the `jti`. The used-assertion history keeps the spent
 `jti` until the assertion expires and does not keep the assertion.
-Cross-app access is the delegation that already has to exist. Retiring
-that delegation is how the access ends.
+The person-to-agent delegation already has to exist. Retiring it is how the
+access ends.
 
 Alice's own sign-in is a different set of tokens. The application she
 signed in to holds her access token, her ID token, her refresh token and
