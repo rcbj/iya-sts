@@ -5563,6 +5563,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "Ang JWE content encryption algorithm para sa mga refresh token. Ang A256GCM, ang default, ay AES-256, na hinihingi ng CNSA 1.0; ang mga pagpipiliang 128 at 192 bit ay mas mababa rito. Maaaring may sariling setting ang isang pinangalanang authorization server (refresh_token_encryption_enc). Gaya ng alg sa itaas, binabasa ito sa bawat pag-issue at walang token na nai-issue na ang naiiwan ng isang pagbabago."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "I-seal ang mga client na pinagmulan ng isang token"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "Ang isang access token o isang ID Token na inisyu mula sa token ng ibang application ay naglilista ng mga application na pinagmulan nito, kaya nagtatapos ito kapag ang isa sa mga iyon ay binawi o binura. Kapag naka-off, ang default, ang listahan ay ang hayag na claim na sts_origin_clients, na mababasa ng resource server o relying party na may hawak ng token. Kapag naka-on, ito ay ang claim na sts_oc sa halip, ang listahang naka-encrypt bilang JWE sa ilalim ng mga encryption key ng refresh token ng realm, na ang serbisyong ito lamang ang makakabasa. Binabasa ang alinmang anyo anuman ang sabihin nito, kaya walang token na naisyu na ang maiiwan dahil sa pagbabago."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Encryption ng refresh token: laki ng RSA key (bits)"

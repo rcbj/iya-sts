@@ -797,9 +797,17 @@ class GnapRevocation {
     const grant = store.getGrant(record.grantId);
     const owner = this.ownerProblem(record.username ||
                                     (grant && grant.ro && grant.ro.username));
-    const problem = owner || (grant && grant.client
+    let problem = owner || (grant && grant.client
       ? this.grantClientProblem(grant)
       : this.clientProblem(record.instanceId));
+    // A grant made from another client's ID Token ends with that client
+    // (#3426): one keyed read per client it descends from.
+    if (!problem && grant && require('../oauth-oidc/token_origins').ended(
+        grant, require('../common/applications'))) {
+      problem = { code: 'STS-OAUTH-1060', why: 'it was issued from a token ' +
+                  'of a client whose registration was withdrawn or whose ' +
+                  'entry was deleted since' };
+    }
     log.debug("Leaving GnapRevocation.tokenProblem(). " +
               (problem ? problem.code : 'live'));
     return problem;

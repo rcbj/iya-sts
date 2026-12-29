@@ -5563,6 +5563,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "El algoritmo JWE de cifrado de contenido de los tokens de actualización. A256GCM, el valor predeterminado, es AES-256, que exige CNSA 1.0; las opciones de 128 y 192 bits quedan por debajo. Un servidor de autorización con nombre puede tener el suyo (refresh_token_encryption_enc). Como el alg anterior, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Sellar los clientes de los que procede un token"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "97eebe0652d379be",
+    "text": "Un token de acceso o un ID Token emitidos a partir del token de otra aplicación enumeran las aplicaciones de las que proceden, de modo que terminan cuando una de ellas se retira o se elimina. Desactivado, el valor predeterminado, la lista es la reclamación en claro sts_origin_clients, que un servidor de recursos o una parte de confianza que tenga el token puede leer. Activado, es en su lugar la reclamación sts_oc, la lista cifrada como JWE con las claves de cifrado de tokens de actualización del dominio, que solo este servicio puede leer. Ambas formas se leen diga lo que diga este ajuste, de modo que un cambio no deja sin validez ningún token ya emitido."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Cifrado del token de actualización: tamaño de clave RSA (bits)"
