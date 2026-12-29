@@ -56294,9 +56294,9 @@ op `checkAgentHold`(
   `roles`?: string[];
   @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
   `spiffeIds`?: string[];
-  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926)."})
+  @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). Another application is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006)."})
   `application`?: string;
-  @js(#{`description`:"An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). A client id is not a session."})
+  @js(#{`description`:"An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). Another client id is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). A client id is not a session."})
   `clientId`?: string
 }
 
@@ -56445,7 +56445,7 @@ op `updateAgentHost`(
   #{
     `operationId`:"deleteAgentHost",
     `summary`:"Delete an agent host (#3028)",
-    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
+    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A host with a restriction hold in force at it is not deleted (STS-AGENT-0988). A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was deleted.",`content`:#{`application/json`:#{`schema`:null}}},

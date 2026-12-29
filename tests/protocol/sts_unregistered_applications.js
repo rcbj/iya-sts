@@ -359,6 +359,11 @@ async function product() {
   await ok(API + "/config/set", { key: "authn.allowOptionalSecondFactor",
                                   value: "true" },
            "let a password alone sign in");
+  // The requests below are sent in the address, which product refuses by
+  // default before it looks at the client.
+  await ok(API + "/config/set", {
+    key: "oauth2.requirePushedAuthorizationRequests", value: "false" },
+           "took authorization requests that were not pushed");
 
   log.info("=== U2. WS-Trust, product ===");
   for (const pair of [["nobody registered", NEVER.wstrust],

@@ -41,6 +41,7 @@ const ConfigPage = require('../admin-ui/web_config');
 const SettingChanges = require('../admin-ui/web_setting_changes');
 const SettingEntries = require('../admin-ui/web_setting_entries');
 const SettingsForms = require('../admin-ui/web_settings');
+const WebAnswers = require('../admin-ui/web_answers');
 const RiskEngine = require('../risk/risk_engine');
 const spiffeAuth = require('../spiffe/spiffe_auth');
 
@@ -87,11 +88,13 @@ function fieldsOf(html) {
 }
 
 // Draws a text and folds the fields it posts: `{ text, refusal, html }`.
+// What a key's search holds (#3524) is not posted, as the runtime does not
+// post it (`WebAnswers.withoutSearch()`).
 function round(setting, text) {
   log.debug("Entering round().");
   const now = Object.assign({}, setting, { text: text, editable: true });
   const html = SettingsForms.row(now, '/admin/config', {}, T);
-  const body = fieldsOf(html);
+  const body = WebAnswers.withoutSearch(fieldsOf(html));
   const refusal = SettingEntries.fold(body, function () {
     return now;
   });

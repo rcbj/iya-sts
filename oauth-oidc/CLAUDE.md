@@ -4982,6 +4982,19 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   token development exchanges
   unverified is held only to the list. All `invalid_request`, section 2.2.2's
   error — `unsupported_token_type` is RFC 7009's, not this RFC's.
+* **A token whose `sub` only its client is told** (pairwise or ephemeral) is
+  exchanged and refreshed for the person behind it (`personBehind()`). A
+  pairwise `sub` cannot be turned back, so the issuer tells the token
+  register whom the token is about (`person` on the record, `about_person` in
+  the options), and that is carried through every exchange and refresh. The
+  issuance gate, the role-gated scopes, the delegation policy, their
+  `may_act`, their consent and the home cell are asked about that person; the
+  token and every refusal go on naming nobody (`unnamed()`, which a new
+  refusal built from `issuanceSubjectOf()` owes). A deleted person's token is
+  refused, and in product one nobody can be found for (STS-OAUTH-1131). A
+  reader of the register asks `stats.holderOfRecord()` or `personNameOf()`
+  whose a record is, never its `username` and `sub`. A new grant built on a
+  presented token owes the same.
 
 `tests/native_sso.js` and `tests/protocol/sts_native_sso.js` (local) hold it.
 

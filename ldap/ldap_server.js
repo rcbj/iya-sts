@@ -17821,6 +17821,12 @@ function writeAgentPlatformEntry(cn, attributes) {
     log.debug('Leaving writeAgentPlatformEntry(). The directory is full.');
     return false;
   }
+  if (existing && !keptAgentHostsBefore(existing, attributes)) {
+    log.warn(errorCodes.tag('STS-AGENT-1007') + 'ldap: ' + dn + ' was not ' +
+             'written: where its agents ran could not be recorded.');
+    log.debug('Leaving writeAgentPlatformEntry(). Not kept.');
+    return false;
+  }
   const stored = putEntry(dn, attributes, {
     origin: existing ? existing.origin : 'agent-platform'
   });
@@ -17841,6 +17847,12 @@ function deleteAgentPlatformEntry(cn) {
   const stored = getEntry(agentPlatformEntryDn(cn));
   if (!stored) {
     log.debug('Leaving deleteAgentPlatformEntry(). Not here.');
+    return false;
+  }
+  if (!keptAgentHostsBefore(stored, null)) {
+    log.warn(errorCodes.tag('STS-AGENT-1007') + 'ldap: ' + stored.dn +
+             ' was not deleted: where its agents ran could not be recorded.');
+    log.debug('Leaving deleteAgentPlatformEntry(). Not kept.');
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
@@ -26085,6 +26097,12 @@ server.del('', function (req, res, next) {
       ' was refused because it has entries beneath it',
       new ldap.NotAllowedOnNonLeafError(dn), dn));
   }
+  // Where an agent on it ran, before its client ids or its platform go
+  // (#3028).
+  if (!keptAgentHostsBefore(stored, null)) {
+    log.debug('Leaving the LDAP delete handler. Not kept.');
+    return next(refuseNotKept(req, dn, stored, 'delete'));
+  }
   // THE LAST SECURITY ADMINISTRATOR (#3072): the roster group deleted, or
   // the last person it names. 19, constraintViolation (RFC 4511 A.2).
   const lastRefusal = isPersonEntry(stored)
@@ -26249,6 +26267,13 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. The identifier of a ' +
               'seeded application.');
     return next(refuseProtectedApplication(req, dn, stored));
+  }
+  // Where an agent on it ran, before a client id or a platform's host moves
+  // (#3028). Asked before any change is applied, so a refusal changes
+  // nothing.
+  if (movesAgentPlace(req.changes) && !keptAgentHostsBefore(stored, null)) {
+    log.debug('Leaving the LDAP modify handler. Not kept.');
+    return next(refuseNotKept(req, dn, stored, 'modify'));
   }
   // RFC 4511 section 4.6: the changes are applied in order and the whole
   // operation is atomic — either all of them or none. So they are applied to a
@@ -26742,6 +26767,11 @@ server.modifyDN('', function (req, res, next) {
   if (isProtectedApplicationEntry(stored)) {
     log.debug('Leaving the LDAP modifyDN handler. A seeded application.');
     return next(refuseProtectedApplication(req, dn, stored));
+  }
+  // A rename takes every client id off the entry it was (#3028).
+  if (!keptAgentHostsBefore(stored, null)) {
+    log.debug('Leaving the LDAP modifyDN handler. Not kept.');
+    return next(refuseNotKept(req, dn, stored, 'rename'));
   }
   if (hasChildren(dn)) {
     // Moving a subtree means rewriting every DN below it, which this mock does
@@ -28704,6 +28734,13 @@ function writeApplication(identifier, attributes, options) {
     ? options.owned : applications.ownedAttributeNames();
   const written = existing
     ? withUnownedAttributes(existing, attributes, owned) : attributes;
+  // A client id it no longer lists leaves with where its agent ran kept
+  // (#3028).
+  if (existing && !keptAgentHostsBefore(existing, written)) {
+    log.debug('Leaving writeApplication(). Not kept.');
+    return errorCodes.mark({ ok: false, errors: [NOT_KEPT_SENTENCE] },
+                           'STS-AGENT-1006');
+  }
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, written, {
     origin: existing ? existing.origin : 'application',
@@ -28754,6 +28791,13 @@ function deleteApplicationEntry(identifier, options) {
   if (ProtectedFields.applicationRefusal(stored.dn, 'delete',
     applicationNamesOf(stored.attributes))) {
     log.debug('Leaving deleteApplicationEntry(). The policy refused it.');
+    return false;
+  }
+  if (!keptAgentHostsBefore(stored, null)) {
+    log.warn(errorCodes.tag('STS-AGENT-1006') + 'ldap: the application "' +
+             identifier + '" was not deleted: where its agents ran could ' +
+             'not be recorded.');
+    log.debug('Leaving deleteApplicationEntry(). Not kept.');
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
@@ -34050,6 +34094,121 @@ function noteSponsorGone(stored) {
               ((e && e.message) || e));
   }
   log.debug('Leaving noteSponsorGone().');
+}
+
+// ---------------------------------------------------------------------------
+// WHERE AN AGENT RAN IS KEPT BEFORE ITS CLIENT ID OR ITS PLATFORM MOVES
+// (#3028). An agent is on a host through an application that registers its
+// client id, or through a platform registration that names the host, and a
+// restriction hold at that host has to keep stopping what it was issued
+// there after either changes. So every door here that can take a client id
+// off an application — the registry's write and delete, and the socket's
+// modify, modifyDN and delete — and every door that can change or remove a
+// platform registration, asks this BEFORE the change, and refuses the change
+// when it answers false (`common/agent_bound_hosts.ts`). `after` is what the
+// entry becomes, or null where that is not known before the change is made
+// (a delete, a rename, a modify), which keeps every client id it has now.
+// ---------------------------------------------------------------------------
+function clientIdsIn(attributes) {
+  log.debug('Entering clientIdsIn().');
+  const a = attributes || {};
+  let out = [];
+  Object.keys(a).forEach(function (name) {
+    if (String(name).toLowerCase() === 'oauthclientid') {
+      out = out.concat((Array.isArray(a[name]) ? a[name] : [a[name]])
+        .map(String));
+    }
+  });
+  log.debug('Leaving clientIdsIn(). ' + out.length);
+  return out;
+}
+
+function platformPlaceIn(attributes) {
+  log.debug('Entering platformPlaceIn().');
+  const lower = {};
+  Object.keys(attributes || {}).forEach(function (name) {
+    lower[String(name).toLowerCase()] = attributes[name];
+  });
+  const first = function (name) {
+    const values = lower[name];
+    return String((Array.isArray(values) ? values[0] : values) || '');
+  };
+  log.debug('Leaving platformPlaceIn().');
+  return { issuer: first('stsagentplatformissuer'),
+           tenant: first('stsagentplatformtenantvalue'),
+           host: first('stsagentplatformhost') };
+}
+
+function keptAgentHostsBefore(stored, after) {
+  log.debug('Entering keptAgentHostsBefore().');
+  if (!stored) {
+    log.debug('Leaving keptAgentHostsBefore(). No entry.');
+    return true;
+  }
+  let ok = false;
+  try {
+    inRealmOf(stored.dn, function () {
+      const bound = require('../common/agent_bound_hosts');
+      const container = normalizeDn(stored.dn);
+      if (isUnder(stored.dn, applicationsDn()) &&
+          container !== normalizeDn(applicationsDn())) {
+        const staying = after ? clientIdsIn(after) : [];
+        const leaving = clientIdsIn(stored.attributes).filter(
+          function (one) {
+            return staying.indexOf(one) < 0;
+          });
+        if (leaving.length) {
+          bound.keepClients(leaving);
+        }
+      } else if (isUnder(stored.dn, agentPlatformsDn()) &&
+                 container !== normalizeDn(agentPlatformsDn())) {
+        const was = platformPlaceIn(stored.attributes);
+        const next = after ? platformPlaceIn(after) : null;
+        if (was.issuer && was.host && !(next && next.issuer === was.issuer &&
+            next.tenant === was.tenant && next.host === was.host)) {
+          bound.keepPlatform(was.issuer, was.tenant, was.host);
+        }
+      }
+    });
+    ok = true;
+  } catch (e) {
+    log.debug('Caught in keptAgentHostsBefore(): ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving keptAgentHostsBefore(). ' + ok);
+  return ok;
+}
+
+const NOT_KEPT_SENTENCE = 'Where the agents on this entry ran could not be ' +
+  'recorded, so it was not changed. Try again.';
+
+// The socket's refusal of a change it could not keep that for: 53,
+// unwillingToPerform (RFC 4511 section 4.1.9).
+function refuseNotKept(req, dn, stored, what) {
+  log.debug('Entering refuseNotKept(). ' + what);
+  const platform = isUnder(stored.dn, agentPlatformsDn());
+  const summary = 'a ' + what + ' of ' + dn + ' was refused: where its ' +
+    'agents ran could not be recorded';
+  const out = platform
+    ? ldapRefusal(req, 'STS-AGENT-1007', summary,
+      new ldap.UnwillingToPerformError(NOT_KEPT_SENTENCE), dn)
+    : ldapRefusal(req, 'STS-AGENT-1006', summary,
+      new ldap.UnwillingToPerformError(NOT_KEPT_SENTENCE), dn);
+  log.debug('Leaving refuseNotKept().');
+  return out;
+}
+
+// Whether a modify names an attribute that places an agent on a host.
+function movesAgentPlace(changes) {
+  log.debug('Entering movesAgentPlace().');
+  const names = ['oauthclientid', 'appidentifier', 'stsagentplatformissuer',
+                 'stsagentplatformtenantvalue', 'stsagentplatformhost'];
+  const out = (changes || []).some(function (change) {
+    const type = String(((change || {}).modification || {}).type || '')
+      .toLowerCase().split(';')[0];
+    return names.indexOf(type) >= 0;
+  });
+  log.debug('Leaving movesAgentPlace(). ' + out);
+  return out;
 }
 
 // ---------------------------------------------------------------------------

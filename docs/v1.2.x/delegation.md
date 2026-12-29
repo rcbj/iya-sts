@@ -428,6 +428,12 @@ about that client. It carries no `username`, and roles and issuance are decided
 for the application. UserInfo answers a token about a client with its
 subject and the application's own claims, and with no person's.
 
+A client registered for pairwise or ephemeral subjects is told a `sub` of its
+own for each person. A token that names a person that way is exchanged and
+renewed on that person's account, roles and delegation settings. What is
+issued names them the same way, and neither it nor a refusal says who they
+are.
+
 Anything else is `invalid_request` (`STS-OAUTH-0627`).
 
 **The response** is a token response with `issued_token_type`, always

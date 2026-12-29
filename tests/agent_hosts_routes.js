@@ -59,6 +59,12 @@ const TAKEN_CODE = 'STS-AGENT-0926';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
 const CREATE_CODE = 'STS-AGENT-0246';
+const HELD_DELETE_CODE = 'STS-AGENT-0988';
+const HELD_MOVE_CODE = 'STS-AGENT-0989';
+const HELD_DELETE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host is deleted.';
+const HELD_MOVE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host names another application or client.';
 
 const NOBODY = 'uid=nobody,ou=users,dc=example,dc=com';
 const forgotten = [];
@@ -666,6 +672,65 @@ async function claimed(t, store, table) {
   log.debug('Leaving claimed().');
 }
 
+// A host with a hold in force at it is neither deleted nor given another
+// application at the door. HELD is what the hold register says.
+async function heldHost(t) {
+  log.debug('Entering heldHost().');
+  const held = { ids: new Set(), broken: false };
+  const store = new hosts.constructor(Object.assign(
+    hosts.constructor.localStores(), {
+      heldAt: function (id) {
+        if (held.broken) {
+          throw new Error('the holds could not be read');
+        }
+        return held.ids.has(id);
+      }
+    }));
+  const table = tableFor(store);
+  const made = await call(handler(table, 'POST', CREATE), {
+    caller: adminCaller(),
+    body: { displayName: 'Held', owners: [OPS], clientId: CLIENT + '-held' }
+  });
+  const id = made.body && made.body.host && made.body.host.id;
+  t.check(!!id, '11 precondition: a host', JSON.stringify(made.body));
+  held.ids.add(id);
+  const gone = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  refused(t, gone, HttpStatus.BAD_REQUEST, HELD_DELETE_CODE, HELD_DELETE,
+    '11a. a host with a hold in force at it is not deleted');
+  t.check(forgotten.indexOf(id) < 0 && store.get(id).ok === true,
+    '11b. the refused delete left the host and its holds');
+  const moved = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, clientId: CLIENT + '-moved' } });
+  refused(t, moved, HttpStatus.BAD_REQUEST, HELD_MOVE_CODE, HELD_MOVE,
+    '11c. nor given another application');
+  const named = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, displayName: 'Held still' } });
+  t.check(named.status === HttpStatus.OK && named.body.ok === true &&
+    named.body.host.clientId === CLIENT + '-held',
+  '11d. a change that keeps the application is answered',
+  JSON.stringify(named.body));
+  held.ids.delete(id);
+  held.broken = true;
+  const unread = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  refused(t, unread, HttpStatus.BAD_REQUEST, HELD_DELETE_CODE, HELD_DELETE,
+    '11e. a hold register that cannot be read keeps the host');
+  held.broken = false;
+  const movedNow = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, clientId: CLIENT + '-moved' } });
+  t.check(movedNow.status === HttpStatus.OK && movedNow.body.ok === true &&
+    movedNow.body.host.clientId === CLIENT + '-moved',
+  '11f. with no hold, the host may name another application',
+  JSON.stringify(movedNow.body));
+  const goneNow = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  t.check(goneNow.status === HttpStatus.OK && goneNow.body.ok === true &&
+    forgotten.indexOf(id) >= 0,
+  '11g. and may be deleted', JSON.stringify(goneNow.body));
+  log.debug('Leaving heldHost().');
+}
+
 async function body(t) {
   log.debug('Entering body().');
   t.log.info('=== 1. the route table is not a second list ===');
@@ -725,6 +790,8 @@ async function body(t) {
   await pages(t);
   await deleted(t, store, made.table, id);
   await claimed(t, store, made.table);
+  t.log.info('=== 11. a held host stays ===');
+  await heldHost(t);
   log.debug('Leaving body().');
 }
 
