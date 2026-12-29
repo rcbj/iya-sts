@@ -138,7 +138,8 @@ function redecisionFakes(options) {
       tokenLive: function (record) {
         return !record.expired;
       },
-      governedKey: stats.governedKey
+      governedKey: stats.governedKey,
+      personNameOf: stats.personNameOf
     },
     gate: {
       ISSUANCE: { ACCESS_TOKEN: 'issue-access-token',
