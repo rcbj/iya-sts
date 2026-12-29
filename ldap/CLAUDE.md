@@ -3461,7 +3461,16 @@ are treated the same way**, as are the console's create, import and forget
 forgotten, so without this a forget followed by a create of the same
 identifier would be a re-point that no Security Administrator approved. The
 forget is held rather than refused, because an administrator still has to be
-able to remove an application. Both checks
+able to remove an application. **The hosts are asked of the entry as it is
+and as it will be** (`repointLdapRefusal()`'s `afterDn`, `securityNeedOf()`'s
+`movedFrom`), so a rename that moves an entry INTO ou=applications counts too.
+**And by the identifier the registry finds it by** (`entryApplicationIdentifier()`):
+its appIdentifier, else the cn of its RDN, because `applicationDn()` files an
+application as cn=<identifier> and `applicationEntry()` finds it there first.
+An add with no appIdentifier is therefore held as the application of its cn,
+not refused: it is that application to every reader of the registry, and
+refusing it here alone would leave the console and LDAP disagreeing about
+what the entry is. Both checks
 run after the role-holder refusal, whose text says where the change is made.
 `tests/agent_application_names.js` holds every door.
 
