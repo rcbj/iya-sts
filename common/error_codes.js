@@ -28473,6 +28473,18 @@ const CODES = [
     summary: 'An agent host was not given another application or client ' +
       'id because a restriction hold is in force at it (#3028).',
     spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0990',
+    summary: 'A change that takes a client id off its application, or an ' +
+      'agent host off its application, was refused because the hosts its ' +
+      'agents ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts; the registry\'s own ' +
+      'refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-0991',
+    summary: 'A change to an agent platform registration\'s host, issuer ' +
+      'or tenant, or its removal, was refused because the host its agents ' +
+      'ran on could not be recorded first (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
+      'unwillingToPerform (RFC 4511 section 4.1.9)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

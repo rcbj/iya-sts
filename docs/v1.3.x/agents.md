@@ -1075,10 +1075,15 @@ directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
-**The hosts of an agent include every host it was issued a token on**, so a
-hold there still stops it after its application is deleted, after its
-client id is taken off the application, or after a platform names another
-host, whether the hold was placed before or after that change.
+**The hosts of an agent include every host it was issued a token on, and
+every host its client ids and platforms were on before they moved**, so a
+hold there still stops it after its application is deleted or renamed,
+after its client id is taken off the application, after its host names
+another application, or after a platform names another host or is removed,
+whether the hold was placed before or after that change. Where that cannot
+be recorded, the change is refused (`STS-AGENT-0990`, `STS-AGENT-0991`), at
+`/admin-api`, in the console and over LDAP alike. A deleted host that holds
+nobody leaves that record an hour after it is first seen gone.
 **A hold also stops every agent below it on its delegation chain**, for the
 same person, wherever that agent runs: a gateway registered as an agent
 below the calling agent's delegation, and the token it already holds, are

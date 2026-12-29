@@ -151,6 +151,9 @@ const HELD_DELETE = 'A restriction hold is in force at this host. Lift it ' +
 
 const HELD_MOVE = 'A restriction hold is in force at this host. Lift it ' +
   'before the host names another application or client.';
+
+const NOT_KEPT = 'Where the agents of this host ran could not be recorded, ' +
+  'so the host was not changed. Try again.';
 const CLIENT_UNSURE = 'Whether another agent host has that client could ' +
   'not be checked.';
 
@@ -255,6 +258,8 @@ interface HostDeps {
    * (`agent_holds.ts`). A register that cannot say is a yes.
    */
   heldAt(hostId: string): boolean;
+  /** Where each client id was (`agent_bound_hosts.ts`). */
+  bound(): { keepClientHosts(clientId: string, hostIds: string[]): void };
 }
 
 /** What the register asks the application register. */
@@ -725,6 +730,9 @@ class AgentHosts {
       },
       heldAt: function (hostId: string): boolean {
         return require('./agent_holds').inForceAt(hostId);
+      },
+      bound: function () {
+        return require('./agent_bound_hosts');
       }
     };
   }
@@ -1538,6 +1546,31 @@ class AgentHosts {
     return yes;
   }
 
+  // Keeps this host as one its application's client ids were on. False when
+  // that could not be read or written.
+  private keptClients(row: HostRow): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.keptClients().");
+    let ok = false;
+    try {
+      const found = row.application
+        ? this.deps.applications().get(row.application) : null;
+      const listed = found && found.fields ? found.fields.oauthClientId : [];
+      const clients = [row.clientId || ''].concat(Array.isArray(listed)
+        ? listed.map(String) : listed ? [String(listed)] : []);
+      const bound = this.deps.bound();
+      clients.filter((one) => !!one).forEach((one) => {
+        bound.keepClientHosts(one, [row.id]);
+      });
+      ok = true;
+    } catch (e) {
+      log.debug("Caught in AgentHosts.keptClients(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHosts.keptClients(). " + ok);
+    return ok;
+  }
+
   /**
    * Whether this register holds a session, on whichever host.
    *
@@ -2248,6 +2281,13 @@ class AgentHosts {
     if (moved && this.held(id)) {
       const refused = this.refuse('STS-AGENT-0989', HELD_MOVE);
       log.debug("Leaving AgentHosts.update(). Held.");
+      return refused;
+    }
+    // WHERE ITS CLIENTS WERE IS KEPT FIRST (#3028): a hold placed here later
+    // still stops what they were issued here.
+    if (moved && !this.keptClients(row)) {
+      const refused = this.refuse('STS-AGENT-0990', NOT_KEPT);
+      log.debug("Leaving AgentHosts.update(). Not kept.");
       return refused;
     }
     if (mapped.application !== (row.application || '') &&

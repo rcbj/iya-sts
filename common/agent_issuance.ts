@@ -239,11 +239,27 @@ class AgentIssuance {
     // A permit is issued on the hosts the agent's credentials map to, and a
     // hold at any of them stops what it issued, wherever they map
     // afterwards.
-    if (verdict.ok && about.ok === true) {
-      this.deps.bound().record(String(facts.agentId || ''),
-        about.credentialHosts || []);
+    if (verdict.ok) {
+      this.recordIssued(about);
     }
     log.debug("Leaving AgentIssuance.record().");
+  }
+
+  /**
+   * Writes down the hosts the agent's own credentials map to, for a door
+   * that issued on these facts (`agent_bound_hosts.ts`). Every door that
+   * issues an agent anything calls this or `record()`.
+   *
+   * @param about - what `gather()` answered for the permit
+   */
+  recordIssued(about: Gathered): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.recordIssued().");
+    if (about && about.ok === true) {
+      this.deps.bound().record(String(about.facts.agentId || ''),
+        about.credentialHosts || []);
+    }
+    log.debug("Leaving AgentIssuance.recordIssued().");
   }
 
   /**
@@ -636,5 +652,6 @@ export = {
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>
     shared.mayRenew(wanted, questions),
   mayUse: (token: Asking, questions: Question[]): Verdict =>
-    shared.mayUse(token, questions)
+    shared.mayUse(token, questions),
+  recordIssued: (about: Gathered): void => shared.recordIssued(about)
 };

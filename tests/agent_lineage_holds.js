@@ -130,6 +130,18 @@ function childMain() {
     const issuance = require(ROOT_DIR + '/common/agent_issuance');
     const platforms = require(ROOT_DIR + '/common/agent_platforms');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
+    const bound = require(ROOT_DIR + '/common/agent_bound_hosts');
+    // A token issued before the hosts an agent was issued on were written
+    // down is one whose agent has no row: SKIPPED names such agents while a
+    // lineage is issued.
+    const skipped = new Set();
+    const recordAll = bound.record;
+    bound.record = function (agentId, hostIds) {
+      if (skipped.has(String(agentId || '').toLowerCase())) {
+        return undefined;
+      }
+      return recordAll.call(bound, agentId, hostIds);
+    };
     const nodeCrypto = require('crypto');
     const chain = require(ROOT_DIR +
       '/tests/protocol/token_exchange_chain_kit.js');
@@ -233,10 +245,15 @@ function childMain() {
     };
     // The worker, the gateway that is an agent below it, and a bridge below
     // the gateway, each on a host of its own.
-    const lineage = async function (tag) {
+    const lineage = async function (tag, unrecorded) {
       const worker = agentOf(tag + '-worker');
       const gateway = agentOf(tag + '-gateway');
       const bridge = agentOf(tag + '-bridge');
+      skipped.clear();
+      (unrecorded ? unrecorded(worker, gateway, bridge) : [])
+        .forEach(function (one) {
+          skipped.add(one.urn.toLowerCase());
+        });
       const top = grant(dn, worker, { depth: 3,
         delegates: [gateway.urn, bridge.urn] });
       const middle = grant(worker.urn, gateway, { parent: top, depth: 2,
@@ -252,6 +269,7 @@ function childMain() {
         ((claims.act || {}).act || {}).sub === worker.urn,
       'fixture: ' + tag + ': the gateway\'s token is on its own delegation, ' +
         'below the worker\'s', JSON.stringify(claims));
+      skipped.clear();
       return { worker: worker, gateway: gateway, bridge: bridge, top: top,
         middle: middle, own: own, kept: kept, claims: claims };
     };
@@ -601,6 +619,154 @@ function childMain() {
     note(cleared12 === 0 && holds.get(hold12).ok === false,
       '12. a cleared hold of a deleted host is dropped');
 
+    // --- 13. No agent of the lineage has a row of the hosts it was issued
+    // on, and the worker's application is deleted under a hold.
+    const all = function (w, g, b) {
+      return [w, g, b];
+    };
+    const thirteen = await lineage('unrecorded', all);
+    note(bound.hostsOf(thirteen.worker.urn).length === 0 &&
+      bound.hostsOf(thirteen.gateway.urn).length === 0,
+    'fixture: 13. no agent of the lineage has a row');
+    const hold13 = await held(thirteen.worker.host);
+    const gone13 = applications.deleteApplication(thirteen.worker.client);
+    note(gone13 && gone13.ok !== false, 'fixture: 13. the worker\'s ' +
+      'application is deleted', JSON.stringify(gone13));
+    await doors(thirteen, '13. no rows, the application deleted under a hold',
+      false, 'STS-AGENT-0986');
+    note(!(await active(thirteen.own)), '13. the worker\'s own token is not ' +
+      'active');
+    await lift(hold13);
+
+    // --- 14. Only the worker has no row, and its application is deleted
+    // under a hold: the gateway's row does not name the worker's host.
+    const fourteen = await lineage('worker-unrecorded', function (w) {
+      return [w];
+    });
+    const hold14 = await held(fourteen.worker.host);
+    const gone14 = applications.deleteApplication(fourteen.worker.client);
+    note(gone14 && gone14.ok !== false, 'fixture: 14. the worker\'s ' +
+      'application is deleted', JSON.stringify(gone14));
+    await doors(fourteen, '14. the worker unrecorded, its application ' +
+      'deleted under a hold', false, 'STS-AGENT-0986');
+    note(!(await active(fourteen.own)), '14. the worker\'s own token is not ' +
+      'active');
+    await lift(hold14);
+
+    // --- 15. Only the worker has no row, its client id is taken off its
+    // application, and only then is a hold placed.
+    const fifteen = await lineage('worker-moved', function (w) {
+      return [w];
+    });
+    const off15 = applications.updateApplication(fifteen.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: fifteen.worker.client, actor: 'alh' });
+    note(off15 && off15.ok !== false, 'fixture: 15. the worker\'s client id ' +
+      'is off its application', JSON.stringify(off15));
+    const hold15 = await held(fifteen.worker.host);
+    await doors(fifteen, '15. the worker unrecorded, a hold placed after ' +
+      'its client id was taken off', false, 'STS-AGENT-0986');
+    note(!(await active(fifteen.own)), '15. the worker\'s own token is not ' +
+      'active');
+    await lift(hold15);
+    await doors(fifteen, '15. the hold lifted', true);
+
+    // --- 16. The worker unrecorded runs on a platform, whose registration
+    // then names another host; a hold at the host it named still stops it.
+    const sixteen = await lineage('platform-moved', function (w) {
+      return [w];
+    });
+    const issuer16 = 'https://platform-moved-' + stamp + '.example';
+    const key16 = Object.assign(nodeCrypto.generateKeyPairSync('ec',
+      { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }),
+    { kid: 'alh16-' + stamp, alg: 'ES256', use: 'sig' });
+    const firstHost = hosts.create(ADMIN, { displayName: 'platform before',
+      owners: [dn], clientId: clientOf('platform-before') });
+    const nextHost = hosts.create(ADMIN, { displayName: 'platform after',
+      owners: [dn], clientId: clientOf('platform-after') });
+    const site16 = platforms.act('register', { name: 'alh moved ' + stamp,
+      profile: 'wag', issuer: issuer16,
+      jwks: JSON.stringify({ keys: [key16] }), sponsor: ALICE,
+      host: firstHost.ok ? firstHost.host.id : '', scopes: [READ],
+      audiences: [AUDIENCE], operations: ['read'] }, 'alh');
+    const work16 = agents.act('issueCredential', { id: sixteen.worker.id,
+      kind: 'workload', issuer: issuer16, subject: 'worker' }, 'alh');
+    const moved16 = site16 && site16.ok ? platforms.act('update', {
+      id: site16.platform.id, host: nextHost.ok ? nextHost.host.id : '' },
+    'alh') : null;
+    note(firstHost.ok === true && nextHost.ok === true && work16 &&
+      work16.ok === true && moved16 && moved16.ok === true &&
+      platforms.hostFor(issuer16, '') === nextHost.host.id,
+    'fixture: 16. the worker\'s platform names another host',
+    JSON.stringify([site16, work16, moved16]).slice(0, 600));
+    const hold16 = await held(firstHost.ok ? firstHost.host.id : '');
+    await doors(sixteen, '16. a hold at the host the platform named before',
+      false, 'STS-AGENT-0986');
+    await lift(hold16);
+
+    // --- 17. A host that is gone and holds nobody leaves a row once it can
+    // never be held again, and not before.
+    const Bound = bound.constructor;
+    let clock = 1000;
+    const goneIds = ['h-gone', 'h-gone-held', 'h-unknown'];
+    const own17 = new Bound({ rows: Bound.localStore(),
+      gone: function (id) {
+        return id === 'h-unknown' ? null : goneIds.indexOf(id) >= 0;
+      },
+      heldAt: function (id) {
+        return id === 'h-gone-held';
+      },
+      now: function () {
+        return clock;
+      } });
+    own17.record('urn:uuid:a17', ['h-live', 'h-gone', 'h-gone-held',
+      'h-unknown']);
+    const first17 = own17.hostsOf('urn:uuid:a17');
+    clock += Bound.GONE_GRACE_MS - 1;
+    const soon17 = own17.hostsOf('urn:uuid:a17');
+    clock += 1;
+    const late17 = own17.hostsOf('urn:uuid:a17');
+    const after17 = own17.hostsOf('urn:uuid:a17');
+    note(first17.length === 4 && soon17.length === 4 &&
+      late17.join(' ') === 'h-gone-held h-live h-unknown' &&
+      after17.join(' ') === late17.join(' '),
+    '17. a deleted host nobody holds leaves the row after the grace, and a ' +
+      'held or unknown one stays', JSON.stringify([first17, soon17, late17]));
+    own17.record('urn:uuid:a17', ['h-live']);
+    note(own17.hostsOf('urn:uuid:a17').length === 3,
+      '17. a host already on the row is not added again');
+
+    // --- 18. Where that cannot be recorded, the change is refused and
+    // nothing moves.
+    const eighteen = await lineage('not-kept');
+    const keepAll = bound.keepClients;
+    const keepPlace = bound.keepPlatform;
+    bound.keepClients = function () {
+      throw new Error('the store could not be written');
+    };
+    bound.keepPlatform = bound.keepClients;
+    const offNot = applications.updateApplication(eighteen.worker.client,
+      { attribute: 'oauthClientId', mode: 'remove',
+        value: eighteen.worker.client, actor: 'alh' });
+    const goneNot = applications.deleteApplication(eighteen.worker.client);
+    const movedNot = site16 && site16.ok ? platforms.act('update', {
+      id: site16.platform.id, host: firstHost.ok ? firstHost.host.id : '' },
+    'alh') : null;
+    bound.keepClients = keepAll;
+    bound.keepPlatform = keepPlace;
+    const still18 = hosts.hostsOfClient(eighteen.worker.client);
+    note(offNot && offNot.ok === false && goneNot && goneNot.ok === false &&
+      still18.indexOf(eighteen.worker.host) >= 0,
+    '18. a client id is neither taken off nor deleted with its application ' +
+      'when where its agent ran cannot be recorded',
+    JSON.stringify([offNot, goneNot, still18]).slice(0, 600));
+    note(movedNot && movedNot.ok === false &&
+      errorCodes.codeOf(movedNot) === 'STS-AGENT-0991' &&
+      platforms.hostFor(issuer16, '') === nextHost.host.id,
+    '18. nor does a platform name another host',
+    JSON.stringify(movedNot));
+
+    bound.record = recordAll;
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

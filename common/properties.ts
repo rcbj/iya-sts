@@ -698,6 +698,9 @@ class CommonProperties {
 
   /** The most rows a full agent register drops at one write (#3028). */
   static readonly AGENT_STORE_BATCH = 100;
+  // common/agent_bound_hosts.ts: how long a deleted host stays among the
+  // hosts an agent was issued on, for a hold placed as it was deleted.
+  static readonly AGENT_BOUND_GONE_GRACE_MS = 60 * 60 * 1000;
   // common/agent_approvals.ts: how many states of one waiting call are good.
   static readonly AGENT_CALL_TICKETS = 8;
   // common/request_headers.ts and others

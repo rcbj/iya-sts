@@ -618,7 +618,7 @@ class AgentQuestion {
     facts.credentialHosts = ids(own.concat(...refs.map(
       (one): string[] => hosts.hostsOfClient(one))));
     const agentId = String(facts.agentId || '');
-    const issued = this.issuedOn(agentId);
+    const issued = this.issuedOn(agentId, credentials);
     facts.holds = this.heldAt(agentId, ids(facts.hostIds.concat(issued)),
       String(facts.principal || ''), issued);
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
@@ -646,7 +646,7 @@ class AgentQuestion {
     for (const party of upper) {
       const urn = 'urn:uuid:' + party.slice('agent:'.length);
       const credentials = this.credentialsOf(party);
-      const issued = this.issuedOn(urn);
+      const issued = this.issuedOn(urn, credentials);
       facts.holdsAbove += this.heldAt(urn, AgentQuestion.unique(
         this.clientHosts(credentials).concat(issued)),
       String(facts.principal || ''), issued);
@@ -694,14 +694,24 @@ class AgentQuestion {
     return out;
   }
 
-  // The hosts an agent was issued on, whatever its credentials map to now.
-  // What cannot be read refuses.
-  private issuedOn(agentId: string): string[] {
+  // The hosts an agent was issued on, and those each of its client ids and
+  // platforms was on before it moved, whatever they map to now; a
+  // credential of any status counts. What cannot be read refuses.
+  private issuedOn(agentId: string, credentials: Json[]): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.issuedOn().");
     let out: string[];
     try {
-      out = this.deps.bound().hostsOf(agentId);
+      const bound = this.deps.bound();
+      out = bound.hostsOf(agentId);
+      credentials.forEach((one: Json): void => {
+        if (one.kind === 'oauth-client') {
+          out = out.concat(bound.clientHostsOf(String(one.ref || '')));
+        } else if (one.kind === 'workload') {
+          out = out.concat(bound.platformHostsOf(String(one.issuer || ''),
+            String(one.tenant || '')));
+        }
+      });
     } catch (e) {
       log.debug("Caught in AgentQuestion.issuedOn(): " +
         ((e && (e as Error).message) || e));

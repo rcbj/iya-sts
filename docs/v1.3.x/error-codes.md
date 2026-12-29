@@ -5916,6 +5916,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0987` | An agent's token, or a token for one, was refused because an agent above it on its delegation chain is marked as compromised (#3028). | RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: invalid_grant |
 | `STS-AGENT-0988` | An agent host was not deleted because a restriction hold is in force at it (#3028). | HTTP 400 on /admin-api/agent-hosts |
 | `STS-AGENT-0989` | An agent host was not given another application or client id because a restriction hold is in force at it (#3028). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-0990` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-0991` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 
 ## STS-HWTOKEN
 
