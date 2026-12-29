@@ -347,7 +347,8 @@ function child() {
       const unread = await exchange('pwx-pairwise',
                                     of('pwx-pairwise', 'pwx-judy'));
       stats.restsOnOrThrow = read;
-      note(unread.status === 503 && !issued(unread),
+      note(unread.status === HttpStatus.SERVICE_UNAVAILABLE &&
+           !issued(unread),
            P + '14h. an unread register is answered as unavailable',
            unread.status + ' ' + unread.text.slice(0, 200));
 
@@ -369,7 +370,8 @@ function child() {
         const page = await fetch(at + '/admin-api/users?user=pwx-bob');
         const drawn = await page.text();
         config.clearOverride('adminApi.authRequired');
-        note(page.status === 200 && drawn.indexOf('pwx-pairwise') > 0,
+        note(page.status === HttpStatus.OK &&
+             drawn.indexOf('pwx-pairwise') > 0,
              P + '14j. their page lists the pairwise client\'s tokens',
              page.status + ' ' + drawn.slice(0, 300));
       }
