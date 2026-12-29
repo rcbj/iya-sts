@@ -930,6 +930,22 @@ class AgentHolds {
   }
 
   /**
+   * Whether a hold is in force at this host, for anybody. The host
+   * register asks it before a host is deleted or moved. It reads one
+   * index.
+   *
+   * @param hostId - the host
+   * @returns true while one person at least is held there
+   */
+  inForceAt(hostId: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.inForceAt().");
+    const yes = this.covered(this.text(hostId).toLowerCase(), '');
+    logger.debug("Leaving AgentHolds.inForceAt(). " + yes);
+    return yes;
+  }
+
+  /**
    * Drops a deleted host's holds. Its id is never used again, so they
    * hold nobody and would only take up room.
    *

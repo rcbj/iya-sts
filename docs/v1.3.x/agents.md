@@ -1081,7 +1081,13 @@ below the calling agent's delegation, and the token it already holds, are
 stopped with the calling agent. The chain is the one the realm stored for the
 delegation a token was issued on, never one a request presents. Every host
 the agent above has a credential for counts, whatever that credential's
-status. An agent above it that is marked as compromised stops it too.
+status. So while a revoked client ref of one agent stands, and the same
+client is bound to another agent, a hold at the other agent's host also stops
+every chain through the first. An agent above it that is marked as
+compromised stops it too. **A host with a hold in force at it, for anybody,
+is not deleted, and is not given another application or client id**
+(`STS-AGENT-0988`, `STS-AGENT-0989`), at `/admin-api` and in the console
+alike; once every hold at it is lifted, it may be.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
 once one succeeds. `check` answers whether an agent may proceed on the host

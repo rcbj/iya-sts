@@ -28465,6 +28465,14 @@ const CODES = [
       'compromised (#3028).',
     spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
       'invalid_grant' },
+  { code: 'STS-AGENT-0988',
+    summary: 'An agent host was not deleted because a restriction hold is ' +
+      'in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-0989',
+    summary: 'An agent host was not given another application or client ' +
+      'id because a restriction hold is in force at it (#3028).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

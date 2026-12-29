@@ -222,6 +222,10 @@ async function holdCases(t, node, hostId) {
     'told once', told + ' ' + JSON.stringify(twice));
   settles(t, Holds.HOLD_ROWS.mergeRow,
           [lone, late, node.stored(HOLDS, id)], 'two hold rows');
+  // F deletes the host, which a hold in force at it keeps: lifted here, a
+  // restore that did not take shows there as a refused delete.
+  await mine.restore({ holdId: id, hosts: list }, 'root');
+  await node.minted.flush();
   log.debug("Leaving holdCases().");
 }
 

@@ -496,6 +496,47 @@ function childMain() {
     note(fine.ok === true, '5. and the same use below an agent nobody ' +
       'marked is good', JSON.stringify(fine.refused));
 
+    // --- 9. A held host stays, with its application, until the hold is
+    // lifted: deleting it or naming another application is refused.
+    const nine = await lineage('kept-host');
+    const elsewhere = clientOf('elsewhere');
+    const hold9 = await held(nine.worker.host);
+    const keptHost = await hosts.deleteClaimed(ADMIN, nine.worker.host);
+    note(keptHost.ok === false &&
+      errorCodes.codeOf(keptHost) === 'STS-AGENT-0988',
+    '9. the held worker\'s host is not deleted', JSON.stringify(keptHost));
+    const keptApp = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { application: elsewhere });
+    note(keptApp.ok === false &&
+      errorCodes.codeOf(keptApp) === 'STS-AGENT-0989',
+    '9. the held worker\'s host is not given another application',
+    JSON.stringify(keptApp));
+    const keptClient = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { clientId: elsewhere });
+    note(keptClient.ok === false &&
+      errorCodes.codeOf(keptClient) === 'STS-AGENT-0989',
+    '9. the held worker\'s host is not given another client id',
+    JSON.stringify(keptClient));
+    const renamed = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { displayName: 'held host ' + stamp });
+    note(renamed.ok === true &&
+      renamed.host.application === nine.worker.client,
+    '9. a change that keeps the application is answered',
+      JSON.stringify(renamed));
+    await doors(nine, '9. after the refused delete and move', false,
+      'STS-AGENT-0986');
+    await lift(hold9);
+    await doors(nine, '9. the hold lifted', true);
+    const movedNow = await hosts.updateClaimed(ADMIN, nine.worker.host,
+      { application: elsewhere });
+    note(movedNow.ok === true && movedNow.host.application === elsewhere,
+      '9. the hold lifted, the host may name another application',
+      JSON.stringify(movedNow));
+    const deletedNow = await hosts.deleteClaimed(ADMIN, nine.worker.host);
+    note(deletedNow.ok === true && deletedNow.id === nine.worker.host,
+      '9. the hold lifted, the host may be deleted',
+      JSON.stringify(deletedNow));
+
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -546,6 +587,7 @@ module.exports = {
   name: 'agent_lineage_holds',
   describe: 'A hold, a suspension, a revocation and a compromise above an ' +
     'agent stop every token down its delegation lineage, a gateway\'s kept ' +
-    'token included, at introspection, exchange and AuthZEN (#3028)',
+    'token included, at introspection, exchange and AuthZEN, and a held ' +
+    'host is neither deleted nor moved to another application (#3028)',
   run: require('./tools/operation_classes').during('read=read', run)
 };
