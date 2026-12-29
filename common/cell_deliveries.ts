@@ -98,8 +98,11 @@ class CellDeliveries {
       // refused is final.
       send: function (row: any): Promise<any> {
         log.debug("Entering the inter-cell delivery's send().");
+        // A changed projection is read again for every try.
+        const body = row.op === 'refresh-projection'
+          ? require('./cell_sessions').refreshNow(row.body) : row.body || {};
         return require('./cell_channel').call(String(row.cell),
-                                              String(row.op), row.body || {})
+                                              String(row.op), body)
           .then(function () {
             log.debug("Leaving the inter-cell delivery's send(). Sent.");
             return { ok: true, status: HttpStatus.OK };
