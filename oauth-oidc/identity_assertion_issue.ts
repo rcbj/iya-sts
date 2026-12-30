@@ -1176,10 +1176,34 @@ class IdentityAssertionIssue {
         'live.');
     }
     const opened: Opened = { ok: true, claims: claims };
-    const ended = IdentityAssertionIssue.ended(opened, 'id_token');
+    const ended = IdentityAssertionIssue.ended(opened, 'id_token') ||
+      IdentityAssertionIssue.audienceEnded(clientId, claims);
     log.debug("Leaving IdentityAssertionIssue.samlClaims(). " +
               (ended ? 'Ended.' : 'Open.'));
     return ended || opened;
+  }
+
+  // ISSUED BEFORE THE END OF THE ENTRY ITS AUDIENCE NAMED THEN (#3426): the
+  // assertion was addressed to the entityID the asking client's application
+  // answers to now (`own_saml_subject.ts` checked that), and an end is
+  // recorded under that name when an entry gives it up, deleted or edited
+  // (`applications.audienceTokensEnded()`). So one issued to another entry
+  // before it gave the name up is not this client's, whatever the client's
+  // own end says.
+  private static audienceEnded(clientId: string, claims: Json):
+      Refused | null {
+    log.debug("Entering IdentityAssertionIssue.audienceEnded().");
+    const applications = require('../common/applications');
+    const entry = applications.forClientId(clientId);
+    const entityId = String((entry && entry.fields &&
+      [].concat(entry.fields.samlEntityId || [])[0]) || '');
+    const ended = !entityId || applications.audienceTokensEnded(entityId,
+      Number(claims && claims.origin_at) || 0);
+    log.debug("Leaving IdentityAssertionIssue.audienceEnded(). " + ended);
+    return ended ? Object.assign(IdentityAssertionIssue.refusal(
+      'STS-OAUTH-1060', 'invalid_request', 'The subject_token was issued ' +
+      'before the application it was addressed to gave up that name, and ' +
+      'that ended it.'), { ended: true }) : null;
   }
 
   // The access token of a person, which this server issued to this client or

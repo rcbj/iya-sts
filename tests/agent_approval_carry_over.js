@@ -45,6 +45,15 @@
 //      payroll service's second yes is no; another RAR type is not carried
 //  12. NOTHING CARRIED IS RECORDED (STS-AGENT-1023): the setting off, and a
 //      token from two levels down
+//  13. BY WHO THEY ARE, NOT BY WHAT THEY ARE CALLED: a backup approver whose
+//      username is given to the chain's principal afterwards is still not
+//      them; the principal, renamed after approving, still is, also once
+//      somebody new has their old name; a row that does not say who answered
+//      is nobody's; a directory that cannot be read carries nothing and
+//      records no answer; a name given away WHILE an answer is recorded is
+//      refused and gives the claim back; a run of a standing approval is
+//      whoever gave that; a backup
+//      approver who was deleted is not whoever has their name
 //  10. approved and NOT yet spent by the assistant's exchange: no decision
 //      door carries it, however often it is asked: AuthZEN with or without
 //      an asker, external authorization, or a search (1 asks it too)
@@ -123,6 +132,13 @@ function settleAs(w, who, transaction) {
     } });
 }
 
+// What a door says of a person who answers: how they signed in, and as whom.
+function signedIn(who, more) {
+  log.debug('Entering signedIn().');
+  log.debug('Leaving signedIn().');
+  return Object.assign({ amr: ['pwd'], caller: { sub: who.sub } }, more);
+}
+
 // The assistant asks, and the owner approves.
 async function approved(t, k, w, transaction) {
   log.debug('Entering approved().');
@@ -135,7 +151,7 @@ async function approved(t, k, w, transaction) {
     return one.transactionId === transaction.transaction_id;
   })[0];
   world.must(await approvals.answer(row && row.id, w.owner.name, true,
-    { amr: ['pwd'] }), 'the owner approves');
+    signedIn(w.owner)), 'the owner approves');
   log.debug('Leaving approved().');
   return row;
 }
@@ -417,8 +433,8 @@ async function assistantToken(t, k, w, detail, scope) {
   t.check(asked.refused === true && asked.code === 'STS-AGENT-0492',
     'fixture: the assistant\'s exchange asks', JSON.stringify(asked));
   const row = approvals.waitingFor(w.owner.name)[0];
-  world.must(await approvals.answer(row && row.id, w.owner.name, true, {}),
-             'approval');
+  world.must(await approvals.answer(row && row.id, w.owner.name, true,
+    signedIn(w.owner)), 'approval');
   const got = await exchange({ details: [detail] });
   t.check(got.refused === false && got.approved === true,
     'fixture: approved, the assistant is issued its token',
@@ -532,7 +548,7 @@ async function approvedOnly(t, k, w, id) {
     return one.transactionId === id;
   })[0];
   world.must(await approvals.answer(row && row.id, w.owner.name, true,
-                                    { amr: ['pwd'] }), 'approval ' + id);
+    signedIn(w.owner)), 'approval ' + id);
   log.debug('Leaving approvedOnly().');
   return { transaction: transaction, id: row.id };
 }
@@ -555,7 +571,7 @@ async function spentByAssistant(t, k, w, id) {
     return one.transactionId === id;
   })[0];
   world.must(await approvals.answer(row && row.id, w.owner.name, true,
-                                    { amr: ['pwd'] }), 'approval ' + id);
+    signedIn(w.owner)), 'approval ' + id);
   const spent = await settle();
   t.check(!!spent && spent.ok === true,
     'fixture: the assistant spends ' + id, JSON.stringify(spent));
@@ -985,6 +1001,248 @@ async function leftBehindIsRecorded(t, k) {
   log.debug('Leaving leftBehindIsRecorded().');
 }
 
+// Renames a person of this realm, as an administrator does over LDAP.
+async function renamed(t, k, operator, was, now) {
+  log.debug('Entering renamed(). ' + was);
+  const from = k.agents.person(was);
+  // The timer keeps the process up while the write waits for its commit.
+  const alive = setInterval(function () {}, 1000);
+  let got;
+  try {
+    got = await k.ldap.performOperation('modifyDN', { dn: from.dn,
+      boundDn: operator, channel: 'ldaps', newRdn: 'uid=' + now,
+      newSuperior: '', deleteOldRdn: true });
+  } finally {
+    clearInterval(alive);
+  }
+  t.check(k.agents.person(now).subject === from.subject && !!from.subject &&
+    k.agents.person(was).kind === 'none',
+  'fixture: ' + was + ' is now ' + now, JSON.stringify(got));
+  log.debug('Leaving renamed().');
+}
+
+async function byWhoTheyAre(t, k) {
+  log.debug('Entering byWhoTheyAre().');
+  const approvals = require('../common/agent_approvals');
+  const approvers = require('../common/agent_approvers');
+  const carry = require('../common/agent_carry_over');
+  const store = approvals.deps.store;
+  const operator = world.person(k, 'cvw-operator');
+  world.must(require('../admin-ui/admin_rbac').grant('cvw-operator', 'write',
+    { via: 'test', actor: 'test',
+      realm: require('../common/realms').currentId() }), 'an administrator');
+  const deputy = world.person(k, 'cvw-deputy');
+  const second = world.person(k, 'cvw-second');
+  const third = world.person(k, 'cvw-third');
+  world.must(k.ldap.createGroup('cvw-approvers', { members: [deputy.name,
+    second.name, third.name] }), 'the backup group');
+  const group = 'cn=cvw-approvers,ou=groups,' +
+    deputy.dn.split(',').slice(2).join(',');
+  const w = made(k, { backupApproverGroup: group }, true,
+    { backupApproverGroup: '' });
+  const carried = function (transaction) {
+    return carry.carried({ agentId: w.gateway.urn, relationshipId: w.link,
+      transaction: approvals.readTransaction(transaction).transaction,
+      audiences: AUDIENCES });
+  };
+  const rowOf = function (transaction) {
+    return approvals.transactionRow(w.relationship,
+                                    transaction.transaction_id);
+  };
+  const refused = function (got, code, what) {
+    t.check(!!got && got.ok === false && got.code === code, what +
+      ' (' + code + ')', JSON.stringify(got));
+  };
+  // Put to the group, as the owner gives no answer in time.
+  const toTheGroup = async function (id) {
+    const transaction = transactions.whole(id, 'read', RESOURCE);
+    await settleAs(w, 'assistant', transaction);
+    store.change(rowOf(transaction).key, function (copy) {
+      copy.widenAt = 0;
+    });
+    const asked = await settleAs(w, 'assistant', transaction);
+    t.check(k.errorCodes.codeOf(asked) === 'STS-AGENT-0492' &&
+      rowOf(transaction).asked.length > 1,
+    'fixture: the group is asked about ' + id, JSON.stringify(asked));
+    return transaction;
+  };
+  const answers = function (transaction, who, more) {
+    return approvals.answer(rowOf(transaction).id, who.name, true,
+                            signedIn(who, more));
+  };
+
+  const one = await toTheGroup('cvw-1');
+  world.must(await answers(one, deputy), 'the deputy approves');
+  t.equal(rowOf(one).answeredSubject, deputy.sub,
+    '13. the row keeps who answered');
+  refused(carried(one), 'STS-AGENT-1020',
+    '13. a backup approver\'s approval does not carry over');
+  const gone = await toTheGroup('cvw-gone');
+  world.must(await answers(gone, third), 'the third approves');
+  const race = await toTheGroup('cvw-race');
+
+  // The owner approves one, and it carries.
+  const two = transactions.whole('cvw-2', 'read', RESOURCE);
+  await approved(t, k, w, two);
+  t.check((carried(two) || {}).ok === true,
+    'fixture: the owner\'s own approval carries over');
+
+  // A directory that cannot be read, at the answer and at the use.
+  const three = transactions.whole('cvw-3', 'read', RESOURCE);
+  await settleAs(w, 'assistant', three);
+  const subjectOf = approvers.subjectOf;
+  approvers.subjectOf = function () {
+    throw new Error('the directory cannot be read');
+  };
+  let unread;
+  let unsaid;
+  try {
+    unread = carried(two);
+    unsaid = await answers(three, w.owner);
+  } finally {
+    approvers.subjectOf = subjectOf;
+  }
+  t.check(!!unread && unread.ok === false && unread.fault === true &&
+    unread.code === 'STS-AGENT-1022',
+  '13. who they are cannot be read: nothing carries over',
+  JSON.stringify(unread));
+  t.check(k.errorCodes.codeOf(unsaid) === 'STS-AGENT-0746' &&
+    rowOf(three).state === 'pending' && !rowOf(three).answeredBy,
+  '13. and no answer is recorded', JSON.stringify(unsaid));
+
+  // The name with somebody else's subject, and with nobody's.
+  for (const sub of [deputy.sub,
+    'urn:uuid:00000000-0000-4000-8000-000000000097']) {
+    const other = await answers(three, w.owner, { caller: { sub: sub } });
+    t.check(k.errorCodes.codeOf(other) === 'STS-AGENT-0499' &&
+      rowOf(three).state === 'pending',
+    '13. an answer under a name that is not theirs is refused',
+    JSON.stringify(other));
+  }
+  t.check((await answers(three, w.owner)).ok === true &&
+    (carried(three) || {}).ok === true,
+  '13. and none of it used the answer up: the owner\'s is taken, and ' +
+    'carries over');
+  // Taking back what was approved goes by who signed in as well, and one
+  // that is refused leaves the approval as good as it was.
+  const back = await approvals.answer(rowOf(two).id, w.owner.name, false,
+    signedIn(deputy));
+  t.check(k.errorCodes.codeOf(back) === 'STS-AGENT-0499' &&
+    rowOf(two).state === 'approved' &&
+    (await settleAs(w, 'assistant', two)).ok === true,
+  '13. another person cannot take it back, and it is still spent once',
+  JSON.stringify(back));
+  const five = transactions.whole('cvw-5', 'read', RESOURCE);
+  await approved(t, k, w, five);
+  t.check((await approvals.answer(rowOf(five).id, w.owner.name, false,
+    signedIn(w.owner))).state === 'cancelled',
+  '13. whoever gave it can');
+  const four = transactions.whole('cvw-4', 'read', RESOURCE);
+  await settleAs(w, 'assistant', four);
+  world.must(await approvals.answer(rowOf(four).id, w.owner.name, true, {}),
+    'an answer of nobody known');
+  refused(carried(four), 'STS-AGENT-1020',
+    '13. an answer that does not say who signed in carries nothing');
+
+  // WHILE THE ANSWER IS RECORDED the second approver is renamed, and the
+  // owner is given the name they answered under. The answer comes with a
+  // standing approval.
+  const first = w.owner.name;
+  const engine = approvals.deps.standing();
+  const claims = approvals.deps.claims;
+  const claim = claims.claim;
+  let moved = 0;
+  claims.claim = async function (opts) {
+    const got = await claim.call(claims, opts);
+    if (opts.scope === approvals.constructor.ANSWER_SCOPE && !moved) {
+      moved += 1;
+      await renamed(t, k, operator.dn, second.name, 'cvw-second-now');
+      await renamed(t, k, operator.dn, first, second.name);
+    }
+    return got;
+  };
+  let raced;
+  try {
+    raced = await answers(race, second);
+  } finally {
+    claims.claim = claim;
+  }
+  t.check(moved === 1 && k.errorCodes.codeOf(raced) === 'STS-AGENT-0499' &&
+    rowOf(race).state === 'pending' && !rowOf(race).answeredBy,
+  '13. a name given to the owner while the answer is recorded: refused, ' +
+    'and nothing is written', JSON.stringify([raced, rowOf(race)]));
+  world.must(await approvals.answer(rowOf(race).id, second.name, true,
+    signedIn(w.owner)), 'the owner answers it under their name now');
+  t.check((carried(race) || {}).ok === true,
+    '13. the claim was given back: the owner\'s own answer is taken');
+
+  // A STANDING APPROVAL, given with an answer. The policy is not what is
+  // asked here, so it permits every one of them.
+  engine.permitted = function () {
+    return { days: 7, runs: 3 };
+  };
+  const lets = async function (id, who) {
+    const transaction = await toTheGroup(id);
+    const said = world.must(await answers(transaction, who, { standing: {
+      days: 7, runs: 3 } }), who.name + ' lets it repeat');
+    return said.standing.id;
+  };
+  const runs = async function (id, standingId) {
+    const transaction = transactions.whole(id, 'read', RESOURCE);
+    const got = await settleAs(w, 'assistant', transaction);
+    t.check(got.ok === true && got.standingId === standingId,
+      'fixture: ' + id + ' is a run of it', JSON.stringify(got));
+    return transaction;
+  };
+  const deputys = await lets('cvw-lets-1', deputy);
+
+  // The deputy is renamed, and the owner is given the deputy's old name.
+  await renamed(t, k, operator.dn, deputy.name, 'cvw-deputy-now');
+  await renamed(t, k, operator.dn, second.name, deputy.name);
+  t.equal(approvers.principalOf(w.link), w.owner.sub,
+    'fixture: the chain begins with the owner, who has the deputy\'s name');
+  refused(carried(one), 'STS-AGENT-1020',
+    '13. the owner, given the deputy\'s old name, is not who approved it');
+  const spent = await settleAs(w, 'gateway', one);
+  t.check(k.errorCodes.codeOf(spent) === 'STS-AGENT-1020' &&
+    rowOf(one).state === 'approved',
+  '13. nor at the gateway\'s own exchange, which spends nothing',
+  JSON.stringify(spent));
+  t.check((carried(two) || {}).ok === true,
+    '13. the owner\'s own approval still carries over, renamed',
+    JSON.stringify(carried(two)));
+  refused(carried(await runs('cvw-run-1', deputys)), 'STS-AGENT-1020',
+    '13. a run of the standing approval the deputy gave is not the owner\'s');
+  engine.deps.store.remove(deputys);
+  const owners = await lets('cvw-lets-2', { name: deputy.name,
+    sub: w.owner.sub });
+  const run = carried(await runs('cvw-run-2', owners));
+  t.check(!!run && run.ok === true,
+    '13. a run of the one the owner gave is, and carries over',
+    JSON.stringify(run));
+  engine.deps.store.remove(owners);
+  delete engine.permitted;
+  world.person(k, first);
+  t.check((carried(two) || {}).ok === true,
+    '13. and once somebody new has the name they approved it under');
+
+  // The third is deleted, and the owner is given their name.
+  world.must(k.ldap.deletePerson(third.dn, { door: 'the test' }),
+    'the third is deleted');
+  await renamed(t, k, operator.dn, deputy.name, third.name);
+  refused(carried(gone), 'STS-AGENT-1020',
+    '13. nor is the owner a deleted approver whose name they have');
+
+  // A row that says only a name.
+  store.change(rowOf(two).key, function (copy) {
+    delete copy.answeredSubject;
+    copy.answeredBy = third.name;
+  });
+  refused(carried(two), 'STS-AGENT-1020',
+    '13. a row that keeps only a name is nobody\'s, though the name fits');
+  log.debug('Leaving byWhoTheyAre().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -994,7 +1252,8 @@ async function run(t) {
     ['carry-once', spentOnceAtTodaysSpendPoint],
     ['carry-token', approvedToken],
     ['carry-last', atTheLastCheckpoint],
-    ['carry-pay', theExchangeCarriesIt], ['carry-left', leftBehindIsRecorded]];
+    ['carry-pay', theExchangeCarriesIt], ['carry-left', leftBehindIsRecorded],
+    ['carry-who', byWhoTheyAre]];
   for (const one of each) {
     await world.inRealm(k, one[0], function () {
       return one[1](t, k);

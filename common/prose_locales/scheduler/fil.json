@@ -76,8 +76,8 @@
     "text": "Paglilinis ng mga natapos na token ng application"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Tinatanggal ang talaan na natapos ang mga token ng isang application (binawi ang pagpaparehistro nito o binura ang entry nito) kapag wala nang naibigay bago ang pagtatapos ang maaari pang maging balido: ang pinakamatagal na maaaring mabuhay ng isang token o kahilingan, at isang minuto."
+    "en": "6c739fe6a4010254",
+    "text": "Tinatanggal ang talaan na natapos ang mga token ng isang application (binawi ang pagpaparehistro nito, binura ang entry nito o binitawan ang isang pangalan nito) kapag wala nang naibigay bago ang pagtatapos ang maaari pang maging balido: ang pinakamatagal na maaaring mabuhay ng isang token o kahilingan, at isang minuto."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

@@ -29076,7 +29076,16 @@ const CODES = [
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
-  // 1014-1019 and 1024-1034 are taken by work on other branches.
+  { code: 'STS-AGENT-1024',
+    summary: 'A token exchange by an application an agent\'s application ' +
+      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'stand in on. The delegation the subject token was issued on, or one ' +
+      'above it, is not live; the agent is not its delegate; the token is ' +
+      'about somebody the delegation\'s chain does not begin with, by its ' +
+      'username or its sub; or the agent\'s own token with nobody present ' +
+      'is on a delegation that does not let it run so (#3028).',
+    spec: 'RFC 8693 section 2.2.2 (invalid_request)' },
+  // 1014-1019 and 1025-1034 are taken by work on other branches.
   { code: 'STS-AGENT-1035',
     summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
       'domain this realm holds a bundle for, expired, without an exp, or ' +
@@ -38608,6 +38617,26 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0391',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name the entry answered to (its identifier, a client_id, its SAML ' +
+      'entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the ' +
+      'end of what was issued under that name could not be recorded. ' +
+      'Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP unavailable (52)' },
+  { code: 'STS-REG-0392',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name no record of ended tokens holds yet, and the realm already ' +
+      'holds applications.tokenEndsMax of them. A deletion is still ' +
+      'taken. Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP adminLimitExceeded (11)' },
+  { code: 'STS-REG-0393',
+    summary: 'An administrator\'s write of an application entry gave up a ' +
+      'name while the realm held applications.tokenEndsMax records of ' +
+      'ended tokens. It was taken, and the record written over the bound, ' +
+      'which bounds only the writes a remote party drives. Raise the ' +
+      'setting if this recurs.',
+    spec: 'none — audited; the write is taken' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
