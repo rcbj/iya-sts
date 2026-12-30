@@ -1398,7 +1398,10 @@ unanswered API now leaves an `unanswered` verdict rather than none, so
 (STS-AUTHN-0223), and `risk.breachCheckFailClosed` — OFF by default in every
 mode — turns that verdict into a refusal saying to try again
 (STS-AUTHN-0646). A list that cannot be read is STS-AUTHN-0647 and leaves the
-API to screen alone.
+API to screen alone. **A second list since #3635** holds the ten thousand most
+common of 12 characters or more, product's minimum length
+(`common_passwords_long.txt`; `common/breached_passwords.ts` says how it was
+drawn); `listed()` reads the two as one set.
 
 At sign-in (`risk.breachCheckAtSignIn`), a verified password that is
 breached sets `pwdReset`, and the existing change step asks for a new one,

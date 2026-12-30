@@ -2127,6 +2127,7 @@ var config = {
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
     approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)
+    approvalCarriesToGateway: true,  // An approval carries over to the gateway's agent
     transactionTokenLifetimeS: 300   // Transaction Token lifetime (seconds)
   },
 

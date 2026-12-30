@@ -9015,6 +9015,7 @@ namespace IyaSts.Api.Management {
     `firstAt`?: NullableNumber;
     `lastAt`?: NullableNumber;
     `selfTarget`?: boolean;
+    `parent`?: string;
     `chiefRole`?: string;
     `realm`?: WithIdNameIsDefault2;
     `issuer`?: string;
@@ -21700,6 +21701,7 @@ op `getCredentialLineage`(@js(#{`examples`:#["no-such-credential"]}) `parameters
         `firstAt`?: numeric;
         `lastAt`?: numeric;
         `selfTarget`?: boolean;
+        `parent`?: string;
         `chiefRole`?: string
       })[];
       `edges`?: ({

@@ -4995,6 +4995,18 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   reader of the register asks `stats.holderOfRecord()` or `personNameOf()`
   whose a record is, never its `username` and `sub`. A new grant built on a
   presented token owes the same.
+* **An identity assertion asks the home cell in one place**,
+  `IdentityContinuation.issue()`, about the person the subject names NOW
+  (`nameNow()`) and not a name read off the token beside it: every kind of
+  subject token, and every way of naming a person, is covered. **Home is asked
+  FIRST and `prepare()` runs after it**, because the answer takes time and may
+  itself end what the person has here; a check made before the wait is not
+  made again. Home is asked by the `urn:uuid:` subject (`whoIs()`), because a
+  person's name can change there. A continuation and its retry keep the same
+  order. A `urn:uuid:` subject that is nobody's is refused (STS-AGENT-1013),
+  and one the directory could not look up is a 503 (STS-AGENT-0962): neither
+  goes on without a name, since every question about a person is skipped for
+  one.
 
 `tests/native_sso.js` and `tests/protocol/sts_native_sso.js` (local) hold it.
 
@@ -7166,7 +7178,13 @@ only at the Resource Authorization Server. Asking at issuance would approve
 something weaker than what is spent. The request's own `authorization_details`
 on the redemption are still refused (`STS-AGENT-0631`): the draft's
 redemption has none, so what is approved is what was signed.
-`tests/identity_assertion_transaction.js`.
+**Its scopes are the transaction's own** (#3593), and a gateway's scope for
+that operation at the service behind it (#3611, `leadsTo()`): only by the
+realm's word, `appAllowedToDelegateTo` on the gateway's application
+(`AgentDecision.serviceBehind()`, the mapping an approval is carried by) and a
+permission of the operation's name on both. A scope whose name is not the
+operation's is not guessed at, and one approval is for one place: two gateways,
+or a gateway and the service itself, carry no gateway's scope. `tests/identity_assertion_transaction.js`.
 
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same

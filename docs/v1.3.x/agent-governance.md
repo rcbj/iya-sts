@@ -298,6 +298,18 @@ What follows from it at the doors:
 - Where the delegation asks for an approval as well, the stricter of the two
   counts.
 - A delegation that lists no operations gives no token.
+- A person's approval of a transaction for an agent also counts for a
+  gateway [registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+  directly below it, while `agents.approvalCarriesToGateway` is on, which it
+  is by default. The gateway's agent has to be on a delegation passed on by
+  that agent, its client named in `oauthAgentGateway` on that agent's
+  application, and asking for the same transaction and audience; and the
+  person who approved has to be the one the chain begins with. Only a token
+  exchange spends it, and a decision about the gateway's agent counts it
+  only once it is spent, as one yes of the service's, whichever of the two
+  agents it is about. A hold, a suspension or a revocation anywhere in the
+  chain still refuses. Turned off, the gateway's agent needs an approval of
+  its own; a token it was already issued lives out its lifetime.
 
 ## What no agent may do
 

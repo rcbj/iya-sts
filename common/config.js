@@ -21454,8 +21454,9 @@ const SETTINGS = [
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
                  'itself never leaves this service. A password on the ' +
-                 'bundled list of the ten thousand most common passwords ' +
-                 'is refused without asking, so screening still works ' +
+                 'bundled lists (the ten thousand most common passwords, ' +
+                 'and the ten thousand most common of 12 characters or ' +
+                 'more) is refused without asking, so screening still works ' +
                  'with no outbound access. An unreachable API sets the ' +
                  'password unscreened rather than refusing it, unless ' +
                  'risk.breachCheckFailClosed is on. Also asked at sign-in ' +
@@ -27344,6 +27345,22 @@ const SETTINGS = [
     description: 'The longest an access token issued on an approved ' +
                  'transaction lives. No refresh token is issued beside ' +
                  'it.' },
+  // #3585 (rcbj, 2026-12-29: "Make this configurable. Default to 'yes'.").
+  // `common/agent_carry_over.ts` reads it and is the one place it decides.
+  { key: 'agents.approvalCarriesToGateway', group: 'Agents',
+    label: 'An approval carries over to the gateway\'s agent',
+    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_GATEWAY', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, a person\'s approval of a transaction ' +
+                 'for an agent also counts for a gateway registered as an ' +
+                 'agent directly below it, when the agent\'s application ' +
+                 'names that gateway in oauthAgentGateway, the call is for ' +
+                 'the same transaction and audience, and the person who ' +
+                 'approved is the one the delegation begins with. The ' +
+                 'approval is still spent once, by whichever of the two ' +
+                 'uses it, and a hold or a suspension anywhere in the ' +
+                 'chain still refuses. Off, the gateway\'s agent needs an ' +
+                 'approval of its own.' },
   { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
     label: 'Transaction Token lifetime (seconds)',
     env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',

@@ -7800,39 +7800,6 @@ class OAuth2Server {
   // token exchange grant, Native SSO's included — and not where it is a hint
   // (`id_token_hint`), which names a person who is then asked in person.
   /**
-   * The username a refresh or access token presented for an identity
-   * assertion names, so its home cell can be asked first; '' for anything else, which
-   * the assertion's own checks then refuse or read.
-   *
-   * @param token - the subject token
-   * @param kind - its declared type
-   * @returns the username, or ''
-   */
-  identityAssertionSubject(token: Json, kind: string): string {
-    const { log, refreshTokenCrypto } = this.deps;
-    log.debug("Entering OAuth2Server.identityAssertionSubject().");
-    let out = '';
-    const access = kind === 'urn:ietf:params:oauth:token-type:access_token';
-    if (access ||
-        kind === 'urn:ietf:params:oauth:token-type:refresh_token') {
-      try {
-        const claims = helpers.verifyOwnJws(access ? String(token || '')
-          : refreshTokenCrypto.open(String(token || '')));
-        out = String((claims && claims.username) ||
-                     (this.refreshedBehind(claims) || {}).username || '');
-      } catch (e) {
-        // Not a refresh token this server can open: the assertion's own
-        // check refuses it, under its own code.
-        log.debug("Caught in OAuth2Server.identityAssertionSubject(): " +
-                  ((e && e.message) || e));
-        out = '';
-      }
-    }
-    log.debug("Leaving OAuth2Server.identityAssertionSubject().");
-    return out;
-  }
-
-  /**
    * Whether a token exchange asks for the JWT authorization grant of RFC
    * 10092: a `jwt`, at a server that issues identity assertions, for one
    * other authorization server that the client's application lists. That
@@ -10649,8 +10616,19 @@ class OAuth2Server {
     // operation, only that one and those classed `read` are asked about
     // (`transactionScopes()`), as the token carries no other; another
     // subject token is decided as before.
-    const carriedEarly = relationship
-      ? this.approvedSubject(input, relationship) : null;
+    const fromSubject = relationship
+      ? this.approvedSubject(input, relationship, agentId) : null;
+    if (fromSubject && fromSubject.refused) {
+      // The approval of the agent above would carry over to this one, its
+      // gateway, but is another transaction or another person's (#3585).
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). The " +
+                "carry-over was refused.");
+      return { skip: false, refused: true,
+               code: String(fromSubject.refused.code),
+               error: String(fromSubject.refused.error),
+               sentence: String(fromSubject.refused.why) };
+    }
+    const carriedEarly = fromSubject;
     const scopeWords = carriedEarly
       ? OAuth2Server.transactionScopes(asAsked,
         String(carriedEarly.transaction.actions[0]),
@@ -10818,29 +10796,60 @@ class OAuth2Server {
    * names none of its own: a token this server issued on the delegation
    * being exchanged on, for exactly one `agent_transaction`, whose
    * operations are that transaction's action, and which the delegation
-   * still covers.
+   * still covers. A token issued on the delegation directly above, to the
+   * agent whose gateway is the agent exchanging it, carries it too where
+   * the approval carries over to the gateway (`agent_carry_over.ts`,
+   * #3585): `carried` then names both agents, and `approvedRelationshipId`
+   * the delegation the transaction was approved on, which is what the one
+   * exchange for the transaction is claimed under.
    *
    * @param input - `projectTokenExchange()`'s input
    * @param relationship - the live relationship, or null
-   * @returns `{ entry, transaction }`, or null
+   * @param agentId - the agent exchanging, or ''
+   * @returns `{ entry, transaction, approvedRelationshipId, carried }`, a
+   *   refusal (`refused`) of a carry-over, or null
    */
-  private approvedSubject(input: Json, relationship: Json): Json {
+  private approvedSubject(input: Json, relationship: Json,
+      agentId: string = ''): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.approvedSubject().");
     const subject = input.subject || {};
     const details = subject.authorization_details;
     const asked = Array.isArray(input.details) ? input.details : [];
+    const own = !!relationship &&
+      String(subject.relationshipId || '') === String(relationship.id);
     if (input.ownToken !== true || !relationship || asked.length ||
         (input.tokenType && input.tokenType !==
           'urn:ietf:params:oauth:token-type:access_token') ||
         !Array.isArray(details) || details.length !== 1 ||
-        String(subject.relationshipId || '') !== String(relationship.id)) {
+        (!own && !subject.relationshipId)) {
       log.debug("Leaving OAuth2Server.approvedSubject(). None.");
       return null;
     }
     const approvals = require('../common/agent_approvals');
     const read = approvals.readTransaction(details[0]);
     const t = read && read.transaction;
+    const carried = !own && t ? require('../common/agent_carry_over')
+      .carried({ agentId: agentId, relationshipId: String(relationship.id),
+        transaction: t, audiences: this.audienceList(subject.aud).map(String),
+        approvedRelationshipId: String(subject.relationshipId) }) : null;
+    if (!own && (!carried || carried.ok !== true)) {
+      // An approved transaction for this audience that the agent exchanging
+      // gets none of: it is neither the agent it was approved for nor that
+      // agent's gateway, or the setting is off. The token is still issued,
+      // narrowed, so nothing else would say that it was left out.
+      if (!carried && t) {
+        this.leftBehind(input, subject, t, relationship, agentId);
+      }
+      log.debug("Leaving OAuth2Server.approvedSubject(). Not carried.");
+      return carried ? { refused: carried } : null;
+    }
+    // The approval the token was issued on still stands: it was not
+    // withdrawn, and its token's life has not run out.
+    if (!own && !approvals.stands(carried.row)) {
+      log.debug("Leaving OAuth2Server.approvedSubject(). It ended.");
+      return null;
+    }
     const operations = Array.isArray(subject.operations)
       ? subject.operations.map(String) : [];
     let covered = false;
@@ -10856,7 +10865,11 @@ class OAuth2Server {
       covered = false;
     }
     log.debug("Leaving OAuth2Server.approvedSubject(). " + covered);
-    return covered ? { entry: details[0], transaction: t } : null;
+    return covered ? { entry: details[0], transaction: t,
+      approvedRelationshipId: carried ? carried.approvedRelationshipId
+        : String(relationship.id),
+      carried: carried ? { from: carried.from, to: carried.to,
+        approvalId: String(carried.row.id) } : null } : null;
   }
 
   /**
@@ -11003,7 +11016,11 @@ class OAuth2Server {
     const issuedAs: Json = { jti: issuedJti, iat: iat, exp: Math.min(exp,
       iat + Number(config.value('agents.approvedTokenLifetimeS'))), idx: -1 };
     const usedAssertions = require('../common/used_assertions');
-    const issuer = 'agent-approval ' + String(relationship.id);
+    // The delegation the transaction was approved on: a gateway's agent the
+    // approval carried over to (#3585) claims the one exchange the approved
+    // agent would, so it is once whichever of the two exchanges.
+    const issuer = 'agent-approval ' +
+      String(carried.approvedRelationshipId || relationship.id);
     // A LOOK FIRST, so a repeat takes no status-list index and claims
     // nothing. The claim below is still what decides two first exchanges
     // at once.
@@ -11037,6 +11054,9 @@ class OAuth2Server {
       subject: String(subject.sub || ''),
       expiresAt: exp * 1000, request: input.request || undefined });
     if (claimed && claimed.ok === true) {
+      if (carried.carried) {
+        OAuth2Server.recordCarried(carried, relationship, clientId);
+      }
       log.debug("Leaving OAuth2Server.carriedApproval(). Issued.");
       return Object.assign(out, { issuedAs: issuedAs, repeat: false,
         statusRef: statusRef || undefined });
@@ -11048,6 +11068,80 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.carriedApproval(). Claimed meanwhile.");
     return this.approvedAgain(out, claimed.existing, binding, clientId,
                               listUri, usedAssertions);
+  }
+
+  /**
+   * The audit row of an exchange whose subject token carries an approved
+   * transaction for the audience asked for, which is not carried to the
+   * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
+   * one it was approved for nor its gateway directly below, or
+   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
+   * before, as if the token carried no transaction. An audit row and no log
+   * line, as one is written for each such exchange.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @param subject - the subject token's claims
+   * @param t - the transaction it carries
+   * @param relationship - the delegation exchanged on
+   * @param agentId - the agent exchanging
+   */
+  private leftBehind(input: Json, subject: Json, t: Json, relationship: Json,
+      agentId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.leftBehind().");
+    const had = this.audienceList(subject.aud).map(String);
+    const resource = String(t.identifier);
+    const asked = (Array.isArray(input.audiences) ? input.audiences : [])
+      .map(String).filter(Boolean);
+    const forIt = asked.every(function (one: string): boolean {
+      return had.indexOf(one) >= 0 ||
+        OAuth2Server.resourceUnder(resource, one);
+    });
+    if (forIt) {
+      audit.record({ category: 'protocol', action: 'protocol.call',
+        actor: String(input.clientId || ''), target: agentId,
+        protocol: 'OAuth 2.0 Token Exchange', outcome: 'refused',
+        errorCode: 'STS-AGENT-1023',
+        summary: 'The approved transaction the subject token carries was ' +
+          'not carried to ' + (agentId || 'the client') + ': it is not ' +
+          'the agent the transaction was approved for nor its gateway, or ' +
+          'the carry-over is off. The exchange was decided without it.',
+        detail: { relationshipId: String(relationship.id),
+          approvedRelationshipId: String(subject.relationshipId || ''),
+          transactionId: String(t.transaction_id),
+          operation: String(t.actions[0]), resource: resource,
+          carryOver: config.value(
+            'agents.approvalCarriesToGateway') === true } });
+    }
+    log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
+  }
+
+  /**
+   * The audit row of a token issued on an approval that carried over from
+   * the agent it was given for to its gateway's agent (#3585), naming both.
+   *
+   * @param carried - `approvedSubject()`'s answer, with `carried`
+   * @param relationship - the gateway's agent's delegation
+   * @param clientId - the client exchanging
+   */
+  static recordCarried(carried: Json, relationship: Json,
+      clientId: string): void {
+    helpers.log.debug("Entering OAuth2Server.recordCarried().");
+    const t = carried.transaction;
+    audit.record({ category: 'protocol', action: 'protocol.call',
+      actor: clientId, target: String(carried.carried.to),
+      protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
+      summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
+        'on the approval given for ' + String(carried.carried.from) +
+        ', carried over to its gateway.',
+      detail: { approvalId: String(carried.carried.approvalId),
+        carriedFrom: String(carried.carried.from),
+        carriedTo: String(carried.carried.to),
+        relationshipId: String(relationship.id),
+        approvedRelationshipId: String(carried.approvedRelationshipId),
+        transactionId: String(t.transaction_id),
+        operation: String(t.actions[0]), resource: String(t.identifier) } });
+    helpers.log.debug("Leaving OAuth2Server.recordCarried().");
   }
 
   /**
@@ -12131,6 +12225,21 @@ class OAuth2Server {
       idToken = null;
     }
     const claims = (idToken && idToken.claims) || {};
+    // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST (#98 D6), as
+    // for every refresh and exchange: whose session it is, before anything
+    // is asked of it, because the answer may end it.
+    const theirs = claims.sid ? authn.sessionById(String(claims.sid)) : null;
+    const homeSays = theirs && theirs.user && theirs.user.username
+      ? await cellSessions.confirmSubject(realms.currentId(),
+        self.homedAs(theirs.user), true) : { ok: true, why: '' };
+    if (!homeSays.ok) {
+      errorCodes.mark(res, 'STS-CELL-0056');
+      log.debug("Leaving OAuth2Server.nativeSsoExchange(). Home refused.");
+      return homeSays.unanswered
+        ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                          'temporarily_unavailable', homeSays.why)
+        : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+    }
     if (!idToken || claims.iss !== issuer ||
         self.ownTokenKind(String(body.subject_token), claims) !== 'id_token' ||
         (claims.jti && stats.isRevoked(claims.jti))) {
@@ -12182,7 +12291,11 @@ class OAuth2Server {
                     'this client\'s Native SSO group.');
     }
     const held = device.session ? authn.sessionById(device.session) : null;
-    const owner = held && held.user ? String(held.user.username || '') : '';
+    // Under the name they have now, which may not be the one they signed in
+    // with: that one can be somebody else's.
+    const known = held && held.user ? self.homedAs(held.user) : '';
+    const owner = String((/^urn:uuid:/i.test(known)
+      ? helpers.nameForSubject(known) : known) || '');
     if (!claims.sid || claims.sid !== device.session ||
         !self.sessionIsLive(device.session) || !owner ||
         !devices.listFor(owner).some(function (one: Json) {
@@ -12197,7 +12310,10 @@ class OAuth2Server {
     // The sign-on session read through the `Session` concept (#1579).
     const signOn = authn.sessionView(held);
     const exchanged = await ctx.issue({
-      jkt: ctx.dpopJkt, user: held.user, client_id: client.client_id,
+      jkt: ctx.dpopJkt, client_id: client.client_id,
+      user: owner.toLowerCase() ===
+        String(held.user.username || '').toLowerCase() ? held.user
+        : Object.assign({}, held.user, { username: owner }),
       scope: scope, session_id: device.session,
       // The session's own sign-in, which is what this ID Token asserts:
       // `authTime` is seconds, as every issuing site reads it.
@@ -12226,6 +12342,17 @@ class OAuth2Server {
              'the ID Token "' + firstClient + '" holds.');
     log.debug("Leaving OAuth2Server.nativeSsoExchange(). Issued.");
     return ctx.respond(exchanged);
+  }
+
+  // What the home cell is asked about the person of a token by: their
+  // entry, where the token names it, and otherwise the name it carries.
+  private homedAs(claims: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.homedAs().");
+    const sub = String((claims && claims.sub) || '');
+    log.debug("Leaving OAuth2Server.homedAs().");
+    return /^urn:uuid:/i.test(sub) ? sub
+      : String((claims && claims.username) || '');
   }
 
   // IS THIS SIGN-ON SESSION STILL LIVE, and — where `username` is given —
@@ -22029,7 +22156,7 @@ class OAuth2Server {
       // home is always asked about — a disable or a password change made
       // there must stop it here. Fail-closed by default.
       const homeSays = await cellSessions.confirmSubject(
-        realms.currentId(), String(claims.username || ''), true);
+        realms.currentId(), self.homedAs(claims), true);
       if (!homeSays.ok) {
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
         // No answer is not a refusal: the token is good for another try.
@@ -23648,9 +23775,9 @@ class OAuth2Server {
           issuer: self.issuerOf(base), algorithm: self.accessTokenAlg(req),
           authorization: String(req.headers.authorization || ''),
           sessionIsLive: (id: string) => self.sessionIsLive(id),
-          homeRefusal: async (username: string) => {
+          homeRefusal: async (claims: Json) => {
             const home = await cellSessions.confirmSubject(
-              realms.currentId(), username, true);
+              realms.currentId(), self.homedAs(claims), true);
             return home.ok ? '' : String(home.why);
           }
         });
@@ -23788,7 +23915,27 @@ class OAuth2Server {
       }
       if (fromSaml && fromSaml.ok === true) {
         const signedIn = fromSaml.claims;
-        const held = self.samlSession(String(signedIn.sid || '')) || {};
+        // Confirmed at home first (#98 D6). The session is read again after
+        // it, because the answer may have ended it.
+        const homeSays = await cellSessions.confirmSubject(
+          realms.currentId(), String(signedIn.sub || ''), true);
+        if (!homeSays.ok) {
+          errorCodes.mark(res, 'STS-CELL-0056');
+          log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+          return homeSays.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', homeSays.why)
+            : self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+                              homeSays.why);
+        }
+        const held = self.samlSession(String(signedIn.sid || ''));
+        if (!held) {
+          errorCodes.mark(res, 'STS-AGENT-0944');
+          log.debug("Leaving OAuth2Server.tokenGrant(). The session.");
+          return self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+                                 'The session of the SAML assertion has ' +
+                                 'ended.');
+        }
         const set = await issue({ jkt: dpopJkt,
           user: helpers.userFor(String(held.username || '')),
           client_id: client.client_id,
@@ -23833,33 +23980,10 @@ class OAuth2Server {
                                  'workload authorization grant and does ' +
                                  'not issue one.');
         }
-        // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST, as the
-        // refresh grant confirms them: a refresh token turned into an
-        // identity assertion is one of the acts home is asked about.
-        const assertionSubject = self.identityAssertionSubject(
-          subjectToken, String(body.subject_token_type || '').trim());
-        if (assertionSubject) {
-          const homeSays = await cellSessions.confirmSubject(
-            realms.currentId(), assertionSubject, true);
-          if (!homeSays.ok && homeSays.unanswered) {
-            errorCodes.mark(res, 'STS-CELL-0056');
-            log.debug("Leaving OAuth2Server.tokenGrant(). Home did not " +
-                      "answer about the identity assertion.");
-            return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
-                                   'temporarily_unavailable', homeSays.why);
-          }
-          if (!homeSays.ok) {
-            errorCodes.mark(res, 'STS-CELL-0056');
-            log.debug("Leaving OAuth2Server.tokenGrant(). Home refused " +
-                      "the identity assertion.");
-            return self.oauthError(res, HttpStatus.BAD_REQUEST,
-                                   'invalid_grant', homeSays.why);
-          }
-        }
         // Who acts, where a request names an actor and the actor profile is
         // on (#3513). Without it an actor_token says nothing here.
         const acting = body.actor_token && ActorProfile.enabled() &&
-          !continues ? await ActorProfile.credential({
+          !continues ? () => ActorProfile.credential({
             actorToken: String(body.actor_token),
             actorTokenType: String(body.actor_token_type || '').trim(),
             clientId: String(client.client_id || ''),
@@ -23881,15 +24005,17 @@ class OAuth2Server {
             },
             dpopJkt: dpopJkt || '', x5t: mtls.presentedThumbprint(req) || ''
           }) : null;
+        // What the client may ask for and who acts are read by `issue()`
+        // when it judges, which is after the person's home has answered.
         const made = await IdentityContinuation.issue({
-          actor: acting,
+          readActor: acting,
           actorToken: !!(body.actor_token || body.actor_token_type),
           repeated: self.sentTwice(req, body, ['grant_type',
             'subject_token', 'subject_token_type', 'requested_token_type',
             'scope', 'authorization_details']),
           detailsText: String(body.authorization_details || ''),
-          home: async function (username: string): Promise<Json> {
-            return cellSessions.confirmSubject(realms.currentId(), username,
+          home: async function (person: string): Promise<Json> {
+            return cellSessions.confirmSubject(realms.currentId(), person,
                                                true);
           },
           tokenKind: function (token: string, claims: Json): string {
@@ -23903,16 +24029,20 @@ class OAuth2Server {
               clientObservation, String(client.client_id || ''));
           },
           profileId: self.profileOf(req), issuer: self.issuerOf(base),
-          permittedAudiences: applications.identityAssertionAudiencesOf(
-            String(client.client_id || '')),
+          get permittedAudiences(): Json {
+            return applications.identityAssertionAudiencesOf(
+              String(client.client_id || ''));
+          },
           serverOf: function (audience: string): Json {
             return self.identityAssertionServer(req, self.issuerOf(base),
               audience);
           },
           clientId: String(client.client_id || ''),
           // What an access token sent to this client is addressed to.
-          clientNames: self.clientAudienceNames(
-            String(client.client_id || '')).all,
+          get clientNames(): Json {
+            return self.clientAudienceNames(
+              String(client.client_id || '')).all;
+          },
           clientAuthenticated: clientObservation.authenticated === true,
           grantKind: chained ? 'jwt' : 'id-jag',
           audiences: chained ? [chained.audience]
@@ -24262,7 +24392,8 @@ class OAuth2Server {
                                   behind.username || '');
       if (subjectVerified && subjectNamed) {
         const homeSays = await cellSessions.confirmSubject(
-          realms.currentId(), subjectNamed, true);
+          realms.currentId(), self.homedAs({ username: subjectNamed,
+            sub: subject && subject.sub }), true);
         if (!homeSays.ok) {
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
           // No answer is not a refusal: the token is good for another try.

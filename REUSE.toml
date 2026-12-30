@@ -174,8 +174,11 @@ SPDX-License-Identifier = "Apache-2.0"
 # Passwords/Common-Credentials/10k-most-common.txt at commit
 # e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9, copied byte for byte. SecLists
 # is MIT; LICENSE.md carries its notice.
+# And the 10,000 best-placed passwords of 12 characters or more in SecLists'
+# Pwdb_top-1000000.txt and xato-net-10-million-passwords-1000000.txt at commit
+# 04314e6b06dc07e80da2f83175838c09f0bb0911 (#3635), under the same licence.
 [[annotations]]
-path = "common/common_passwords.txt"
+path = ["common/common_passwords.txt", "common/common_passwords_long.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2018 Daniel Miessler"
 SPDX-License-Identifier = "MIT"

@@ -1404,7 +1404,7 @@ class AuthnSurface extends WebSurface {
     // arms it again.
     this.stopAutofill();
     const fp = this.fingerprint();
-    const remember = fields.remember_browser ? '1' : undefined;
+    const remember = this.rememberSent();
     // "Choose roles for this sign-in" (#1072), sent beside it.
     const roles = fields.choose_roles ? '1' : undefined;
     let body: Json = {};
@@ -1968,6 +1968,19 @@ class AuthnSurface extends WebSurface {
   }
 
   /**
+   * "Remember this browser" as an act sends it: UNTICKED IS SAID (`0`), so
+   * the service stops ticking it for this browser session (#3610), and a
+   * screen that did not draw the box says nothing.
+   *
+   * @returns `1`, `0`, or undefined where the screen has no such box
+   */
+  rememberSent(): string | undefined {
+    const box = this.env.document.getElementById &&
+      this.env.document.getElementById('remember_browser');
+    return box ? (box.checked ? '1' : '0') : undefined;
+  }
+
+  /**
    * Sends a ceremony's result (or why there is none) to the sign-in.
    *
    * @param credential - the assertion's JSON form, or `{ error, message }`
@@ -1978,14 +1991,12 @@ class AuthnSurface extends WebSurface {
    */
   async sendPasskey(credential: Json,
                     wanted?: () => boolean): Promise<void> {
-    const remember = this.env.document.getElementById &&
-      this.env.document.getElementById('remember_browser');
     const roles = this.env.document.getElementById &&
       this.env.document.getElementById('choose_roles');
     const answer = await this.send('/authn-api/pending/' +
       encodeURIComponent(this.idHere()) + '/passkey', {
         credential: JSON.stringify(credential),
-        remember_browser: remember && remember.checked ? '1' : undefined,
+        remember_browser: this.rememberSent(),
         choose_roles: roles && roles.checked ? '1' : undefined,
         device_fp: this.fingerprint() || undefined });
     if (wanted && !wanted() && !(answer.json && answer.json.ok)) {

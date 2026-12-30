@@ -181,6 +181,7 @@ namespace IyaSts.Api.Console {
     `firstAt`?: numeric;
     `lastAt`?: numeric;
     `selfTarget`?: boolean;
+    `parent`?: string;
     `chiefRole`?: string;
     `grants`?: integer;
     `exposes`?: integer;

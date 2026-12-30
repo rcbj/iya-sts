@@ -20,6 +20,11 @@
 // 5. Its registration decides who may present one, and what a platform's
 //    claims allow. A refusal says where to read on.
 // 6. Only the agent's own token gets one.
+// 7. A grant is good for one thing (#3627): it is no access token, no
+//    subject token and no client's proof, in either realm. An altered one is
+//    refused, a refused request spends nothing, and of many requests with
+//    one grant, sent together, one is answered.
+// 8. None is issued on a revoked token, nor once the listing is withdrawn.
 //
 // `local: true`. The realms are removed.
 // ===========================================================================
@@ -204,6 +209,68 @@ async function main() {
       !back.json.access_token, back.text.slice(0, 400));
   });
 
+  // --- 7. Good for one thing. Asked before section 5 takes the first
+  // realm's registration away.
+  const kept7 = await grant();
+  for (const at of [first, second]) {
+    const where = at === first ? 'issued it' : 'redeems it';
+    const user = await fetch(at.base + '/oauth2/userinfo', { headers: {
+      Authorization: 'Bearer ' + kept7 } });
+    const userText = await user.text();
+    const known = await at.world.introspect(kept7);
+    const traded = await at.world.token(at.agent.client, {
+      grant_type: exchanges.EXCHANGE, subject_token: kept7,
+      subject_token_type: exchanges.TYPE + 'jwt',
+      resource: at.world.audience }, '', { DPoP: holder.proof(at.target) });
+    const proof = await kit.call('POST', at.target, new URLSearchParams({
+      grant_type: 'client_credentials', client_id: at.agent.client,
+      client_assertion_type:
+        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: kept7 }), { DPoP: holder.proof(at.target) });
+    job.check('7. in the realm that ' + where + ' it is no access token, ' +
+      'no subject token and no client\'s proof', function () {
+      assert.strictEqual(user.status, HttpStatus.UNAUTHORIZED, userText
+        .slice(0, 300));
+      assert.strictEqual(known.active, false, JSON.stringify(known));
+      assert.ok(traded.status === HttpStatus.BAD_REQUEST &&
+        !traded.json.access_token, traded.text.slice(0, 400));
+      assert.ok([HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED].indexOf(
+        proof.status) >= 0 && proof.json.error === 'invalid_client' &&
+        !proof.json.access_token, proof.text.slice(0, 400));
+      [userText, traded.text, proof.text].forEach(function (text) {
+        assert.ok(text.indexOf('STS-') < 0, 'a code was sent: ' + text);
+      });
+    });
+  }
+  const piece = kept7.split('.');
+  const bent = Buffer.from(piece[2], 'base64url');
+  bent[bent.length - 5] ^= 1;
+  await kit.refusedAs(second.base, 'STS-AGENT-0614', function () {
+    return redeem([piece[0], piece[1], bent.toString('base64url')]
+      .join('.'), holder);
+  }, refused('invalid_grant'));
+  await kit.refusedAs(second.base, 'STS-AGENT-0614', async function () {
+    const other = (await grant()).split('.');
+    return redeem([piece[0], other[1], piece[2]].join('.'), holder);
+  }, refused('invalid_grant'));
+  job.check('7. one with an altered signature or another\'s claims is ' +
+    'refused', function () {});
+  await kit.refusedAs(second.base, 'STS-AGENT-0617', function () {
+    return redeem(kept7, thief);
+  }, refused('invalid_grant'));
+  const rush = await Promise.all(Array.from({ length: 8 }, function () {
+    return redeem(kept7, holder);
+  }));
+  job.check('7. after all that it is still good, and of eight requests ' +
+    'with it together one is answered', function () {
+    const said = JSON.stringify(rush.map(function (r) {
+      return r.status + ' ' + (r.json.error || 'ok');
+    }));
+    assert.strictEqual(rush.filter(exchanges.issued).length, 1, said);
+    assert.strictEqual(rush.filter(refused('invalid_grant')).length, 7,
+                       said);
+  });
+
   // --- 5. The registration's own limits, for a platform of this job's.
   const other = platforms.issuer('https://platform-' + STAMP +
     '.example.com');
@@ -261,7 +328,29 @@ async function main() {
   }, refused('invalid_request'));
   job.check('6. nor is the agent\'s, without its key', function () {});
 
-  assert.ok(job.checks >= 16, 'only ' + job.checks + ' checks ran');
+  // --- 8. What is taken away.
+  const spent = await first.world.token(first.agent.client, {
+    grant_type: 'client_credentials' }, '', {
+    DPoP: holder.proof(first.target) });
+  assert.ok(exchanges.issued(spent), spent.text.slice(0, 400));
+  const onSpent = function () {
+    return issue({ subject_token: spent.json.access_token });
+  };
+  assert.ok(exchanges.issued(await onSpent()), 'a second own token');
+  const gone = await first.world.token(first.agent.client, {
+    token: spent.json.access_token }, '/oauth2/revoke');
+  assert.strictEqual(gone.status, HttpStatus.OK, gone.text.slice(0, 300));
+  await kit.refusedAs(first.base, 'STS-AGENT-0974', onSpent,
+    refused('invalid_request'));
+  job.check('8. a revoked token is issued no grant', function () {});
+  await kit.admin(first.base, '/applications/remove', {
+    application: first.agent.client,
+    attribute: 'oauthWorkloadGrantAudience', value: second.issuer });
+  await kit.refusedAs(first.base, 'STS-AGENT-0972', issue,
+    refused('invalid_target'));
+  job.check('8. nor is any once the listing is withdrawn', function () {});
+
+  assert.ok(job.checks >= 22, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: FIRST });
   await kit.admin(ROOT, '/realms/remove', { id: SECOND });
   log.info(job.checks + ' checks passed. Test completed successfully.');
