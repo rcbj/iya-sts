@@ -83,7 +83,6 @@ const ID_TOKEN = TYPE + 'id_token';
 const ID_JAG = TYPE + 'id-jag';
 const ACCESS_TOKEN = TYPE + 'access_token';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
-const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 // An assertion bound to a DPoP key is presented under this one.
 const JWT_DPOP = 'urn:ietf:params:oauth:grant-type:jwt-dpop';
 const MCP_LATEST = '2026-07-28';
