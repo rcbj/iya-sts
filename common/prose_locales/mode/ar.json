@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "يُرفض publicBaseUrl الذي ليس https (STS-XACML-0188): يُرجع تسجيل الدخول في آلية الجلسة رمز تفويض إلى هناك ويكون cookie الجلسة Secure."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "لا يُقبل تأكيد وقّعه طرف آخر إلا عندما يسمّي هذه الخدمة"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "عند عدم تثبيت عنوان URL أساسي عام، يُعدّ الأساس الذي وصل عبره الطلب اسمًا خاصًا بهذه الخدمة أيًّا كان مضيفه، فتجيب عملية واحدة تحت كل اسم تُبلغ به. وحيث لا يُثبَّت أساس، يُرفض عند هذه الأبواب أي Host ليس host[:port] مجردًا (STS-OAUTH-1132، STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "327d8b4ee46703e5",
+    "text": "الأساس المثبَّت (global.publicBaseUrl، وpublicBaseUrl الخاص بمستمع، وglobal.mtlsBaseUrl) وoauth2.issuer المثبَّت أسماء خاصة بهذه الخدمة. وإن لم يُثبَّت أي منها، فلا يُحتسب أساس الطلب إلا عندما يكون مضيفه مما يغطيه tls.hostnames (إدخال *. يغطي مستوى واحدًا) أو tls.ips، أو مضيف أساس مثبَّت، على أحد منافذ هذه الخدمة. وذلك هو الجمهور (audience) لمنحة RFC 7523 أو RFC 7522 (والـ Recipient)، ولتأكيد RFC 8693 أو رمز الفاعل، ولتأكيد العميل، ولـ Client Attestation PoP، ولتسجيل OpenID Federation، ولـ JWT-SVID؛ والـ Audience والـ Recipient والـ Destination في استجابة SAML أو WS-Federation من شريك لعلاقة بلا fedLocalEntityId، وأيًّا كان ما تحمله العلاقة، الـ Destination في رسالة تسجيل الخروج الخاصة بها والعنوان الذي تعود إليه إجابة OAuth 2.0 أو OpenID Connect أو OpenID 2.0 أو Discourse أو AT Protocol (STS-FED-0276)؛ والأسماء التي يجيب عنها WS-Trust بوصفها جمهورًا."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "يُستشار الإبطال لشهادة مقدَّمة (انظر المتطلب أعلاه) ولشهادة مسجَّلة عندما تتحقق من شيء — السجل، ومستجيب OCSP (بما في ذلك حالة المستجيب المفوَّض نفسه)، وCRL الذي تسمّيه شهادة أجنبية، عبر http وhttps وldaps، مع دمج قوائم CRL التفاضلية، وقراءة قوائم CRL غير المباشرة لكل مُصدر مع جلب موقّعها من عنوان caIssuers للقائمة حيث لا يحتفظ شيء هنا به. وما يبقى حدود لا عمل: مفتاح مجرد مسجَّل بلا شهادة (JWK من دون x5c) لا يسمّي مُصدرًا ولا قائمة، فلا يوقفه عن التحقق إلا نزعه من المدخلة؛ ولا يُتصل بـ ldap: العادي إلا عندما يسمح pki.revocationLdap بذلك؛ ولا تُستخدم نقطة توزيع مسماة نسبةً إلى مُصدر CRL إلا مع تعيين pki.revocationLdapDirectory وكون كل RDN أحادي القيمة؛ ولا يطلب LDAPS 636 شهادة عميل، فلا يُستشار شيء هناك."
