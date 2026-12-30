@@ -6494,7 +6494,8 @@ class AdminApi {
           // are revoked a page at a time.
           return Promise.resolve(adminActions.sessionsAction(
             self.withAction(req, body),
-            { by: 'the management API at /admin-api/sessions' }))
+            { by: 'the management API at /admin-api/sessions',
+              actor: self.callerNameOf(res) }))
             .then(function (result) {
               if (!result.ok) {
                 errorCodes.mark(res, errorCodes.codeOf(result) ||

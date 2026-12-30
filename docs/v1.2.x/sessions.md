@@ -246,7 +246,7 @@ it.
 | `GET\|POST /saml2/slo` | SAML 2.0 Single Logout |
 | `GET\|POST /logout` | the protocol-independent sign-out — everything, across every family |
 | `/admin/logout`, `/admin/sessions` | an operator ending somebody else's |
-| **End every session in this realm** on `/admin/sessions` (`POST /admin-api/sessions/end-all`) | every sign-on session in the realm started before that moment, the administrator's own included, each ended the next time it is read; the tokens that end with a session, as after one sign-out; and the GNAP grants approved on one |
+| **End every session in this realm** on `/admin/sessions` (`POST /admin-api/sessions/end-all`) | every sign-on session in the realm (in every realm, from the default one) started before that moment, the administrator's own included, each ended the next time it is read; the tokens that end with a session, as after one sign-out; and the GNAP grants approved on one |
 | the lifetime running out | the sweep, or the next lookup |
 
 All of them go through **one function**, which is what stops four protocols'
@@ -275,7 +275,7 @@ per client). **In product mode the access tokens are revoked as well**; see
 [What ending a session stops](#what-ending-a-session-stops).
 
 **End every session in this realm** is the exception to both: it records one
-instant, for this realm alone, and from then this service refuses every session
+instant, and from then this service refuses every session
 and token it ended, and any authorization code, device code, CIBA request,
 credential offer or GNAP grant approved on one of them. The act then puts the tokens on the realm's status
 list, which other resource servers read. In a realm holding very many tokens
@@ -283,6 +283,14 @@ that can take longer than a load balancer waits; if the answer is cut off, use
 **Revoke all** on the Tokens page (`POST /admin-api/tokens/revoke-all`) to put
 the rest on the list. Where the service runs in several cells, use both in each
 cell: a cell knows only the tokens it issued.
+
+**In the default realm the button reads End every session in every realm, and
+that is what it does.** An administrator of the default realm administers the
+whole service, so the act ends the sessions, tokens and grants of every realm,
+and each realm's audit log records it. Switch to one realm first to end that
+realm's alone; an administrator of a realm can only do that. A request without a
+browser follows the same rule: `POST /admin-api/sessions/end-all` reaches every
+realm, and `POST /realm/{id}/admin-api/sessions/end-all` reaches one.
 
 ### One session per sign-in, several per person
 

@@ -1552,8 +1552,8 @@ class Authn {
     // AN ADMINISTRATOR ENDED EVERY SESSION (#1520, ASVS 5.0.0 7.4.5). One
     // instant rather than a walk of the population, so ending them costs the
     // same whatever the number of people.
-    const endedBefore = Number(this.deps.config.value(
-      'authn.sessionsEndedBefore'));
+    const endedBefore = this.deps.config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
     if (endedBefore > 0 && Number(session.startedAt || 0) < endedBefore) {
       log.debug("Leaving Authn.sessionEnded(). Ended by an administrator.");
       return 'expired';
@@ -10409,7 +10409,8 @@ class Authn {
   endedWithEverySession(record): boolean {
     const { config, mode, log } = this.deps;
     log.debug("Entering Authn.endedWithEverySession().");
-    const before = Number(config.value('authn.sessionsEndedBefore')) || 0;
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
     const id = String((record && record.sessionId) || '');
     if (!id || !(before > 0) || Number(record.iat || 0) * 1000 >= before) {
       log.debug("Leaving Authn.endedWithEverySession(). Not one.");
@@ -10442,7 +10443,8 @@ class Authn {
   grantEndedWithEverySession(sessionId, grantedAtMs): boolean {
     const { config, log } = this.deps;
     log.debug("Entering Authn.grantEndedWithEverySession().");
-    const before = Number(config.value('authn.sessionsEndedBefore')) || 0;
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
     const out = !!sessionId && before > 0 &&
       !(Number(grantedAtMs) >= before);
     log.debug("Leaving Authn.grantEndedWithEverySession(). " + out);
