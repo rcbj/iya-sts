@@ -28,7 +28,9 @@
 //  6. An agent placed on A's host only by a platform registration: its SVID
 //     with A's client is 1038, `svidAgent()` is 1037, and with no proof A is
 //     still alone. Suspended, its registration places P to act nowhere
-//     (`AgentPlatforms.hostFor()`'s default) and to stand on A's host:
+//     (`AgentPlatforms.hostFor()`'s default; a read decision for P is
+//     STS-AGENT-0215 with no host counted, and with a hold at A's host the
+//     hold is counted) and to stand on A's host:
 //     `AgentQuestion.hostsOf()` keeps it there, A's host's own supervisor
 //     and not the realm's supervises it, and it is on the host's agent list
 //     and in the portal's supervision. The suspension keeps the host in
@@ -396,6 +398,12 @@ async function platformPlaced(t, w) {
   '6. with no proof A is still the host\'s one agent',
   JSON.stringify(alone));
 
+  world.session(k, p.urn, world.grant(k, other.dn, p.urn).id);
+  const before = world.ask(k, p.urn);
+  t.check(before && before.facts && before.facts.hostCount === 1 &&
+    before.code !== 'STS-AGENT-0215',
+  '6. precondition: a read decision for P counts A\'s host',
+  JSON.stringify(before));
   const sup = world.person(k, 'apf-sup-' + stamp());
   world.must(k.hosts.update(CALLER, w.a.host, { supervisors: [sup.dn] }),
     'A\'s host names a supervisor of its own');
@@ -414,6 +422,17 @@ async function platformPlaced(t, w) {
   t.check(Array.isArray(after) && after.indexOf(w.a.host) >= 0,
     '6. AgentQuestion.hostsOf() still puts P on A\'s host',
     JSON.stringify(after));
+  const asked = world.ask(k, p.urn);
+  t.check(asked && asked.permit === false &&
+    asked.code === 'STS-AGENT-0215' && asked.facts.hostCount === 0,
+  '6. suspended, a read decision for P is refused on no host',
+  JSON.stringify(asked));
+  world.must(await k.holds.place({ userId: other.dn, hostId: w.a.host,
+    hosts: [{ id: w.a.host }] }, ADMIN), 'a hold at A\'s host');
+  const held = world.ask(k, p.urn);
+  t.check(held && held.permit === false && held.facts.holds > 0,
+    '6. with a hold at A\'s host, still refused, and the hold is counted',
+    JSON.stringify(held));
   const supervisors = require('../common/agent_supervisors');
   const ownership = require('../common/ownership');
   t.check(supervisors.supervisesAgent({ keys: [ownership.dnKey(sup.dn)] },
