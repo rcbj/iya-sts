@@ -108,7 +108,8 @@ function request(w, body) {
   authenticated: true, issuer: ISSUER, algorithm: 'RS256',
   authorization: '', sessionIsLive: function () {
     return w.live;
-  }, homeRefusal: function () {
+  }, homeRefusal: function (claims) {
+    w.askedOf = claims;
     return Promise.resolve(w.home);
   } };
 }
@@ -378,6 +379,7 @@ async function people(t, k) {
   t.equal(said(await issue(w, await access(w, Object.assign({
     username: 'alice' }, own)))), 'STS-AGENT-0653',
   'A. a person homed in another cell');
+  t.equal(w.askedOf.sub, PERSON, 'A. asked about by their subject');
   log.debug('Leaving people().');
 }
 

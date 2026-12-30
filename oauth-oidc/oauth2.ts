@@ -12098,6 +12098,21 @@ class OAuth2Server {
       idToken = null;
     }
     const claims = (idToken && idToken.claims) || {};
+    // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST (#98 D6), as
+    // for every refresh and exchange: whose session it is, before anything
+    // is asked of it, because the answer may end it.
+    const theirs = claims.sid ? authn.sessionById(String(claims.sid)) : null;
+    const homeSays = theirs && theirs.user && theirs.user.username
+      ? await cellSessions.confirmSubject(realms.currentId(),
+        self.homedAs(theirs.user), true) : { ok: true, why: '' };
+    if (!homeSays.ok) {
+      errorCodes.mark(res, 'STS-CELL-0056');
+      log.debug("Leaving OAuth2Server.nativeSsoExchange(). Home refused.");
+      return homeSays.unanswered
+        ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                          'temporarily_unavailable', homeSays.why)
+        : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+    }
     if (!idToken || claims.iss !== issuer ||
         self.ownTokenKind(String(body.subject_token), claims) !== 'id_token' ||
         (claims.jti && stats.isRevoked(claims.jti))) {
@@ -12149,7 +12164,11 @@ class OAuth2Server {
                     'this client\'s Native SSO group.');
     }
     const held = device.session ? authn.sessionById(device.session) : null;
-    const owner = held && held.user ? String(held.user.username || '') : '';
+    // Under the name they have now, which may not be the one they signed in
+    // with: that one can be somebody else's.
+    const known = held && held.user ? self.homedAs(held.user) : '';
+    const owner = String((/^urn:uuid:/i.test(known)
+      ? helpers.nameForSubject(known) : known) || '');
     if (!claims.sid || claims.sid !== device.session ||
         !self.sessionIsLive(device.session) || !owner ||
         !devices.listFor(owner).some(function (one: Json) {
@@ -12164,7 +12183,10 @@ class OAuth2Server {
     // The sign-on session read through the `Session` concept (#1579).
     const signOn = authn.sessionView(held);
     const exchanged = await ctx.issue({
-      jkt: ctx.dpopJkt, user: held.user, client_id: client.client_id,
+      jkt: ctx.dpopJkt, client_id: client.client_id,
+      user: owner.toLowerCase() ===
+        String(held.user.username || '').toLowerCase() ? held.user
+        : Object.assign({}, held.user, { username: owner }),
       scope: scope, session_id: device.session,
       // The session's own sign-in, which is what this ID Token asserts:
       // `authTime` is seconds, as every issuing site reads it.
@@ -12193,6 +12215,17 @@ class OAuth2Server {
              'the ID Token "' + firstClient + '" holds.');
     log.debug("Leaving OAuth2Server.nativeSsoExchange(). Issued.");
     return ctx.respond(exchanged);
+  }
+
+  // What the home cell is asked about the person of a token by: their
+  // entry, where the token names it, and otherwise the name it carries.
+  private homedAs(claims: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.homedAs().");
+    const sub = String((claims && claims.sub) || '');
+    log.debug("Leaving OAuth2Server.homedAs().");
+    return /^urn:uuid:/i.test(sub) ? sub
+      : String((claims && claims.username) || '');
   }
 
   // IS THIS SIGN-ON SESSION STILL LIVE, and — where `username` is given —
@@ -21996,7 +22029,7 @@ class OAuth2Server {
       // home is always asked about — a disable or a password change made
       // there must stop it here. Fail-closed by default.
       const homeSays = await cellSessions.confirmSubject(
-        realms.currentId(), String(claims.username || ''), true);
+        realms.currentId(), self.homedAs(claims), true);
       if (!homeSays.ok) {
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
         // No answer is not a refusal: the token is good for another try.
@@ -23615,9 +23648,9 @@ class OAuth2Server {
           issuer: self.issuerOf(base), algorithm: self.accessTokenAlg(req),
           authorization: String(req.headers.authorization || ''),
           sessionIsLive: (id: string) => self.sessionIsLive(id),
-          homeRefusal: async (username: string) => {
+          homeRefusal: async (claims: Json) => {
             const home = await cellSessions.confirmSubject(
-              realms.currentId(), username, true);
+              realms.currentId(), self.homedAs(claims), true);
             return home.ok ? '' : String(home.why);
           }
         });
@@ -24232,7 +24265,8 @@ class OAuth2Server {
                                   behind.username || '');
       if (subjectVerified && subjectNamed) {
         const homeSays = await cellSessions.confirmSubject(
-          realms.currentId(), subjectNamed, true);
+          realms.currentId(), self.homedAs({ username: subjectNamed,
+            sub: subject && subject.sub }), true);
         if (!homeSays.ok) {
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
           // No answer is not a refusal: the token is good for another try.
