@@ -18624,6 +18624,15 @@ function buildListing(backing) {
     byDecryptionKey: new Map(),
     byPermission: new Map(),
     byPermissionBase: new Map(),
+    // The audiences, the permission bases and the permissions again, by
+    // `addressKey()`: the host folded. An agent's never list resolves an
+    // address by them when the exact lookup finds nothing, so a host
+    // written in another case, with its default port or a trailing dot,
+    // is still the API it names (`common/agent_operations.ts`). Built
+    // here, once per listing, so a lookup by them is one Map get.
+    byAudienceKey: new Map(),
+    byPermissionBaseKey: new Map(),
+    byPermissionKey: new Map(),
     // ASVS 5.0.0 8.3.2: the clients HOLDING each delegated permission, so a
     // permission removed from its resource finds the clients whose tokens
     // carry it without a walk of the listing.
@@ -18646,6 +18655,10 @@ function buildListing(backing) {
     });
     valuesOf(fields.oauthAudience).forEach(function (value) {
       indexInto(listing.byAudience, String(value), item);
+      const key = addressKey(value);
+      if (key) {
+        indexInto(listing.byAudienceKey, key, item);
+      }
     });
     Object.keys(listing.byAppliesTo).forEach(function (attribute) {
       valuesOf(fields[attribute]).forEach(function (value) {
@@ -18670,6 +18683,14 @@ function buildListing(backing) {
       if (one.id && !listing.byPermission.has(one.id)) {
         listing.byPermission.set(one.id, { item: item, permission: one });
       }
+      // Every identifier under its key, each once, so two that differ only
+      // in how their host is written are seen as two.
+      const key = one.id ? addressKey(one.id) : '';
+      const ids = key ? listing.byPermissionKey.get(key) || [] : null;
+      if (ids && ids.indexOf(one.id) < 0) {
+        ids.push(one.id);
+        listing.byPermissionKey.set(key, ids);
+      }
     });
     if (String(valuesOf(fields.oauthAccessTokenFormat)[0] || '').trim() ===
         'opaque') {
@@ -18678,6 +18699,10 @@ function buildListing(backing) {
     const base = permissionBaseOf(fields.oauthPermissionBaseUri);
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
+      const key = addressKey(base);
+      if (key) {
+        indexInto(listing.byPermissionBaseKey, key, item);
+      }
     }
     valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
       indexInto(listing.byDelegatedPermission, String(value), item);
@@ -18841,6 +18866,122 @@ function ownerValues() {
   });
   log.debug("Leaving ownerValues(). " + out.length);
   return out;
+}
+
+/**
+ * An address as the host-folded indexes key it: the scheme and the host in
+ * lower case, the host without a trailing dot, the port only where it is not
+ * the scheme's default, then the path, query and fragment as a URL parser
+ * writes them. RFC 3986 section 6.2.2.1 says the scheme and the host have no
+ * case, and section 6.2.3 that a default port is the same as none. '' for
+ * what is not an absolute address.
+ *
+ * @param value - an audience, a permission base, a permission's identifier
+ * @returns the key, or ''
+ */
+function addressKey(value) {
+  log.debug("Entering addressKey().");
+  const text = String(value == null ? '' : value).trim();
+  let out = '';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    try {
+      const url = new URL(text);
+      const host = url.hostname.replace(/\.$/, '');
+      out = url.protocol + '//' + host + (url.port ? ':' + url.port : '') +
+        url.pathname + url.search + url.hash;
+    } catch (e) {
+      // Not an address after all: it has no key, and is found exactly or
+      // not at all.
+      log.debug("Caught in addressKey(): " + ((e && e.message) || e));
+    }
+  }
+  log.debug("Leaving addressKey().");
+  return out;
+}
+
+/**
+ * The first application whose audience has this address's key
+ * (`addressKey()`), as a view, or null: `forAudience()` with the host folded,
+ * for a caller that has tried the exact one first.
+ *
+ * @param audience - the address
+ * @returns the view, or null
+ */
+function forAudienceKey(audience) {
+  log.debug("Entering forAudienceKey().");
+  const key = addressKey(audience);
+  const found = key ? lookedUp('byAudienceKey', key) : [];
+  if (found.length > 1) {
+    // The same configuration mistake `forAudience()` warns of, met through
+    // the folded key: two entries whose audiences differ only in how their
+    // host is written. The first is the answer, and it is said out loud.
+    keyedDuplicates('audience', key, found);
+  }
+  log.debug("Leaving forAudienceKey(). " + found.length + ".");
+  return found[0] || null;
+}
+
+/**
+ * Warns, under STS-REG-0026 as an exact duplicate is, that a folded key
+ * (`addressKey()`) names more than one application.
+ *
+ * @param what - what was looked up
+ * @param key - the key
+ * @param found - the applications, in `list()`'s order
+ */
+function keyedDuplicates(what, key, found) {
+  log.debug("Entering keyedDuplicates().");
+  log.warn(errorCodes.tag('STS-REG-0026') +
+           'applications: ' + found.length + ' applications have ' +
+           'registered the ' + what + ' "' + key + '", written with its ' +
+           'host in another case, with its default port or with a trailing ' +
+           'dot (' + found.map(function (row) {
+             return row.identifier;
+           }).join(', ') + '). The first is the one an address there is ' +
+           'taken to be at. An address names one resource; remove it from ' +
+           'the others.');
+  log.debug("Leaving keyedDuplicates().");
+}
+
+/**
+ * The first application whose permission base has this base's key, as a
+ * view, or null: `forPermissionBase()` with the host folded.
+ *
+ * @param base - the base
+ * @returns the view, or null
+ */
+function forPermissionBaseKey(base) {
+  log.debug("Entering forPermissionBaseKey().");
+  const wanted = permissionBaseOf(base);
+  const key = wanted ? addressKey(wanted) : '';
+  const found = key ? lookedUp('byPermissionBaseKey', key) : [];
+  if (found.length > 1) {
+    keyedDuplicates('permission base', key, found);
+  }
+  log.debug("Leaving forPermissionBaseKey(). " + found.length + ".");
+  return found[0] || null;
+}
+
+/**
+ * The permission whose identifier has this one's key, as `forPermission()`
+ * answers it, or null: `forPermission()` with the host folded.
+ *
+ * @param id - the identifier
+ * @returns the answer, or null
+ */
+function forPermissionKey(id) {
+  log.debug("Entering forPermissionKey().");
+  const key = addressKey(id);
+  const kept = key ? listing() : null;
+  const ids = (kept ? kept.byPermissionKey.get(key) : null) || [];
+  if (ids.length > 1) {
+    keyedDuplicates('permission', key, ids.map(function (one) {
+      return { identifier: one };
+    }));
+  }
+  const answer = ids.length ? forPermission(ids[0]) : null;
+  log.debug("Leaving forPermissionKey(). " + !!answer);
+  return answer;
 }
 
 // The applications carrying one value, as views, in `list()`'s order — what
@@ -23339,6 +23480,10 @@ module.exports = {
   // The audience lookup, exported for the token endpoint. See its header for
   // why it is a lookup and not a check.
   forAudience: forAudience,
+  forAudienceKey: forAudienceKey,
+  forPermissionBaseKey: forPermissionBaseKey,
+  forPermissionKey: forPermissionKey,
+  addressKey: addressKey,
   registryAvailable: registryAvailable,
   // The client_id lookup beside it, exported for oauth2.js's audienceScopes().
   // Two lookups rather than one that tries both — see forClientId()'s header.

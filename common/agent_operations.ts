@@ -50,6 +50,8 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 
+type Json = any;
+
 /** One class somebody gave one operation. */
 interface OperationClass {
   // `realm`, or the agent or the delegation that says it.
@@ -444,6 +446,208 @@ class AgentOperations {
       : (listed.indexOf(key) >= 0 || classified.indexOf(key) >= 0 ? wanted
         : '');
     helpers.log.debug("Leaving AgentOperations.scopeOperation(). " + out);
+    return out;
+  }
+
+  /**
+   * The identifiers of the application permissions a scope or an operation
+   * is: the value itself where an application declares it, and the value
+   * under the permission base of each application one of the addresses is
+   * at (`applicationAt()`). An identifier names ONE API's permission, so a
+   * never list entry written as one bars that permission however it is
+   * asked for, and not another API's of the same name (rcbj, 2026-12-29).
+   *
+   * A register that cannot be read throws, and the caller refuses.
+   *
+   * @param value - one scope, or one operation
+   * @param addresses - where it is asked for
+   * @param apps - the application each address is at, kept for one ask so
+   *   an address is resolved once however many values are asked about it
+   * @returns the identifiers, each once; none for a value that names none
+   */
+  static permissionIdsAt(value: string, addresses: string[],
+      apps: Map<string, Json | null> = new Map()): string[] {
+    helpers.log.debug("Entering AgentOperations.permissionIdsAt().");
+    const wanted = String(value || '').trim();
+    const applications = require('./applications');
+    const out: string[] = [];
+    const take = function (id: string): void {
+      // Exactly first; then with the host folded (`addressKey()`).
+      const found = id ? (applications.forPermission(id) ||
+        applications.forPermissionKey(id)) : null;
+      const named = found ? String(found.id || id) : '';
+      if (named && out.indexOf(named) < 0) {
+        out.push(named);
+      }
+    };
+    if (wanted) {
+      take(wanted);
+      addresses.forEach(function (address: string) {
+        let app = apps.get(address);
+        if (app === undefined) {
+          app = AgentOperations.applicationAt(address);
+          apps.set(address, app);
+        }
+        const base = app ? applications.permissionBaseOf(
+          (app.fields || {}).oauthPermissionBaseUri) : '';
+        take(base ? base + wanted : '');
+      });
+    }
+    helpers.log.debug("Leaving AgentOperations.permissionIdsAt(). " +
+                      out.length);
+    return out;
+  }
+
+  /**
+   * The application an address is at: the one whose `oauthAudience` or
+   * permission base it is, or, for a resource beneath an API
+   * (`https://api.example/records/42`), the one at the longest prefix of
+   * its path that is either, the bare origin (`https://api.example`, no `/`)
+   * last; at each prefix exactly, then with its host folded, before the
+   * next shorter one. The address is read as `plainAddress()` writes it,
+   * and each prefix is tried with and without a trailing `/`.
+   *
+   * An audience is matched EXACTLY, as `forAudience()` matches it everywhere
+   * else, so each prefix is tried under the origin as the address wrote it
+   * (its host in its own case) as well as under the URL parser's (the host
+   * in lower case): `https://Upper.example/api/r` is beneath an API
+   * registered as `https://Upper.example/api`, and beneath one registered as
+   * `https://upper.example/api` too. Each prefix is four lookups by key, so
+   * the cost is bounded by the number of its path segments.
+   *
+   * @param address - an audience, a resource or a location
+   * @returns the application's view, or null
+   */
+  static applicationAt(address: string): Json | null {
+    helpers.log.debug("Entering AgentOperations.applicationAt().");
+    const applications = require('./applications');
+    const raw = String(address || '').trim();
+    const plain = AgentOperations.plainAddress(raw);
+    // The prefixes, longest first, each one a group: the address as given,
+    // then for each shorter path its spellings under the origin as written
+    // and the parser's, with and without a trailing `/`.
+    const groups: string[][] = [[raw]];
+    if (plain) {
+      const url = new URL(plain);
+      const origins = [AgentOperations.writtenOrigin(raw), url.origin]
+        .filter((one, i, all) => !!one && all.indexOf(one) === i);
+      const segments = url.pathname.split('/').filter(Boolean);
+      for (let n = segments.length; n >= 0; n--) {
+        const path = n ? '/' + segments.slice(0, n).join('/') : '';
+        const group: string[] = [];
+        origins.forEach(function (origin) {
+          group.push(origin + path, origin + path + '/');
+        });
+        groups.push(group);
+      }
+    }
+    // At EACH prefix, exactly first (the written case before the parser's),
+    // and then with the host folded (`applications.addressKey()`: its case,
+    // its default port and a trailing dot), before a shorter prefix is
+    // tried: the API nearest the address wins, and at one prefix the API
+    // registered as written wins over one only a folded key names.
+    const seen = new Set<string>();
+    let out: Json | null = null;
+    for (const group of groups) {
+      const fresh = group.filter((one) => !!one && !seen.has(one));
+      fresh.forEach((one) => seen.add(one));
+      for (const one of fresh) {
+        out = applications.forAudience(one) ||
+          applications.forPermissionBase(one) || null;
+        if (out) {
+          break;
+        }
+      }
+      for (const one of out ? [] : fresh) {
+        out = applications.forAudienceKey(one) ||
+          applications.forPermissionBaseKey(one) || null;
+        if (out) {
+          break;
+        }
+      }
+      if (out) {
+        break;
+      }
+    }
+    helpers.log.debug("Leaving AgentOperations.applicationAt(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The origin of an address as it was written: its scheme and authority
+   * without user information, in the case the address gave them, where a
+   * URL parser writes the host in lower case. An audience and a permission
+   * identifier are matched exactly, so an API registered with a host in
+   * capitals is found first under this one. '' for what is not an address,
+   * and for one whose written origin is not the parser's but for case.
+   *
+   * @param value - the value
+   * @returns the origin, or ''
+   */
+  static writtenOrigin(value: string): string {
+    helpers.log.debug("Entering AgentOperations.writtenOrigin().");
+    const text = String(value || '').trim();
+    const found = text.match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i);
+    const written = found ? found[0].replace(/\/\/[^/@]*@/, '//') : '';
+    // Only where it is the parser's origin but for case. A parser reads a
+    // `\` as a `/`, so `https://y.example\@x.example/z` is y.example to it,
+    // while the text read as user information and a host names x.example.
+    // Whatever else differs (a default port, a trailing dot) is found by the
+    // folded lookups instead.
+    const plain = written ? AgentOperations.plainAddress(text) : '';
+    const out = plain &&
+      new URL(plain).origin === written.toLowerCase() ? written : '';
+    helpers.log.debug("Leaving AgentOperations.writtenOrigin().");
+    return out;
+  }
+
+  /**
+   * `plainAddress()` with the origin as it was written (`writtenOrigin()`):
+   * `https://Upper.example/perms/shred?v=1` is
+   * `https://Upper.example/perms/shred`. '' for what is not an address.
+   *
+   * @param value - the value
+   * @returns the address, or ''
+   */
+  static writtenAddress(value: string): string {
+    helpers.log.debug("Entering AgentOperations.writtenAddress().");
+    const plain = AgentOperations.plainAddress(value);
+    const origin = AgentOperations.writtenOrigin(value);
+    const out = plain && origin ?
+      origin + plain.slice(new URL(plain).origin.length) : plain;
+    helpers.log.debug("Leaving AgentOperations.writtenAddress().");
+    return out;
+  }
+
+  /**
+   * An address without its fragment, query and user information, and with
+   * each run of `/` in its path made one, as a URL parser writes it; '' for
+   * what is not an address. An escaped `/` (`%2F`) is not a separator and
+   * stays as it is.
+   *
+   * @param value - the value
+   * @returns the address, or ''
+   */
+  static plainAddress(value: string): string {
+    helpers.log.debug("Entering AgentOperations.plainAddress().");
+    let out = '';
+    const text = String(value || '').trim();
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+      try {
+        const url = new URL(text);
+        url.hash = '';
+        url.search = '';
+        url.username = '';
+        url.password = '';
+        url.pathname = url.pathname.replace(/\/{2,}/g, '/');
+        out = url.href;
+      } catch (e) {
+        // Not an address after all: it is compared as it was written.
+        helpers.log.debug("Caught in AgentOperations.plainAddress(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    helpers.log.debug("Leaving AgentOperations.plainAddress().");
     return out;
   }
 

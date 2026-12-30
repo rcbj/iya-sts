@@ -28,7 +28,9 @@
 // code an operator already knows, which for some words is the action's or
 // the door's own. A word the table does not have is the policy's denial.
 //
-// A LIBRARY: it registers no route, reads no register and changes nothing.
+// A LIBRARY: it registers no route and changes nothing. The one register it
+// reads is the applications' declared permissions, for the permission a
+// scope is where the never list is compared (`wanted()`).
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -89,6 +91,18 @@ interface Verdict {
 }
 
 type Advice = ReturnType<typeof toolPolicy.judge>['advice'][number];
+
+/**
+ * Where one ask is: the addresses of all its questions (`places()`), and the
+ * permissions each value named there and the application each address is
+ * at, each read once for the ask
+ * (`permissionsAt()`).
+ */
+interface Where {
+  at: string[];
+  seen: Map<string, string[]>;
+  apps: Map<string, Json | null>;
+}
 
 interface VerdictDeps {
   log: typeof helpers.log;
@@ -303,17 +317,128 @@ class AgentVerdicts {
   // What some questions want, as the never list is compared. An action of a
   // GNAP right is a scope here, so a scope is an operation as well; every
   // kind of address is a resource.
-  private static wanted(questions: Question[]): string[] {
+  //
+  // AN OPERATION IS COMPARED AS THE PERMISSION IT IS, HOWEVER ITS SCOPE IS
+  // WRITTEN. The never list names an operation (`shred`), or one API's
+  // permission by its identifier (`https://api.example/shred`). So beside
+  // the text as it was written and the operation a door said it is
+  // (`acts`), a scope or an operation is compared as every application
+  // permission it names (`permissionsAt()`): its identifier and its name.
+  // A bare name names the permission of that name at each address the whole
+  // ask is about (`where`, `places()`), so an identifier on the
+  // list bars that API's permission asked for by its bare name, and not
+  // another API's of the same name (rcbj, 2026-12-29).
+  //
+  // It is asked here, and not by each door, because the doors that ask
+  // about a token's use, a renewal or an approval set no `acts` (the class
+  // of an operation is not asked there), and a door that asks about a scope
+  // and its audiences asks them as separate questions. A register that
+  // cannot be read throws, and `bounded()` refuses it.
+  //
+  // Once for each question at each pass of `within()`, so no Entering/Leaving
+  // pair: `permissionsAt()` logs its own.
+  private static wanted(questions: Question[],
+      where: Where = { at: [], seen: new Map(), apps: new Map() }): string[] {
     const out: string[] = [];
     questions.forEach(function (question) {
       AgentVerdicts.values(question).forEach(function (one) {
-        const kind = one[0] === 'operation' || one[0] === 'scope'
-          ? 'operation' : 'resource';
-        operations.spellings(one[1]).forEach(function (text) {
-          out.push(kind + ' ' + text + END);
-        });
+        const operation = one[0] === 'operation' || one[0] === 'scope';
+        AgentVerdicts.said(out, operation ? 'operation' : 'resource', one[1]);
+        if (operation) {
+          AgentVerdicts.permissionsAt(one[1], where).forEach((named) =>
+            AgentVerdicts.said(out, 'operation', named));
+        }
       });
+      if (question.acts !== undefined) {
+        AgentVerdicts.said(out, 'operation', String(question.acts));
+      }
     });
+    return out.filter((one, i) => out.indexOf(one) === i);
+  }
+
+  // One value of what is wanted, in every spelling it is compared in.
+  private static said(out: string[], kind: string, value: string): void {
+    helpers.log.debug("Entering AgentVerdicts.said(). " + kind);
+    operations.spellings(value).forEach(function (text) {
+      out.push(kind + ' ' + text + END);
+    });
+    helpers.log.debug("Leaving AgentVerdicts.said().");
+  }
+
+  // The addresses an ask is about: every audience, resource and target of
+  // its questions, each once.
+  private static places(questions: Question[]): string[] {
+    helpers.log.debug("Entering AgentVerdicts.places().");
+    const out: string[] = [];
+    questions.forEach(function (question) {
+      [question.audience, question.resource, question.target]
+        .forEach(function (one) {
+          if (one !== undefined && out.indexOf(String(one)) < 0) {
+            out.push(String(one));
+          }
+        });
+    });
+    helpers.log.debug("Leaving AgentVerdicts.places(). " + out.length);
+    return out;
+  }
+
+  // The application permissions a scope or an operation names
+  // (`AgentOperations.permissionIdsAt()`), each by its identifier and by its
+  // name, read once for each value of an ask (`where.seen`). It is asked in
+  // every spelling the never list is compared in, and for an address also
+  // as `AgentOperations.plainAddress()` writes it (no fragment, query or
+  // user information, one `/` for a run of them) and as
+  // `writtenAddress()` does (the same, its host in the case it was written,
+  // since an identifier is matched exactly), so the comparison may
+  // refuse more spellings than one, never fewer. An escaped `/` (`%2F`) is
+  // not a separator and is not read as one. A lookup that throws is not
+  // caught: what cannot be read refuses.
+  private static permissionsAt(value: string, where: Where): string[] {
+    helpers.log.debug("Entering AgentVerdicts.permissionsAt().");
+    const known = where.seen.get(value);
+    if (known) {
+      helpers.log.debug("Leaving AgentVerdicts.permissionsAt(). Read.");
+      return known;
+    }
+    const plain = operations.plainAddress(value);
+    const written = operations.writtenAddress(value);
+    const tried = [value.trim()].concat(operations.spellings(value),
+      plain ? [plain].concat(operations.spellings(plain)) : [],
+      written ? [written] : []);
+    const out: string[] = [];
+    tried.filter((one, i) => !!one && tried.indexOf(one) === i)
+      .forEach(function (text) {
+        operations.permissionIdsAt(text, where.at, where.apps)
+          .forEach(function (id) {
+            [id, operations.scopeOperation(id, { classes: [] })]
+              .forEach(function (one) {
+                if (one && out.indexOf(one) < 0) {
+                  out.push(one);
+                }
+              });
+          });
+      });
+    where.seen.set(value, out);
+    helpers.log.debug("Leaving AgentVerdicts.permissionsAt(). " +
+                      out.join());
+    return out;
+  }
+
+  // Whether a refusal names one question. One whose wanted values cannot
+  // be read is named, so it is refused rather than kept.
+  private static names(question: Question, facts: Facts, where: Where,
+      outside: Set<string>): boolean {
+    helpers.log.debug("Entering AgentVerdicts.names().");
+    let out = true;
+    try {
+      out = AgentVerdicts.askedOf(question, facts)
+        .concat(AgentVerdicts.wanted([question], where))
+        .some((text) => outside.has(text));
+    } catch (e) {
+      helpers.log.debug("Caught in AgentVerdicts.names(): " +
+        ((e && (e as Error).message) || e));
+    }
+    helpers.log.debug("Leaving AgentVerdicts.names(). " + out);
     return out;
   }
 
@@ -370,10 +495,12 @@ class AgentVerdicts {
    * @param facts - what the registers say
    * @param questions - what it is asked about
    * @param acting - the operations and resources of the whole ask
+   * @param wanted - what the questions want (`wanted()`), read once by
+   *   `bounded()`
    * @returns the request
    */
   private request(action: string, facts: Facts, questions: Question[],
-      acting: string[]): Json {
+      acting: string[], wanted: string[] = []): Json {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.request(). " + action);
     const r = new AuthorizationRequest({ includeInResult: false });
@@ -436,7 +563,7 @@ class AgentVerdicts {
          resource: facts.approvedFor.resource }]) : []);
     env(FACT.ACTING, acting);
     env(FACT.FORBIDDEN, AgentVerdicts.forbidden(facts));
-    env(FACT.WANTED, AgentVerdicts.wanted(questions));
+    env(FACT.WANTED, wanted);
     const pause = facts.pause;
     if (pause) {
       env(FACT.PAUSE_RISK, pause.pauseRisk || []);
@@ -575,18 +702,25 @@ class AgentVerdicts {
    * @param facts - what the registers say
    * @param questions - what it is asked about
    * @param acting - the operations and resources of the whole ask
+   * @param where - the addresses of the whole ask, and what they named
    * @returns the refusal, with the values it is about where it says them, or
    *   null for a Permit
    */
   private bounded(action: string, facts: Facts, questions: Question[],
-      acting: string[]): Denied | null {
+      acting: string[],
+      where: Where = { at: [], seen: new Map(), apps: new Map() }):
+      Denied | null {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.bounded().");
     let answer: Json = null;
+    // Read once, where a register that cannot be read is an answer nobody
+    // can act on.
+    let wanted: string[] = [];
     try {
+      wanted = AgentVerdicts.wanted(questions, where);
       this.built = this.built || boundary.build();
       answer = this.deps.pdp().evaluate(this.built,
-        this.request(action, facts, questions, acting), {});
+        this.request(action, facts, questions, acting, wanted), {});
     } catch (e) {
       log.debug("Caught in AgentVerdicts.bounded(): " +
         ((e && (e as Error).message) || e));
@@ -610,7 +744,7 @@ class AgentVerdicts {
       const clear = new Set(listed(boundary.CLEAR));
       out = { reason: reason, approval: AgentClassRule.approvalIn(answer),
         outside: new Set(reason === 'never'
-          ? AgentVerdicts.wanted(questions).filter((one) => !clear.has(one))
+          ? wanted.filter((one) => !clear.has(one))
           : listed(boundary.OUTSIDE)),
         why: 'the delegation boundary denied it: ' +
           (reason || 'it gave no reason') };
@@ -786,20 +920,24 @@ class AgentVerdicts {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.within(). " + questions.length);
     const refused = new Map<Question, Refused>();
+    // One ask: its addresses, and what each value names there, read once.
+    const where: Where = { at: AgentVerdicts.places(questions),
+                           seen: new Map(), apps: new Map() };
     let kept = questions;
-    let got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+    let got = kept.length ? this.bounded(action, facts, kept, acting, where)
+      : null;
     while (got) {
       const { reason, why, outside, approval } = got;
       const named = kept.filter((one) =>
-        AgentVerdicts.askedOf(one, facts).concat(AgentVerdicts.wanted([one]))
-          .some((text) => outside.has(text)));
+        AgentVerdicts.names(one, facts, where, outside));
       // Nothing named, or nothing this service asked: all of it is refused.
       const gone = new Set(named.length ? named : kept);
       gone.forEach((one) => refused.set(one, { reason: reason, why: why,
         approval: approval,
         code: AgentVerdicts.codeOf(reason, action, one) }));
       kept = kept.filter((one) => !gone.has(one));
-      got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+      got = kept.length ? this.bounded(action, facts, kept, acting, where)
+        : null;
     }
     questions.forEach(function (one) {
       const why = refused.get(one);
