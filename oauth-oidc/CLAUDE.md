@@ -7178,7 +7178,13 @@ only at the Resource Authorization Server. Asking at issuance would approve
 something weaker than what is spent. The request's own `authorization_details`
 on the redemption are still refused (`STS-AGENT-0631`): the draft's
 redemption has none, so what is approved is what was signed.
-`tests/identity_assertion_transaction.js`.
+**Its scopes are the transaction's own** (#3593), and a gateway's scope for
+that operation at the service behind it (#3611, `leadsTo()`): only by the
+realm's word, `appAllowedToDelegateTo` on the gateway's application
+(`AgentDecision.serviceBehind()`, the mapping an approval is carried by) and a
+permission of the operation's name on both. A scope whose name is not the
+operation's is not guessed at, and one approval is for one place: two gateways,
+or a gateway and the service itself, carry no gateway's scope. `tests/identity_assertion_transaction.js`.
 
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same

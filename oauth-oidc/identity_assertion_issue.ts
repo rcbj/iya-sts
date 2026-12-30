@@ -879,7 +879,11 @@ class IdentityAssertionIssue {
   // those the chain's classes make only `read` (#3584): the hosts of the
   // delegation's agents over the realm's, and the asking client's host,
   // which only adds (#3589). The server that redeems it may not narrow it,
-  // so no other operation is put in front of it.
+  // so no other operation is put in front of it. Where the operation is at a
+  // service behind a gateway, the gateway's own scope for it is one that
+  // transaction needs too (`leadsTo()`). ONE APPROVAL IS FOR ONE PLACE:
+  // where the service's own scope is asked for beside it, or the scopes of
+  // two gateways that lead there, no gateway's is carried.
   private static forTransaction(scopes: string[], targets: string[],
       transaction: Json, agent: Json, clientId: string): string[] {
     log.debug("Entering IdentityAssertionIssue.forTransaction().");
@@ -887,13 +891,71 @@ class IdentityAssertionIssue {
     const held = require('../common/agent_delegations').liveById(
       agent.relationshipId);
     const { operation, resource } = transaction;
-    const out: string[] = String(OAuth2Server.transactionScopes(scopes,
-      operation, resource, held.ok === true ? held.relationship : null,
-      OAuth2Server.transactionAudiences(targets, resource, operation),
+    const relationship = held.ok === true ? held.relationship : null;
+    const audiences = OAuth2Server.transactionAudiences(targets, resource,
+                                                        operation);
+    const classes = OAuth2Server.chainClasses(relationship,
+      clientId ? { clientIds: [clientId] } : undefined);
+    const own: string[] = String(OAuth2Server.transactionScopes(scopes,
+      operation, resource, relationship, audiences,
       clientId ? { clientIds: [clientId] } : undefined))
       .split(' ').filter(Boolean);
+    const gateways = own.some(function (one: string): boolean {
+      return OAuth2Server.namesApproved(one, operation, resource,
+                                        relationship, audiences, classes);
+    }) ? [] : scopes.map(function (one: string): string {
+      return IdentityAssertionIssue.leadsTo(one, targets, transaction,
+                                            relationship, classes);
+    });
+    const single = new Set(gateways.filter(Boolean)).size === 1;
+    const out = scopes.filter(function (one: string, i: number): boolean {
+      return own.indexOf(one) >= 0 || (single && !!gateways[i]);
+    });
     log.debug("Leaving IdentityAssertionIssue.forTransaction(). " +
               out.length + " of " + scopes.length);
+    return out;
+  }
+
+  // The gateway whose permission a scope is for the transaction's operation
+  // at the service behind it, or ''. A gateway is called with a token of
+  // its own, so the scope the agent asks for is the gateway's, and the
+  // operation a person approves is the service's. All of it is the realm's
+  // word: the gateway's application lists the service
+  // (`appAllowedToDelegateTo`), the resource is at that service, and both
+  // define a permission of the operation's name. Another permission of the
+  // gateway's is for another call, whatever its class.
+  private static leadsTo(scope: string, targets: string[],
+      transaction: Json, relationship: Json, classes: Json[] | null): string {
+    log.debug("Entering IdentityAssertionIssue.leadsTo().");
+    const applications = require('../common/applications');
+    const { AgentDecision } = require('../authzen/agent_decision');
+    const operation = String(transaction.operation);
+    const asked = AgentDecision.applicationAt(targets);
+    const whole = applications.forPermission(scope);
+    // A bare name is a permission of the one application that is asked for.
+    const gateway = whole ? String(whole.identifier) : asked;
+    const defines = function (identifier: string): boolean {
+      log.debug("Entering defines().");
+      const entry = applications.get(identifier);
+      log.debug("Leaving defines().");
+      return !!entry && applications.permissionsOf(entry).some(
+        function (one: Json): boolean {
+          return String(one.name).toLowerCase() === operation.toLowerCase();
+        });
+    };
+    const named = String(require('../common/agent_operations').scopeOperation(
+      scope, { operations: (relationship || {}).operations,
+               audiences: targets, classes: classes }) || '');
+    if (!gateway || (targets.length && gateway !== asked) ||
+        named.toLowerCase() !== operation.toLowerCase()) {
+      log.debug("Leaving IdentityAssertionIssue.leadsTo(). Not its scope.");
+      return '';
+    }
+    const service = AgentDecision.serviceBehind(gateway,
+      String(transaction.resource), operation);
+    const out = service && defines(gateway) && defines(service) ? gateway
+      : '';
+    log.debug("Leaving IdentityAssertionIssue.leadsTo(). " + !!out);
     return out;
   }
 
