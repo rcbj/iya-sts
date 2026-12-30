@@ -11,6 +11,9 @@ it holds. It gives ranges and orders of magnitude, not exact figures: the
 shape of your people (how many attributes and credentials each carries) and
 your traffic change the result more than the version does.
 
+It also covers the two services every deployment needs first:
+[NTP and DNS](#ntp-and-dns).
+
 Every figure is marked with how it was obtained:
 
 | Mark | Meaning |
@@ -24,6 +27,104 @@ interchangeably.
 
 * TOC
 {:toc}
+
+## NTP and DNS
+
+Before sizing anything, make sure of two services that Iya-STS depends on and
+does not provide: **accurate time (NTP)** and **reliable name resolution
+(DNS)**. Every identity provider depends on both. Without them, sign-ins fail
+intermittently, and the errors rarely say that a clock or a name server is
+the cause.
+
+They have to be right on every machine that takes part: the hosts Iya-STS runs
+on, the database server, the applications that check its tokens, and the
+partners and clients it exchanges tokens with.
+
+### Accurate time
+
+Almost everything an identity provider issues or accepts has a start and an
+end. When two clocks disagree, a good credential is refused as expired or not
+yet valid, or one that should have ended is still accepted.
+
+| What depends on the clock | What goes wrong | How far apart the clocks may be, by default |
+|---|---|---|
+| Access tokens and ID Tokens | An application refuses a new token, or accepts one that has expired | `oauth2.clockSkewS`, 30 seconds, where Iya-STS reads its own tokens. An application applies its own limit |
+| Client assertions and JWT bearer grants | A client cannot authenticate | `oauth2.clientAssertionSkewS`, 60 seconds |
+| DPoP proofs | Requests that carry a DPoP-bound token are refused | `oauth2.dpopIatSkewS`, 300 seconds |
+| SAML and WS-Federation assertions | The service provider refuses the sign-in | `saml.clockSkewS`, 0 seconds: the validity window is not widened unless you set it |
+| Kerberos | No ticket is issued or accepted (`KRB_AP_ERR_SKEW`) | `krb5.clockSkew`, 300 seconds |
+| Authenticator app codes (TOTP) | Correct codes are refused | `totp.window`: one 30-second step either way in development mode, and none in product mode |
+| Certificates, CRLs and OCSP responses | A certificate or its revocation status is refused, which can stop certificate sign-in | `pki.revocationClockSkewS`, 300 seconds, for revocation. Most checks of a certificate's own dates have no allowance |
+| Audit log | Events from different systems appear in the wrong order | None |
+
+What to do:
+
+* **Synchronize every host with NTP**, from at least two independent sources,
+  or from your cloud provider's time service. A container uses its host's
+  clock, so configure NTP on the host and not in the container.
+* **Use the same time sources everywhere**, the database server included. In a
+  cluster, leases and scheduled jobs go by the database's clock. A node more
+  than five seconds away from it logs `STS-SCHED-0022`.
+* **Monitor the offset** and alert well before it reaches a second. Check it
+  after a virtual machine is resumed, restored or moved.
+* **Do not raise a clock allowance to hide a wrong clock.** It also lengthens
+  the time that an expired or stolen credential is accepted.
+
+### Reliable name resolution
+
+Applications find Iya-STS by its name, and that name is part of its issuer
+identifier, its certificate and its redirect addresses. Iya-STS looks up names
+too, to reach the systems it works with.
+
+| Who looks up the name | What fails when the lookup does |
+|---|---|
+| Browsers and applications, for Iya-STS | Every sign-in, and every token, key set and metadata request |
+| Browsers, for passkeys | Passkeys belong to a domain name and do not work with an IP address |
+| Kerberos clients, for services | A different or missing canonical name asks for a ticket for the wrong service |
+| Iya-STS, for its database and secret store | The service cannot start, or loses its store while running |
+| Iya-STS, for federation partners and clients | Partner sign-ins, key sets fetched from a client's address, logout notices and Shared Signals |
+| Iya-STS, for certificate revocation (CRL and OCSP) | Certificate sign-in, where a verified revocation status is required |
+| Iya-STS, for its mail relay and log destinations | Emailed codes and links, and exported audit events |
+
+What to do:
+
+* **Run at least two name servers**, in different failure domains, and make
+  them reachable from inside the containers as well as from the hosts.
+* **Keep the service's name stable.** Changing it changes the issuer, and ends
+  the use of every passkey registered under the old name.
+* **Make internal and external answers agree in intent.** If a name has a
+  different address inside your network, that address must lead to the same
+  service and present a certificate for the same name. In product mode, a
+  partner's name that resolves to an internal address is refused unless you
+  allow it ([Communication inventory](communications.md)).
+* **Lower a record's TTL before you move a service**, and move it only after
+  the old TTL has passed.
+* **Protect the zone.** Whoever controls the DNS records of the service's name
+  can redirect its users and may be able to obtain a certificate for it.
+  Restrict who can change them, and consider DNSSEC and CAA records.
+* **Monitor failures and response times** of lookups from the hosts that run
+  Iya-STS.
+
+### Check both
+
+On each host:
+
+```bash
+timedatectl                        # "System clock synchronized: yes"
+chronyc tracking                   # the offset, where chrony is used
+getent hosts idp.example.com       # the address of Iya-STS
+```
+
+Then from inside the container, whose name servers can differ from the host's.
+Use the names of your own database and partners:
+
+```bash
+docker exec sts date -u
+docker exec sts getent hosts db.example.com
+```
+
+If sign-ins fail for some people or on some nodes only, check these two
+before anything else.
 
 ## The runs behind the figures
 

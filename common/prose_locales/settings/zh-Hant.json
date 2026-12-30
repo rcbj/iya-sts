@@ -11096,8 +11096,8 @@
     "text": "拒絕已知外洩的密碼"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "在產品模式下，設定中的密碼會以 k-anonymity 方式對照 Have I Been Pwned 的 Pwned Passwords 檢查（#62 P6，NIST SP 800-63B section 3.1.1.2）：其 SHA-1 的前五個字元會送往 risk.breachApiUrl，曾出現在外洩事件中的密碼會被拒絕。密碼本身絕不會離開此服務。位於隨附的一萬個最常見密碼清單中的密碼會直接被拒絕，無需詢問任何服務，因此即使沒有對外連線，篩檢仍然有效。API 無法連線時，密碼會在未經篩檢的情況下設定，而不是被拒絕，除非已開啟 risk.breachCheckFailClosed。登入時也會詢問（risk.breachCheckAtSignIn）。開發模式不檢查任何密碼。"
+    "en": "8f065be1dd4950bf",
+    "text": "在產品模式下，設定中的密碼會以 k-anonymity 方式對照 Have I Been Pwned 的 Pwned Passwords 檢查（#62 P6，NIST SP 800-63B section 3.1.1.2）：其 SHA-1 的前五個字元會送往 risk.breachApiUrl，曾出現在外洩事件中的密碼會被拒絕。密碼本身絕不會離開此服務。位於隨附清單（一萬個最常見的密碼，以及一萬個最常見的 12 個字元或更長的密碼）中的密碼會直接被拒絕，無需詢問任何服務，因此即使沒有對外連線，篩檢仍然有效。API 無法連線時，密碼會在未經篩檢的情況下設定，而不是被拒絕，除非已開啟 risk.breachCheckFailClosed。登入時也會詢問（risk.breachCheckAtSignIn）。開發模式不檢查任何密碼。"
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15238,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "依據已核准交易簽發的存取權杖的最長有效期。不會隨之簽發重新整理權杖。"
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "核准也適用於閘道的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "開啟（預設）：某人對代理的一筆交易的核准，也適用於直接在其下方註冊為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，且核准者是委派鏈起始的那個人。核准仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的核准。"
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

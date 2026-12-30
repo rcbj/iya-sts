@@ -122,6 +122,14 @@ interface Drawing {
   edges: any;
   failed?: string;
   warnings?: string[];
+  // Where each box was drawn, by node id: its centre, its size, and the box
+  // it is drawn inside (#3622), for a caller that asks where a box is.
+  boxes?: Record<string, { x: number, y: number, width: number,
+    height: number, parent: string }>;
+  // Where each line starts and ends, by edge id: which box a line reaches is
+  // the question #3622 is about, and this is its answer.
+  lines?: Record<string, { from: { x: number, y: number },
+    to: { x: number, y: number } }>;
 }
 
 // THE PALETTE. The console's own, taken from `page()`'s stylesheet in admin.js
@@ -258,6 +266,41 @@ const BOX_PAD_Y = 8;
 const MIN_BOX_W = 88;
 const MAX_BOX_W = 260;
 const HEX_PAD_X = 22;
+
+// ---------------------------------------------------------------------------
+// AN AGENT INSIDE ITS APPLICATION'S BOX (#3622, rcbj 2026-12-29).
+//
+// A node whose `parent` names an application box (`delegation.js`,
+// `agentApplicationOf()`) is drawn INSIDE that box: the application's name
+// across the top, as it always was, and its agents' boxes in ONE ROW under
+// it. To the layout the application and its agents are one slot on the
+// parties' row: dagre orders the slot, the row packs it, and a line naming
+// an agent ends on the agent's own box while a line naming the application
+// ends on the outer one.
+//
+// ONE ROW, HOWEVER MANY AGENTS, AND THAT IS THE DECISION TO KEEP. Every
+// line in this picture reaches a box from ABOVE (the issuer's) or from
+// BELOW (an arc), and in one row every agent's top and bottom edge is open:
+// a grid would put a second row in the way of the first row's arcs, and
+// every arc dropping from an upper box would pass behind a lower one and
+// look as if it came from it. So twelve agents are a wide box rather than a
+// tall one, and their labels wrap narrower (`INNER_LABEL_CHARS`) than a box
+// of its own does, which is what keeps the row as narrow as it can be.
+//
+// THE ORDER ALONG THAT ROW is the order of where each agent's lines go:
+// the mean seat of its far ends, so an agent whose lines go left sits on
+// the left. Only the agent at the end of the row that faces a neighbour may
+// have the straight line to it; every other line naming an agent is an arc,
+// because a straight line from the middle of the row would put its label
+// inside the box.
+//
+// THE OUTER BOX IS PAINTED BEFORE THE LINES and its words after them, on a
+// panel, so a line into an agent is seen crossing the application to reach
+// it and passes under the application's name rather than through it.
+// ---------------------------------------------------------------------------
+const INNER_PAD = 10;
+const INNER_GAP = 12;
+const INNER_LABEL_CHARS = 20;
 
 // dagre's own knobs. `ranksep` is generous because an edge label sits BETWEEN
 // two ranks — dagre reserves a rank of its own for it — and a cramped one puts
@@ -613,9 +656,12 @@ class DelegationDrawing {
   // layout did not reserve room for. `measure()` returns the size AND the
   // wrapped lines, and the drawing below takes both rather than re-wrapping.
   // ---------------------------------------------------------------------------
-  private measure(node, look) {
+  private measure(node, look, chars?: number) {
     const self = this;
-    const lines = self.wrapLabel(look.label, MAX_LABEL_CHARS, 2);
+    // An agent inside an application's box wraps narrower: see the note on
+    // INNER_PAD.
+    const most = chars || MAX_LABEL_CHARS;
+    const lines = self.wrapLabel(look.label, most, 2);
     // TWO SUB-LINES AT MOST, AND THEY ARE DIFFERENT SENTENCES. The first is
     // what kind of thing this is — `application`, `person + application` — and
     // the second, added 2026-08-27, is the IDENTIFIER a protocol would have to
@@ -638,10 +684,10 @@ class DelegationDrawing {
     // `entityID / AppliesTo: https://…`, which keeps the half a reader already
     // knew and throws away the half they opened the picture for.
     const subLines = (look.sublabel ?
-                      self.wrapLabel(look.sublabel, MAX_LABEL_CHARS + 6, 1)
+                      self.wrapLabel(look.sublabel, most + 6, 1)
                       : [])
       .concat(look.identifier ?
-              self.wrapLabel(look.identifier, MAX_LABEL_CHARS + 6, 2) : []);
+              self.wrapLabel(look.identifier, most + 6, 2) : []);
     let textW = 0;
     lines.forEach(function (one) {
       textW = Math.max(textW, self.textWidth(one, LABEL_SIZE));
@@ -1331,8 +1377,10 @@ class DelegationDrawing {
     // So the lines are collapsed to ONE per ordered pair on the way in, with
     // their weights SUMMED — which is what dagre's own `simplify()` does before
     // ranking, for the same reason — and `partyEdges` is untouched, so every
-    // one of the forty is still drawn. `compound` is off — there are no nested
-    // boxes here.
+    // one of the forty is still drawn. `compound` is off even though an agent
+    // is drawn inside its application's box (#3622): to dagre that box and
+    // the agents in it are one node, because all this layout keeps of dagre
+    // is the ORDER along the row, and the row places the agents inside it.
     const g = new dagre.graphlib.Graph();
     g.setGraph({
       rankdir: 'LR', nodesep: NODE_SEP, edgesep: EDGE_SEP, ranksep: RANK_SEP,
@@ -1340,13 +1388,60 @@ class DelegationDrawing {
     });
     g.setDefaultEdgeLabel(function () { return {}; });
 
+    // WHICH BOXES ARE INSIDE WHICH — see the note on INNER_PAD. A `parent`
+    // that is no party of this picture, is the issuer, or is itself inside
+    // another box is ignored and the box is drawn on its own: one level, and
+    // never a box that is not there.
+    const byId = {};
+    nodes.forEach(function (node) {
+      byId[node.id] = node;
+    });
+    const nestedIn = {};
+    const innerOf = {};
+    partyNodes.forEach(function (node) {
+      const parent = node.parent ? byId[node.parent] : null;
+      if (!parent || parent === node || parent.kind === 'sts' ||
+          (parent.parent && byId[parent.parent])) {
+        return;
+      }
+      nestedIn[node.id] = parent.id;
+      if (!innerOf[parent.id]) {
+        innerOf[parent.id] = [];
+      }
+      innerOf[parent.id].push(node.id);
+    });
+    // The slot a box has on the row: its own, or the box it is inside.
+    const slotOf = function (id) {
+      return nestedIn[id] || id;
+    };
+
     const drawn = {};
     nodes.forEach(function (node) {
       const look = resolve(node) || self.defaultResolve(node);
-      const size = self.measure(node, look);
+      const size = self.measure(node, look,
+        nestedIn[node.id] ? INNER_LABEL_CHARS : undefined);
       drawn[node.id] = { node: node, look: look, size: size };
     });
+    // An application's box grows to hold its agents' row under its name.
+    Object.keys(innerOf).forEach(function (id) {
+      const own = drawn[id].size;
+      let rowW = 0;
+      let rowTall = 0;
+      innerOf[id].forEach(function (child, index) {
+        const size = drawn[child].size;
+        rowW += size.width + (index ? INNER_GAP : 0);
+        rowTall = Math.max(rowTall, size.height);
+      });
+      drawn[id].size = Object.assign({}, own, {
+        width: Math.max(own.width, rowW + INNER_PAD * 2),
+        height: own.height + rowTall + INNER_PAD,
+        inner: { headerH: own.height, rowW: rowW, rowH: rowTall }
+      });
+    });
     partyNodes.forEach(function (node) {
+      if (nestedIn[node.id]) {
+        return;
+      }
       g.setNode(node.id, { width: drawn[node.id].size.width,
                            height: drawn[node.id].size.height });
     });
@@ -1375,11 +1470,17 @@ class DelegationDrawing {
       // The key is the ORDERED pair: `a -> b` and `b -> a` are two lines to
       // dagre and always were, and collapsing those two would be collapsing a
       // cycle into an edge — which is the one thing that WOULD change the order
-      // it answers.
-      const key = edge.from + ' ' + edge.to;
+      // it answers. An agent's line is its application's slot's to dagre,
+      // and a line inside one slot orders nothing.
+      const fromSlot = slotOf(edge.from);
+      const toSlot = slotOf(edge.to);
+      if (fromSlot === toSlot) {
+        return;
+      }
+      const key = fromSlot + ' ' + toSlot;
       let pair = pairs.get(key);
       if (!pair) {
-        pair = { from: edge.from, to: edge.to, width: 0, height: 0, weight: 0 };
+        pair = { from: fromSlot, to: toSlot, width: 0, height: 0, weight: 0 };
         pairs.set(key, pair);
       }
       // The widest and the tallest of the labels collapsed here. dagre reserves
@@ -1424,7 +1525,9 @@ class DelegationDrawing {
     // -------------------------------------------------------------------------
     let rowH = 0;
     partyNodes.forEach(function (node) {
-      rowH = Math.max(rowH, drawn[node.id].size.height);
+      if (!nestedIn[node.id]) {
+        rowH = Math.max(rowH, drawn[node.id].size.height);
+      }
     });
     const rowCentre = MARGIN + rowH / 2;
     partyNodes.forEach(function (node) {
@@ -1473,6 +1576,76 @@ class DelegationDrawing {
     order.forEach(function (node, index) {
       seat[node.id] = index;
     });
+    Object.keys(nestedIn).forEach(function (id) {
+      seat[id] = seat[nestedIn[id]];
+    });
+
+    // THE AGENTS' ORDER INSIDE EACH APPLICATION, by the mean seat of where
+    // their lines go — see the note on INNER_PAD — and then where each one
+    // sits, from the application's centre. It is known before the row is
+    // packed because the application's size does not depend on it.
+    const farSeats = {};
+    partyEdges.forEach(function (edge) {
+      if (!placedFor(edge) || edge.from === edge.to) {
+        return;
+      }
+      [[edge.from, edge.to], [edge.to, edge.from]].forEach(function (ends) {
+        const far = seat[slotOf(ends[1])];
+        if (nestedIn[ends[0]] && far !== undefined) {
+          if (!farSeats[ends[0]]) {
+            farSeats[ends[0]] = [];
+          }
+          farSeats[ends[0]].push(far);
+        }
+      });
+    });
+    const innerAt = {};
+    Object.keys(innerOf).forEach(function (id) {
+      if (seat[id] === undefined) {
+        return;
+      }
+      const leaning = {};
+      innerOf[id].forEach(function (child) {
+        const seen = farSeats[child] || [];
+        leaning[child] = seen.length ? seen.reduce(function (sum, one) {
+          return sum + one;
+        }, 0) / seen.length : seat[id];
+      });
+      innerOf[id].sort(function (a, b) {
+        return leaning[a] - leaning[b] || (a < b ? -1 : a > b ? 1 : 0);
+      });
+      const size = drawn[id].size;
+      let left = -size.width / 2 + (size.width - size.inner.rowW) / 2;
+      const top = -size.height / 2 + size.inner.headerH;
+      innerOf[id].forEach(function (child) {
+        const inner = drawn[child].size;
+        innerAt[child] = { dx: left + inner.width / 2,
+                           dy: top + inner.height / 2 };
+        left += inner.width + INNER_GAP;
+      });
+    });
+    // Where a box is on the party band: its slot's, and an agent's offset
+    // from its application's centre.
+    const posOf = function (id) {
+      const parent = nestedIn[id];
+      const at = g.node(parent || id);
+      if (!at || (parent && !innerAt[id])) {
+        return null;
+      }
+      return parent ? { x: at.x + innerAt[id].dx, y: at.y + innerAt[id].dy }
+        : at;
+    };
+    // Whether a line may lie along the row at an agent's end: only from the
+    // agent at the end of its application's row that faces the far box.
+    const facesOut = function (id, other) {
+      const parent = nestedIn[id];
+      if (!parent) {
+        return true;
+      }
+      const row = innerOf[parent];
+      return seat[slotOf(other)] > seat[parent] ? row[row.length - 1] === id
+        : row[0] === id;
+    };
 
     // How wide a line's label is, which is what decides both the gap it sits in
     // and the room an arc's lane has to hold.
@@ -1498,7 +1671,8 @@ class DelegationDrawing {
       const width = labelWidthOf(edge);
       const lines = edgeLabels[edge.id] || [];
       const gapAt = Math.min(seat[edge.from], seat[edge.to]);
-      const neighbours = Math.abs(seat[edge.from] - seat[edge.to]) === 1;
+      const neighbours = Math.abs(seat[edge.from] - seat[edge.to]) === 1 &&
+        facesOut(edge.from, edge.to) && facesOut(edge.to, edge.from);
       if (neighbours && straightAt[gapAt] === undefined) {
         straightAt[gapAt] = width;
         route[edge.id] = { straight: true, labelWidth: width,
@@ -1535,8 +1709,11 @@ class DelegationDrawing {
       if (!how || how.straight) {
         return;
       }
-      const a = g.node(edge.from);
-      const b = g.node(edge.to);
+      const a = posOf(edge.from);
+      const b = posOf(edge.to);
+      if (!a || !b) {
+        return;
+      }
       const widest = Math.max(drawn[edge.from].size.width,
                               drawn[edge.to].size.width);
       const left = Math.min(a.x, b.x) - widest / 2;
@@ -1702,7 +1879,7 @@ class DelegationDrawing {
         fan: stsFan[edge.id] || 0,
         // Sorted on where the line ENDS, so the rows are filled left to right
         // and a reader following the fan outwards meets them in order.
-        partyX: g.node(partyId).x + shiftX
+        partyX: posOf(partyId).x + shiftX
       };
     }).sort(function (a, b) { return a.partyX - b.partyX; });
 
@@ -1727,7 +1904,7 @@ class DelegationDrawing {
       }
       for (let i = 0; i < stsLabelled.length; i++) {
         const one = stsLabelled[i];
-        const partyAt = g.node(one.partyId);
+        const partyAt = posOf(one.partyId);
         let put = false;
         for (let r = 0; r < rows && !put; r++) {
           const y = bandTop + LABEL_ROW_PAD + r * LABEL_ROW_H + LABEL_ROW_H / 2;
@@ -1787,7 +1964,7 @@ class DelegationDrawing {
     const height = Math.max(1, partyH + bandH);
 
     partyNodes.forEach(function (node) {
-      const at = g.node(node.id);
+      const at = posOf(node.id);
       if (!at) {
         return;
       }
@@ -2111,13 +2288,49 @@ class DelegationDrawing {
                        edgeParts.map(function (one) { return one.label; })
                                 .join('');
 
-    const nodeMarkup = nodes.map(function (node) {
+    // An application holding agents is painted in two parts — its box
+    // before the lines, its words after them — and its agents after it, so
+    // each is drawn on top of the box it is inside. See the note on
+    // INNER_PAD.
+    const backMarkup = nodes.map(function (node) {
+      const at = placed[node.id];
+      if (!at || !innerOf[node.id]) {
+        return '';
+      }
+      return self.nodeMarkupFor(drawn[node.id], at, options, 'back');
+    }).join('');
+    const nodeMarkup = nodes.filter(function (node) {
+      return !nestedIn[node.id];
+    }).concat(nodes.filter(function (node) {
+      return !!nestedIn[node.id];
+    })).map(function (node) {
       const at = placed[node.id];
       if (!at) {
         return '';
       }
-      return self.nodeMarkupFor(drawn[node.id], at, options);
+      return self.nodeMarkupFor(drawn[node.id], at, options,
+                                innerOf[node.id] ? 'front' : '');
     }).join('');
+    const boxes = {};
+    Object.keys(placed).forEach(function (id) {
+      if (!drawn[id]) {
+        return;
+      }
+      boxes[id] = { x: self.round(placed[id].x), y: self.round(placed[id].y),
+        width: self.round(drawn[id].size.width),
+        height: self.round(drawn[id].size.height),
+        parent: nestedIn[id] || '' };
+    });
+    const lines = {};
+    Object.keys(routed).forEach(function (id) {
+      const points = routed[id].points || [];
+      if (points.length) {
+        lines[id] = {
+          from: { x: self.round(points[0].x), y: self.round(points[0].y) },
+          to: { x: self.round(points[points.length - 1].x),
+                y: self.round(points[points.length - 1].y) } };
+      }
+    });
 
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" ' +
       'viewBox="0 0 ' + width + ' ' + height + '" width="' + width +
@@ -2129,11 +2342,12 @@ class DelegationDrawing {
       '</title>' +
       defs +
       '<g font-family="system-ui,-apple-system,Segoe UI,Arial,sans-serif">' +
-      edgeMarkup + nodeMarkup +
+      backMarkup + edgeMarkup + nodeMarkup +
       '</g></svg>';
 
     return { svg: svg, width: width, height: height,
-             nodes: nodes.length, edges: edges.length, warnings: warnings };
+             nodes: nodes.length, edges: edges.length, warnings: warnings,
+             boxes: boxes, lines: lines };
   }
 
   // The sentence a line says on hover. It is the one place in the picture with
@@ -2339,13 +2553,18 @@ class DelegationDrawing {
     return parts.join('\n');
   }
 
-  private nodeMarkupFor(entry, at, options) {
+  private nodeMarkupFor(entry, at, options, part?: string) {
     const self = this;
     const look = entry.look;
     const size = entry.size;
     const node = entry.node;
     const x = at.x - size.width / 2;
     const y = at.y - size.height / 2;
+    // An application holding agents (#3622) has its words in the band at its
+    // top, and is drawn in two parts: `back` the box, `front` the words on a
+    // panel and its figure. See the note on INNER_PAD.
+    const inner = size.inner || null;
+    const midY = inner ? y + inner.headerH / 2 : at.y;
     const dashed = !!look.dashed;
     const stroke = look.stroke || (dashed ? GREY : INDIGO);
     const fill = look.fill || (dashed ? PAPER : PANEL);
@@ -2374,8 +2593,23 @@ class DelegationDrawing {
         '" ' +
             'stroke="' +
         stroke + '" stroke-width="1.5"' + dash + '/>';
+      if (inner && part === 'back') {
+        const back = '<title>' + self.esc(look.title || node.id) +
+          '</title>' + shape;
+        return options.links && look.href
+          ? '<a href="' + self.esc(look.href) + '">' + back + '</a>'
+          : '<g>' + back + '</g>';
+      }
+      if (inner) {
+        // The panel the words sit on, which a line into an agent passes
+        // under, as it passes under a line's own label.
+        shape = '<rect x="' + self.round(x + 1.5) + '" y="' +
+          self.round(y + 1.5) + '" width="' + self.round(size.width - 3) +
+          '" height="' + self.round(inner.headerH - 3) + '" rx="4" fill="' +
+          fill + '" fill-opacity=".88"/>';
+      }
       if (size.shape === 'agent') {
-        shape += self.agentGlyph(x + 6, at.y - AGENT_H / 2, stroke, dashed);
+        shape += self.agentGlyph(x + 6, midY - AGENT_H / 2, stroke, dashed);
         textX = x + 6 + FIGURE_W + 6;
         anchor = 'start';
       } else if (size.shape === 'both') {
@@ -2383,13 +2617,14 @@ class DelegationDrawing {
         // Scaled to fit the box's height rather than the figure's own, so a
         // one-line label and a two-line label do not get different-sized
         // people.
-        const scale = Math.min(1, (size.height - 8) / FIGURE_H);
-        shape += self.personGlyph(x + 6, at.y - (FIGURE_H * scale) / 2,
+        const scale = Math.min(1, ((inner ? inner.headerH : size.height) -
+                                   8) / FIGURE_H);
+        shape += self.personGlyph(x + 6, midY - (FIGURE_H * scale) / 2,
                                   stroke, dashed, scale);
         textX = x + 6 + FIGURE_W * scale + 6;
         anchor = 'start';
       }
-      textTop = at.y - ((size.lines.length + size.subLines.length - 1) *
+      textTop = midY - ((size.lines.length + size.subLines.length - 1) *
                         LINE_HEIGHT) / 2 + LABEL_SIZE / 2 - 1;
     }
 

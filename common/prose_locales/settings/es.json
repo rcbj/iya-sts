@@ -11096,8 +11096,8 @@
     "text": "Rechazar contraseñas conocidas por filtraciones de datos"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "En modo producto, una contraseña que se está definiendo se comprueba contra Pwned Passwords de Have I Been Pwned mediante k-anonimato (#62 P6, NIST SP 800-63B sección 3.1.1.2): los cinco primeros caracteres de su SHA-1 van a risk.breachApiUrl, y una que haya aparecido en una filtración se rechaza. La contraseña en sí nunca sale de este servicio. Una contraseña de la lista incluida de las diez mil contraseñas más comunes se rechaza sin preguntar, de modo que la comprobación funciona aun sin acceso saliente. Si la API no es alcanzable, la contraseña se define sin comprobar en lugar de rechazarse, salvo que risk.breachCheckFailClosed esté activado. También se comprueba al iniciar sesión (risk.breachCheckAtSignIn). El modo desarrollo no comprueba ninguna contraseña."
+    "en": "8f065be1dd4950bf",
+    "text": "En modo producto, una contraseña que se está definiendo se comprueba contra Pwned Passwords de Have I Been Pwned mediante k-anonimato (#62 P6, NIST SP 800-63B sección 3.1.1.2): los cinco primeros caracteres de su SHA-1 van a risk.breachApiUrl, y una que haya aparecido en una filtración se rechaza. La contraseña en sí nunca sale de este servicio. Una contraseña de las listas incluidas (las diez mil contraseñas más comunes y las diez mil más comunes de 12 caracteres o más) se rechaza sin preguntar, de modo que la comprobación funciona aun sin acceso saliente. Si la API no es alcanzable, la contraseña se define sin comprobar en lugar de rechazarse, salvo que risk.breachCheckFailClosed esté activado. También se comprueba al iniciar sesión (risk.breachCheckAtSignIn). El modo desarrollo no comprueba ninguna contraseña."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15238,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Lo máximo que vive un token de acceso emitido para una transacción aprobada. No se emite ningún token de actualización junto a él."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Una aprobación también vale para el agente de la pasarela"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Activado, el valor predeterminado: la aprobación de una persona de una transacción para un agente también vale para una pasarela registrada como agente directamente debajo de él, cuando la aplicación del agente nombra esa pasarela en oauthAgentGateway, la llamada es para la misma transacción y audiencia, y la persona que aprobó es aquella con la que comienza la delegación. La aprobación se sigue gastando una sola vez, por cualquiera de los dos que la use, y una retención o una suspensión en cualquier punto de la cadena sigue denegando. Desactivado, el agente de la pasarela necesita una aprobación propia."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

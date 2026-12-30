@@ -11096,8 +11096,8 @@
     "text": "Passwörter ablehnen, die aus Datenpannen bekannt sind"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf der mitgelieferten Liste der zehntausend häufigsten Passwörter wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+    "en": "8f065be1dd4950bf",
+    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf einer der mitgelieferten Listen (die zehntausend häufigsten Passwörter und die zehntausend häufigsten mit 12 oder mehr Zeichen) wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15238,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Die längste Lebensdauer eines Zugriffstokens, das für eine genehmigte Transaktion ausgestellt wird. Ein Aktualisierungstoken wird nicht dazu ausgestellt."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Eine Genehmigung gilt auch für den Agenten des Gateways"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Ein, die Voreinstellung: Die Genehmigung einer Person für eine Transaktion eines Agenten gilt auch für ein Gateway, das als Agent direkt unter ihm registriert ist, wenn die Anwendung des Agenten dieses Gateway in oauthAgentGateway nennt, der Aufruf für dieselbe Transaktion und Zielgruppe ist und die genehmigende Person diejenige ist, mit der die Delegation beginnt. Die Genehmigung wird weiterhin nur einmal verbraucht, von demjenigen der beiden, der sie nutzt, und eine Sperre oder Aussetzung irgendwo in der Kette lehnt weiterhin ab. Aus: Der Agent des Gateways braucht eine eigene Genehmigung."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

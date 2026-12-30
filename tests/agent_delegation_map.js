@@ -12,15 +12,17 @@
 // names the client the agent authenticates as. The picture knew people and
 // applications, so an agent was a plain rectangle, or two. Held here:
 //
-//   1. ONE BOX: the act that names the agent and the act that names its
-//      client are one box, the client's, with the agent's name as an alias;
+//   1. THE AGENT INSIDE ITS APPLICATION (#3622): the act that names the agent
+//      ends on the agent's own box, which is drawn inside the box of its
+//      client's application, and the act that names the client ends on the
+//      application's box, which is an application;
 //   2. HOW IT LOOKS: the agent's shape, display name and lifecycle, and a
 //      link to its page; the drawing carries the robot's head and no person's;
 //   3. A SUSPENDED agent says so on its box;
 //   4. AN AGENT WITH NO CLIENT is still an agent;
 //   5. ANYBODY ELSE'S `urn:uuid:` is not one, and an application that is no
 //      agent's client stays an application;
-//   6. A REVOKED CLIENT'S past acts are still the agent's, whose they were;
+//   6. A REVOKED CLIENT'S application still holds the agent whose it was;
 //   7. the key beside the picture has the agent's row.
 // ---------------------------------------------------------------------------
 
@@ -99,12 +101,23 @@ function picture(rows) {
   const acting = graph.nodes.filter(function (node) {
     return node.kind === 'party' && node.roles.intermediary > 0;
   });
-  const svg = delegationMap.render(graph, { resolve: looked.resolve,
-    labelOf: looked.labelOf }).svg;
+  const drawn = delegationMap.render(graph, { resolve: looked.resolve,
+    labelOf: looked.labelOf });
   log.debug("Leaving picture().");
-  return { acting: acting, svg: svg, looks: acting.map(function (node) {
-    return looked.looks[node.id];
-  }) };
+  return { graph: graph, acting: acting, svg: drawn.svg, drawn: drawn,
+    all: looked.looks, looks: acting.map(function (node) {
+      return looked.looks[node.id];
+    }) };
+}
+
+// The node an identity is drawn as.
+function nodeOf(graph, presented) {
+  log.debug("Entering nodeOf().");
+  const found = graph.nodes.filter(function (node) {
+    return node.presented === presented;
+  })[0] || null;
+  log.debug("Leaving nodeOf().");
+  return found;
 }
 
 function run(t) {
@@ -124,12 +137,24 @@ function run(t) {
 
     const both = [record('urn:uuid:' + id, CLIENT), record(CLIENT, CLIENT)];
     const one = picture(both);
-    const look = one.looks[0] || {};
-    t.equal(one.acting.length, 1, '1. the agent and its client are one box');
-    t.check((one.acting[0].aliases || []).concat(one.acting[0].presented)
-      .indexOf('urn:uuid:' + id) >= 0,
-            '1. and the box keeps the agent\'s own name',
-            JSON.stringify(one.acting[0]));
+    const agentNode = nodeOf(one.graph, 'urn:uuid:' + id) || {};
+    const appNode = nodeOf(one.graph, CLIENT) || {};
+    const look = one.all[agentNode.id] || {};
+    t.equal(one.acting.length, 2, '1. the agent and its client are two boxes');
+    t.equal(agentNode.parent, appNode.id,
+            '1. and the agent\'s box is inside its client\'s application\'s',
+            JSON.stringify(one.graph.nodes));
+    t.equal((one.all[appNode.id] || {}).shape, 'application',
+            '1. which is drawn as an application');
+    const boxes = one.drawn.boxes || {};
+    const inner = boxes[agentNode.id] || {};
+    const outer = boxes[appNode.id] || {};
+    t.check(inner.parent === appNode.id &&
+            inner.x - inner.width / 2 >= outer.x - outer.width / 2 &&
+            inner.x + inner.width / 2 <= outer.x + outer.width / 2 &&
+            inner.y - inner.height / 2 >= outer.y - outer.height / 2 &&
+            inner.y + inner.height / 2 <= outer.y + outer.height / 2,
+            '1. and is drawn inside it', JSON.stringify([inner, outer]));
     t.equal([look.shape, look.label, look.dashed].join(' | '),
             ['agent', NAME, false].join(' | '),
             '2. it is drawn as an agent, under its display name');
@@ -150,8 +175,11 @@ function run(t) {
             'an application');
 
     act('suspend', { id: id, reason: 'a test' });
-    t.check(/^AI agent, suspended/.test(picture(both).looks[0].sublabel),
-            '3. a suspended agent says so', picture(both).looks[0].sublabel);
+    const paused = picture(both);
+    const pausedLook = paused.all[(nodeOf(paused.graph, 'urn:uuid:' + id) ||
+                                  {}).id] || {};
+    t.check(/^AI agent, suspended/.test(pausedLook.sublabel),
+            '3. a suspended agent says so', pausedLook.sublabel);
 
     const bare = agentNamed('Bare ' + STAMP);
     const alone = picture([record('urn:uuid:' + bare, '')]).looks[0] || {};
@@ -168,9 +196,14 @@ function run(t) {
 
     act('resume', { id: id });
     act('revokeCredential', { id: id, credential: credentialOf(id).id });
-    t.equal((picture([record(CLIENT, CLIENT)]).looks[0] || {}).shape,
-            'agent', '6. what a client did before it was revoked is still ' +
-            'the agent\'s');
+    const revoked = picture([record(CLIENT, CLIENT)]);
+    const held = revoked.graph.nodes.filter(function (node) {
+      return node.parent === (nodeOf(revoked.graph, CLIENT) || {}).id;
+    }).map(function (node) {
+      return (revoked.all[node.id] || {}).shape;
+    });
+    t.equal(held.join(' '), 'agent', '6. the application of a revoked ' +
+            'client still holds the agent whose it was');
 
     t.check(adminViews.delegationMapModel({}).mapKey
       .indexOf('An AI agent.') >= 0, '7. the key has the agent\'s row');
@@ -180,7 +213,8 @@ function run(t) {
 
 module.exports = {
   name: 'agents on the delegation map',
-  describe: 'an AI agent is one box with its client on the delegation ' +
-            'picture, drawn as an agent, named, and linked to its page',
+  describe: 'an AI agent is a box inside its client\'s application on the ' +
+            'delegation picture, drawn as an agent, named, and linked to ' +
+            'its page',
   run: run
 };

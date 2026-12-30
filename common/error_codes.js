@@ -8578,7 +8578,7 @@ const CODES = [
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
       'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
-      'it is on the bundled list of the most common passwords (#3040).',
+      'it is on a bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -10214,8 +10214,9 @@ const CODES = [
       'again; the password itself was not found wanting.',
     spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
   { code: 'STS-AUTHN-0647',
-    summary: 'The bundled list of common passwords ' +
-      '(common/common_passwords.txt) could not be read, so this process ' +
+    summary: 'The bundled lists of common passwords ' +
+      '(common/common_passwords.txt and common/common_passwords_long.txt) ' +
+      'could not be read, so this process ' +
       'checks only the Pwned Passwords range API until it restarts (#3040). ' +
       'The image is incomplete.',
     spec: '' },
@@ -28830,6 +28831,37 @@ const CODES = [
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
     spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-1020',
+    summary: 'A person\'s approval of an agent\'s transaction did not ' +
+      'carry over to the gateway registered as an agent directly below it, ' +
+      'because the person who answered is not the one the delegation ' +
+      'begins with (#3585).',
+    spec: 'RFC 8693 section 2.2.2 invalid_grant; an AuthZEN decision of ' +
+      'false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1021',
+    summary: 'A gateway registered as an agent named the transaction ' +
+      'approved for the agent above it, under its id, with another member ' +
+      'or for an audience the approval was not given for, so the approval ' +
+      'did not carry over (#3585).',
+    spec: 'RFC 8693 section 2.2.2 invalid_request; an AuthZEN decision of ' +
+      'false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1022',
+    summary: 'Whether a person\'s approval for an agent carries over to ' +
+      'its gateway registered as an agent could not be read: a register ' +
+      'or the directory could not be asked, so nothing was carried and ' +
+      'nothing was decided (#3585).',
+    spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
+      'decision of false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1023',
+    summary: 'A token exchange\'s subject token carried a transaction a ' +
+      'person approved, for the audience asked for, and it was not carried ' +
+      'to the agent exchanging it: that agent is neither the one it was ' +
+      'approved for nor its gateway registered as an agent directly below, ' +
+      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'without it, and recorded on the audit row only (#3585).',
+    spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
+      'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
+      'authorization_details than asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

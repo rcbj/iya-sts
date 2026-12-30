@@ -140,6 +140,9 @@ class CommonProperties {
   // common/breached_passwords.ts: the bundled list of common passwords
   // (#3040), beside the module, one password a line.
   static readonly COMMON_PASSWORDS_FILE = 'common_passwords.txt';
+  // common/breached_passwords.ts: the common passwords of 12 characters or
+  // more (#3635), product mode's minimum, in the same form.
+  static readonly LONG_PASSWORDS_FILE = 'common_passwords_long.txt';
   // common/browser_devices.ts
   static readonly MAX_TOKEN_BYTES = 3900;
   // common/cache_registry.js
