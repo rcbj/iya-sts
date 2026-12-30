@@ -1,7 +1,7 @@
 ---
 title: "An operation on a never list is barred however its scope is written"
 kind: security
-issue: 0
+issue: 3664
 backport: "none — develop only, unreleased"
 ---
 
