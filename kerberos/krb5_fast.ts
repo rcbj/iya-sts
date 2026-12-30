@@ -1038,7 +1038,8 @@ class Krb5Fast {
       log.debug('Leaving Krb5Fast.checkEncryptedChallenge(). Wrong key.');
       // What a wrong password looks like here — the same answer
       // PA-ENC-TIMESTAMP gets.
-      return this.refuse(24, 'STS-KRB-0142', 'PREAUTH_FAILED');
+      return Object.assign(this.refuse(24, 'STS-KRB-0142', 'PREAUTH_FAILED'),
+                           { passwordRefused: true });
     }
     const at = this.now();
     if (Math.abs(at.getTime() - opened.patimestamp.getTime()) >
@@ -1176,20 +1177,24 @@ class Krb5Fast {
     // with this principal's own salt, against the key the KDC holds. An app
     // password derives no Kerberos key, so it fails here like any other.
     let pinOk = false;
+    let checked = false;
     try {
       const held = await principals.longTermKey(client, etype);
       const derived = await kcrypto.etypeById(etype).stringToKey(
         req.pin, prim.utf8(client.salt || ''), null);
       pinOk = held.length === derived.length &&
               cryptoLib.bytesEqualConstantTime(held, derived);
+      checked = true;
     } catch (e) {
       log.debug('Caught in Krb5Fast.checkOtpRequest(): ' +
                 ((e && e.message) || e));
+      // Refused, and not recorded as a password the person got wrong.
       pinOk = false;
     }
     if (!pinOk) {
       log.debug('Leaving Krb5Fast.checkOtpRequest(). Wrong PIN.');
-      return this.refuse(24, 'STS-KRB-0148', 'PREAUTH_FAILED');
+      return Object.assign(this.refuse(24, 'STS-KRB-0148', 'PREAUTH_FAILED'),
+                           { passwordRefused: checked });
     }
     // THE CODE, through the sign-in screen's own verifier and its once-only
     // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`).

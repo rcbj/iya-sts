@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5882** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5887** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -51,7 +51,7 @@ is an ordinary outcome.
 
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 22
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 112
+* [Service core (`STS-CORE`)](#sts-core) — 113
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 55
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 118
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
@@ -75,11 +75,11 @@ is an ordinary outcome.
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
-* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 90
+* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 93
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 157
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 69
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 185
-* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 149
+* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 150
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 15
@@ -271,6 +271,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0178` | One or more settings in env/defaults.js hold a value that is not the image's default. The file's value is used, as before the upgrade; a defaults file copied from an earlier release pins every default changed since. The warning names each setting and the file. | none — a warning logged at startup; nothing is refused |
 | `STS-CORE-0179` | env/defaults.js is present and could not be loaded (it does not parse, or throws), so the service refused to start. A missing file is not this: the image's own defaults are used (STS-CORE-0177). | — |
 | `STS-CORE-0195` | What is about a management API caller's own entry was not done, because the realm that issued their token is not known here: it was deleted while the request ran (common/caller_identity.ts, #539). | HTTP 403, error forbidden |
+| `STS-CORE-0196` | Matching a value against a regular expression somebody wrote (a policy's, a federation relationship's subject pattern, an access type's schema, a SPIFFE identity or host name) took too long, or others in the same decision had, and was stopped. In a policy the match is Indeterminate; elsewhere the value was taken as not matching. Logged once for each pattern. | — |
 
 ## STS-WORKER
 
@@ -3853,6 +3854,9 @@ Raised from: scim/.
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
 | `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled or could not be read. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0098` | A SCIM write carried a credential a browser sends by itself (a sign-on session, a client certificate, HTTP Basic or Digest) and was made by a page on another site, so it was not taken. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0099` | A HOBA key registration was refused: it carried a sign-on session and was made by a page on another site. | HTTP 403 JSON on /.well-known/hoba/register |
+| `STS-SCIM-0100` | A HOBA key registration was refused because the sign-in of the session it was made on is older than account.recentAuthMinutes. The person signs in again and registers the key. | — |
 
 ## STS-SPIFFE
 
@@ -4449,6 +4453,7 @@ Raised from: ssf/.
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
 | `STS-SSF-0178` | An access token presented at the Shared Signals endpoints was revoked: at the revocation endpoint, from the console, when the registration of its client was withdrawn or its entry deleted, or by being rotated. | HTTP 401 invalid_token |
+| `STS-SSF-0179` | A verified TLS client certificate or an HTTP Basic credential was not taken as a Shared Signals receiver's on a write, because a page on another site made the request in a browser. With a certificate the request is judged as one without it. | HTTP 401 with a WWW-Authenticate challenge, for Basic |
 
 ## STS-RISK
 
@@ -4470,7 +4475,7 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0010` | An attributable failure could not be recorded in the store. The refusal it describes stands; only its record is lost. | — |
 | `STS-RISK-0011` | A Monitoring → Risk action or its /admin-api twin was refused: a read-only session, an unknown action, or a field it needs is missing. | — |
 | `STS-RISK-0012` | The install-time dataset loader (risk/risk_install.ts) could not import an entry: no database was named, the provider's terms were not accepted with --accept-terms, or the download failed. The other entries are imported and the loader exits non-zero. | — |
-| `STS-RISK-0013` | A sign-in could not be assessed for risk (the store or a dataset lookup failed part-way). The sign-in stands; only its assessment is missing. | — |
+| `STS-RISK-0013` | A sign-in could not be assessed for risk (the store or a dataset lookup failed part-way). The sign-in stands; in product mode what it would be issued is refused until its risk can be read (STS-XACML-0363). | — |
 | `STS-RISK-0014` | A dataset import was refused because nobody has accepted its provider's current terms (or the terms changed since they were accepted), or an acceptance was asked for a provider with none to accept. | — |
 | `STS-RISK-0015` | The install-time loader fetched a provider's terms page (--check-terms) and it differs from the page seen at the last acceptance: read it before relying on the acceptance. | — |
 | `STS-RISK-0016` | An issuance was REFUSED on risk: the issuance policy denied it with the risk obligation's `refuse` — by default, an authentication whose risk is HIGH. The client is told only that authentication failed. | — |

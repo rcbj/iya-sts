@@ -1317,6 +1317,14 @@ const CODES = [
       'it was deleted while the request ran ' +
       '(common/caller_identity.ts, #539).',
     spec: 'HTTP 403, error forbidden' },
+  { code: 'STS-CORE-0196',
+    summary: 'Matching a value against a regular expression somebody wrote ' +
+      '(a policy\'s, a federation relationship\'s subject pattern, an ' +
+      'access type\'s schema, a SPIFFE identity or host name) took too ' +
+      'long, or others in the same decision had, and was stopped. In a ' +
+      'policy the match is Indeterminate; elsewhere the value was taken as ' +
+      'not matching. Logged once for each pattern.',
+    spec: '' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -17895,6 +17903,21 @@ const CODES = [
     summary: 'A SCIM credential was accepted, and the account it belongs to ' +
       'is disabled or could not be read.',
     spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0098',
+    summary: 'A SCIM write carried a credential a browser sends by itself ' +
+      '(a sign-on session, a client certificate, HTTP Basic or Digest) and ' +
+      'was made by a page on another site, so it was not taken.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0099',
+    summary: 'A HOBA key registration was refused: it carried a sign-on ' +
+      'session and was made by a page on another site.',
+    spec: 'HTTP 403 JSON on /.well-known/hoba/register' },
+  { code: 'STS-SCIM-0100',
+    summary: 'A HOBA key registration was refused because the sign-in of ' +
+      'the session it was made on is older than account.recentAuthMinutes. ' +
+      'The person signs in again and registers the key.',
+    spec: '' },
+
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -20764,6 +20787,12 @@ const CODES = [
       'registration of its client was withdrawn or its entry deleted, or by ' +
       'being rotated.',
     spec: 'HTTP 401 invalid_token' },
+  { code: 'STS-SSF-0179',
+    summary: 'A verified TLS client certificate or an HTTP Basic ' +
+      'credential was not taken as a Shared Signals receiver\'s on a write, ' +
+      'because a page on another site made the request in a browser. With a ' +
+      'certificate the request is judged as one without it.',
+    spec: 'HTTP 401 with a WWW-Authenticate challenge, for Basic' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -20825,8 +20854,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-RISK-0013',
     summary: 'A sign-in could not be assessed for risk (the store or a ' +
-      'dataset lookup failed part-way). The sign-in stands; only its ' +
-      'assessment is missing.',
+      'dataset lookup failed part-way). The sign-in stands; in product mode ' +
+      'what it would be issued is refused until its risk can be read ' +
+      '(STS-XACML-0363).',
     spec: '' },
   { code: 'STS-RISK-0014',
     summary: 'A dataset import was refused because nobody has accepted its ' +

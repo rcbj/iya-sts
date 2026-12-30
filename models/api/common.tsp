@@ -787,6 +787,11 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithAcrValuesPromptMaxAge {`acrValues`?: string; `prompt`?: string; `maxAge`?: numeric}
 
+// THE "SIGN IN AGAIN" ANSWER: what `/account-api` sends, with 200, in place
+// of an operation's own answer when the person's sign-in is older than
+// `account.recentAuthMinutes`.
+@hoisted model AccountStepUpAnswer {`ok`: boolean; `stepUp`: WithAcrValuesPromptMaxAge}
+
 @hoisted model WithFamilySubjectsWho {`family`?: string; `subjects`?: integer; `who`?: (string)[]}
 
 @hoisted model WithValueSource2 { `value`?: StringOrNumericOrBooleanEtc4; `source`?: string }

@@ -1034,6 +1034,20 @@ class AccountApi {
   }
 
   /**
+   * The answer an operation gets in place of its own when the person's
+   * sign-in is too old for it.
+   *
+   * @returns `{ ok: false, stepUp }`
+   */
+  stepUpAnswer(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.stepUpAnswer().");
+    log.debug("Leaving AccountApi.stepUpAnswer().");
+    return { ok: false, stepUp: { prompt: 'login',
+                                  maxAge: this.recentAuthSeconds() } };
+  }
+
+  /**
    * Runs one operation: the gate where it takes a token, the query and body
    * checked against its schemas, then its handler.
    *
@@ -1058,8 +1072,7 @@ class AccountApi {
                                realm: this.deps.realms.currentId() };
       if (op.recentAuth && !this.signedInRecently(caller)) {
         log.debug("Leaving AccountApi.run(). Sign in again.");
-        return this.json(res, 200, { ok: false, stepUp: {
-          prompt: 'login', maxAge: this.recentAuthSeconds() } });
+        return this.json(res, 200, this.stepUpAnswer());
       }
     }
     // WHAT THE REQUEST NAMES AND HOLDS (#1483, `/admin-api`'s #1476 rule):
@@ -1136,6 +1149,11 @@ class AccountApi {
       } else {
         input.body = parsed;
       }
+    }
+    if (op.recentAuthFor && op.recentAuthFor(input.body) &&
+        !this.signedInRecently(caller as AccountCaller)) {
+      log.debug("Leaving AccountApi.run(). Sign in again for that act.");
+      return this.json(res, 200, this.stepUpAnswer());
     }
     try {
       const out = await op.handler(req, res, caller, input);
@@ -1289,6 +1307,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   registerRoutes: slot.forward('registerRoutes'),
   operations: slot.forward('operations'),
+  stepUpAnswer: slot.forward('stepUpAnswer'),
   document: slot.forward('document'),
   paths: slot.forward('paths')
 };
