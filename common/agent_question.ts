@@ -157,6 +157,9 @@ interface AgentFacts {
   compromised: boolean;
   // Whether an agent above this one on its chain is marked as compromised.
   compromisedAbove: boolean;
+  // Whether a link of the chain is from a party that is not an agent to an
+  // agent that takes delegations only from another agent (#3676).
+  directToOnwardOnly: boolean;
   clientAgents: string[];
   sessionId: string;
   session: Json;
@@ -449,6 +452,7 @@ class AgentQuestion {
           one.indexOf('agent:') === 0),
       approvalKind: links[0].approval,
       allowedSemantics: [].concat(leaf.semantics || []).map(String) });
+    facts.directToOnwardOnly = this.directToOnwardOnly(rows);
     if (links.some((one) => one.unattended)) {
       const top = links[links.length - 1].to.replace(/^agent:/, '');
       const held = this.deps.agents().one(top);
@@ -478,6 +482,35 @@ class AgentQuestion {
       resources: (held && held.resources) || [],
       operations: (held && held.operations) || [] }]);
     log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  /**
+   * Whether a link of the chain is from a party that is not an agent to an
+   * agent marked onward only (#3676). Only the first link can be, since every
+   * other is from an agent (the rule `direction`), so this is at most one
+   * read of an entry, by its id. The mark is read as it is now, so it decides
+   * a delegation made before it was set as it decides a new one.
+   *
+   * @param rows - the stored chain, the leaf first
+   * @returns whether such a link is there; it throws when the register
+   *   cannot be read
+   */
+  private directToOnwardOnly(rows: Json[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.directToOnwardOnly().");
+    const party = this.deps.delegations().AgentDelegations.party;
+    const agents = this.deps.agents();
+    const yes = rows.some(function (row): boolean {
+      const from = party(row.delegator);
+      const to = party(row.delegate);
+      if (!from || from.kind === 'agent' || !to || to.kind !== 'agent') {
+        return false;
+      }
+      const held = agents.one(String(to.identity).replace(/^agent:/, ''));
+      return !!held && held.onwardOnly === 'TRUE';
+    });
+    log.debug("Leaving AgentQuestion.directToOnwardOnly(). " + yes);
+    return yes;
   }
 
   // Whether the home cell of everybody read so far said how they stand
@@ -1315,7 +1348,7 @@ class AgentQuestion {
       allowedSemantics: [], repeat: asking.repeat || null,
       credential: asking.credential, firstUse: asking.firstUse,
       unattended: false, hasUnattended: false, bySponsor: false,
-      presented: [],
+      directToOnwardOnly: false, presented: [],
       chain: [], holders: [], parties: [], standing: [],
       forbidden: { operations: [], resources: [] }, classes: [] };
     let out: Gathered;

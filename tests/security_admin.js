@@ -248,6 +248,9 @@ function classifier(t) {
   t.equal(all(function (setting) {
     return setting === RISK;
   }), 'risk', 'B8i. a reset of everything that would clear it');
+  t.equal(kindOf('POST', '/admin/agents', 'setOnwardOnly',
+                 { id: 'a', onwardOnly: true }), 'onward',
+          'B8h. whether a person may delegate to an agent directly (#3676)');
   t.equal(kindOf('POST', '/admin/agents', 'update', { id: 'a' }), null,
           'B8j. another act on an agent is Admin Write\'s');
   t.equal(kindOf('POST', '/admin/rbac', 'grant',

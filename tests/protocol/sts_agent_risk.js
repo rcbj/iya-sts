@@ -28,6 +28,8 @@
 // 11. What an agent nobody assessed counts as is a Security Administrator's,
 //     at every door that writes it, and Admin Write's policy does not lift
 //     `refuse`.
+// 12. Whether a person may delegate to an agent directly (#3676) is a
+//     Security Administrator's to say, and the agent's view shows it.
 //
 // `local: true`. The realm is left standing; its agents are terminated.
 // ===========================================================================
@@ -373,6 +375,27 @@ async function whoSays(w) {
                 yes && yes.text.slice(0, 300));
     });
   }
+  // Whether a person may delegate to an agent directly is a Security
+  // Administrator's too (#3676), and what is stored is on the agent's view.
+  const onwardNo = await post('/agents/setOnwardOnly',
+    { id: fresh.id, onwardOnly: true }, weak);
+  const onwardYes = await post('/agents/setOnwardOnly',
+    { id: fresh.id, onwardOnly: true }, strong);
+  const onwardOff = await post('/agents/setOnwardOnly',
+    { id: fresh.id, onwardOnly: false }, strong);
+  job.check('12. marking an agent onward only needs admin:security',
+    function () {
+      assert.strictEqual(onwardNo.status, HttpStatus.FORBIDDEN,
+                         onwardNo.text.slice(0, 300));
+      assert.strictEqual(onwardYes.status, HttpStatus.OK,
+                         onwardYes.text.slice(0, 300));
+      assert.strictEqual(onwardYes.json.agent.onwardOnly, true,
+                         onwardYes.text.slice(0, 300));
+      assert.strictEqual(onwardOff.status, HttpStatus.OK,
+                         onwardOff.text.slice(0, 300));
+      assert.strictEqual(onwardOff.json.agent.onwardOnly, false,
+                         onwardOff.text.slice(0, 300));
+    });
   const made = await post('/realms/create', { id: REALM + 'x',
     domain: REALM + 'x.example.net', overrides: { [SETTING]: 'LOW' } }, weak);
   job.check('11. and so does a new realm that sets it', function () {

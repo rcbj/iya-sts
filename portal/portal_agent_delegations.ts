@@ -17,6 +17,10 @@
 // delegator and the sponsor. A delegation that is somebody else's is answered
 // exactly as one that does not exist.
 //
+// AN AGENT THAT IS ONWARD ONLY IS NOT OFFERED (#3676), and a grant to one is
+// refused by the boundary (`xacml/agent_boundary.ts`, `onward-only`), not
+// here, so a form that names it anyway is answered as every other door is.
+//
 // THE RULES ARE THE REGISTER'S, the same ones the administrator's route
 // (`mgmt-api/agent_delegations_api.ts`) goes through: `agents.delegate()` for
 // a grant, and `common/agent_delegations.ts` for what the person holds, the
@@ -338,7 +342,9 @@ class PortalAgentDelegations {
 
   /**
    * The agents a person can pick by name: the active ones they own, stand in
-   * for or operate, and those they delegated to.
+   * for or operate, and those they delegated to. One that is onward only
+   * (#3676) is not among them, since only another agent may hand it a
+   * delegation; the register refuses a person's grant to it all the same.
    *
    * @param me - the person
    * @param rows - their delegations
@@ -363,7 +369,8 @@ class PortalAgentDelegations {
         }
       });
     const out = Array.from(found.values()).filter((held) =>
-      held.lifecycle === 'active').map(PortalAgentDelegations.named)
+      held.lifecycle === 'active' && held.onwardOnly !== 'TRUE')
+      .map(PortalAgentDelegations.named)
       .sort((a, b) => a.name.localeCompare(b.name));
     log.debug("Leaving PortalAgentDelegations.pickable(). " + out.length);
     return out;

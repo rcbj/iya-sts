@@ -119,6 +119,9 @@ const FACT = Object.freeze({
   COMPROMISED: NS + 'compromised',
   // Whether an agent above it on the chain is marked as compromised.
   COMPROMISED_ABOVE: NS + 'compromised-above',
+  // Whether a link is from a party that is not an agent to an agent that
+  // takes delegations only from another agent (#3676).
+  DIRECT_TO_ONWARD_ONLY: NS + 'direct-to-onward-only',
   // The status of the credential an outside platform's agent is known by.
   CREDENTIAL: NS + 'credential-status',
   // Whether a platform's registration lets a first use make an agent.
@@ -368,6 +371,12 @@ class AgentBoundary {
         A.not(A.within(A.bag(FACT.LINK_FROM), A.bag(FACT.LINK_HOLDER))),
         A.not(A.within(A.env(AGENT.PRINCIPAL_KIND),
           A.words(['person', 'group', 'application'])))]))],
+      // Whichever door the delegation is made through, and at every later
+      // decision about one made before the agent was marked: the mark is
+      // read as it is now (#3676). An agent's own hand-off is from an agent.
+      ['onward-only', 'Nobody but an agent delegates to an agent that takes ' +
+        'delegations only from another agent.', chain(
+        A.one(FACT.DIRECT_TO_ONWARD_ONLY, TYPE.BOOLEAN, 'boolean'))],
       ['expired', 'No link is revoked or past its expiry.', chain(A.any([
         B.apply(F1 + 'string-is-in', [B.value(TYPE.STRING, 'revoked'),
                                       A.env(FACT.LINK_STATUS)]),

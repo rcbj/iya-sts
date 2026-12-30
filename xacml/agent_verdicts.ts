@@ -154,6 +154,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
     act: 'STS-AGENT-0439' },
   'cycle': { default: 'STS-AGENT-0075',
     act: 'STS-AGENT-0439' },
+  'onward-only': { default: 'STS-AGENT-1048', use: 'STS-AGENT-1048' },
   'expired': { default: 'STS-AGENT-0077',
     act: 'STS-AGENT-0439' },
   'no-expiry': { default: 'STS-AGENT-0078',
@@ -551,6 +552,8 @@ class AgentVerdicts {
         TYPE.BOOLEAN);
     env(FACT.COMPROMISED, one(facts.compromised), TYPE.BOOLEAN);
     env(FACT.COMPROMISED_ABOVE, one(facts.compromisedAbove), TYPE.BOOLEAN);
+    env(FACT.DIRECT_TO_ONWARD_ONLY, one(facts.directToOnwardOnly),
+        TYPE.BOOLEAN);
     env(AGENT.RISK, one(facts.risk));
     env(FACT.CREDENTIAL, one(facts.credential));
     env(FACT.FIRST_USE, one(facts.firstUse), TYPE.BOOLEAN);

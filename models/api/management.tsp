@@ -53472,6 +53472,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `approvalPolicy`: string | null;
   @js(#{`description`:"What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH or refuse. Null when the realm's agents.unassessedRisk applies."})
   `unassessedRisk`: string | null;
+  @js(#{`description`:"True when the agent is onward only: it takes a delegation only from another agent handing one on, and a person's delegation to it is refused (#3676). False, the default, lets a person delegate to it directly. A security administrator sets it."})
+  `onwardOnly`: boolean;
   @js(#{`description`:"When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored."})
   `validFrom`: string | null;
   @js(#{`description`:"How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it."})
@@ -53787,6 +53789,13 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `risk`: string
 }
 
+@hoisted model AgentOnwardOnlyBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"True for an agent that takes a delegation only from another agent handing one on. False lets a person delegate to it directly, the default."})
+  `onwardOnly`: boolean
+}
+
 @hoisted model AgentRegisterSchemaBody {
   @js(#{`description`:"The agent.",`maxLength`:128})
   `id`: string;
@@ -54036,6 +54045,31 @@ op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: Agen
     `x-mirrors`:"POST /admin/agents"
   })
 op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/setOnwardOnly",
+  "post",
+  #{
+    `operationId`:"setAgentOnwardOnly",
+    `summary`:"Say whether a person may delegate to one agent directly (#3676)",
+    `description`:"Marks the agent onward only, or takes the mark off. An onward-only agent takes a delegation only from another agent handing one on: the user portal does not offer it, and a delegation to it from a person, or from any other party that is not an agent, is refused by every door. A delegation a person gave it before is kept as it is and is not honoured while the mark is on. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `setAgentOnwardOnly`(`requestBody/content/application~1json/schema`: AgentOnwardOnlyBody,
   `responses/200/content/application~1json/schema`: AgentActOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,

@@ -116,6 +116,7 @@ const OPERATION: Record<string, string> = {
   resolveCredential: 'resolveCredential',
   setApprovalPolicy: 'setAgentApprovalPolicy',
   setUnassessedRisk: 'setAgentUnassessedRisk',
+  setOnwardOnly: 'setAgentOnwardOnly',
   registerSchema: 'registerAgentSchema'
 };
 

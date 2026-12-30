@@ -588,8 +588,11 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
 `unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
 `releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
-[Governance of agents](agent-governance.md), and `registerSchema` under
-[What a request must hold](#what-a-request-must-hold). The credential actions are
+[Governance of agents](agent-governance.md), `registerSchema` under
+[What a request must hold](#what-a-request-must-hold), and `setOnwardOnly`, which
+says whether a person may delegate to the agent directly, under
+[Agent delegation](agent-delegation.md#an-agent-that-takes-delegations-only-from-another-agent).
+The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a

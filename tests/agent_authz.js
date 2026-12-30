@@ -67,7 +67,8 @@ function facts(change) {
     holds: 0, holdsAbove: 0, attestation: 'fresh',
     attestationRequired: true, risk: 'LOW',
     unattended: false, hasUnattended: false, bySponsor: true,
-    compromised: false, compromisedAbove: false, clientAgents: ['agent:b'],
+    compromised: false, compromisedAbove: false, directToOnwardOnly: false,
+    clientAgents: ['agent:b'],
     sessionId: 's',
     session: { agent: 'agent:b', delegationId: 'child', audience: API,
                expiresAt: LATER, state: 'open' },
@@ -227,6 +228,11 @@ const RULES = Object.freeze({
   'compromised-above': [A.USE, (f) => {
     f.compromisedAbove = true;
   }, '0987'],
+  // A person's delegation to an agent that takes them only from another
+  // agent (#3676), at a grant and at every later decision about it.
+  'onward-only': [A.ISSUE, (f) => {
+    f.directToOnwardOnly = true;
+  }, '1048'],
   // An absent owner is what it refuses, and that is a fact not known.
   'answerable': [A.ACT, (f) => {
     f.owner = '';
@@ -492,7 +498,8 @@ function needed(t, d) {
   log.debug('Entering needed().');
   t.log.info('=== 4. a fact that is missing ===');
   ['basis', 'actor', 'owner', 'sponsor', 'principal', 'principalKind',
-    'holds', 'hostCount', 'attestation', 'compromised', 'approvalKind']
+    'holds', 'hostCount', 'attestation', 'compromised', 'approvalKind',
+    'directToOnwardOnly']
     .forEach(function (name) {
       refused(t, d.ask(A.ACT, function (f) {
         f[name] = undefined;

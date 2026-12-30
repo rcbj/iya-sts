@@ -322,6 +322,9 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.unassessedRisk'),
         agent.unassessedRisk ? '<code>' + esc(agent.unassessedRisk) +
           '</code>' : t.html('consoleAgents.unassessedDefault')) +
+      AgentsPage.row(t.html('consoleAgents.onwardOnly'),
+        t.html(agent.onwardOnly === true ? 'consoleAgents.onwardOnlyValue'
+          : 'consoleAgents.onwardDirect')) +
       AgentsPage.row(t.html('consoleAgentHosts.runsOn'),
         AgentHostsPage.placesOf(t, agent, places, c)) +
       AgentsPage.row(t.html('consoleAgents.risk'),
@@ -356,7 +359,8 @@ class AgentsPage {
       ['limits', WebKit.frame(GovernancePage.table(t, agent)) +
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent, state) +
-          AgentsPage.riskForm(t, agent) : '')],
+          AgentsPage.riskForm(t, agent) + AgentsPage.onwardForm(t, agent)
+          : '')],
       ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
         (c.security ? AgentsPage.schemaForm(t, agent, state) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
@@ -534,6 +538,32 @@ class AgentsPage {
         t.html('consoleAgents.unassessedRisk') + '</label><select ' +
         'id="agents-unassessed-risk" name="risk">' + options +
         '</select></div>', t.html('consoleAgents.setUnassessedRisk')));
+  }
+
+  /**
+   * Whether a person may delegate to the agent directly, or whether it takes
+   * a delegation only from another agent (#3676): a Security
+   * Administrator's to say. The runtime sends the choice as a boolean.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static onwardForm(t: Json, agent: Json): string {
+    const now = agent.onwardOnly === true;
+    const options = [[false, 'onwardDirect'], [true, 'onwardOnlyValue']].map(
+      function (one: Json[]): string {
+        return '<option value="' + String(one[0]) + '"' +
+          (one[0] === now ? ' selected' : '') + '>' +
+          t.html('consoleAgents.' + one[1]) + '</option>';
+      }).join('');
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''),
+      'setOnwardOnly', '<div class="formrow"><label ' +
+        'for="agents-onward-only">' + t.html('consoleAgents.onwardOnly') +
+        '</label><select id="agents-onward-only" name="onwardOnly">' +
+        options + '</select></div><p>' +
+        t.html('consoleAgents.onwardOnlyHelp') + '</p>',
+      t.html('consoleAgents.setOnwardOnly')));
   }
 
   /**

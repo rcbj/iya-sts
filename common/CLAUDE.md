@@ -20849,6 +20849,52 @@ header has its own argument. What holds across them:
 it (`operatorProtectedAttributes`), and, where it limits the agent, a fact and
 a rule (`xacml/CLAUDE.md`).
 
+## Onward-only agents: whether a person may delegate to an agent directly (#3676, rcbj 2026-12-30)
+
+**An agent's entry says whether a person may delegate to it directly, or
+whether it takes a delegation only from another agent handing one on**
+(`stsAgentOnwardOnly`, `TRUE` for onward only). rcbj's decisions of
+2026-12-30:
+
+* **It is general, and keyed on nothing else.** rcbj: "there may not be a
+  gateway. it may be one agent delegating to another agent. we need to be
+  more generalized than this." Nothing in it reads `oauthAgentGateway` or
+  whether the agent is a gateway; a specialist agent that only another agent
+  hands work to is the same case.
+* **The default is direct allowed**, absent the attribute, so every agent
+  behaves as before. Only `TRUE` is onward only; any other stored value is
+  the default (`Agents.heldOf()`).
+* **Set by `setOnwardOnly`, a plain Security Administrator act**, like
+  `setApprovalPolicy` and `setUnassessedRisk` (`xacml/agent_admin_rules.ts`
+  `SECURITY_ACTS`, `security_operations.ts` kind `onward`, the attribute in
+  `AGENT_ATTRIBUTES` for LDAP). Not a held act: that would have grown the
+  approval operationId enum, which rcbj refused on #3591. Audited as
+  `agent.update` with `changed onwardOnly`; the same value again records
+  nothing.
+* **THE CHECK IS THE BOUNDARY'S RULE `onward-only`** (`xacml/agent_boundary.ts`),
+  over one fact, `directToOnwardOnly` (`agent_question.ts`): a link of the
+  chain from a party that is not an agent to an agent whose entry says
+  `TRUE`. Only the first link can be (the rule `direction`), so it costs one
+  read of an entry by id. Being a chain rule with no action, it is asked at a
+  grant (`delegate`), at `stand`, and at every issuance, renewal, exchange and
+  use, so **every door that makes a person-rooted delegation refuses it**
+  (`AgentDelegations.grant()`, under `agents.delegate()`, under the portal,
+  `/account-api`, `/admin-api` and the platform grant) with `STS-AGENT-1048`,
+  and nothing per door was added. An agent's onward hand-off is from an agent
+  and is not touched. The portal also leaves the agent out of *Which agent?*
+  (`PortalAgentDelegations.pickable()`), which decides nothing.
+* **A change applies to new delegations; an existing one is not rewritten,
+  and is not honoured while the mark is on.** The mark is read as it is at
+  each decision, so a delegation a person gave before stops being honoured at
+  its next use, as a withdrawn one does, and is honoured again if the mark is
+  taken off before it ends. Nothing is revoked: revoking is still the
+  administrator's act. This is the safer of the two readings rcbj named; it
+  is recorded in the PR for rcbj to confirm.
+
+`tests/agent_onward_only.js` covers the default, the mark, the portal list,
+every door, an onward hand-off and a delegation made before the mark;
+`tests/agent_authz.js` has the rule's row.
+
 ## `agent_metrics.ts` AND `agent_host_sessions.ts`: WHAT AGENTS DID (#3028, 2026-12-23)
 
 **They are `admin_stats.js`'s counters, not a second store of statistics**:

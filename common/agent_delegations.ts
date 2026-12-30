@@ -136,6 +136,9 @@ const COMPLETE_CODE = 'STS-AGENT-0709';
 const RESTRICTED_CODE = 'STS-AGENT-0160';
 const INACTIVE_CODE = 'STS-AGENT-0302';
 const DELEGATE_CODE = 'STS-AGENT-0717';
+// A person delegated to an agent that takes delegations only from another
+// agent (#3676). The boundary's rule `onward-only` decides it.
+const ONWARD_ONLY_CODE = 'STS-AGENT-1048';
 const UNATTENDED_CODE = 'STS-AGENT-0790';
 const SEVERAL_CODE = 'STS-AGENT-0792';
 const NOT_SPONSOR_CODE = 'STS-AGENT-0793';
@@ -161,6 +164,8 @@ const DEPTH = 'That delegation is deeper than the parent allows.';
 const CYCLE = 'That delegation would repeat an agent already on the chain.';
 const NAMED = 'That delegate is not one the parent delegation names.';
 const DELEGATE = 'The delegate is not an agent registered in this realm.';
+const ONWARD_ONLY = 'That agent takes delegations only from another agent, ' +
+  'so nobody delegates to it directly.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
@@ -219,7 +224,8 @@ const SENTENCES: Record<string, string> = {
   [UNKNOWN_CODE]: UNREADABLE,
   [TARGET_CODE]: TARGET,
   [UNATTENDED_CODE]: NOT_UNATTENDED,
-  [NOT_SPONSOR_CODE]: NOT_SPONSOR
+  [NOT_SPONSOR_CODE]: NOT_SPONSOR,
+  [ONWARD_ONLY_CODE]: ONWARD_ONLY
 };
 
 const DIMS = ['scopes', 'audiences', 'resources', 'operations'];

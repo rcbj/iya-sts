@@ -19447,8 +19447,9 @@ const CODES = [
       'attribute, a memberOf naming that group, or the entry of a person ' +
       'who holds the role; in every mode an entry under ou=policies that ' +
       'decides standing approvals, or an AI agent\'s ' +
-      'stsAgentApprovalPolicy, stsAgentUnassessedRisk or ' +
-      'stsAgentCompromised. Admin Write does not reach these.',
+      'stsAgentApprovalPolicy, stsAgentUnassessedRisk, ' +
+      'stsAgentCompromised or stsAgentOnwardOnly. Admin Write does not ' +
+      'reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',
@@ -29147,6 +29148,16 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1048',
+    summary: 'A party that is not an agent delegated, or a token or an act ' +
+      'rested on its delegation, to an agent marked onward only: one that ' +
+      'takes a delegation only from another agent handing one on (#3676).',
+    spec: 'refused at the door that asked; RFC 7662 section 2.2: active ' +
+      'false; RFC 8693 section 2.2.2: invalid_grant' },
+  { code: 'STS-AGENT-1049',
+    summary: 'Whether an agent is onward only was set to something other ' +
+      'than true or false (#3676).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
