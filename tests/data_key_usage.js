@@ -295,8 +295,13 @@ function childMain() {
       note(made < 200 && reserving === '',
            'J4. a reservation the store refuses, under a key it holds, ' +
            'fails no wait', JSON.stringify([made, reserving]));
+      const outage = keystore.reservationOutage();
+      note(!!outage && outage.failures > 0 && !!outage.why,
+           'J4a. and is recorded as an outage', JSON.stringify(outage));
       store.setFailing(false);
       await keystore.settleDeks();
+      note(keystore.reservationOutage() === null,
+           'J4b. which is over once the store takes the row');
       fs.writeFileSync(DIR + '/value', value);
       return;
     }
