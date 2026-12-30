@@ -123,6 +123,9 @@ interface ProofRealm {
   id?: string;
   base?: string;
   audiences?: string[];
+  /** How many seconds past its `exp` a JWT-SVID is still taken; 0 unless a
+   *  protocol has a tolerance of its own (KAIF, #3625). */
+  skewS?: number;
 }
 
 /** An agent, told apart. */
@@ -198,7 +201,8 @@ interface ProofDeps {
   /** The host an outside platform's registration names, or ''. */
   platformHost(issuer: string, tenant: string): string;
   /** `SpiffeCa.validateJwtSvid()`, in the realm named. */
-  validateJwtSvid(token: string, audience: string, realmId: string):
+  validateJwtSvid(token: string, audience: string, realmId: string,
+    skewS: number):
     Promise<Json>;
   /** This authorization server's issuer at a base URL. */
   issuerFor(base: string): string;
@@ -259,9 +263,9 @@ class AgentProof {
           '');
       },
       validateJwtSvid: function (token: string, audience: string,
-          realmId: string): Promise<Json> {
+          realmId: string, skewS: number): Promise<Json> {
         return require('../spiffe/spiffe_ca').validateJwtSvid(token,
-          audience, { realm: realmId });
+          audience, { realm: realmId, clockTolerance: skewS });
       },
       issuerFor: function (base: string): string {
         return require('../oauth-oidc/jwt_access_token').issuerFor(base);
@@ -402,7 +406,8 @@ class AgentProof {
       if (!svid) {
         break;
       }
-      checked = await this.deps.validateJwtSvid(svid, audience, realmId);
+      checked = await this.deps.validateJwtSvid(svid, audience, realmId,
+        Number(realm && realm.skewS) || 0);
       if (checked && checked.ok === true) {
         break;
       }

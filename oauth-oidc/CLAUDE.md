@@ -7457,6 +7457,25 @@ names.
   no key, in the detail of ordinary rows, whose head is `audit.nums`'s
   `linked`. A chain per realm and process, as the log's own is: one for the
   service would make every token wait for every other.
+* **A pattern hides nothing from the policies.** A question carries the scope
+  asked for and, in `under`, the delegated pattern it is inside
+  (`xacml/agent_verdicts.ts`). The links are asked about the pattern, and the
+  never list, the classes and the realm's policy about the scope. A scope that
+  is itself a pattern is kept only where every operation those lists name
+  inside it is.
+* **An agent gets no ID Token from an exchange (`noIdToken`), and `/provision`
+  takes none that came from one**: `token_origins.ts`'s list says so. With one
+  an agent could renew its own grant, and outlive the one it was given.
+* **The delegation policy is asked as the ordinary exchange asks it**
+  (`kaifPolicyRefusal()`).
+* **A client that is named authenticates**, also where the realm takes the
+  SVID alone. The SPIFFE ID stands for a client only where none was named, so
+  product's rule about unregistered clients passes over it on a KAIF token
+  alone.
+* **The clock skew is an expiry's** (`KaifRules.endFor()`), the JWT-SVID's too:
+  KAIF is the one caller of `validateJwtSvid()` with a tolerance.
+* **A Transaction Token from a KAIF token carries `derived_from`** in `tctx`,
+  and ends with those as the token does.
 * **A clientless exchange is refused a protected scope**, whatever the grant
   says, because nothing but the SVID was proven.
 

@@ -45,7 +45,8 @@ the same controls.
 2. **Register the applications.** You need the web application the person signs
    in to, the application the agent runs in, and the API the token is for. The
    agent's application needs the token exchange grant type and may delegate to
-   the API ([Applications](applications.md)). All three need the scopes.
+   the API ([Applications](applications.md)). In product mode the exchange is
+   refused without that. All three need the scopes.
 
 3. **Register the agent** and activate it. Give it its application's client
    as a credential, and register the host it runs on
@@ -65,8 +66,13 @@ the same controls.
 5. **Make the delegation.** The person lets the agent act for them on
    **Agent delegations** in the user portal, or an administrator does it
    ([Agent delegation](agent-delegation.md)). It lists the scopes, the
-   audience and the operations. A scope may end in `*`, such as
-   `vault:read:*`.
+   audience and the operations. A scope may have `*` for a part, such as
+   `vault:read:*`. A pattern never covers a scope that needs a role, or one
+   of the service's own protected scopes: list those by name. In product mode
+   the API has to declare each scope a person delegates, and a pattern is
+   declared the same way, as a permission of its own. A declared permission is
+   an operation, so give it a class that runs without an approval in
+   `agents.operationClasses` ([Agent governance](agent-governance.md)).
 
 6. **Set the agent's tier**, unless PROVISIONAL is what you want. A Security
    Administrator sets it on the agent's page, as a number from 0 to 1:
@@ -79,8 +85,8 @@ the same controls.
 
 ## Ask for a grant
 
-The web application sends the person's ID token, which must have been issued
-to that application:
+The web application sends the person's ID token. It must come from the person
+signing in to that application: an ID token from a token exchange is refused.
 
 ```bash
 curl -X POST $STS/provision \
@@ -126,6 +132,20 @@ curl -X POST $STS/oauth2/token \
 ```
 
 Name exactly one audience. Without `scope` the token has the grant's scopes.
+No ID token or refresh token comes with it.
+
+A pattern does not get around the realm's rules. When you ask for
+`vault:delete:keys` under a delegated `vault:*:*`, the never list, the
+operation classes and the agent policy are asked about `vault:delete:keys`.
+When you ask for a pattern itself, they are also asked about every operation
+inside it that is on the never list, has a class, or is a permission of the
+API, and the pattern is refused if one of those is. A policy rule of your own
+about one scope is not applied to a pattern that covers it, so ask for scopes
+by name where you have such rules. An operation
+that needs a person's approval is always refused here, because a KAIF request
+has no way to ask for one. These rules are asked at the exchange, not when the
+grant is issued, so a grant that names such an operation buys no token for it.
+
 The access token says:
 
 | Claim | What it is |
@@ -166,12 +186,17 @@ JWT-SVID. This works when all of the following hold:
 
 The second token never has more scope or a later end than the first.
 
+When the first token is bound to a key or a certificate, the second agent does
+not prove that key, which it cannot hold. It proves its own identity, and the
+delegation from the first agent to it is what allows the exchange.
+
 ## Check and revoke
 
 An API checks a token at `/oauth2/introspect`, which answers `active`, the
 claims above and the scope. A token is checked again at every use: it stops
 being active when the delegation ends, the agent is suspended, a scope is
-withdrawn, or KAIF is turned off.
+withdrawn, or KAIF is turned off. A Transaction Token made from it cannot be
+replaced after that either.
 
 `/oauth2/revoke` takes the grant or an access token. Revoking a grant ends
 every access token that came from it, including the ones further down a chain.
@@ -213,10 +238,12 @@ checksum.
 | Setting | Default | What it does |
 |---|---|---|
 | `oauth2.kaif` | `off` | `00` turns the draft's revision 00 on in a realm |
-| `oauth2.kaifClientAuthentication` | `required` | `optional` accepts the JWT-SVID without the application's own authentication, as the draft's example does. Whoever holds a grant and an unexpired SVID then gets a token |
+| `oauth2.kaifClientAuthentication` | `required` | `optional` accepts the JWT-SVID without the application's own authentication, as the draft's example does. Whoever holds a grant and an unexpired SVID then gets a token. A request that names an application still has to authenticate as it |
 | `oauth2.kaifClockSkewS` | `10` | How many seconds a clock may be off, from 1 to 300. An application's `oauthKaifClockSkewS` is used in its place |
 
-A clock that is wrong by more than the skew makes good grants and SVIDs fail.
+A grant or a JWT-SVID that ended within the skew is still accepted, and the
+token it buys ends when the skew does. A clock that is wrong by more than that
+makes good grants and SVIDs fail.
 [NTP and DNS](sizing.md#ntp-and-dns) says how to keep the hosts on time.
 
 ## Where Iya-STS differs from the draft
@@ -248,7 +275,8 @@ refused; and the depth is held to the tiers of both agents in a hand-over.
 | `invalid_request` | 400 | A parameter is missing or malformed, or KAIF is off |
 | `invalid_client` | 401 | The JWT-SVID or the application's authentication is not good |
 | `invalid_grant` | 400 | The grant or token is not good, has ended, or is another agent's |
-| `invalid_scope` | 400 | More than the grant has |
+| `invalid_scope` | 400 | More than the grant has, or something the realm's rules do not allow |
+| `invalid_target` | 400 | The agent's application may not delegate to that API |
 | `insufficient_trust` | 403 | The agent's tier does not allow passing work on |
 | `delegation_depth_exceeded` | 403 | The chain would be deeper than allowed |
 | `temporarily_unavailable` | 503 | Something the decision needs could not be read. Try again |

@@ -23,12 +23,15 @@
 //      inside a pattern of the delegation is still good
 //   G  the request's shape, and the client
 //   H  only a KAIF token is one
+//   I  a pattern the delegation lists hides nothing: the never list and the
+//      classes are asked about the scope, and about all a pattern is good for
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const helpers = require('../common/helpers');
 const config = require('../common/config');
+const errorCodes = require('../common/error_codes');
 const KaifExchange = require('../oauth-oidc/kaif_exchange');
 const KaifGrant = require('../oauth-oidc/kaif_grant');
 const renewal = require('../oauth-oidc/agent_renewal');
@@ -116,6 +119,7 @@ async function ask(w, subject, body, over, agent) {
     ownAccessToken: () => w.presented || null,
     personOf: (claims) => helpers.nameForSubject(claims.sub),
     homeRefusal: async () => w.home || '',
+    policyRefusal: () => w.policy || null,
     emailOf: (name) => name + '@example.test' }, over || {}));
   log.debug('Leaving ask().');
   return out;
@@ -161,6 +165,7 @@ async function worked(t, k) {
   t.equal(g.lifetimeCapS, 600, 'A. STANDARD is 600 seconds at most');
   t.equal(g.scope, KEY, 'A. the scope asked for, not the pattern');
   t.equal(g.withRefresh, false, 'A. and no refresh token');
+  t.equal(g.noIdToken, true, 'A. nor an ID token to ask for a grant with');
   log.debug('Leaving worked().');
 }
 
@@ -181,9 +186,13 @@ async function life(t, k) {
     .toISOString().replace(/\.\d+Z$/, 'Z') });
   const by = (await ask(soon, await granted(soon))).grant.lifetimeCapS;
   t.check(by > 80 && by <= 90, 'B. nor than the delegation');
-  w.until = now();
+  w.until = now() - 4;
+  const late = (await ask(w, token)).grant.lifetimeCapS;
+  t.check(late > 3 && late <= 6, 'B. what ended within the clock skew is ' +
+    'good for the rest of it', late);
+  w.until = now() - 10;
   t.equal(code(await ask(w, token)), 'STS-KAIF-0024 invalid_grant 400',
-    'B. an SVID in its last second leaves nothing');
+    'B. and past it leaves nothing');
   log.debug('Leaving life().');
 }
 
@@ -226,6 +235,14 @@ async function unread(t, k) {
   t.equal(code(await ask(w, token)), 'STS-AGENT-1035 invalid_client 401',
     'D. and an SVID that is no good is the actor\'s fault');
   w.proof = null;
+  const marked = (from, name) => () => Object.assign(Object.create(from),
+    { [name]: () => errorCodes.mark({ ok: false, errors: [''] },
+      'STS-AGENT-0330') });
+  for (const name of ['read', 'live']) {
+    w.broken = { delegations: marked(k.delegations, name) };
+    t.equal(code(await ask(w, token)), LATER, 'D. a delegation, by ' + name);
+  }
+  w.broken = {};
   w.home = 'not known there';
   t.equal(code(await ask(w, token)), 'STS-KAIF-0025 invalid_grant 400',
     'D. a home cell that says no');
@@ -267,6 +284,21 @@ async function passing(t, k) {
     'E. a second one whose tier goes no deeper');
   rate(k, b, '0.9');
   const kept = w.presented;
+  let reads = 0;
+  for (const [what, last] of [['delegation between them', 1],
+    ['one above it', 2]]) {
+    reads = 0;
+    w.broken = { delegations: () => Object.assign(Object.create(
+      k.delegations), { read: function (id) {
+      reads += 1;
+      return reads < last ? k.delegations.read(id) : errorCodes.mark(
+        { ok: false, errors: [''] }, 'STS-AGENT-0330');
+    } }) };
+    t.equal(code(await ask(w, 'x.y.z', {}, {}, b)),
+      'STS-KAIF-0026 temporarily_unavailable 503', 'E. the ' + what +
+      ' that cannot be read is not a no');
+  }
+  w.broken = {};
   w.presented = Object.assign({}, kept, { may_sub_delegate: false });
   t.equal(code(await ask(w, 'x.y.z', {}, {}, b)), DEEP, 'E. not said to');
   w.presented = Object.assign({}, kept, { act: { sub: w.agent.urn,
@@ -340,10 +372,19 @@ async function shapes(t, k) {
   const bare = await ask(w, token, {}, { clientId: '',
                                         clientAuthenticated: false });
   t.equal(code(bare), 'issued', 'G. unless the realm takes the SVID alone');
+  t.equal(code(await ask(w, token, {}, { clientAuthenticated: false })),
+    CLIENT, 'G. though a client that is named still authenticates');
   t.equal(bare.grant.token_client_id, w.agent.spiffe,
     'G. and the token\'s client is then the SPIFFE ID');
   world.must(config.setOverride('oauth2.kaifClientAuthentication',
     'required'), 'required');
+  w.policy = { target: false };
+  t.equal(code(await ask(w, token)), 'STS-KAIF-0029 invalid_grant 400',
+    'G. the delegation policy says no');
+  w.policy = { target: true };
+  t.equal(code(await ask(w, token)), 'STS-KAIF-0029 invalid_target 400',
+    'G. or not there');
+  w.policy = null;
   const other = world.agent(k, w.owner);
   other.spiffe = spiffeOf(k, other);
   t.equal(code(await ask(w, token, {}, {}, other)),
@@ -357,18 +398,63 @@ async function kinds(t, k) {
   const token = await granted(w);
   const jwt = (claims) => 'e30.' + Buffer.from(JSON.stringify(claims))
     .toString('base64url') + '.x';
-  const is = (body) => KaifExchange.isPresented(body, ISSUER);
+  const is = (body) => KaifExchange.isPresented(body);
   t.check(is({ subject_token: token }), 'H. a grant');
   t.check(is({ subject_token: 'a.b.c', actor_token: token }),
     'H. a grant as the actor, to be refused');
   t.check(is({ subject_token: jwt({ iss: ISSUER, kaif: {} }) }),
     'H. an access token that says kaif');
-  t.check(!is({ subject_token: jwt({ iss: 'https://else', kaif: {} }) }),
-    'H. not another issuer\'s');
+  t.check(is({ subject_token: jwt({ iss: 'https://else', kaif: {} }) }),
+    'H. another issuer\'s too, to be refused');
   t.check(!is({ subject_token: jwt({ iss: ISSUER }) }),
     'H. nor any other token');
   t.check(!is({ subject_token: 'x' }) && !is({}), 'H. nor what is none');
   log.debug('Leaving kinds().');
+}
+
+async function patterns(t, k) {
+  log.debug('Entering patterns().');
+  const DELETE = 'vault:delete:key';
+  const ALL = 'vault:*:*';
+  const NEVER = 'agents.neverOperations';
+  const CLASSES = 'agents.operationClasses';
+  const w = setting(k, { scopes: [ALL] });
+  const token = await granted(w, { scope: ALL });
+  const tried = async function (what, body) {
+    const said = [];
+    for (const scope of [DELETE, ALL, 'vault:delete:*', KEY]) {
+      said.push((await ask(w, token, { scope: scope })).refused ? 'no'
+        : 'yes');
+    }
+    t.equal(said.join(' '), body, 'I. ' + what);
+  };
+  await tried('nothing said of any of them', 'yes yes yes yes');
+  const held = minted(w, (await ask(w, token, { scope: ALL })).grant);
+  const both = minted(w, (await ask(w, token, { scope: KEY + ' ' + DELETE }))
+    .grant);
+  const was = config.value(CLASSES);
+  world.must(config.setOverride(CLASSES, [].concat(was).join(',') + ',' +
+    DELETE + '=consequential'), 'a class');
+  await tried('one that needs an approval', 'no no no yes');
+  t.equal((await ask(w, token, { scope: KEY + ' ' + DELETE })).refused.code,
+    'STS-KAIF-0020', 'I. nor beside one that does not');
+  world.must(config.setOverride(CLASSES, [].concat(was).join(',')), 'back');
+  world.must(config.setOverride(NEVER, DELETE.toUpperCase()), 'never');
+  await tried('one no agent may do, in any case', 'no no no yes');
+  t.check(!!renewal.ended(held), 'I. a token for all of them has ended');
+  t.equal(renewal.scopeNow(both), KEY, 'I. and one for two has the other');
+  t.equal(code(await ask(w, await granted(w, { scope: DELETE }),
+    { scope: '' })).split(' ')[1], 'invalid_grant',
+  'I. a grant that names it alone buys nothing');
+  world.must(config.setOverride(NEVER, ''), 'none');
+  const any = setting(k, { scopes: ['*:*', 'report:use'] });
+  const wide = await granted(any, { scope: 'account:manage report:use a:b' });
+  t.equal(code(await ask(any, wide, { scope: 'a:b' })), 'issued',
+    'I. a pattern is good for what nobody guards');
+  t.equal(code(await ask(any, wide, { scope: 'account:manage' })),
+    'STS-KAIF-0020 invalid_scope 400', 'I. and for nothing that is guarded');
+  await tried('and all again once it is not', 'yes yes yes yes');
+  log.debug('Leaving patterns().');
 }
 
 async function run(t) {
@@ -377,7 +463,7 @@ async function run(t) {
   await world.inRealm(k, 'kaifx', async function () {
     world.must(config.setOverride('oauth2.kaif', '00'), 'on');
     for (const part of [worked, life, scopes, unread, passing, endings,
-      shapes, kinds]) {
+      shapes, kinds, patterns]) {
       await part(t, k);
     }
   });

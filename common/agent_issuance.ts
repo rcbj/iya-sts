@@ -64,6 +64,9 @@ interface Wanted extends Asking {
   // of a token about the agent itself where the request names none.
   named?: string;
   own?: string[];
+  // The delegation's scope that each of `scopes` is inside, where that is a
+  // pattern (`kaif_exchange.ts`).
+  under?: Record<string, string>;
   // Told the policies' refusal, where a protocol has more than one error.
   onRefusal?: (verdict: Verdict) => void;
 }
@@ -186,11 +189,14 @@ class AgentIssuance {
           const named = one[0] === 'scope'
             ? operations.scopeOperation(value, { operations: listed,
               audiences: audiences, classes: classes }) : '';
+          const under = one[0] === 'scope' && wanted.under &&
+            wanted.under[value] ? { under: wanted.under[value] } : {};
           if (both.indexOf(value) < 0) {
             out.push(one[0] === 'scope' &&
               ((wanted.actions || []).indexOf(value) >= 0 || named)
-              ? { scope: value, acts: named || AgentIssuance.actNamed(value) }
-              : { [one[0]]: value });
+              ? { scope: value, acts: named || AgentIssuance.actNamed(value),
+                  ...under }
+              : { [one[0]]: value, ...under });
           } else if (one[0] === 'audience') {
             out.push({ audience: value, resource: value });
           }

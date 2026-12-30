@@ -193,11 +193,11 @@ class AgentRenewal {
     }
     try {
       const audiences = [].concat(body.aud || []).map(String);
-      // The policies are asked about what the delegation lists, which for a
-      // KAIF scope may be a pattern it is inside.
-      const listed = body.kaif ? AgentRenewal.kaifListed(relationshipId,
-                                                         scopes) : scopes;
-      const names = AgentRenewal.identifiers(listed, audiences);
+      // A KAIF scope may be inside a pattern the delegation lists. The links
+      // are asked about that one, and the policies about the scope.
+      const names = AgentRenewal.identifiers(scopes, audiences);
+      const under: Record<string, string> = body.kaif
+        ? AgentRenewal.kaifWithin(relationshipId, scopes.concat(names)) : {};
       // A GNAP token's `aud` is its resource servers' names, and what a
       // delegation lists is where its rights are.
       const targets = rights.targets.length ? rights.targets : audiences;
@@ -208,7 +208,8 @@ class AgentRenewal {
         relationshipId: relationshipId,
         sessionId: String(body.sessionId || ''), door: 'use',
         grant: relationshipId ? '' : 'client_credentials' },
-      [...new Set(listed.concat(names))].map((one) => ({ scope: one }))
+      [...new Set(scopes.concat(names))].map((one) => under[one]
+        ? { scope: one, under: under[one] } : { scope: one })
         .concat(targets.map((one) => ({ target: one })) as Json[],
           [].concat(body.operations || []).map((one) =>
             ({ operation: String(one) })) as Json[]));
@@ -225,7 +226,7 @@ class AgentRenewal {
         out.code = String((lost || got.refused).code);
       } else {
         const still = scopes.filter((one, i) =>
-          kept.indexOf(listed[i]) >= 0 || kept.indexOf(names[i]) >= 0);
+          kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0);
         out = { code: '', scope: still.join(' '), scopes: still,
                 targets: left('target'), operations: left('operation') };
       }
@@ -237,9 +238,14 @@ class AgentRenewal {
     return out;
   }
 
-  // `kaif_exchange.ts`'s own reasons (#3625). One that cannot be read ends
-  // the token.
-  private static kaifEnded(claims: Json): string {
+  /**
+   * `kaif_exchange.ts`'s own reasons a KAIF token is over (#3625). One that
+   * cannot be read ends it.
+   *
+   * @param claims - claims whose `kaif` says what the token came from
+   * @returns the code to record, or ''
+   */
+  static kaifEnded(claims: Json): string {
     log.debug("Entering AgentRenewal.kaifEnded().");
     let code = 'STS-KAIF-0027';
     try {
@@ -253,18 +259,22 @@ class AgentRenewal {
     return code;
   }
 
-  // The scope of the delegation each of a KAIF token's is inside, or the
-  // scope itself, which no delegation that does not list it allows.
-  private static kaifListed(relationshipId: string, scopes: string[]):
-      string[] {
-    log.debug("Entering AgentRenewal.kaifListed().");
+  /**
+   * The scope of the delegation that each of a KAIF token's is inside. One
+   * that none covers has no entry, and no link allows it.
+   *
+   * @param relationshipId - the delegation the token was issued on
+   * @param scopes - the token's scopes
+   * @returns the delegation's scope, by each scope
+   */
+  static kaifWithin(relationshipId: string, scopes: string[]):
+      Record<string, string> {
+    log.debug("Entering AgentRenewal.kaifWithin().");
     const read = require('../common/agent_delegations').read(relationshipId);
     const held: string[] = read && read.ok === true
       ? (read.relationship.scopes || []).map(String) : [];
-    const out: string[] = require('./kaif_rules').under(held, scopes)
-      .map((one: string, i: number) => one || scopes[i]);
-    log.debug("Leaving AgentRenewal.kaifListed().");
-    return out;
+    log.debug("Leaving AgentRenewal.kaifWithin().");
+    return require('./kaif_exchange').within(held, scopes);
   }
 
   /**

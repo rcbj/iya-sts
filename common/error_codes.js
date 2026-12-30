@@ -29002,6 +29002,11 @@ const CODES = [
     summary: 'The KAIF authorization tier given for an agent is not a ' +
       'number from 0 to 1 with at most four decimals.',
     spec: '' },
+  { code: 'STS-KAIF-0029',
+    summary: 'A KAIF exchange was refused by the delegation policy: the ' +
+      'agent\'s application may not act for that person, or not at that ' +
+      'API.',
+    spec: 'invalid_grant or invalid_target (HTTP 400)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -80,6 +80,9 @@ interface Asked {
   personOf(claims: Json): string;
   homeRefusal(username: string): Promise<string>;
   emailOf(username: string): string;
+  /** What the delegation policy says of this act, or null for yes. */
+  policyRefusal(act: { username: string, clientId: string, agent: string,
+    audience: string }): { target: boolean } | null;
 }
 
 interface ExchangeDeps {
@@ -171,14 +174,15 @@ class KaifExchange {
 
   /**
    * Whether a request is a KAIF exchange: its subject or its actor is a
-   * delegation grant, or its subject an access token of this issuer's that
-   * says `kaif`. Nothing is believed of it yet.
+   * delegation grant, or its subject an access token that says `kaif`.
+   * Nothing is believed of it yet. Whose it is is not asked either: one of
+   * another authorization server is refused here, and not exchanged as a
+   * token of another protocol.
    *
    * @param body - the Token Request
-   * @param issuer - this authorization server's issuer
    * @returns true when `exchange()` answers it, on or off
    */
-  static isPresented(body: Json, issuer: string): boolean {
+  static isPresented(body: Json): boolean {
     log.debug("Entering KaifExchange.isPresented().");
     const subject = String((body && body.subject_token) || '');
     let yes = [subject, String((body && body.actor_token) || '')]
@@ -196,10 +200,33 @@ class KaifExchange {
             ((e && (e as Error).message) || e));
         }
       }
-      yes = !!claims && claims.iss === issuer && !!claims.kaif;
+      yes = !!claims && !!claims.kaif;
     }
     log.debug("Leaving KaifExchange.isPresented(). " + yes);
     return yes;
+  }
+
+  /**
+   * The delegation's scope that each scope is inside (`KaifRules.within()`).
+   * A scope that a role or a declaration guards is inside no pattern: whoever
+   * delegated was asked whether they hold what they listed, so it counts only
+   * where it is listed by its name.
+   *
+   * @param held - the delegation's scopes
+   * @param asked - the scopes asked for, or on a token
+   * @returns the delegation's scope, by each scope one covers
+   */
+  static within(held: string[], asked: string[]): Record<string, string> {
+    log.debug("Entering KaifExchange.within().");
+    const out = KaifRules.within(held, asked);
+    const authority = require('../common/delegator_authority');
+    Object.keys(out).forEach(function (one) {
+      if (out[one] !== one && authority.isGuarded(one)) {
+        delete out[one];
+      }
+    });
+    log.debug("Leaving KaifExchange.within().");
+    return out;
   }
 
   /**
@@ -308,12 +335,16 @@ class KaifExchange {
       why = 'Each scope is segments joined by colons, where a segment may ' +
         'be *.';
     }
-    const client = !why && KaifSettings.clientAuthenticates() &&
-      !(asked.clientId && asked.clientAuthenticated);
+    // A client that is named proves it is that client, whatever the realm
+    // says of one that is not.
+    const client = !why && (asked.clientId || KaifSettings.
+      clientAuthenticates()) && !(asked.clientId &&
+      asked.clientAuthenticated);
     log.debug("Leaving KaifExchange.shapeRefusal(). " + (!why && !client));
     return why ? this.refuse('STS-KAIF-0016', 'invalid_request', 400, why)
       : client ? this.refuse('STS-KAIF-0018', 'invalid_client', 401,
-        'The client authenticates here, beside the agent\'s JWT-SVID.')
+        'A client that is named authenticates here, beside the agent\'s ' +
+        'JWT-SVID.')
         : null;
   }
 
@@ -378,7 +409,8 @@ class KaifExchange {
     log.debug("Entering KaifExchange.actorOf().");
     const svid = String(asked.body.actor_token).trim();
     const proof = this.deps.proof();
-    const where = { base: asked.base };
+    const where = { base: asked.base,
+      skewS: KaifSettings.clockSkew(asked.clientId) };
     const got = asked.clientId
       ? await proof.agentOf({ kind: 'jwt-svid', svid: svid }, asked.clientId,
         where)
@@ -412,9 +444,9 @@ class KaifExchange {
       .filter(Boolean);
     const scopes = Array.from(new Set(wanted.length ? wanted
       : subject.scopes));
-    const under = KaifRules.under((relationship.scopes || []).map(String),
-                                  scopes);
-    if (!scopes.length || !under.every(Boolean) ||
+    const under = KaifExchange.within((relationship.scopes || [])
+      .map(String), scopes);
+    if (!scopes.length || !scopes.every((one) => !!under[one]) ||
         KaifRules.uncovered(subject.scopes, scopes).length) {
       log.debug("Leaving KaifExchange.allowed(). The scope.");
       return this.beyond();
@@ -432,23 +464,33 @@ class KaifExchange {
       return deep;
     }
     const now = Math.floor(this.deps.now() / 1000);
-    const lives = KaifRules.lifetime(tier, now, [Number(subject.claims.exp),
-      actor.expiresAt, Date.parse(relationship.expiresAt) / 1000]);
+    const skew = KaifSettings.clockSkew(asked.clientId);
+    const shown = KaifRules.endFor(actor.expiresAt, now, skew);
+    const lives = KaifRules.lifetime(tier, now, [
+      KaifRules.endFor(Number(subject.claims.exp), now, skew), shown,
+      Date.parse(relationship.expiresAt) / 1000]);
     if (!lives) {
       log.debug("Leaving KaifExchange.allowed(). No time left.");
       return this.refuse('STS-KAIF-0024', 'invalid_grant', 400, NOT_GOOD);
     }
     const target = asked.audiences[0];
+    const no = asked.policyRefusal({ username: subject.username,
+      clientId: asked.clientId, agent: actor.agent, audience: target });
+    if (no) {
+      log.debug("Leaving KaifExchange.allowed(). The delegation policy.");
+      return this.refuse('STS-KAIF-0029', no.target ? 'invalid_target'
+        : 'invalid_grant', 400, NOT_NOW);
+    }
     const granted = this.deps.issue({
       agentId: actor.agent, relationshipId: relationship.id,
       sessionId: String(asked.body.agent_session || ''), audience: target,
-      scopes: Array.from(new Set(under)), audiences: [target],
+      scopes: scopes, under: under, audiences: [target],
       clientIds: asked.clientId ? [asked.clientId] : undefined,
       hostIds: actor.hosts, credentials: true, door: 'oauth',
       grant: GRANT_TYPE,
       fromSessionId: relationship.presentedSession || undefined,
       workload: { spiffeId: actor.spiffeId,
-                  expiresAt: actor.expiresAt * 1000 } });
+                  expiresAt: shown * 1000 } });
     if (!granted || granted.ok !== true) {
       log.debug("Leaving KaifExchange.allowed(). The policies.");
       const code = String(errorCodes.codeOf(granted || {}) ||
@@ -457,7 +499,7 @@ class KaifExchange {
         // error-code: none — the policies' code, or the session store's
         : this.refuse(code, 'invalid_grant', 400, NOT_NOW);
     }
-    if (!under.every((one) => granted.scopes.indexOf(one) >= 0)) {
+    if (!scopes.every((one) => granted.scopes.indexOf(one) >= 0)) {
       log.debug("Leaving KaifExchange.allowed(). A scope was refused.");
       return this.beyond();
     }
@@ -485,25 +527,35 @@ class KaifExchange {
   private delegationOf(subject: Subject, actor: Actor): Step<Json> {
     log.debug("Entering KaifExchange.delegationOf().");
     let found: Json = null;
-    let unread = false;
+    const delegations = this.deps.delegations();
+    const read = delegations.read(String(subject.onward
+      ? subject.claims.relationshipId : subject.claims.delegation_id));
+    const own = read && read.ok === true ? read.relationship : null;
+    const live = own ? delegations.live(subject.onward ? own.delegate
+      : own.delegator, actor.agent) : null;
+    const unread = KaifExchange.unreadable(read) ||
+      KaifExchange.unreadable(live);
+    if (unread) {
+      log.debug("Leaving KaifExchange.delegationOf(). Unreadable.");
+      return this.unread();
+    }
     if (subject.onward) {
       found = this.deps.onward(subject.claims, actor.agent);
     } else {
-      const read = this.deps.delegations()
-        .read(String(subject.claims.delegation_id));
-      unread = UNREADABLE.indexOf(errorCodes.codeOf(read || {})) >= 0;
-      const own = read && read.ok === true ? read.relationship : null;
-      const live = own ? this.deps.delegations().live(own.delegator,
-        actor.agent) : null;
-      unread = unread ||
-        UNREADABLE.indexOf(errorCodes.codeOf(live || {})) >= 0;
       // The one the grant names, and not another made since.
       found = live && live.ok === true && live.relationship.id === own.id
         ? live.relationship : null;
     }
     log.debug("Leaving KaifExchange.delegationOf(). " + !!found);
-    return found ? { value: found } : unread ? this.unread()
+    return found ? { value: found }
       : this.refuse('STS-KAIF-0023', 'invalid_grant', 400, NOT_NOW);
+  }
+
+  // Whether a register's answer is that it could not be read.
+  private static unreadable(answer: Json): boolean {
+    log.debug("Entering KaifExchange.unreadable().");
+    log.debug("Leaving KaifExchange.unreadable().");
+    return UNREADABLE.indexOf(errorCodes.codeOf(answer || {})) >= 0;
   }
 
   // An agent's tier value now, or null for one that cannot be used.
@@ -537,6 +589,10 @@ class KaifExchange {
     // exists, so its register has allowed one more.
     const above = this.deps.delegations()
       .read(String(relationship.parent || ''));
+    if (KaifExchange.unreadable(above)) {
+      log.debug("Leaving KaifExchange.depthOf(). Unreadable.");
+      return this.unread();
+    }
     const left = above && above.ok === true
       ? Number(above.relationship.depth) - 1 : 0;
     const on = KaifRules.goesOn({ depth: said.delegation_depth,
@@ -562,7 +618,10 @@ class KaifExchange {
       user: helpers.userFor(subject.username),
       // The SPIFFE ID stands where no client is named: RFC 9068 requires one.
       token_client_id: asked.clientId || actor.spiffeId,
-      scope: it.scope, idTokenFollowsIssuedScope: true, withRefresh: false,
+      scope: it.scope, withRefresh: false,
+      // An agent is given no ID Token: with one it could ask for a grant as
+      // if the person had signed in to it.
+      noIdToken: true,
       audience: it.target, resources: [it.target],
       lifetimeCapS: it.lives, situation: 'agent-for-person',
       subject: subject.username,

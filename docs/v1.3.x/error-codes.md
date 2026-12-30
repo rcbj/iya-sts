@@ -6032,6 +6032,7 @@ Raised from: oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts.
 | `STS-KAIF-0026` | A KAIF exchange could not be decided because a register it rests on could not be read. | temporarily_unavailable (HTTP 503) |
 | `STS-KAIF-0027` | A KAIF access token was refused because KAIF is off in this realm, or the grant or a token it came from was revoked. | the refusal of the door it was presented at |
 | `STS-KAIF-0028` | The KAIF authorization tier given for an agent is not a number from 0 to 1 with at most four decimals. | — |
+| `STS-KAIF-0029` | A KAIF exchange was refused by the delegation policy: the agent's application may not act for that person, or not at that API. | invalid_grant or invalid_target (HTTP 400) |
 
 ## STS-HWTOKEN
 

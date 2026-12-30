@@ -7353,7 +7353,8 @@ class OAuth2Server {
       log.debug("tokenSet(): the exchanged token's scope carries no " +
                 "openid, so no ID Token.");
     }
-    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid) {
+    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid &&
+        opts.noIdToken !== true) {
       // From `opts` and not from `issuing`: an ID Token carries no scope claim
       // and its audience is the CLIENT, so neither of the two things above
       // applies to it. Passing the derived audience here would readdress it to
@@ -20752,7 +20753,7 @@ class OAuth2Server {
       grant === DpopAssertionGrant.GRANT_TYPE;
     const kaifPresented = grant ===
       'urn:ietf:params:oauth:grant-type:token-exchange' &&
-      KaifExchange.isPresented(body, self.issuerOf(base));
+      KaifExchange.isPresented(body);
     const platformGrant = assertionPresented && assertionGrant.enabled() &&
       AgentAssertion.declares(body.assertion);
     if (body.scope !== undefined && body.scope !== null &&
@@ -20765,7 +20766,11 @@ class OAuth2Server {
       // by that client's own grants, here.
       const platformAlone = platformGrant &&
         !((client && client.client_id) || body.client_id);
-      const permissionProblem = platformAlone ? ''
+      // Nor for a KAIF request that names no client: the delegation and the
+      // policies are held to instead, and a protected scope still refused.
+      const kaifAlone = kaifPresented && KaifSettings.enabled() &&
+        !((client && client.client_id) || body.client_id);
+      const permissionProblem = platformAlone || kaifAlone ? ''
         : self.permissionRefusal(String(body.scope),
           (client && client.client_id) || body.client_id, body.grant_type);
       if (permissionProblem) {
@@ -20778,10 +20783,6 @@ class OAuth2Server {
       // THE SCOPES THIS CLIENT MAY BE ISSUED (#110), on the same reading of
       // `body.scope` and for the same grants. What a grant carries from
       // earlier is narrowed in tokenSet() instead. See scopeRefusal().
-      // A KAIF request that names no client has none to declare one: the
-      // delegation is held to instead, and a protected scope still refused.
-      const kaifAlone = kaifPresented && KaifSettings.enabled() &&
-        !((client && client.client_id) || body.client_id);
       const scopeProblem = self.scopeRefusal(kaifAlone
         ? self.protectedAmong(String(body.scope)) : String(body.scope),
         (client && client.client_id) || body.client_id);
@@ -21147,8 +21148,13 @@ class OAuth2Server {
     // (#158) in single-node. A wallet that NAMES a client is still judged.
     const clientlessPreAuthorized = !client.client_id &&
       grant === 'urn:ietf:params:oauth:grant-type:pre-authorized_code';
+    // Nor is a KAIF exchange that names none, where the realm takes the
+    // agent's JWT-SVID alone (#3625). One that names a client is judged.
+    const clientlessKaif = !client.client_id && kaifPresented &&
+      KaifSettings.enabled() && !KaifSettings.clientAuthenticates();
     if (mode.requiresConfidentialClientAuthentication() &&
         !clientlessAssertion && !clientlessPreAuthorized &&
+        !clientlessKaif &&
         bcp.declaredPublic(registeredClient) === false &&
         !clientObservation.authenticated) {
       log.info('oauth2: product mode refused the token request from "' +
@@ -23728,6 +23734,7 @@ class OAuth2Server {
           clientAuthenticated: clientObservation.authenticated === true,
           issuer: self.issuerOf(base), base: base,
           ownAccessToken: (token: string) => self.ownAccessToken(token),
+          policyRefusal: (act) => self.kaifPolicyRefusal(act),
           ...self.kaifPeople()
         });
         if (made.refused) {
@@ -27075,14 +27082,21 @@ class OAuth2Server {
     const preciseOf = OAuth2Server.endedPreciseOf(claims, stats);
     const instant = OAuth2Server.endedInstantOf(claims);
     const self = this;
+    // A KAIF exchange may name no client (#3625). The agent's SPIFFE ID
+    // stands there then, on the token and among the origins of the next.
+    const agents: string[] = claims && claims.kaif ? [].concat(
+      claims.kaif.principal_chain || [], (claims.actor || {}).sub || [])
+      .map(String).filter((one) => /^spiffe:\/\//.test(one)) : [];
+    const noClient = (id: string): boolean => agents.indexOf(id) >= 0 ||
+      OAuth2Server.namesNoClient(id);
     const ended = clientIds.some(function (clientId: string): boolean {
       return applications.tokensEnded(clientId, instant, preciseOf) ||
-        (!OAuth2Server.namesNoClient(clientId) &&
+        (!noClient(clientId) &&
          !!self.unregisteredClientRefusal(clientId));
     }) || OAuth2Server.originEnded(claims, applications) ||
       OAuth2Server.originClientsOf(claims).some(function (
           origin: Json): boolean {
-        return !OAuth2Server.namesNoClient(origin.client_id) &&
+        return !noClient(String(origin.client_id)) &&
           !!self.unregisteredClientRefusal(origin.client_id);
       });
     log.debug("Leaving OAuth2Server.endedWithClient(). " + ended);
@@ -28566,11 +28580,42 @@ class OAuth2Server {
       homeRefusal: async (username: string) => {
         const home = await cellSessions.confirmSubject(realms.currentId(),
                                                        username, true);
+        if (home.unanswered) {
+          // Both doors answer 503: nobody said the person is gone.
+          throw new Error('the person\'s home cell did not answer');
+        }
         return home.ok ? '' : String(home.why || 'refused');
       },
       emailOf: (username: string) => String(self.personFromDirectory(
         helpers.userFor(username)).email || '')
     };
+  }
+
+  // Whether the person may be acted for, and the agent's application may
+  // delegate to the API (#186). What it presents was issued for the agent, so
+  // that application is the source too: who may pass work on to whom is the
+  // delegation register's to say. A request that names no client is judged by
+  // the agent's own, where it has one. Null where it is allowed, or where the
+  // policy does not enforce it.
+  private kaifPolicyRefusal(act: { username: string, clientId: string,
+      agent: string, audience: string }): { target: boolean } | null {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.kaifPolicyRefusal().");
+    const own: string[] = act.clientId ? [act.clientId]
+      : require('../common/agents').clientsOf(act.agent.replace(
+        /^urn:uuid:/i, ''), Date.now(), { unread: 'throw' });
+    const actor = own.length === 1 ? own[0] : act.agent;
+    const said = delegationPolicy.decide({ protocol: 'OAuth 2.0',
+      presentsClientId: true, requested: 'delegation', actor: actor,
+      subject: act.username, source: [actor], targets: [act.audience],
+      targetKind: 'audience' });
+    if (!said.allowed) {
+      log.info('oauth2: the delegation policy ' + (said.enforced ? 'refused'
+        : 'would have refused') + ' a KAIF exchange: ' + said.why);
+    }
+    log.debug("Leaving OAuth2Server.kaifPolicyRefusal(). " + said.allowed);
+    return said.allowed || !said.enforced ? null
+      : { target: /target/.test(String(said.refusal)) };
   }
 
   private kaifProvisionEndpoint(req: Req, res: Res): Json {

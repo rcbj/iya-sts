@@ -43,6 +43,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import KaifAudit = require('./kaif_audit');
+import TokenOrigins = require('./token_origins');
 import KaifRules = require('./kaif_rules');
 import KaifSettings = require('./kaif_settings');
 import OauthOidcProperties = require('./properties');
@@ -265,6 +266,9 @@ class KaifGrant {
         .indexOf(asked.clientId) >= 0 &&
       typeof claims.exp === 'number' && !!claims.jti &&
       asked.tokenKind(token, claims) === 'id_token' &&
+      // One from an exchange says which clients' tokens it came from. Only a
+      // sign-in at this client is the person's own word.
+      !TokenOrigins.of(claims).length && claims.sts_oc === undefined &&
       !this.deps.isRevoked(String(claims.jti)) &&
       !this.deps.endedTokenCode(claims) &&
       !asked.boundIdTokenRefusal(claims) &&
@@ -309,31 +313,49 @@ class KaifGrant {
     if (!relationship) {
       refused = UNREADABLE.indexOf(errorCodes.codeOf(live || {})) >= 0
         ? this.unread() : this.denied('STS-KAIF-0006');
-    } else if (this.deps.agents().issuanceRefusal(urn, relationship)) {
-      refused = this.denied('STS-KAIF-0008');
-    } else if (!this.coversAll(relationship, scopes)) {
-      refused = this.denied('STS-KAIF-0007');
-    } else if (String(body.may_sub_delegate) === 'true' &&
-               !(Number(relationship.depth) > 1)) {
+    } else {
+      const barred = this.deps.agents().issuanceRefusal(urn, relationship);
+      refused = barred ? this.said(barred, 'STS-KAIF-0008')
+        : this.outside(relationship, scopes);
+    }
+    if (!refused && relationship &&
+        String(body.may_sub_delegate) === 'true' &&
+        !(Number(relationship.depth) > 1)) {
       refused = this.denied('STS-KAIF-0009');
     }
     log.debug("Leaving KaifGrant.rest(). " + !refused);
     return refused ? { refused: refused } : { relationship: relationship };
   }
 
-  // Whether every scope asked for is inside one the delegation lists, and the
-  // policy still passes on each of those.
-  private coversAll(relationship: Json, scopes: string[]): boolean {
-    log.debug("Entering KaifGrant.coversAll().");
-    const held: string[] = (relationship.scopes || []).map(String);
-    const under = KaifRules.under(held, scopes);
-    const all = under.every(Boolean);
-    const passed = all ? this.deps.delegations().intersect(relationship,
-      { scopes: Array.from(new Set(under)) }) : null;
-    const kept: string[] = passed && passed.ok === true ? passed.scopes : [];
-    const out = all && under.every((one) => kept.indexOf(one) >= 0);
-    log.debug("Leaving KaifGrant.coversAll(). " + out);
-    return out;
+  // A register's refusal: that it could not be read, or no.
+  private said(answer: Json, code: string): Refusal {
+    log.debug("Entering KaifGrant.said().");
+    const unread = UNREADABLE.indexOf(errorCodes.codeOf(answer || {})) >= 0;
+    log.debug("Leaving KaifGrant.said(). " + unread);
+    return unread ? this.unread() : this.denied(code);
+  }
+
+  // Why the delegation does not cover the scopes, or null: each has to be
+  // inside one it lists that the links still pass on. What may be done with
+  // them now is asked at the exchange, which is what gives a token.
+  private outside(relationship: Json, scopes: string[]): Refusal | null {
+    log.debug("Entering KaifGrant.outside().");
+    const under = KaifRules.under((relationship.scopes || []).map(String),
+                                  scopes);
+    let refused: Refusal | null = null;
+    if (!under.every(Boolean)) {
+      refused = this.denied('STS-KAIF-0007');
+    } else {
+      const passed = this.deps.delegations().intersect(relationship,
+        { scopes: Array.from(new Set(under)) });
+      if (!passed || passed.ok !== true) {
+        refused = this.said(passed, 'STS-KAIF-0007');
+      } else if (!under.every((one) => passed.scopes.indexOf(one) >= 0)) {
+        refused = this.denied('STS-KAIF-0007');
+      }
+    }
+    log.debug("Leaving KaifGrant.outside(). " + !refused);
+    return refused;
   }
 
   // Signs it and says so. It ends no later than the delegation does.

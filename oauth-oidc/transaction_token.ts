@@ -123,6 +123,8 @@ interface Rests {
   transactionId: string;
   // The other issuer the work began at, or ''.
   origin: string;
+  // For a KAIF access token (#3625), what it came from: it ends with those.
+  derivedFrom?: string[];
 }
 
 /** What is asked for, and how the client came by its subject token. */
@@ -378,7 +380,9 @@ class TransactionToken {
       audiences: [].concat(subject.aud || []).map(String),
       approvalId: '',
       transactionId: String(read.transactionId || ''),
-      origin: origin.issuer
+      origin: origin.issuer,
+      derivedFrom: subject.kaif
+        ? [].concat(subject.kaif.derived_from || []).map(String) : undefined
     };
     const held = this.decide(asked, rests, { action: 'issue',
       relation: String(read.relation), scope: String(subject.scope || ''),
@@ -403,7 +407,8 @@ class TransactionToken {
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),
       tctx: TransactionToken.known({
-        subject_token: rests.jti, sign_on_session: rests.signOnSession,
+        subject_token: rests.jti, derived_from: rests.derivedFrom,
+        sign_on_session: rests.signOnSession,
         agent: held.agentId, delegation: rests.relationshipId,
         session: rests.sessionId, host: held.hostId,
         audience: rests.audiences, risk: held.risk,
@@ -669,7 +674,9 @@ class TransactionToken {
       ? this.deps.agents().agentForOauthClient(rests.client) : null;
     const agent = !!(rests.agentId || rests.relationshipId ||
       rests.sessionId || (owner && (owner.ok !== true || owner.agentId)));
-    if (rests.jti && this.deps.isRevoked(rests.jti)) {
+    if ((rests.jti && this.deps.isRevoked(rests.jti)) ||
+        (rests.derivedFrom && require('./agent_renewal').kaifEnded(
+          { kaif: { derived_from: rests.derivedFrom } }))) {
       out.refused = this.revoked();
     } else {
       out.refused = this.judged(asked, agent
@@ -741,12 +748,16 @@ class TransactionToken {
       door: 'txn', grant: 'token-exchange', approval: approval || null });
     const facts: Json = about.facts || {};
     const questions: Json[] = [];
-    this.spelled(TransactionToken.words(asked.body.scope), rests.audiences,
-                 facts).forEach(function (scope): void {
+    const scopes = this.spelled(TransactionToken.words(asked.body.scope),
+                                rests.audiences, facts);
+    const within = rests.derivedFrom ? require('./agent_renewal').kaifWithin(
+      rests.relationshipId, scopes) : {};
+    scopes.forEach(function (scope): void {
+      const under = within[scope] ? { under: within[scope] } : {};
       (rests.audiences.length ? rests.audiences : [undefined])
         .forEach(function (target): void {
-          questions.push(target === undefined ? { scope: scope }
-            : { scope: scope, target: target });
+          questions.push(target === undefined ? { scope: scope, ...under }
+            : { scope: scope, target: target, ...under });
         });
     });
     if (approval) {
@@ -849,7 +860,9 @@ class TransactionToken {
       audiences: [].concat(about.audience || []).map(String),
       approvalId: String(about.approval || ''),
       transactionId: '',
-      origin: origin!.issuer
+      origin: origin!.issuer,
+      derivedFrom: about.derived_from === undefined ? undefined
+        : [].concat(about.derived_from).map(String)
     };
     const now = (n: number): Refusal | null => {
       return this.decide(asked, rests, { action: 'replace',

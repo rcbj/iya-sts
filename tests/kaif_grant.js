@@ -27,6 +27,7 @@
 delete process.env.CONFIG_FILE;
 
 const helpers = require('../common/helpers');
+const errorCodes = require('../common/error_codes');
 const KaifGrant = require('../oauth-oidc/kaif_grant');
 const oauth2 = require('../oauth-oidc/oauth2');
 const world = require('./tools/agent_authz_world');
@@ -203,6 +204,9 @@ async function tokens(t, k) {
     'for another client': await idToken(w, { aud: 'x', azp: 'x' }),
     'of another issuer': await idToken(w, { iss: 'https://else.example' }),
     'an access token': await idToken(w, {}, 'at+jwt'),
+    'one from an exchange': await idToken(w, { sts_origin_clients:
+      [{ client_id: 'another', at: now * 1000 }] }),
+    'one whose origins are sealed': await idToken(w, { sts_oc: 'x' }),
     'expired past the skew': await idToken(w, { exp: now - 11 }),
     'with no jti': await idToken(w, { jti: undefined }),
     'a grant': (await ask(w)).response.delegation_token,
@@ -318,6 +322,19 @@ async function sentences(t, k) {
     t.equal(code(out) + ' ' + (out.refused || {}).status,
             'STS-KAIF-0010 503', 'H. ' + what + ' that cannot be read');
   }
+  const away = () => errorCodes.mark({ ok: false, errors: [''] },
+    'STS-AGENT-0330');
+  for (const [what, name, from] of [['delegations', 'intersect',
+    k.delegations], ['agents', 'issuanceRefusal', k.agents]]) {
+    w.broken = { [what]: () => Object.assign(Object.create(from),
+      { [name]: away }) };
+    t.equal(code(await ask(w)), 'STS-KAIF-0010', 'H. ' + name +
+      '() that says it could not read');
+  }
+  w.broken = null;
+  t.equal(code(await ask(w, {}, { homeRefusal: async () => {
+    throw new Error('no answer');
+  } })), 'STS-KAIF-0010', 'H. a home cell that did not answer');
   log.debug('Leaving sentences().');
 }
 

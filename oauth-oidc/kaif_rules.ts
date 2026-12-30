@@ -174,6 +174,44 @@ class KaifRules {
   }
 
   /**
+   * The scope held that each scope asked for is inside, by scope, for the
+   * policies: they are asked about the scope, and the links about the other.
+   *
+   * @param held - the scopes held
+   * @param asked - the scopes asked for
+   * @returns the scope held, by each scope asked for that one covers
+   */
+  static within(held: string[], asked: string[]): Record<string, string> {
+    log.debug("Entering KaifRules.within().");
+    const under = KaifRules.under(held, asked);
+    const out: Record<string, string> = Object.create(null);
+    asked.forEach(function (one, i) {
+      if (under[i]) {
+        out[one] = under[i];
+      }
+    });
+    log.debug("Leaving KaifRules.within().");
+    return out;
+  }
+
+  /**
+   * When something ends for whoever reads it with a clock that may be off:
+   * its own end, or, once that has passed, the end of the tolerance. So
+   * nothing lives longer for the tolerance than what it is made from, except
+   * where that has ended within it.
+   *
+   * @param end - when it ends, in seconds
+   * @param now - this instant, in seconds
+   * @param skew - how many seconds a clock may be off
+   * @returns the end to hold to, in seconds
+   */
+  static endFor(end: number, now: number, skew: number): number {
+    log.debug("Entering KaifRules.endFor().");
+    log.debug("Leaving KaifRules.endFor().");
+    return end > now ? end : end + skew;
+  }
+
+  /**
    * How long a token may live: the tier's limit, and never past what it is
    * made from.
    *
