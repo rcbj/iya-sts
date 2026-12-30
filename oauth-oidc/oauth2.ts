@@ -9594,8 +9594,10 @@ class OAuth2Server {
     const owner = this.exchangeClientAgent(issuedTo);
     // An actor an identity assertion named is the other issuer's name for
     // the agent, which this server settled when it redeemed the assertion:
-    // `sts_agent` is that answer.
-    const foreign = subject.act.iss && subject.act.iss !== subject.iss;
+    // `sts_agent` is that answer. The agent's own token with nobody present
+    // names no actor, and is about the agent by this realm's own name.
+    const foreign = acted && subject.act.iss &&
+      subject.act.iss !== subject.iss;
     const named = foreign ? String(subject.sts_agent || '')
       : this.exchangeAgentId([top], clientId);
     if (owner.ok !== true || !owner.agentId || !named ||
