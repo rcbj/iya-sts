@@ -61,6 +61,10 @@ const WORLD = {
   // The gateway exchanges at payroll-as, where a payment is approved.
   exchangesAt: tutorial.SERVER,
   people: ['alice'],
+  // One client, as the tutorial's: Alice signs in to the assistant's, and
+  // it exchanges her ID Token there. A sign-in client of its own would
+  // need a delegation to the gateway nothing here gives it.
+  signsInAs: 'assistant',
   agents: ['assistant'],
   classes: ['payroll.read=read', 'payroll.pay=consequential'],
   services: [{ name: 'payroll', tools: [
