@@ -3102,7 +3102,9 @@ const CODES = [
   { code: 'STS-CELL-0056',
     summary: 'The home cell of a projected person could not be reached to ' +
       'confirm the account; refused fail-closed, or allowed within ' +
-      'cells.failOpenGraceS when cells.homeUnreachable is fail-open.',
+      'cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a ' +
+      'SAML query about a person who is no longer held here, or who could ' +
+      'not be looked up, in a deployment of any number of cells.',
     spec: '' },
   { code: 'STS-CELL-0060',
     summary: 'An inter-cell delivery was not sent: the outbound kill switch ' +
@@ -14226,17 +14228,20 @@ const CODES = [
     spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
       'invalid_client' },
   { code: 'STS-OAUTH-1130',
-    summary: 'A token exchange was refused for now because the token ' +
-      'register, which says whom a subject_token with a pairwise or an ' +
-      'ephemeral subject is about, could not be read. Nothing was issued, ' +
-      'and the same request works once the store answers.',
+    summary: 'A token request or an introspection was refused for now ' +
+      'because whom it is about could not be read: the person a token or a ' +
+      'stored grant names by subject, or the token register\'s row for a ' +
+      'subject_token with a pairwise or an ephemeral subject. Nothing was ' +
+      'issued, and the same request works once the store answers. An ' +
+      'authorization code is spent all the same.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1131',
-    summary: 'A token exchange was refused because its subject_token, with ' +
-      'a pairwise or an ephemeral subject, is about nobody the directory ' +
-      'holds: the person was deleted, or, in product, the token register ' +
-      'does not say whom the token is about and its sign-on session has ' +
-      'ended.',
+    summary: 'A token request was refused because its subject_token, its ' +
+      'actor_token or the code, device code, CIBA request or offer it ' +
+      'redeems is about nobody the directory holds: the person was ' +
+      'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
+      'token register does not say whom the token is about and its sign-on ' +
+      'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
@@ -26232,6 +26237,11 @@ const CODES = [
       'for, or not all of those of a transaction a person approved; the ' +
       'token was left out of the response.',
     spec: '' },
+  { code: 'STS-GNAP-0914',
+    summary: 'A GNAP grant or token was not continued, rotated or derived ' +
+      'from, because its resource owner is nobody the directory holds now, ' +
+      'or could not be read.',
+    spec: 'HTTP 401, or 503 where they could not be read' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +

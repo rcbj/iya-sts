@@ -625,7 +625,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0053` | What this cell held for a person homed elsewhere could not be ended when their home said to. | — |
 | `STS-CELL-0054` | Another cell sent a change to an attribute of a person homed here that no other cell may write (a credential, the name, the entryUUID, memberOf); refused. | — |
 | `STS-CELL-0055` | A cell holding a person's exported session could not be told to end it; it finds out at its next check against home. | — |
-| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. | — |
+| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a SAML query about a person who is no longer held here, or who could not be looked up, in a deployment of any number of cells. | — |
 | `STS-CELL-0060` | An inter-cell delivery was not sent: the outbound kill switch is on. | — |
 | `STS-CELL-0061` | An inter-cell delivery names no cell this service has; it is dead-lettered. | — |
 | `STS-CELL-0062` | An inter-cell delivery could not be prepared; it is dead-lettered. | — |
@@ -2899,8 +2899,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1124` | An authorization request came from a client whose metadata document registers no redirect URI (#3516). | draft-ietf-oauth-client-id-metadata-document-03 section 4.2; 400 invalid_request, never redirected |
 | `STS-OAUTH-1125` | A client whose metadata document names a key method did not authenticate, and nothing is held to verify that method by (#3516). | draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 invalid_client |
 | `STS-OAUTH-1126` | A client assertion of a client with a metadata document states a typ that is another kind of JWT (#3516). JWT, client- authentication+jwt and no typ at all are accepted. | draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 invalid_client |
-| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
-| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 
 ## STS-SAML
 
@@ -5404,6 +5404,7 @@ Raised from: gnap/.
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0913` | A conditional access policy caps a GNAP application to a list of scopes that names none of the rights its access token was approved for, or not all of those of a transaction a person approved; the token was left out of the response. | — |
+| `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
 
 ## STS-DEVICE
 

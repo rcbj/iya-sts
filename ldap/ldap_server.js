@@ -22174,6 +22174,34 @@ function afterClusterCatchUp(operation, handler) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// WHO AN OPERATION IS ASKED BY, READ ONCE AND BEFORE IT RUNS: after the
+// cluster's news, in whichever process runs it. A directory that cannot say
+// is `unavailable` (52), never an operation by nobody. A bind replaces who the
+// connection is bound as, and does not depend on it.
+// ---------------------------------------------------------------------------
+function withBoundNow(handler) {
+  log.debug("Entering withBoundNow().");
+  log.debug("Leaving withBoundNow().");
+  return function (req, res, next) {
+    const connection = (req && req.connection) || {};
+    const bound = connection.ldap && connection.ldap.bindDN;
+    try {
+      req.stsBoundDn = bound
+        ? boundAsNow(String(bound), connection.stsBoundUuid || '') : '';
+    } catch (e) {
+      log.debug("Caught in withBoundNow(): " + ((e && e.message) || e));
+      req.stsBoundDn = '';
+      const code = errorCodes.codeOf(e) || 'STS-LDAP-0130';
+      return next(ldapRefusal(req, code, 'who a connection is bound as ' +
+        'could not be read, so its operation was refused',
+        coded(code, new ldap.UnavailableError('the directory could not be ' +
+                                              'read')), '', 'error'));
+    }
+    return handler(req, res, next);
+  };
+}
+
 const server = {};
 OPERATIONS.forEach(function (operation) {
   server[operation] = function () {
@@ -22211,6 +22239,9 @@ OPERATIONS.forEach(function (operation) {
     // placed; INSIDE what `LOCAL_HANDLERS` holds, so it runs in whichever
     // process runs the operation — a worker's copy is the one that answers
     // a dispatched bind. See `afterClusterCatchUp()`.
+    if (operation !== 'unbind' && operation !== 'bind') {
+      args[args.length - 1] = withBoundNow(args[args.length - 1]);
+    }
     if (operation !== 'unbind') {
       args[args.length - 1] = afterClusterCatchUp(operation,
                                                   args[args.length - 1]);
@@ -22395,7 +22426,7 @@ function setRemoteDropper(fn) {
 // has just started rather than a failure.
 function mirroredConnections() {
   log.debug("Entering mirroredConnections().");
-  const rows = (connectionMirror || []).slice(0);
+  const rows = (connectionMirror || []).map(rowAsBoundNow);
   log.debug("Leaving mirroredConnections(). " + rows.length + " row(s).");
   return rows;
 }
@@ -22409,7 +22440,14 @@ function forgetMirrored(key) {
   log.debug("Entering forgetMirrored(). key=" + key);
   const wanted = String(key || '');
   connectionMirror = (connectionMirror || []).filter(function (row) {
-    return !(row.key && row.key === wanted);
+    let key = '';
+    try {
+      key = rowAsBoundNow(row).key;
+    } catch (e) {
+      // Kept: the owner's next list replaces it.
+      log.debug("Caught in forgetMirrored(): " + ((e && e.message) || e));
+    }
+    return !(key && key === wanted);
   });
   log.debug("Leaving forgetMirrored(). " + connectionMirror.length + " left.");
 }
@@ -22641,17 +22679,74 @@ function noteConnectionEnding(socket, reason, message) {
  * @param res - the bind response
  * @param mechanism - `simple`, `simple (app password)`, `anonymous` or
  *   `SASL EXTERNAL`
+ * @param dn - the DN bound as, or `''`
+ * @param uuid - whose credential was verified, or the `entryUUID` a worker
+ *   found there; read from the entry where neither says
  */
-function stampBound(req, res, mechanism) {
+function stampBound(req, res, mechanism, dn, uuid) {
   log.debug("Entering stampBound(). mechanism=" + mechanism);
+  const who = uuid || (dn ? inRealmOf(dn, function () {
+    return entryUuidOf(getEntry(dn));
+  }) : '');
   if (req && req.connection) {
     req.connection.stsBoundAt = Date.now();
     req.connection.stsBindMechanism = mechanism;
+    req.connection.stsBoundUuid = who;
   }
   if (res) {
     res.stsBindMechanism = mechanism;
+    res.stsBoundUuid = who;
   }
   log.debug("Leaving stampBound().");
+}
+
+// ---------------------------------------------------------------------------
+// A CONNECTION IS ITS PERSON'S, NOT ITS NAME'S. ldapjs keeps the DN a bind
+// named for as long as the socket is open. The person may be renamed
+// meanwhile and somebody else given that name, so whom a connection is bound
+// as is read from the `entryUUID` its bind stamped, at every use:
+// `boundDnOf()` for an operation and `rowAsBoundNow()` for a list.
+//
+// A name nobody holds any more is answered as it is: the sign-out that
+// follows a deletion finds the connection by it. One another entry holds is
+// nobody's here. A bind that found no entry stamped none, and is the name it
+// gave, as it was.
+// ---------------------------------------------------------------------------
+/**
+ * Says what a connection's bound DN is now.
+ *
+ * @param dn - the DN it was bound as
+ * @param uuid - the `entryUUID` its bind stamped, or `''`
+ * @returns the person's DN now, or `''` where the name is another's
+ * @throws where the directory cannot be read: a list that lacked them would
+ *   say a sign-out had nothing to end
+ */
+function boundAsNow(dn, uuid) {
+  log.debug("Entering boundAsNow().");
+  if (!dn || !uuid || String(dn).toLowerCase() === 'cn=anonymous') {
+    log.debug("Leaving boundAsNow(). As it was bound.");
+    return dn;
+  }
+  const now = inRealmOf(dn, function () {
+    const at = getEntry(dn);
+    if (at && entryUuidOf(at) === uuid) {
+      return dn;
+    }
+    const moved = entryByUuid(uuid);
+    return moved ? String(moved.dn) : (at ? '' : dn);
+  });
+  log.debug("Leaving boundAsNow(). " + (now === dn ? 'The same.' : 'Changed.'));
+  return now;
+}
+
+// A row of a connection list by whom it is bound as now. The list may have
+// been taken in another process, or on another node, before a rename.
+function rowAsBoundNow(row) {
+  log.debug("Entering rowAsBoundNow().");
+  const dn = boundAsNow(row.dn, row.uuid);
+  log.debug("Leaving rowAsBoundNow().");
+  return dn === row.dn ? row : Object.assign({}, row, { dn: dn,
+    key: dn ? consoleKeyFor(dn, getEntry(dn)) : '' });
 }
 
 /**
@@ -22668,8 +22763,16 @@ function recordConnectionEnd(socket, reason) {
     log.debug("Leaving recordConnectionEnd(). Recorded already.");
     return null;
   }
-  const raw = socket.ldap && socket.ldap.bindDN ?
+  const was = socket.ldap && socket.ldap.bindDN ?
     String(socket.ldap.bindDN) : '';
+  // Who they are now, or else the name they bound as: an end is recorded
+  // whoever holds that name since.
+  let raw = was;
+  try {
+    raw = boundAsNow(was, socket.stsBoundUuid || '') || was;
+  } catch (e) {
+    log.debug("Caught in recordConnectionEnd(): " + ((e && e.message) || e));
+  }
   const dn = raw.toLowerCase() === 'cn=anonymous' ? '' : raw;
   if (!dn) {
     log.debug("Leaving recordConnectionEnd(). Nobody was bound.");
@@ -22789,7 +22892,7 @@ function localBoundConnections() {
   const out = [];
   liveConnections.forEach(function (socket) {
     const dn = (socket.ldap && socket.ldap.bindDN) ?
-                String(socket.ldap.bindDN) : '';
+      boundAsNow(String(socket.ldap.bindDN), socket.stsBoundUuid || '') : '';
     // ldapjs seeds an unbound connection with cn=anonymous rather than leaving
     // it empty — the same trap boundDnOf() documents — and an anonymous
     // connection is the absence of a bind, so it is reported as one.
@@ -22799,6 +22902,7 @@ function localBoundConnections() {
            socket.ldap.id) || ((socket.remoteAddress || '?') + ':' +
                                               (socket.remotePort || '?')),
       dn: bound,
+      uuid: socket.stsBoundUuid || '',
       // The console's key for whoever is bound. `getEntry()` is passed so that
       // an entry's own `uid` wins over the DN's RDN — the same order every
       // other caller of consoleKeyFor() uses, and the reason a person bound as
@@ -22839,7 +22943,9 @@ clusterConnections.install({
     log.debug("Entering closeLocal().");
     log.debug("Leaving closeLocal().");
     return dropConnectionsFor(key, { localOnly: true });
-  }
+  },
+  // Another node's row, by whom it is bound as now.
+  asBoundNow: rowAsBoundNow
 });
 
 // The rows of OTHER nodes bound as `wanted`, as a sign-out reports them: asked
@@ -23162,6 +23268,15 @@ function adminWrittenPasswordIsTemporary(req, dn, attributes) {
   return true;
 }
 
+// The DN the connection was bound with, whoever has it now. '' for nobody.
+function rawBoundDn(req) {
+  log.debug("Entering rawBoundDn().");
+  const bound = String((req.connection && req.connection.ldap &&
+                        req.connection.ldap.bindDN) || '');
+  log.debug("Leaving rawBoundDn().");
+  return bound.toLowerCase() === 'cn=anonymous' ? '' : bound;
+}
+
 function boundDnOf(req) {
   log.debug("Entering boundDnOf().");
   const bound = req.connection && req.connection.ldap &&
@@ -23170,7 +23285,18 @@ function boundDnOf(req) {
     log.debug("Leaving boundDnOf().");
     return '';
   }
-  const text = String(bound);
+  // Read once for an operation, by withBoundNow(), which refuses one that
+  // cannot be read; what asks outside an operation is told of nobody.
+  if (req.stsBoundDn === undefined) {
+    try {
+      req.stsBoundDn = boundAsNow(String(bound),
+                                  req.connection.stsBoundUuid || '');
+    } catch (e) {
+      log.debug("Caught in boundDnOf(): " + ((e && e.message) || e));
+      req.stsBoundDn = '';
+    }
+  }
+  const text = req.stsBoundDn;
   log.debug("Leaving boundDnOf().");
   // ldapjs seeds an unbound connection with `cn=anonymous` rather than leaving
   // it empty, and reporting that as an identity would put a person called
@@ -23456,7 +23582,10 @@ function operationRequest(operation, req) {
     // work out for itself: the connection is this process's, so who is on it
     // is this process's to say. `auditLdap()` reads it through `boundDnOf()`
     // at the far end, out of the connection stub `operationContext()` builds.
-    boundDn: boundDnOf(req),
+    // With whom the bind named, which the process that runs the operation
+    // reads the DN they have now from.
+    boundDn: rawBoundDn(req),
+    boundUuid: String((req.connection && req.connection.stsBoundUuid) || ''),
     channel: ldapChannelOf(req),
     // THE CLIENT'S ADDRESS (2026-09-12), for the failed-bind rate limit. A
     // worker has no socket to read it off, and a stub without it would count
@@ -23544,6 +23673,7 @@ function operationContext(operation, shape) {
     // distinction.
     connection: { encrypted: shape.channel === 'ldaps',
                   remoteAddress: shape.remoteAddress || '',
+                  stsBoundUuid: shape.boundUuid || '',
                   ldap: { bindDN: shape.boundDn || 'cn=anonymous' } }
   };
   switch (operation) {
@@ -23849,7 +23979,8 @@ function operationOutcome(operation, req, res, failure) {
   return { ok: true, entries: rest, endArg: res.collected.endArg,
            bindDN: typeof res.bindDN === 'string' ? res.bindDN : undefined,
            mechanism: typeof res.stsBindMechanism === 'string'
-             ? res.stsBindMechanism : undefined };
+             ? res.stsBindMechanism : undefined,
+           boundUuid: res.stsBoundUuid || undefined };
 }
 
 // SEARCH ENTRIES A WORKER COLLECTED, WRITTEN TO THE REAL RESPONSE: at the end
@@ -23910,7 +24041,9 @@ function applyOperationResult(operation, req, res, next, result) {
     // handler does on its own success path, and they are ordered the same way:
     // stamp the socket, then publish a TICK LATER, because ldapjs sets the
     // bound DN only once the handler chain has returned.
-    stampBound(req, null, String(result.mechanism || ''));
+    stampBound(req, null, String(result.mechanism || ''),
+               typeof result.bindDN === 'string' ? result.bindDN
+                 : (req.dn ? req.dn.toString() : ''), result.boundUuid);
     if (typeof result.bindDN === 'string') {
       res.bindDN = result.bindDN;
     }
@@ -24140,7 +24273,9 @@ function verifyInHomeCell(dn, password) {
           reason: String((answer && answer.reason) || 'refused'),
           detail: String((answer && answer.detail) || ''),
           appPassword: answer && answer.appPassword ? answer.appPassword
-                                                    : null
+                                                    : null,
+          // Whose password it was there; an older cell does not say.
+          uuid: String((answer && answer.uuid) || '')
         };
         return answer && answer.code ? errorCodes.mark(out, answer.code) : out;
       });
@@ -24148,15 +24283,15 @@ function verifyInHomeCell(dn, password) {
 }
 
 // THE HOME CELL'S HALF: `ldap-bind`, answered for a peer cell only (the
-// channel authenticates the caller as one). The verdict and nothing else —
-// never the entry, never a hash.
+// channel authenticates the caller as one). The verdict and whom it is about,
+// by `entryUUID` — never the entry, never a hash.
 /**
  * Answers another cell's `ldap-bind` operation: verifies a password against
  * a person this cell holds.
  *
  * @param body - `{ realm, dn, password }`
  * @param ctx - `{ peer }`, the calling cell
- * @returns `{ ok, reason, detail, code, appPassword }`
+ * @returns `{ ok, reason, detail, code, appPassword, uuid }`
  */
 function answerCellBind(body, ctx) {
   log.debug("Entering answerCellBind().");
@@ -24170,6 +24305,7 @@ function answerCellBind(body, ctx) {
                detail: 'this cell holds no person at that DN',
                code: 'STS-LDAP-0002', appPassword: null };
     }
+    const asked = entryUuidOf(getEntry(dn));
     const checked = credentials.verify(dn, password, {
       via: 'an LDAP simple bind at cell "' + String((ctx && ctx.peer) || '') +
            '"', door: 'ldap' });
@@ -24180,7 +24316,8 @@ function answerCellBind(body, ctx) {
       code: errorCodes.codeOf(checked) || '',
       appPassword: checked && checked.ok && checked.appPassword
         ? { id: checked.appPassword.id, name: checked.appPassword.name }
-        : null
+        : null,
+      uuid: checked && checked.ok ? asked : ''
     };
   });
   log.debug("Leaving answerCellBind(). " + (answer.ok ? 'ok' : 'refused'));
@@ -24629,7 +24766,7 @@ function externalBind(req, res, next) {
         identity.username
       : 'a TLS client certificate issued to ' + identity.username
   });
-  stampBound(req, res, 'SASL EXTERNAL');
+  stampBound(req, res, 'SASL EXTERNAL', entryDn);
   publishConnectionsSoon();
   res.bindDN = entryDn;
   res.end();
@@ -24783,6 +24920,7 @@ server.bind('', function (req, res, next) {
   // both paths above reach it; it closes over the handler's own names.
   function finishBind() {
   log.debug("Entering finishBind().");
+  let askedUuid = '';
   if (credentials_value === REFUSED_PASSWORD) {
     // The one refusal. See the header: it is the service's convention, not a
     // policy, and it is what makes result code 49 reachable.
@@ -24880,6 +25018,8 @@ server.bind('', function (req, res, next) {
     ? credentials.yubiPasswordSplit(dn, credentials_value) : null;
   const passwordForBind = yubiParts ? yubiParts.password : credentials_value;
   const localEntry = dn ? getEntry(dn) : null;
+  // Whose password is verified: what follows may wait, and the name change.
+  askedUuid = localEntry ? entryUuidOf(localEntry) : '';
   const projected = !!localEntry && String(localEntry.origin || '')
     .indexOf('projection') === 0;
   if (dn && cells.isMulti() && (!localEntry || projected)) {
@@ -24957,6 +25097,8 @@ server.bind('', function (req, res, next) {
 
   function settleBind(checked) {
     log.debug("Entering settleBind().");
+    // Another cell verified it, and may have somebody else by that name.
+    askedUuid = (checked && checked.uuid) || askedUuid;
     // FAIL-CLOSED (#98 D6): a home cell that cannot be asked is not a wrong
     // password — it is not counted against the limit — and the bind is
     // refused rather than answered from a cell that holds no credential.
@@ -25100,7 +25242,7 @@ server.bind('', function (req, res, next) {
   // And HOW it was bound (#2603), which the row for the connection's end
   // names: `stampBound()`.
   stampBound(req, res, !dn ? 'anonymous'
-    : appPassword ? 'simple (app password)' : 'simple');
+    : appPassword ? 'simple (app password)' : 'simple', dn, askedUuid);
   // AND TELL THE REQUEST WORKERS, because this is the event that matters to
   // them: an unbound socket is nobody's session and a bound one is, so a
   // snapshot taken before this line is a snapshot in which this person is not
@@ -25159,8 +25301,8 @@ function connectionSnapshot() {
   // THIS NODE'S ONLY: another node's rows reach a worker through the cluster
   // table, and mirrored as well they would be listed twice.
   const rows = localBoundConnections().map(function (row) {
-    return { id: row.id, dn: row.dn, key: row.key, secure: row.secure,
-             port: row.port, boundAt: row.boundAt };
+    return { id: row.id, dn: row.dn, uuid: row.uuid, key: row.key,
+             secure: row.secure, port: row.port, boundAt: row.boundAt };
   });
   log.debug("Leaving connectionSnapshot(). " + rows.length + " row(s).");
   return rows;

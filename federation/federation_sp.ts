@@ -2313,6 +2313,14 @@ class FederationSp {
             return self.restartAtHome(req, res, record, result, home);
           }
           return self.decideAndFinish(req, res, record, result, mapped);
+        }, function (e: any): unknown {
+          log.debug("Caught in FederationSp.completeSignIn(): " +
+                    ((e && e.message) || e));
+          errorCodes.mark(res, 'STS-CELL-0056');
+          return self.refuse(res, record, HttpStatus.SERVICE_UNAVAILABLE,
+                             'The sign-in could not be finished just now',
+                             'Where the person is held could not be read. ' +
+                             'Start the federated sign-in again shortly.');
         });
     }
     log.debug("Leaving FederationSp.completeSignIn(). Deciding.");
@@ -2387,6 +2395,8 @@ class FederationSp {
   // the decision, a link-at-first-sign-in included, is made there.
   // Answers '' to decide here: single-cell mode, a subject resident here or
   // unknown everywhere, and a peer that cannot be asked (STS-CELL-0123).
+  // Rejects where the routing index cannot be read: that nobody has the name
+  // is what an account would be made on.
   // ---------------------------------------------------------------------------
   private homeOfSubject(record, result, mapped): Promise<string> {
     const { federation, links, log } = this.deps;
@@ -2399,7 +2409,7 @@ class FederationSp {
     const holders = stable.ok ? federation.peopleLinkedBy(stable.value) : [];
     if (holders.length === 1) {
       log.debug("Leaving FederationSp.homeOfSubject(). A linked person.");
-      return cellRouting.homeOf(realmId, 'name', holders[0].username)
+      return cellRouting.homeOf(realmId, 'name', holders[0].username, true)
         .then(elsewhere);
     }
     if (holders.length > 1) {
@@ -2427,7 +2437,8 @@ class FederationSp {
       return names.reduce(function (found: Promise<string>, name: string) {
         return found.then(function (had: string) {
           return had || !name ? had
-            : cellRouting.homeOf(realmId, 'name', name).then(elsewhere);
+            : cellRouting.homeOf(realmId, 'name', name, true)
+              .then(elsewhere);
         });
       }, Promise.resolve(''));
     });

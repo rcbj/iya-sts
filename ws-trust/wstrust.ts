@@ -4505,6 +4505,11 @@ class WsTrust {
         return unreadable;
       }
       gone = gone || (!!entry && !sub && !this.applicationNamedBy(subject));
+      // Issued about somebody else than whoever has the name now.
+      const about = require('../saml/assertion_subject').isAbout(id, sub);
+      gone = gone || about === false ||
+        // Nor does it stand where neither it nor a session says whose it is.
+        (about === null && !!sub && (!index || index === id));
     } catch (e) {
       log.debug("Caught in WsTrust.assertionStandingProblem(): " +
                 ((e && e.message) || e));
@@ -6128,6 +6133,57 @@ class WsTrust {
     // read the entry that record may create. Validate and Cancel have
     // returned above: neither issues anything about anybody, so neither asks.
     // -------------------------------------------------------------------------
+    // WHOM THE TOKEN IS ABOUT: whoever authenticate() says the request is
+    // about. The one thing that answer does not cover is a Renew sent with NO
+    // credential at all: the requester is anonymous, but the token being
+    // renewed names somebody, and a renewal that came back about `anonymous`
+    // would have thrown away the only subject in the exchange. So the
+    // RenewTarget's own NameID is read for the SUBJECT — and only for the
+    // subject. It is not an authentication and is not recorded as one: the
+    // token said it, nobody presented it. A Renew that DID authenticate keeps
+    // its own subject, which is what a service renewing a token in its own name
+    // should get.
+    let subject = auth.subject;
+    // NOBODY ASKED is the KIND of credential, never the name (2026-12-22): a
+    // person whose name really is `anonymous` is a person, and a Renew with
+    // no credential is asked by nobody whoever its RenewTarget names.
+    const nobody = auth.kind === 'none';
+    if (op === 'renew' && nobody) {
+      const renewNamed = this.renewedNameOf(doc);
+      if (renewNamed) {
+        log.debug("An unauthenticated Renew; the subject is the one the " +
+                  "RenewTarget names, " + renewNamed + ".");
+        // An assertion of this service is asked whether it still stands, as in
+        // every other seat. One that does not verify is a name.
+        const renewed = firstByLocal(firstByLocal(doc, 'RenewTarget'),
+                                     'Assertion');
+        const checked = renewed ? this.checkedAssertion(renewed,
+          'assertion in the RenewTarget') : null;
+        const standing = checked && checked.ok
+          ? this.assertionStandingProblem(renewed,
+              String(checked.subject || ''), jwtIssuer) : null;
+        if (standing) {
+          log.debug("Leaving WsTrust.handleRst(). The assertion to renew no " +
+                    "longer stands.");
+          return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+                   errorCode: standing.errorCode,
+                   // error-code: none — assertionStandingProblem()'s, above
+                   body: this.soapFault(version, standing.reason,
+                                        'InvalidRequest', trustNs) };
+        }
+        subject = renewNamed;
+      }
+    }
+    if (this.unasked([String(subject || ''), auth.delegation
+      ? String(auth.delegation.requester || '') : ''], options.connection)) {
+      log.debug("Leaving WsTrust.handleRst(). Somebody's home was not asked.");
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, version: version,
+               errorCode: 'STS-CELL-0125',
+               body: this.soapFault(version, 'Somebody this request is made ' +
+                 'by or about is held in another part of this service, ' +
+                 'which was not asked about them, so no token is issued.',
+                 'RequestFailed', trustNs) };
+    }
     let delegationDecision = null;
     if (auth.delegation && auth.delegation.both) {
       const why = 'The request carries both <wst:OnBehalfOf> (impersonation) ' +
@@ -6252,32 +6308,7 @@ class WsTrust {
     // Issue / Renew both mint (or re-mint) a token, for whoever authenticate()
     // above says this request is about.
     //
-    // The one thing that answer does not cover is a Renew sent with NO
-    // credential at all: the requester is anonymous, but the token being
-    // renewed names somebody, and a renewal that came back about `anonymous`
-    // would have thrown away the only subject in the exchange. So the
-    // RenewTarget's own NameID is read for the SUBJECT — and only for the
-    // subject. It is not an authentication and is not recorded as one: the
-    // token said it, nobody presented it. A Renew that DID authenticate keeps
-    // its own subject, which is what a service renewing a token in its own name
-    // should get.
-    let subject = auth.subject;
-    // NOBODY ASKED is the KIND of credential, never the name (2026-12-22): a
-    // person whose name really is `anonymous` is a person, and a Renew with
-    // no credential is asked by nobody whoever its RenewTarget names.
-    const nobody = auth.kind === 'none';
-    if (op === 'renew' && nobody) {
-      const renewTarget = firstByLocal(doc, 'RenewTarget');
-      const renewNameId = renewTarget && (firstByLocal(renewTarget, 'NameID') ||
-        firstByLocal(renewTarget, 'NameIdentifier'));
-      const renewNamed = renewNameId ?
-        (renewNameId.textContent || '').trim() : '';
-      if (renewNamed) {
-        log.debug("An unauthenticated Renew; the subject is the one the " +
-                  "RenewTarget names, " + renewNamed + ".");
-        subject = renewNamed;
-      }
-    }
+    // `subject` was settled above.
     const stopped = this.agentItself([auth.delegation
       ? String(auth.delegation.requester || '') : String(auth.subject || ''),
       String(subject || '')], String(audience || ''), tokenTypeReq,
@@ -6879,6 +6910,26 @@ class WsTrust {
                                 read.ok ? read.value : null, view);
   }
 
+  // Whom a delegated JWT names, unverified: only to find who has to confirm
+  // them. The exchange verifies it.
+  private claimedByJwt(jwtEl): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.claimedByJwt().");
+    let claims: any = null;
+    try {
+      claims = JSON.parse(Buffer.from(String(jwtEl.textContent || '').trim()
+        .split('.')[1] || '', 'base64url').toString('utf8'));
+    } catch (e) {
+      log.debug("Caught in WsTrust.claimedByJwt(): " +
+                ((e && e.message) || e));
+      claims = null;
+    }
+    const sub = String((claims && claims.sub) || '');
+    log.debug("Leaving WsTrust.claimedByJwt().");
+    return /^urn:uuid:/i.test(sub) ? sub
+      : String((claims && claims.name) || '').trim();
+  }
+
   // The subject of an OnBehalfOf / ActAs, when the request is served for
   // somebody ELSE — its requester, whose home this is (homeNameOf()). ''
   // when nothing is delegated, or the delegated subject is the one the
@@ -6887,9 +6938,15 @@ class WsTrust {
     const { firstByLocal, log } = this.deps;
     log.debug("Entering WsTrust.delegatedNameOf().");
     const obo = firstByLocal(doc, 'OnBehalfOf') || firstByLocal(doc, 'ActAs');
-    const named = obo ? firstByLocal(obo, 'NameID') ||
-                        firstByLocal(obo, 'NameIdentifier') : null;
-    const name = named ? String(named.textContent || '').trim() : '';
+    // The assertion's own NameID, where there is one: what delegatedSubject()
+    // verifies.
+    const inner = obo ? firstByLocal(obo, 'Assertion') : null;
+    const said = inner || obo;
+    const named = said ? firstByLocal(said, 'NameID') ||
+                         firstByLocal(said, 'NameIdentifier') : null;
+    const jwt = !obo || inner ? null : this.delegatedJwtElement(obo);
+    const name = jwt ? this.claimedByJwt(jwt)
+      : named ? String(named.textContent || '').trim() : '';
     log.debug("Leaving WsTrust.delegatedNameOf().");
     return name && name.toLowerCase() !== String(placedBy || '').toLowerCase()
       ? name : '';
@@ -6912,49 +6969,190 @@ class WsTrust {
   // read as they are; one unknown to every cell is served as a name nobody
   // knows always was.
   // ---------------------------------------------------------------------------
-  private delegatedHere(req, res, delegated: string, doc): unknown {
-    const { errorCodes, log } = this.deps;
+  private async delegatedHere(req, res, delegated: string,
+                              doc): Promise<unknown> {
+    const { log } = this.deps;
     log.debug("Entering WsTrust.delegatedHere().");
-    const self = this;
-    const realms = require('../common/realms');
-    const realmId = realms.currentId();
-    if (require('../common/cell_sessions').isProjected(realmId, 'name',
-                                                       delegated)) {
-      log.debug("Leaving WsTrust.delegatedHere(). Held here already.");
+    const cellSessions = require('../common/cell_sessions');
+    const realmId = require('../common/realms').currentId();
+    const unreachable = 'STS-CELL-0125';
+    // A JWT says a subject, and one of somebody not held here does not stand
+    // (standingProblem()).
+    if (/^urn:uuid:/i.test(delegated) ||
+        cellSessions.isProjected(realmId, 'name', delegated) ||
+        // Or by another name of theirs, such as a pseudonym.
+        cellSessions.isProjected(realmId, 'uuid',
+          String(helpers.subjectForName(delegated) || ''))) {
+      // Held here, and issued about only once their home confirms them.
+      const said = await cellSessions.confirmSubject(realmId, delegated, true);
+      log.debug("Leaving WsTrust.delegatedHere(). Held here already. " +
+                said.ok);
+      if (said.ok) {
+        this.confirmedFor(req, delegated);
+      }
+      return said.ok ? this.stsEndpointNow(req, res)
+        : this.delegatedRefused(req, res, doc,
+            said.unanswered ? unreachable : 'STS-CELL-0056');
+    }
+    let home = '';
+    try {
+      home = await require('../common/cell_routing').homeOf(realmId, 'name',
+                                                            delegated, true);
+    } catch (e) {
+      log.debug("Caught in WsTrust.delegatedHere(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving WsTrust.delegatedHere(). No index.");
+      return this.delegatedRefused(req, res, doc, unreachable);
+    }
+    if (!home || home === cells.id() || !cells.get(home)) {
+      // Not known elsewhere is not homed here: an entry copied from another
+      // cell says whose it is.
+      const said = await cellSessions.confirmSubject(realmId, delegated, true);
+      if (!said.ok) {
+        log.debug("Leaving WsTrust.delegatedHere(). Not homed here.");
+        return this.delegatedRefused(req, res, doc,
+          said.unanswered ? unreachable : 'STS-CELL-0056');
+      }
+      this.confirmedFor(req, delegated);
+      log.debug("Leaving WsTrust.delegatedHere(). Served here.");
       return this.stsEndpointNow(req, res);
     }
-    log.debug("Leaving WsTrust.delegatedHere(). Asking where they live.");
-    return require('../common/cell_routing').homeOf(realmId, 'name', delegated)
-      .then(function (home: string): unknown {
-        if (!home || home === cells.id() || !cells.get(home)) {
-          return self.stsEndpointNow(req, res);
-        }
-        return cellAttributes.fetch(realmId, delegated, home)
-          .then(function (got: any): unknown {
-            if (!got.ok) {
-              const version = self.detectSoapVersion(doc,
-                req.headers['content-type'] || '');
-              errorCodes.mark(res, got.code);
-              res.status(got.code === 'STS-CELL-0125' ?
-                         HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN)
-                 .type(version === '1.1' ? 'text/xml; charset=utf-8'
-                                         : 'application/soap+xml; ' +
-                                           'charset=utf-8')
-                 .send(self.soapFault(version, 'The subject of this ' +
-                   'request\'s delegation is held in another part of this ' +
-                   'service, which ' + (got.code === 'STS-CELL-0125'
-                     ? 'could not be reached'
-                     : 'did not release what a token about them needs') +
-                   ', so no token is issued about them.', 'RequestFailed',
-                   self.trustNsOf(doc)));
-              return undefined;
-            }
-            return cellAttributes.withPerson(realmId, got.projection,
-              function () {
-                return self.stsEndpointNow(req, res);
-              });
-          });
-      });
+    const got: any = await cellAttributes.fetch(realmId, delegated, home);
+    if (!got.ok) {
+      log.debug("Leaving WsTrust.delegatedHere(). Not released.");
+      return this.delegatedRefused(req, res, doc, got.code);
+    }
+    log.debug("Leaving WsTrust.delegatedHere(). Released.");
+    return cellAttributes.withPerson(realmId, got.projection, () => {
+      // Releasing them is home's word for them.
+      this.confirmedFor(req, delegated);
+      return this.stsEndpointNow(req, res);
+    });
+  }
+
+  // Whom home confirmed for this request, as unasked() reads them.
+  private confirmedFor(req, who: string): void {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.confirmedFor().");
+    const sub = /^urn:uuid:/i.test(who) ? who
+      : String(helpers.subjectForName(who) || '');
+    req.stsHomesConfirmed = (req.stsHomesConfirmed || [])
+      .concat([who.toLowerCase(), sub.toLowerCase()].filter(Boolean));
+    log.debug("Leaving WsTrust.confirmedFor().");
+  }
+
+  // THE REQUESTER, CONFIRMED BY THEIR HOME (#98 D6) before the exchange: who
+  // the door authenticated or, where it did not (a delegation), whom each
+  // credential of the request says. One homed elsewhere is served here where
+  // the credential cannot travel (the connection's certificate, a Kerberos
+  // token). Answers the code to refuse with, or ''.
+  private async requesterRefusal(req, view, door: any): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.requesterRefusal().");
+    if (!cells.isMulti() || !view) {
+      log.debug("Leaving WsTrust.requesterRefusal(). Nothing to ask.");
+      return '';
+    }
+    const connection = this.connectionOf(req);
+    const names: string[] = [this.homeNameOf(view,
+      this.verifiedOnConnection(req))];
+    if (door && door.auth) {
+      names.push(String((door.auth.ok && door.auth.subject) || ''));
+      if (door.auth.ok && door.auth.kind === 'none') {
+        // Asked by nobody: a Renew is about whom its RenewTarget names.
+        names.push(this.renewedNameOf(view));
+      }
+    } else {
+      const held = this.connectionCertificate(connection);
+      names.push(String((held && held.ok && held.subject) || ''));
+    }
+    const tickets = connection.kerberos || {};
+    Object.keys(tickets).forEach(function (key) {
+      const one = tickets[key];
+      names.push(String((one && one.ok && !one.isService && one.name) || ''));
+    });
+    const realmId = require('../common/realms').currentId();
+    for (const name of new Set(names.filter(Boolean))) {
+      const said = await require('../common/cell_sessions')
+        .confirmSubject(realmId, name, true);
+      if (!said.ok) {
+        log.debug("Leaving WsTrust.requesterRefusal(). Refused.");
+        return said.unanswered ? 'STS-CELL-0125' : 'STS-CELL-0056';
+      }
+      this.confirmedFor(req, name);
+    }
+    log.debug("Leaving WsTrust.requesterRefusal(). Confirmed.");
+    return '';
+  }
+
+  // Whom the assertion in a RenewTarget names, or ''.
+  private renewedNameOf(doc): string {
+    const { firstByLocal, log } = this.deps;
+    log.debug("Entering WsTrust.renewedNameOf().");
+    const target = firstByLocal(doc, 'RenewTarget');
+    const named = target ? firstByLocal(target, 'NameID') ||
+                           firstByLocal(target, 'NameIdentifier') : null;
+    log.debug("Leaving WsTrust.renewedNameOf().");
+    return named ? String(named.textContent || '').trim() : '';
+  }
+
+  // WHETHER A TOKEN WOULD BE ISSUED TO OR ABOUT SOMEBODY HOME WAS NOT ASKED
+  // ABOUT. What is asked before the exchange is what the request says; this is
+  // asked of the people it verified, so the two cannot differ.
+  private unasked(names: string[], connection): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.unasked().");
+    if (!cells.isMulti()) {
+      log.debug("Leaving WsTrust.unasked(). Single-cell.");
+      return false;
+    }
+    const asked: string[] = (connection && connection.homes) || [];
+    const realmId = require('../common/realms').currentId();
+    const cellSessions = require('../common/cell_sessions');
+    const out = names.some(function (name) {
+      if (!name || asked.indexOf(name.toLowerCase()) >= 0) {
+        return false;
+      }
+      let sub = '';
+      try {
+        sub = String(helpers.subjectForNameOrThrow(name) || '');
+      } catch (e) {
+        log.debug("Caught in WsTrust.unasked(): " +
+                  ((e && e.message) || e));
+        return true;
+      }
+      return (cellSessions.isProjected(realmId, 'name', name) ||
+              cellSessions.isProjected(realmId, 'uuid', sub)) &&
+        asked.indexOf(sub.toLowerCase()) < 0;
+    });
+    log.debug("Leaving WsTrust.unasked(). " + out);
+    return out;
+  }
+
+  // The Fault for somebody whose home did not answer, or said no: the
+  // delegated subject, or the requester.
+  private delegatedRefused(req, res, doc, code: string,
+                           requester?: boolean): undefined {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsTrust.delegatedRefused(). " + code);
+    const version = this.detectSoapVersion(doc,
+      req.headers['content-type'] || '');
+    const silent = code === 'STS-CELL-0125';
+    errorCodes.mark(res, code);
+    res.status(silent ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN)
+       .type(version === '1.1' ? 'text/xml; charset=utf-8'
+                               : 'application/soap+xml; charset=utf-8')
+       // error-code: none — marked above: 0125, 0056 or what
+       // `cell_attributes.ts` named.
+       .send(this.soapFault(version, (requester
+         ? 'The requester is' : 'The subject of this request\'s ' +
+         'delegation is') + ' held in another part of this service, which ' +
+         (silent ? 'could not be reached'
+           : 'did not release what a token about them needs') +
+         ', so no token is issued about them.', 'RequestFailed',
+         this.trustNsOf(doc)));
+    log.debug("Leaving WsTrust.delegatedRefused().");
+    return undefined;
   }
 
   // ---------------------------------------------------------------------------
@@ -7170,8 +7368,13 @@ class WsTrust {
         return Promise.resolve(null);
       }
     });
-    const serve = function (door: any): unknown {
+    const serve = async function (door: any): Promise<unknown> {
       log.debug("Entering serve().");
+      const code = await self.requesterRefusal(req, view, door);
+      if (code) {
+        log.debug("Leaving serve(). The requester's home.");
+        return self.delegatedRefused(req, res, view, code, true);
+      }
       log.debug("Leaving serve().");
       return delegated ? self.delegatedHere(req, res, delegated, view)
                        : self.stsEndpointNow(req, res, door);
@@ -7285,7 +7488,9 @@ class WsTrust {
              // #521: the asynchronous half of a signed request's checks.
              signature: req ? (req.stsMessageSignature || null) : null,
              // #658: every Kerberos token's verdict, accepted first.
-             kerberos: req ? (req.stsKerberosTokens || null) : null };
+             kerberos: req ? (req.stsKerberosTokens || null) : null,
+             // Whom their home confirmed for this request (unasked()).
+             homes: req ? (req.stsHomesConfirmed || null) : null };
   }
 
   private stsEndpointNow(req, res, door?: any, settled?: any) {

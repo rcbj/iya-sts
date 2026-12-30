@@ -232,6 +232,11 @@ class GnapRs {
     // { active: false } and does not carry the code.
     const ended = inactiveWhy ? null
       : this.deps.revocation.tokenProblem(record);
+    if (ended && ended.unread) {
+      log.debug("Leaving GnapRs.introspect(). The owner is unread.");
+      return this.refusal('STS-GNAP-0914', ended.why, 'request_denied',
+                          HttpStatus.SERVICE_UNAVAILABLE);
+    }
     if (ended) {
       inactiveWhy = ended.why;
     }
@@ -673,6 +678,11 @@ class GnapRs {
     // #432: the check at use, synchronous like the rest of this half
     // (`ssf/ssf_auth.ts` calls it that way).
     const ended = this.deps.revocation.tokenProblem(record);
+    if (ended && ended.unread) {
+      log.debug("Leaving GnapRs.presentation(). The owner is unread.");
+      return this.refusal('STS-GNAP-0914', ended.why, 'request_denied',
+                          HttpStatus.SERVICE_UNAVAILABLE);
+    }
     if (ended) {
       log.debug("Leaving GnapRs.presentation(). " + ended.why);
       return this.refusal(ended.code === 'STS-GNAP-0730' ? 'STS-GNAP-0734'
