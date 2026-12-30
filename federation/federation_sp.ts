@@ -3511,11 +3511,11 @@ class FederationSp {
     let unlinked = 0;
     if (UNLINKING_NOTIFICATIONS.indexOf(String(type)) >= 0) {
       holders.forEach(function (one: any): void {
-        // The provider's act, which no person here did: not a notice line
-        // that says somebody did.
+        // The provider's act: the person is told it was, not that somebody
+        // here did it.
         const written = federation.writeFederationLink(
           String(one.username || one.uid || ''), value, false,
-          { notice: false });
+          { noticeBy: 'provider' });
         if (written && written.ok !== false) {
           unlinked += 1;
         }

@@ -2268,7 +2268,7 @@ made that collision harmless.
 | `admin-ui/crypto_metadata.ts` | `setProtocolFamilies`, filled by `sts_metadata.ts` | `admin-ui/CLAUDE.md` |
 | `portal/portal.ts` | `setDirectory`, filled by `ldap/ldap_server.js` | `portal/CLAUDE.md` |
 | `authn/authn.ts` | `setSessionObserver`, filled by `ssf/ssf.ts` | `authn/CLAUDE.md`, `ssf/CLAUDE.md` |
-| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`), `setEndedGrantCheck` (#1590, filled by `oauth-oidc/grant_management.ts`) | `common/CLAUDE.md` |
+| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`), `setEndedGrantCheck` (#1590, filled by `oauth-oidc/grant_management.ts`), `setEndedSessionCheck` (filled by `authn/authn.ts`) | `common/CLAUDE.md` |
 | `common/helpers.js` | `setSubjectResolver` (a person's `sub` from their entry's `entryUUID`, and back), filled by `ldap/ldap_server.js` (2026-09-14) | `ldap/CLAUDE.md` |
 | `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
 | `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created, retired, and discarded on an undone create), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
@@ -4916,6 +4916,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    about a token nobody has revoked yet. It answers true only for a grant
    known to be revoked, never for one that is absent. Unfilled it would fail
    open, so `protocol_stack.ts` does not start without it.
+   **`setEndedSessionCheck()` IS THE SAME QUESTION ABOUT A SESSION**: whether
+   the token was issued on one that "End every session" ended. `authn.ts`
+   fills it and requires this file, so the case for a slot is the same cycle.
+   The instant is read before the record, so a realm that never ended every
+   session pays nothing.
 
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
