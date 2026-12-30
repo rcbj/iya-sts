@@ -52,6 +52,8 @@ the session locally. The home cell stays in charge:
   that cell.
 * That cell asks home again before every refresh or token exchange, and
   whenever its last answer is older than `cells.subjectCheckS`.
+* A person renamed at home is renamed in that cell too, and stays one person
+  there. Home is asked about the person, not the name.
 
 > **Warning.** Each entry in `cells.permittedTransfers` decides that personal
 > data may be processed in the serving jurisdiction. Add one only where the
