@@ -43,8 +43,9 @@
 //                     asks for the proof of it. This one is not among a
 //                     scenario's `needs`: a scenario with such a token asks
 //                     for it once `world.keyed` says how one is used
-//   approves          it has a call wait until a person approved it: it asks
-//                     the realm for that, and goes on with the call after
+//   approves          a call waits until a person approved it: the gateway,
+//                     or the agent, asks for that where the token is issued,
+//                     and the gateway goes on with the call after
 //
 // AN ADAPTER is how the kit uses one: `signsIn()` is the plain address of a
 // product that people sign in at, which gets https in front of it
@@ -79,19 +80,22 @@ const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
          a2aChecks: true, unattended: true,
-         retrieves: true, approves: true,
+         approves: true,
          checksKey: true, hearsSignals: true, rereadsAtModel: true,
          asksOtherwise: false, keepsGrant: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
-                  retrieves: false, approves: false,
+                  // A payment's approval is the agent's to ask for, where
+                  // its token is issued, and the gateway carries the token
+                  // that comes back (rcbj, 2026-12-28).
+                  approves: true,
                   checksKey: true, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: false, unattended: false,
-                  retrieves: false, approves: false,
+                  approves: false,
                   checksKey: false, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true }
 };
@@ -104,7 +108,6 @@ const WORDS = {
   model: 'stand in front of a model provider',
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
   unattended: 'call a tool for an agent that nobody is present for',
-  retrieves: 'read a person\'s data for them on the way to a model',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
   a2aChecks: 'refuse a message for that agent that has no token for it',
@@ -298,25 +301,6 @@ async function knowsNoAgent(s) {
     'this one is about no person, and it answered 401.';
 }
 
-// The question goes to the model, and nothing is read for the person first.
-async function readsNothing(s) {
-  log.debug('Entering readsNothing().');
-  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
-                                'Hello.');
-  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
-  const rows = await s.reached();
-  assert.ok(rows.some(function (row) {
-    return row.party === 'model' && row.ok;
-  }), JSON.stringify(rows));
-  assert.ok(rows.every(function (row) {
-    return row.party === 'model';
-  }), JSON.stringify(rows));
-  log.debug('Leaving readsNothing().');
-  return 'A question to the model went through the gateway, and no service ' +
-    'was asked for anything. Here what a person may read is a tool the ' +
-    'agent calls.';
-}
-
 // A token bound to a key, with no proof of the key, and the call goes
 // through. `world.keyed` is the task a scenario did with a good one.
 async function anybodyHolds(s) {
@@ -383,7 +367,9 @@ async function hearsNothing(s) {
   assert.ok(Array.isArray(r.json.streams), r.text.slice(0, 300));
   const host = new URL(gateways.gatewayUrl(s.gateway.name)).host;
   const text = JSON.stringify(r.json.streams);
-  [s.gatewayClient, s.gatewayApi, host].forEach(function (one) {
+  // The gateway's second application only where the scenario has one.
+  const named = [s.gatewayClient, s.gatewayApi, host].filter(Boolean);
+  named.forEach(function (one) {
     assert.strictEqual(text.indexOf(one), -1, one + ' has a stream: ' +
                        text.slice(0, 600));
   });
@@ -398,20 +384,47 @@ async function noOther(s) {
   log.debug('Entering noOther().');
   const r = await kit.call('GET', s.base + '/admin-api/agent-sessions');
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  const own = (r.json.sessions || []).filter(function (one) {
-    return s.agents.gateway.urn.indexOf(one.agentId.replace('urn:uuid:',
-                                                            '')) >= 0;
+  const sessions = r.json.sessions || [];
+  // The agent a session is of, by its name in the world.
+  const whose = function (one) {
+    const id = String(one.agentId || '').replace('urn:uuid:', '');
+    return Object.keys(s.agents).filter(function (name) {
+      return id && String(s.agents[name].urn || '').indexOf(id) >= 0;
+    })[0] || '';
+  };
+  const own = sessions.filter(function (one) {
+    return whose(one) === 'gateway';
   });
-  assert.ok(own.length, 'the gateway has no session: ' + r.text.slice(0, 300));
-  const text = JSON.stringify(own);
+  // A gateway that is only an application (rcbj, 2026-12-28) has no agent
+  // session at all; one also registered as an agent (the agent form) has
+  // the sessions its exchanges opened.
+  if (s.agents.gateway.standsIn) {
+    assert.strictEqual(own.length, 0, 'an application has an agent ' +
+      'session: ' + JSON.stringify(own).slice(0, 300));
+  } else {
+    assert.ok(own.length, 'the gateway has no session: ' +
+      r.text.slice(0, 300));
+  }
+  // Whatever a back end takes was asked for by a bridge behind the gateway,
+  // never by the gateway itself.
   Object.keys(s.backends).forEach(function (name) {
-    assert.strictEqual(text.indexOf(s.backends[name].audience), -1,
-                       'the gateway has a session for ' + name + ': ' + text);
+    const held = sessions.filter(function (one) {
+      return JSON.stringify(one).indexOf(s.backends[name].audience) >= 0;
+    });
+    held.forEach(function (one) {
+      assert.ok(['', 'gateway'].indexOf(whose(one)) < 0,
+                'a session for ' + name + ' is not a bridge\'s: ' +
+                JSON.stringify(one).slice(0, 300));
+    });
   });
   log.debug('Leaving noOther().');
-  return 'The gateway asked the realm for nothing a back end takes: its ' +
-    'sessions are for the bridges behind it, each of which got a token of ' +
-    'the realm\'s and asked for the rest.';
+  return s.agents.gateway.standsIn
+    ? 'The gateway asked the realm for nothing a back end takes, and has ' +
+      'no session of its own: it is an application. The bridges behind it ' +
+      'each got a token of the realm\'s and asked for the rest.'
+    : 'The gateway asked the realm for nothing a back end takes: its ' +
+      'sessions are for the bridges behind it, each of which got a token ' +
+      'of the realm\'s and asked for the rest.';
 }
 
 async function modelGoesOn(s) {
@@ -436,8 +449,10 @@ const RISC = 'https://schemas.openid.net/secevent/risc/event-type/';
 const OWN = 'urn:iya:sts:secevent:event-type:';
 
 /**
- * The gateway's stream at the realm, pushed to the companion. It is its API's
- * application that asks, because that is what a delegation names.
+ * The gateway's stream at the realm, pushed to the companion. The gateway
+ * makes it as its own client, which holds its key: a gateway is an
+ * application (rcbj, 2026-12-28), and the address a delegation is for is
+ * its application's, so the realm tells that application's stream.
  *
  * @param {object} s - the scenario's side of the world
  * @returns {Promise<string>} the stream's id
@@ -446,34 +461,29 @@ async function subscribe(s) {
   log.debug('Entering subscribe().');
   assert.ok(s.front.caFile, testCa.skipReason());
   const wanted = 'ssf.read ssf.manage';
+  const own = s.world.gatewayClient;
   for (const one of wanted.split(' ').map(function (scope) {
     return { attribute: 'oauthAllowedScope', value: scope };
   }).concat({ attribute: 'oauthGrantType', value: 'client_credentials' })) {
     await kit.admin(s.base, '/applications/add',
-                    Object.assign({ application: s.gatewayApi }, one));
+                    Object.assign({ application: own }, one));
   }
   await ssfRoles.mapApplication(function (url, body) {
     return kit.call('POST', url, body);
-  }, s.base + '/admin-api', s.gatewayApi, wanted);
-  const got = await s.token(s.gatewayApi, { grant_type: 'client_credentials',
-                                            scope: wanted });
-  assert.ok(got.json.access_token, got.text.slice(0, 300));
+  }, s.base + '/admin-api', own, wanted);
   const authorization = 'Bearer ' + secret();
   s.secrets['the realm\'s word to the gateway'] = authorization;
-  const made = await kit.call('POST', s.base + '/ssf/stream', {
+  const made = await s.at('/_subscribe', { scope: wanted, stream: {
     delivery: { method: 'urn:ietf:rfc:8935', endpoint_url:
       s.front.at(s.lab + '/signals'), authorization_header: authorization },
     events_requested: [CAEP + 'session-revoked', RISC + 'account-disabled',
       OWN + 'agent-status-changed', OWN + 'agent-delegation-changed',
-      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] },
-  { Authorization: 'Bearer ' + got.json.access_token });
-  assert.strictEqual(made.status, HttpStatus.CREATED,
+      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] } });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  assert.strictEqual(made.json.status, HttpStatus.CREATED,
                      made.text.slice(0, 400));
-  const taken = await s.at('/_signals', { audience: [].concat(made.json.aud)[0],
-    authorization: authorization });
-  assert.strictEqual(taken.status, HttpStatus.OK, taken.text.slice(0, 300));
   log.debug('Leaving subscribe().');
-  return made.json.stream_id;
+  return made.json.stream.stream_id;
 }
 
 const NOTHING = async function () {
@@ -487,8 +497,8 @@ const NOTHING = async function () {
 const lab = {
   name: 'lab', tag: 'lab', title: 'the lab\'s own gateway',
   inCompanion: true,
-  // The others ask for every scope of a service, whatever tool is called.
-  scopePerTool: true,
+  // It asks for every scope of a service, whatever tool is called, as the
+  // others do (`companion/agent_gateway.js`, `exchangeFor()`).
   limits: ['It is this repository\'s own, written to do every step.'],
   here: function () {
     log.debug('Entering here().');
@@ -748,7 +758,7 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: { retrieves: readsNothing, approves: neverWaits,
+  proofs: { approves: neverWaits,
     hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
@@ -859,7 +869,8 @@ const contextforge = {
   },
   // A person is made on their agent's first call, with nothing granted. The
   // role is what filling the catalog, calling a tool and asking a model ask
-  // for. Then the agent fills the catalog, with a token exchanged for it.
+  // for. Then the agent fills the catalog, with a token exchanged for it
+  // from the person's token of the kind its tasks show.
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
@@ -873,8 +884,9 @@ const contextforge = {
         url: gateways.gatewayUrl(CF) + '/gateways/' + state.gateways[name] +
           '/tools/refresh',
         access: { audience: w.audience, scope: wanted.join(' '),
-                  header: contextforge.header },
-        subjectToken: await w.signIn(who) });
+                  header: contextforge.header,
+                  subjectTokenType: w.subjectTokenType },
+        subjectToken: await w.subjectOf(who) });
       log.debug('Leaving refresh(). ' + r.json.status);
       return r.json;
     };
@@ -953,7 +965,7 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    unattended: knowsNoAgent, retrieves: readsNothing, approves: neverWaits,
+    unattended: knowsNoAgent, approves: neverWaits,
     checksKey: anybodyHolds, hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };

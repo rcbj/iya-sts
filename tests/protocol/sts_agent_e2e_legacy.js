@@ -73,14 +73,17 @@ function bridging(kind, more) {
   log.debug('Leaving bridging().');
   return { name: kind.bridge, tools: [{ name: kind.tool,
     description: 'Reads ' + kind.bridge + '.', scope: 'work.read',
-    operation: 'read', collection: 'rows', backend: kind.backend }]
+    operation: 'work.read', collection: 'rows', backend: kind.backend }]
     .concat(more || []) };
 }
 
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'].concat(each('bridge')),
-  classes: ['read=read', 'pay=reversible'],
+  // `refusals()` takes a token of the realm's as a client that is no party
+  // to the scenario: the gateway's second application.
+  gatewayApi: true,
+  classes: ['work.read=read', 'pay=reversible'],
   backends: ALL.map(function (kind) {
     return { name: kind.backend, kind: kind.kind, over: kind.over,
              records: { rows: [{ id: '1', text: kind.found }],
@@ -171,11 +174,17 @@ async function through(s, name) {
   audit: { action: 'agent.session.opened',
            session: called.claims.sessionId } });
   const at2 = 'backend:' + kind.backend;
+  // A SAML assertion's delegates are agents. A gateway that is only an
+  // application is named in a token's `act` by its client, and is no
+  // delegate (rcbj, 2026-12-28); registered as an agent too, it is one.
+  const delegates = acting.filter(function (one) {
+    return !s.agents[one].standsIn;
+  });
   const out = await s.step({ number: '2 and 3, ' + name, say: 'The bridge ' +
     'asked Iya-STS for ' + kind.what + '. What it got names Alice as the ' +
     'person' + (kind.kind === 'saml' ? ' and every agent as a delegate.' : '.'),
   facts: Object.assign({ audience: kind.backend }, facts,
-    kind.kind === 'saml' ? { agents: [kind.bridge].concat(acting) } : {}),
+    kind.kind === 'saml' ? { agents: [kind.bridge].concat(delegates) } : {}),
   token: { none: 'It is no token. Step 5 shows what the ' +
     'back end read in it.' },
   received: { at: at2 },
@@ -364,7 +373,7 @@ async function scenario(s) {
   }
   const grant = await s.grant('alice', 'assistant', { scopes: ['work.read'],
     services: each('bridge'), backends: each('backend'),
-    bridges: each('bridge'), operations: ['read'], days: 1,
+    bridges: each('bridge'), operations: ['work.read'], days: 1,
     depth: s.gateway.can.exchanges ? 3 : undefined });
   await s.connect('alice', 'assistant');
   await through(s, 'saml');

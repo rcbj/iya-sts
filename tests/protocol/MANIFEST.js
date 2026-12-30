@@ -496,6 +496,7 @@ const JOBS = [
   // In a realm each. `local: true`: the lab is ours. They skip where
   // STS_COMPANION_URL is unset, which is an AWS target's case.
   { file: 'sts_agent_mcp.js',            browser: false, local: true },
+  { file: 'sts_agent_gateway_approval.js', browser: false, local: true },
   { file: 'sts_agent_audit.js',          browser: false, local: true },
   // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
   // only the realm's policy, is changed and each door must answer alike. In a

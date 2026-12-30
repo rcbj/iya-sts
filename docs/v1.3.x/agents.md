@@ -219,7 +219,7 @@ delegation's `history`, which says who made it and through which door:
 The history keeps the last 16 changes. The audit log keeps them all.
 
 Revoking a delegation revokes every delegation granted under it, and ends the
-execution sessions opened on each of them. Every limit
+agent sessions opened on each of them. Every limit
 on a child is checked again at use against the parent as it is now. A chain
 is at most 64 delegations long. The scopes, the audiences, the resources, the
 operations and the agents a delegation names are lists of at most 64 values, of
@@ -541,7 +541,7 @@ authenticated. The SVID of another agent, or of a suspended or revoked
 credential, is refused. It is evidence only: with no delegation nothing is
 issued.
 
-The [execution session](agent-tokens.md#execution-sessions) records which
+The [agent session](agent-tokens.md#agent-sessions) records which
 SPIFFE ID was presented and when the SVID runs out, as `workload` and
 `workloadExpiresAt`.
 **The agent presents it, not a gateway in front of it**: the actor token of an
@@ -684,7 +684,7 @@ question is about:
 
 | Member | What it names |
 |---|---|
-| `session` | An execution session of the agent. The question is decided by the delegation of that session |
+| `session` | An agent session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
 | `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [behind the gateway](agent-gateways.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
@@ -816,7 +816,7 @@ it. The audit log has a period of its own, `audit.retentionDays`.
 
 ## What happened in a run
 
-`GET /admin-api/agent-sessions?session=<id>` answers one execution session
+`GET /admin-api/agent-sessions?session=<id>` answers one agent session
 and, in `correlation`, everything recorded about the run it belongs to. The
 id is the token's `sessionId`, the audit log's `detail.sessionId` and the
 session in an AuthZEN answer.
@@ -995,7 +995,7 @@ of 10 is HIGH, by the same two settings as a person's
 
 | Who scores | When |
 |---|---|
-| This service (`service`) | A credential of the agent is refused, or an execution session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
+| This service (`service`) | A credential of the agent is refused, or an agent session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
 | A federation partner (`federation:…`) | [Its event](#what-a-partner-reports) says that the level changed there |
 | An administrator (`administrator`) | `POST /admin-api/agent-risk/assess`, `{"agent": "…", "score": 10, "reason": "…"}` |
 
@@ -1017,7 +1017,7 @@ The policy `agent-authorization` says. Its template has two fields:
 | Field | What it does | Default |
 |---|---|---|
 | `refuseRisk` | The levels at which the agent is refused | `HIGH` |
-| `endSessionRisk` | The levels at which its execution sessions end | `none` |
+| `endSessionRisk` | The levels at which its agent sessions end | `none` |
 
 An agent that is refused can go on with the same token once its level is lower.
 A session that has ended does not come back, and every token issued in it stays
@@ -1086,7 +1086,7 @@ kept as the service's other counters are. They decide nothing.
   counts once, and still counts after it is revoked, terminated or deleted.
 - `present` is how many have not ended: not revoked, not terminated, not
   expired. `peakPresent` is the highest it has been.
-- `registered` and `destroyed`, execution sessions started and ended,
+- `registered` and `destroyed`, agent sessions started and ended,
   delegations recorded and revoked, tokens issued and refused,
   authentications accepted and refused, access evaluations permitted and
   denied, approvals requested and spent, and risk decisions.
@@ -1217,7 +1217,7 @@ delivery, retries and stream settings.
 | What happened | Event |
 |---|---|
 | a credential was issued, activated, suspended, rotated or revoked | CAEP `credential-change` |
-| an execution session ended | CAEP `session-revoked` |
+| an agent session ended | CAEP `session-revoked` |
 | the agent's risk level changed, by a score, by what a partner reported, or by a new `risk` of its own for as long as nobody has scored it | CAEP `risk-level-change`, with `principal` `AGENT` |
 | the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
 | the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
@@ -1328,7 +1328,7 @@ digests, not what the transaction says.
   `error_description` says what to do: send the request again where it was first
   asked for, or start a new transaction with another `transaction_id`.
 * **The same `transaction_id` with other contents** is refused as a mismatch
-  (`STS-AGENT-0491`) in every cell. An agent that has another execution session
+  (`STS-AGENT-0491`) in every cell. An agent that has another agent session
   in the second cell gets this answer too, because the session is part of what a
   person approves.
 * **When the shared record cannot be read or written**, nobody is asked and
@@ -1475,7 +1475,7 @@ agent repeats the same request until it is answered.
 | `temporarily_unavailable` (503) | It could not be read whether the transaction was already used, or the schemas could not be read. Nothing was issued or used up, and the same request can be sent again |
 
 **An approval covers what the person saw and nothing else**: the agent, the
-delegation, the execution session, the scopes, the audiences and every member
+delegation, the agent session, the scopes, the audiences and every member
 of the transaction. The same `transaction_id` under the same delegation with
 anything changed is refused, and nobody is asked again. A `transaction_id` can
 be asked about again a day after its request expired, and not before, also

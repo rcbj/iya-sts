@@ -21,9 +21,11 @@ const BILL = { payee: 'Acme Ltd', amount: '100.00', currency: 'USD',
                invoice: '1042' };
 const FOUND = 'Two overtime entries lack a manager\'s approval.';
 const SERVER = 'payroll-as';
-// The gateway that exchanges at the Resource Authorization Server: its
-// configuration names that server's token endpoint.
-const AT_SERVER = ['agentgateway'];
+// The gateways that exchange at the Resource Authorization Server:
+// agentgateway's configuration names that server's token endpoint, and the
+// lab's own gateway exchanges where the assistant redeemed its assertion,
+// as a published gateway does (rcbj, 2026-12-28).
+const AT_SERVER = ['agentgateway', 'lab'];
 const MAILPIT = String(process.env.MAILPIT_API_URL || '').replace(/\/+$/,
   '');
 const MAIL = MAILPIT ? { 'mail.transport': 'smtp',
@@ -34,23 +36,24 @@ const MAIL = MAILPIT ? { 'mail.transport': 'smtp',
     '/run/sts-test/mailpit/server.crt' } : {};
 
 const WORLD = {
-  gatewayStandsIn: true,
-  // agentgateway exchanges at the payroll Resource Authorization Server
-  // (AT_SERVER); the companion's gateway at the default one.
+  // Both gateways exchange at the payroll Resource Authorization Server
+  // (AT_SERVER).
   exchangesAt: SERVER,
   people: ['alice', 'dana'],
   // One client: Alice signs in to the assistant's, and it exchanges there.
   signsInAs: 'assistant',
   agents: ['assistant'],
-  classes: ['payroll.read=read', 'pay=consequential'],
-  // The video's call waits at the gateway: external authorization holds it.
-  overrides: Object.assign({ 'authzen.extAuthzHoldCalls': true }, MAIL),
+  classes: ['payroll.read=read', 'payroll.pay=consequential'],
+  // Paying is a scope and an operation of one name, so a person approves it
+  // where the token for it is issued (rcbj, 2026-12-28), and no gateway
+  // holds the call: the realm's, or the payroll service's server.
+  overrides: Object.assign({}, MAIL),
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
       scope: 'payroll.read', operation: 'payroll.read',
       collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', gatewayAsks: true,
+      scope: 'payroll.pay', operation: 'payroll.pay', gatewayAsks: true,
       effect: 'append', collection: 'payments' }],
   records: { exceptions: [{ id: 'ex-1', text: FOUND }], payments: [] } }],
   rules: [{ when: TASK, calls: [{ tool: 'payroll-read', arguments: {} }],

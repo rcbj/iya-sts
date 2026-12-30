@@ -132,12 +132,13 @@ class AgentLabService extends PepAppIdentity {
    * @param {string} client - the client id, one `keyOf()` made a key for
    * @returns {string} the JWT
    */
-  assertion(client) {
+  assertion(client, audience) {
     log.debug("Entering AgentLabService.assertion(). " + client);
     const held = this.keys.get(client);
     const now = Math.floor(Date.now() / 1000);
     const signed = segment({ alg: "ES384", typ: "JWT", kid: held.jwk.kid }) +
-      "." + segment({ iss: client, sub: client, aud: this.issuer,
+      "." + segment({ iss: client, sub: client,
+        aud: audience || this.issuer,
         jti: crypto.randomUUID(), iat: now,
         exp: now + CompanionProperties.ASSERTION_LIFE_S });
     const signature = crypto.sign("sha384", Buffer.from(signed),
@@ -165,11 +166,15 @@ class AgentLabService extends PepAppIdentity {
    * @param {AgentKey} [key] - a key to bind the token to
    * @param {string} [endpoint] - a film's token URL; the client then
    *   authenticates with the secret `filmIdentity` stored
+   * @param {object} [server] - another authorization server of the realm,
+   *   `{ endpoint, issuer }`, where the client still authenticates with its
+   *   key, by an assertion addressed to that server
    * @returns {Promise<object>} `{ token, expiresIn }`, or `{ error }`: the
    *   OAuth error, `no-key`, or `no-answer`
    */
-  async token(client, form, key, endpoint) {
+  async token(client, form, key, endpoint, server) {
     log.debug("Entering AgentLabService.token(). " + client);
+    const other = server && server.endpoint ? server : null;
     // An explicit endpoint is the film's sign-in client, which keeps a
     // secret. Every other caller still authenticates with private_key_jwt.
     // A key is proven either way: a redemption of an identity assertion
@@ -185,10 +190,12 @@ class AgentLabService extends PepAppIdentity {
     }
     let out = { error: "no-answer" };
     try {
-      const url = posted || (this.base + "/oauth2/token");
+      const url = posted || (other ? String(other.endpoint)
+        : this.base + "/oauth2/token");
       const auth = posted ? { client_secret: this.secrets.get(client) } : {
         client_assertion_type: ASSERTION,
-        client_assertion: this.assertion(client) };
+        client_assertion: this.assertion(client,
+                                         other ? String(other.issuer) : "") };
       const r = await this.send(url, {
         method: "POST",
         headers: Object.assign({
@@ -219,8 +226,9 @@ class AgentLabService extends PepAppIdentity {
    * @param {string} subject - the token it was handed
    * @param {object} wanted - `audience`, `scope`, `details`, the RFC 9396
    *   entries, when there are any, `type`, the `requested_token_type`, where
-   *   it is not an access token, and `workload`, a JWT-SVID the agent shows
-   *   as the actor token
+   *   it is not an access token, `workload`, a JWT-SVID the agent shows
+   *   as the actor token, and `server`, as `token()`'s, to exchange at
+   *   another authorization server of the realm
    * @returns {Promise<object>} as `token()`
    */
   exchange(client, subject, wanted) {
@@ -239,7 +247,7 @@ class AgentLabService extends PepAppIdentity {
       form.actor_token_type = JWT;
     }
     log.debug("Leaving AgentLabService.exchange().");
-    return this.token(client, form);
+    return this.token(client, form, undefined, undefined, wanted.server);
   }
 
   /**
@@ -388,13 +396,17 @@ class AgentLabService extends PepAppIdentity {
     if (!chain.length && c.situation === FOR_SPONSOR) {
       chain.push(String(c.sub));
     }
+    // An application that stands in for the agent, a gateway, acts first, and
+    // the realm names the agent itself in `actor`.
+    const agent = chain.indexOf(String(c.actor)) >= 0 ? String(c.actor)
+      : chain[0];
     if (!chain.length || !c.relationshipId || !c.sessionId) {
       log.debug("Leaving AgentLabService.agentBearer(). No agent.");
       return { why: "not-an-agent" };
     }
     log.debug("Leaving AgentLabService.agentBearer().");
     return Object.assign(read, { caller: { subject: String(c.sub),
-      agent: chain[0], chain: chain, delegation: String(c.relationshipId),
+      agent: agent, chain: chain, delegation: String(c.relationshipId),
       session: String(c.sessionId) } });
   }
 }

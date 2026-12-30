@@ -90,7 +90,7 @@ model AgentPortalApprovalRow {
   `agentName`?: string;
   @js(#{`description`:"The delegation the agent acts on."})
   `relationshipId`?: string;
-  @js(#{`description`:"The agent's execution session."})
+  @js(#{`description`:"The agent session."})
   `sessionId`?: string;
   @js(#{`description`:"Whom the agent acts for, as the delegation names them."})
   `subject`?: string;
@@ -381,7 +381,7 @@ model AgentPortalSponsorshipAnswered {
 model AgentPortalAnswered {
   `ok`: boolean;
   `message`: string;
-  @js(#{`description`:"Only where `endSession` was asked: whether the execution session has ended. False means that it may still be running."})
+  @js(#{`description`:"Only where `endSession` was asked: whether the agent session has ended. False means that it may still be running."})
   `sessionEnded`?: boolean;
 }
 
@@ -473,7 +473,7 @@ op getAgentApprovalTasks(
     `operationId`:"answerAgentApproval",
     `tags`:#["Approval tasks"],
     `summary`:"Approves or denies one agent transaction, or revokes a standing approval",
-    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
+    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the agent session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
     `parameters`:#[
 
     ],
@@ -518,7 +518,7 @@ op answerAgentApproval(
     `id`: string;
     @js(#{`description`:"The `region` of the row, where it has one.",`maxLength`:64})
     `region`?: string;
-    @js(#{`description`:"With `deny`: end the request's execution session too."})
+    @js(#{`description`:"With `deny`: end the request's agent session too."})
     `endSession`?: "yes";
     @js(#{`description`:"With `approve`: let the agent repeat it."})
     `standing`?: "yes";

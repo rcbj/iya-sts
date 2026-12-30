@@ -144,9 +144,13 @@ the one transaction, and calls through the gateway with that token once the
 person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
-the Resource Authorization Server. No gateway here asks for an approval
-itself, with the transaction in its own token exchange. That way is not
-available yet.
+the Resource Authorization Server.
+
+A gateway can also ask for the approval itself, as an option: it names the
+transaction in its own token exchange, the person is asked there, and it
+makes the call once they have approved. None of the four does that. The
+agent lab's own gateway in the test companion can, with
+`gateway.approvals` set to `gateway`; it is off by default.
 
 **A gateway that asks by [external
 authorization](external-authorization.md) instead can.** Iya-STS then asks the

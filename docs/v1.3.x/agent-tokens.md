@@ -10,9 +10,9 @@ An agent gets a token through the protocols the realm already speaks. What
 changes is what the realm reads first: the agent, its host, its delegation and
 everything above it.
 
-## Execution sessions
+## Agent sessions
 
-An execution session is one run of one agent under one delegation, for one
+An agent session is one run of one agent under one delegation, for one
 audience. An agent may have several at once. Ending one leaves the delegation
 and the other sessions as they were.
 
@@ -35,6 +35,17 @@ revoked or terminated. **It is over for every process and node at once, and resu
 agent does not bring it back.** Its tokens then introspect as inactive, and
 are neither renewed nor exchanged. A resource server that checks a JWT by
 itself, without introspection, accepts it until it expires.
+
+**An agent session is not a sign-on session.** A person's sign-on session
+belongs to them and to the application they signed in to. An agent session
+belongs to the agent, the delegation and the audience. An identity assertion
+is issued only while the sign-on session of the ID Token it was asked with is
+live, but the assertion does not carry that session, and no token an agent
+gets names it. So signing out ends the person's sign-on session and the
+tokens issued on it, and it does not end an agent session or revoke an
+agent's tokens. Those end with the session, the delegation or the agent, as
+above. A token redeemed from an identity assertion lasts no longer than the
+assertion, and one this realm issues lasts five minutes at most.
 
 A delegation holds at most 100 live sessions. The next one ends the oldest.
 Ended sessions do not count. They are kept for 30 days.
@@ -180,7 +191,7 @@ Use a JWT there.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `relationshipAncestors` | The delegations that one was made under, the nearest first. Absent when there is none |
-| `sessionId` | The execution session |
+| `sessionId` | The agent session |
 | `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`, and the `tenant` where that issuer has several. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
@@ -633,7 +644,7 @@ the person approved, on which resource and with what terms.
 
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in
-the agent's execution session. Until they answer, the redemption is refused
+the agent session. Until they answer, the redemption is refused
 with `authorization_pending` and the assertion is not spent, so the client
 presents it again. Once they approve, the token names that operation alone,
 carries the entry, has no refresh token, and the approval is spent once. A

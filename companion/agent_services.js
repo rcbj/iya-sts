@@ -92,6 +92,7 @@ function read(given, origin) {
         "it { name, scope, operation, effect, collection }";
     }
     return { name: String(one.name || ""), url: url, audience: audience,
+      application: String(one.application || ""),
       client: String(one.client || ""), asks: one.asks === true,
       secret: String(one.secret || ""),
       tools: tools,
@@ -185,7 +186,8 @@ class AgentServices {
       subject: { type: "agent", id: caller.agent },
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
-      context: { application: this.lab.config.gateway.client,
+      context: { application: service.application ||
+        this.lab.config.gateway.client,
         supported_obligations: ["custom"],
         sts_agent: Object.assign({ session: caller.session,
           delegation: caller.delegation },
@@ -276,7 +278,7 @@ class AgentServices {
       row.why = decided.approval ? "approval-needed" : "not-permitted";
     } else {
       const said = await held.checks.call(name, request.headers,
-                                          { arguments: args });
+                                          { arguments: args }, read);
       row.why = said.body.ok ? "" : said.body.reason;
       row.transaction = said.body.transaction || null;
     }
@@ -343,7 +345,9 @@ class AgentServices {
     const row = this.lab.arrivals.add("service:" + name, request);
     row.asked = String((request.body || {}).method || request.method);
     const read = await this.lab.service.agentBearer(
-      request.headers.authorization, service.audience);
+      request.headers.authorization, service.audience,
+      { proof: request.headers.dpop, method: request.method,
+        url: service.url });
     row.claims = read.claims || null;
     row.why = read.why || await this.stands(service, read.token);
     if (row.why) {
@@ -354,7 +358,9 @@ class AgentServices {
       }
       return { status: HttpStatus.UNAUTHORIZED,
         body: { error: "invalid_token" },
-        headers: { "WWW-Authenticate": "Bearer error=\"invalid_token\", " +
+        headers: { "WWW-Authenticate": (/^DPoP\s/i.test(
+          String(request.headers.authorization || "")) ? "DPoP" : "Bearer") +
+          " error=\"invalid_token\", " +
           "resource_metadata=\"" + service.url.replace(/^(https?:\/\/[^/]+)/,
             "$1" + METADATA) + "\"" } };
     }
