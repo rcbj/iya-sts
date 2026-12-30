@@ -2204,7 +2204,8 @@ Product mode uses `https`. A loopback, link-local or private address,
 including RFC 6598 `100.64.0.0/10`, is refused in product mode unless
 `auditExport.allowPrivateDestinations` is on. Cloud metadata addresses stay
 refused when that setting is on. A filesystem path is absolute, and when
-`auditExport.fileRoots` is set it lies under one of those directories. The
+`auditExport.fileRoots` is set, as it is by default in product mode, it lies
+under one of those directories. The
 settings take effect on the next run.
 
 ## Server configuration pages worth explaining

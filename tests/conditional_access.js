@@ -1804,8 +1804,12 @@ function capsOfEitherName(t) {
     return failure.apply(auditModule, arguments);
   };
   const realAudit = auditModule.audit;
+  const named = [];
   auditModule.audit = function (one) {
     audited.push(one && one.errorCode);
+    if (one && one.action === 'conditional-access.decide') {
+      named.push(one.actor);
+    }
     return realAudit.apply(auditModule, arguments);
   };
   try {
@@ -1820,6 +1824,10 @@ function capsOfEitherName(t) {
           asks('ledger-client', 'medium', 80) === 'STS-CA-0015',
           'a lift that fails between the two leaves the cap that holds, ' +
           'and is recorded', JSON.stringify([calls, live(LEDGER), audited]));
+  t.check(named.length > 0 && named.every(function (who) {
+    return typeof who === 'string' && who !== '';
+  }), 'the audit row of a decision names the person it is about',
+          JSON.stringify(named));
   CaStore.setRestriction(keyOf('ledger-client'), row(90), Date.now());
   t.equal([asks('ledger-client', 'high', 10), live(LEDGER),
            asks('ledger-client', 'medium', 80)].join(), 'permit,-,-,none',

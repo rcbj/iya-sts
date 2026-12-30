@@ -32,7 +32,6 @@
 #                            create-rcbj-apps-8081.sh does. On test-idp it is
 #                            Secrets Manager's iya-sts/testidp/admin-api-client-secret
 #   STS_BAO_CONTAINER        default sts-openbao
-#   STS_BAO_SEED_CONTAINER   default sts-openbao-seed
 #   SCANNER_CLIENT_ID        default qualys-scanner
 #
 # AT THE END it proves what it made: a token for admin:read is issued and
@@ -42,7 +41,6 @@ set -euo pipefail
 
 BASE="${STS_BASE:-https://localhost:8081}"
 BAO_CONTAINER="${STS_BAO_CONTAINER:-sts-openbao}"
-SEED_CONTAINER="${STS_BAO_SEED_CONTAINER:-sts-openbao-seed}"
 CLIENT="${SCANNER_CLIENT_ID:-qualys-scanner}"
 READ_PERMISSION="urn:sts:admin-api:admin:read"
 ROLE=ADMIN_READ
@@ -57,11 +55,15 @@ docker() { command docker "$@" | tr -d '\r'; }
 
 ADMIN_SECRET="${ADMIN_API_CLIENT_SECRET:-}"
 if [ -z "$ADMIN_SECRET" ]; then
-  OPERATOR_TOKEN="$(docker logs "$SEED_CONTAINER" 2>/dev/null |
-    grep 'OPERATOR TOKEN' | tail -1 | jq -r .msg | sed -E 's/.*: //')"
+  # The seeder makes an operator token only when asked (13.3.1), on a run whose
+  # container and log are removed. That token reads this one secret, for 24h.
+  OPERATOR_TOKEN="$(cd "$(dirname "$0")/.." &&
+    docker compose run --rm -T -e STS_BAO_PRINT_CREDENTIALS=true \
+      openbao-seed 2>/dev/null |
+    grep 'OPERATOR TOKEN' | tail -1 | jq -r .msg | sed -E 's/.*: //')" || true
   if [ -z "$OPERATOR_TOKEN" ]; then
-    echo "no operator token in ${SEED_CONTAINER}'s log; run \`docker compose up\`" \
-         "in iya-sts to print a fresh one, or set ADMIN_API_CLIENT_SECRET" >&2
+    echo "the seeder gave no operator token; run \`docker compose up\` in" \
+         "iya-sts first, or set ADMIN_API_CLIENT_SECRET" >&2
     exit 1
   fi
   ADMIN_SECRET="$(docker exec -e BAO_TOKEN="$OPERATOR_TOKEN" "$BAO_CONTAINER" \

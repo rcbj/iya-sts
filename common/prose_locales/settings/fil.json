@@ -11912,8 +11912,8 @@
     "text": "Allowed filesystem roots"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
+    "en": "f9c6123240fb5c57",
+    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names, which is the development default. Product mode defaults to /usr/src/sts/data/audit-export and /var/log; a destination saved with another path before that default keeps working. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Ang verify_client_ip ng SPIRE: dapat may source-address critical option ang host certificate at dapat nandoon ang address ng agent."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Tanggapin ang SHA-1 at maiikling RSA key sa node attestation"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Kung tumatanggap ang sshpop at tpm_devid node attestor ng lagda sa SHA-1 at ng RSA key na mas mababa sa 2048 bit. Ang SPIRE agent na RSA ang SSH host key ay lumalagda sa SHA-1, kaya i-on ito para rito, o bigyan ang host ng ECDSA o Ed25519 host key at certificate. Naka-off ang default sa product mode at naka-on sa development."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

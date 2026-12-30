@@ -18819,7 +18819,7 @@ op `unlinkUserFederation`(@js(#{`description`:"Name the link either whole in `li
   #{
     `operationId`:"createUserAppPassword",
     `summary`:"Make an app password for somebody, returned once",
-    `description`:"Generates an APP PASSWORD for the person — twenty-four characters, printed in groups of four — names it, scopes it to one or more of the five password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.\n\n**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those five doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.\n\n**Shared Signals**: a CAEP `credential-change` (`password`, `create`) with its name as `friendly_name`.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Generates an APP PASSWORD for the person — thirty characters, printed in groups of five — names it, scopes it to one or more of the six password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`, `xacml-pep`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.\n\n**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those six doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.\n\n**Shared Signals**: a CAEP `credential-change` (`password`, `create`) with its name as `friendly_name`.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -52446,7 +52446,7 @@ op `testMalwareScanning`(`responses/200/content/application~1json/schema`: WithO
   #{
     `operationId`:"endAllSessions",
     `summary`:"End every sign-on session in this realm",
-    `description`:"Every session started before now ends the next time it is read. The cost does not grow with the number of sessions. Issued tokens are not revoked: use /admin-api/tokens/revoke-all as well.",
+    `description`:"Every session started before now ends the next time it is read. The tokens issued on those sessions end with them, by the rule one sign-out has: refresh tokens, and access tokens too in product mode. A refresh token with `offline_access` stays, as it does after a sign-out; /admin-api/tokens/revoke-all revokes it. GNAP grants approved on those sessions end too, with their tokens. A token ended this way cannot be restored.",
     `tags`:#["Sessions"],
     `responses`:#{
       `200`:#{

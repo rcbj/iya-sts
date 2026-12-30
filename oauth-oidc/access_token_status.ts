@@ -623,7 +623,7 @@ class AccessTokenStatus {
       realms: realms,
       stsCrypto: stsCrypto,
       errorCodes: errorCodes,
-      isRevoked: stats.isRevoked,
+      isRevoked: stats.isRevokedByRecord,
       gnapRecordRevoked: function gnapRecordRevoked(jti: string): boolean {
         helpers.log.debug("Entering gnapRecordRevoked().");
         let record = null;

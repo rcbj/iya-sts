@@ -11912,8 +11912,8 @@
     "text": "Tillåtna filsystemsrötter"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absoluta kataloger som ett filsystemsmål får skriva under, åtskilda med kommatecken. Tom tillåter varje absolut sökväg en administratör anger. En relativ sökväg, en sökväg som klättrar ur sin katalog, och en sökväg utanför dessa rötter vägras."
+    "en": "f9c6123240fb5c57",
+    "text": "Absoluta kataloger som ett filsystemsmål får skriva under, åtskilda med kommatecken. Tom tillåter varje absolut sökväg en administratör anger, vilket är standard i utvecklingsläge. I produktläge är standard /usr/src/sts/data/audit-export och /var/log; ett mål som sparades med en annan sökväg före den standarden fortsätter att fungera. En relativ sökväg, en sökväg som klättrar ur sin katalog, och en sökväg utanför dessa rötter vägras."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "SPIRE:s verify_client_ip: värdcertifikatet måste ha ett kritiskt source-address-alternativ och agentens adress måste finnas i det."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Godta SHA-1 och korta RSA-nycklar vid nodattestering"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Om nodattesterarna sshpop och tpm_devid godtar en signatur över SHA-1 och en RSA-nyckel under 2048 bitar. En SPIRE-agent vars SSH-värdnyckel är RSA signerar över SHA-1, så slå på detta för den, eller ge värden en ECDSA- eller Ed25519-värdnyckel med certifikat. Standard är av i produktläge och på i utvecklingsläge."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

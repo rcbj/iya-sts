@@ -11912,8 +11912,8 @@
     "text": "Racines de système de fichiers autorisées"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
+    "en": "f9c6123240fb5c57",
+    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme, et c’est la valeur par défaut en développement. En mode produit, les valeurs par défaut sont /usr/src/sts/data/audit-export et /var/log ; une destination enregistrée avec un autre chemin avant cette valeur continue de fonctionner. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Le verify_client_ip de SPIRE : le certificat d’hôte doit porter une option critique source-address et l’adresse de l’agent doit y figurer."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Accepter SHA-1 et les clés RSA courtes dans l’attestation des nœuds"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Indique si les attestateurs de nœud sshpop et tpm_devid acceptent une signature sur SHA-1 et une clé RSA de moins de 2048 bits. Un agent SPIRE dont la clé d’hôte SSH est RSA signe sur SHA-1 ; activez donc ce réglage pour lui, ou donnez à l’hôte une clé d’hôte et un certificat ECDSA ou Ed25519. La valeur par défaut est désactivé en mode produit et activé en développement."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

@@ -1219,7 +1219,8 @@ class MailUses {
       held.items.push({ username: String(one.username),
                         kind: String(one.kind), change: String(one.change),
                         label: String(one.label || ''),
-                        by: one.by === 'user' ? 'user' : 'admin' });
+                        by: one.by === 'user' || one.by === 'provider'
+                          ? one.by : 'admin' });
       log.debug("Leaving MailUses.credentialChanged(). Batched.");
       return { ok: true, batched: true };
     }
@@ -1234,18 +1235,33 @@ class MailUses {
                                items: CredentialChangeItem[]): Json {
     const { log } = this.deps;
     log.debug("Entering MailUses.sendCredentialNotice(). " + items.length);
+    // A notice names one actor, and a provider is never the person or an
+    // administrator: its lines are a message of their own.
+    const theirs = items.filter(function (one: CredentialChangeItem): boolean {
+      return one.by === 'provider';
+    });
+    if (theirs.length && theirs.length < items.length) {
+      this.sendCredentialNotice(username, theirs);
+      const rest = this.sendCredentialNotice(username, items.filter(
+        function (one: CredentialChangeItem): boolean {
+          return one.by !== 'provider';
+        }));
+      log.debug("Leaving MailUses.sendCredentialNotice(). Two notices.");
+      return rest;
+    }
     const seen: string[] = [];
     const lines: Json[] = [];
-    let byUser = true;
+    // Whose act the notice names: an administrator's, if any line was one.
+    let by = '';
     items.forEach(function (one: CredentialChangeItem): void {
       const key = one.kind + '|' + one.change + '|' + (one.label || '');
       if (seen.indexOf(key) >= 0) {
         return;
       }
       seen.push(key);
-      if (one.by !== 'user') {
-        byUser = false;
-      }
+      const whose = one.by === 'user' || one.by === 'provider'
+        ? one.by : 'admin';
+      by = !by || by === whose ? whose : 'admin';
       lines.push(one.label
         ? MailUses.said('credentialChange.itemNamed', {
             kind: one.kind, change: one.change, label: one.label })
@@ -1257,7 +1273,7 @@ class MailUses {
     const out = this.notice('credential-changed', username, {
       values: { what: { list: lines },
                 by: MailUses.said('credentialChange.by',
-                                  { entity: byUser ? 'user' : 'admin' }) },
+                                  { entity: by || 'admin' }) },
       dedupKey: 'credential-changed:' + seen.join(',') + ':' +
                 this.when(),
       via: 'a credential change' });

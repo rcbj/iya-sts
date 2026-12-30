@@ -14,6 +14,8 @@ const path = require('path');
 delete process.env.CONFIG_FILE;
 
 const ROOT = path.join(__dirname, '..');
+const log = require('bunyan').createLogger({ name: 'asvs_identity_rules',
+  level: process.env.LOG_LEVEL || 'info' });
 
 function withSettings(config, pairs, fn) {
   const keys = Object.keys(pairs);
@@ -75,6 +77,7 @@ async function run(t) {
                                expires: Date.now() + 60000 }), '',
           'one started after it has not');
   config.clearOverride('authn.sessionsEndedBefore');
+  await tokensEndWithEverySession(t, config, authn, actions);
 
   const words = function (password) {
     return policy.problemsWith(password, { minLength: 12, history: 0 })
@@ -97,6 +100,222 @@ async function run(t) {
       t.equal(words('iyasts-service-password'), 1,
               'with or without its punctuation');
     });
+}
+
+// A RECORD THE STORE CANNOT READ IS REFUSED, AND NOTHING IS KEPT OF THAT. In a
+// child process, whose register is given a read that fails.
+function unreadableIsRefused(t) {
+  log.debug("Entering unreadableIsRefused().");
+  const program = function (root) {
+    const realms = require(root + '/common/realms');
+    const map = realms.map;
+    let fail = false;
+    realms.map = function (options) {
+      const made = map.apply(realms, arguments);
+      if (!options || options.persist !== 'admin_stats.tokens') {
+        return made;
+      }
+      return new Proxy(made, { get: function (on, key) {
+        if (key === 'getOrThrow') {
+          return function (k) {
+            if (fail) {
+              throw new Error('the store is away');
+            }
+            return on.getOrThrow(k);
+          };
+        }
+        const held = on[key];
+        return typeof held === 'function' ? held.bind(on) : held;
+      } });
+    };
+    const stats = require(root + '/common/admin_stats');
+    stats.setEndedSessionCheck(function () {
+      return false;
+    });
+    const out = [];
+    const ask = function (away) {
+      fail = away;
+      out.push(stats.isRevoked('unread-1'));
+    };
+    ask(true);
+    require(root + '/common/config').setOverride('authn.sessionsEndedBefore',
+                                                 '5000');
+    ask(true);
+    out.push(stats.onRevokedList('unread-1'));
+    ask(false);
+    process.stdout.write('\nANSWER ' + out.join() + '\n');
+    process.exit(0);
+  };
+  const ran = require('child_process').spawnSync(process.execPath,
+    ['-e', '(' + program.toString() + ')(' + JSON.stringify(ROOT) + ')'],
+    { encoding: 'utf8', cwd: ROOT,
+      env: Object.assign({}, process.env, { LOG_LEVEL: 'fatal' }) });
+  const said = (/^ANSWER (.*)$/m.exec(String(ran.stdout)) || [])[1];
+  t.equal(said, 'false,true,false,false', 'a token whose record cannot be ' +
+          'read is refused where every session was ended, is not put on the ' +
+          'list, and is accepted once it can be read');
+  if (!said) {
+    t.log.error(String(ran.stderr).slice(-600));
+  }
+  log.debug("Leaving unreadableIsRefused().");
+}
+
+// ENDING EVERY SESSION ENDS THE TOKENS A SIGN-OUT WOULD (ASVS 5.0.0 7.4.1).
+async function tokensEndWithEverySession(t, config, authn, actions) {
+  log.debug("Entering tokensEndWithEverySession().");
+  const stats = require(ROOT + '/common/admin_stats');
+  const realms = require(ROOT + '/common/realms');
+  const stamp = 'evs-' + process.pid + '-';
+  const now = Math.floor(Date.now() / 1000);
+  const issue = function (name, over) {
+    log.debug("Entering issue().");
+    const claims = Object.assign({ jti: stamp + name, typ: 'Bearer',
+      client_id: 'evs-client', sub: 'evs-person', iat: now - 60,
+      exp: now + 3600 }, over.claims);
+    stats.recordJwt(claims, '', { username: 'evs-person',
+      sessionId: over.session, setId: over.setId || '' });
+    log.debug("Leaving issue().");
+    return claims.jti;
+  };
+  await realms.run(realms.DEFAULT_REALM, async function () {
+    const access = issue('access', { session: stamp + 's1' });
+    const refresh = issue('refresh', { session: stamp + 's1',
+      claims: { typ: 'Refresh' } });
+    const offline = issue('offline', { session: stamp + 's1',
+      claims: { typ: 'Refresh', scope: 'openid offline_access' } });
+    const id = issue('id', { session: stamp + 's1', claims: { typ: 'ID' } });
+    const machine = issue('machine', { session: '' });
+    const all = [access, refresh, offline, id, machine];
+    const gone = function () {
+      return all.map(function (jti) {
+        return stats.isRevoked(jti) ? 'y' : 'n';
+      }).join('');
+    };
+    t.equal(all.map(function (jti) {
+      const held = stats.tokenRecordOf(jti);
+      return held ? String(held.sessionId || '-') : 'none';
+    }).join(), [stamp + 's1', stamp + 's1', stamp + 's1', stamp + 's1', '-']
+      .join(), 'the tokens are recorded with their session');
+    t.equal(gone(), 'nnnnn', 'before the act none is refused');
+    const settings = { 'global.mode': 'product',
+                       'authn.sessionsEndedBefore': String(Date.now()) };
+    await withSettings(config, settings, async function () {
+      t.equal(gone(), 'yynnn', 'product: the instant alone refuses the access ' +
+              'and refresh tokens of a session it ended, and not an offline ' +
+              'one, an ID Token or a program\'s');
+      const later = issue('later', { session: stamp + 's2',
+        claims: { iat: Math.floor(Date.now() / 1000) + 5 } });
+      t.equal(stats.isRevoked(later), false, 'nor one issued after it');
+    });
+    // A token of the instant's own second is judged by its session's start.
+    // The instant is set to the end of that second, so `iat` never decides.
+    const second = Math.floor(Date.now() / 1000);
+    const sameSecond = issue('same-second', { session: stamp + 's3',
+      claims: { iat: second } });
+    const byId = authn.sessionById;
+    const judged = function (startedAt) {
+      log.debug("Entering judged().");
+      const out = authn.Authn.prototype.endedWithEverySession.call({
+        deps: { config: config, log: log,
+                mode: { revokesAccessTokensAtSignOut: function () {
+                  return true;
+                } } },
+        endsWithSession: function () {
+          return true;
+        },
+        sessionById: function () {
+          return startedAt ? { startedAt: startedAt } : null;
+        }
+      }, stats.tokenRecordOf(sameSecond));
+      log.debug("Leaving judged().");
+      return out;
+    };
+    await withSettings(config, { 'authn.sessionsEndedBefore':
+      String(second * 1000 + 999) }, async function () {
+      t.equal(typeof byId, 'function', 'the session is read by its id');
+      t.equal([judged(second * 1000 + 998), judged(second * 1000 + 999),
+               judged(0)].join(), 'true,false,true',
+              'a token of the instant\'s own second goes by when its ' +
+              'session started, and one whose session is gone has ended');
+    });
+    // A GRANT NOT REDEEMED YET is judged by when it was made.
+    await withSettings(config, { 'authn.sessionsEndedBefore': '5000' },
+                       async function () {
+      t.equal([['s', 4999], ['s', 5000], ['s', undefined], ['', 4999]]
+        .map(function (one) {
+          return authn.grantEndedWithEverySession(one[0], one[1]);
+        }).join(), 'true,false,true,false', 'a grant ends with the session ' +
+              'it was made on, one that does not say when included');
+    });
+    t.equal(authn.grantEndedWithEverySession('s', 1), false,
+            'and none does where the act was never used');
+    // The status list asks the list alone, so building it reads no record.
+    const status = require(ROOT + '/oauth-oidc/access_token_status');
+    await withSettings(config, settings, async function () {
+      const asked = status.AccessTokenStatus.defaultDeps().isRevoked;
+      t.equal([asked(access), stats.isRevoked(access)].join(), 'false,true',
+              'the status list is built from the list, not from the instant');
+    });
+    unreadableIsRefused(t);
+    // THE DEFAULT REALM'S ACT IS ITS OWN.
+    const made = realms.create({ id: 'evs-' + process.pid, name: 'evs' });
+    t.check(made && made.ok, 'another realm', JSON.stringify(made));
+    const there = realms.get('evs-' + process.pid);
+    await withSettings(config, settings, async function () {
+      realms.run(there, function () {
+        const theirs = issue('theirs', { session: stamp + 's9' });
+        t.equal(stats.isRevoked(theirs), false, 'the default realm\'s act ' +
+                'ends no token of another realm');
+        t.equal(authn.sessionEnded({ startedAt: Date.now() - 60000,
+                                     expires: Date.now() + 60000 }), '',
+                'and no session of it');
+        config.setOverride('authn.sessionsEndedBefore', String(Date.now()));
+        t.equal(stats.isRevoked(theirs), true, 'its own act does');
+        config.clearOverride('authn.sessionsEndedBefore');
+      });
+    });
+    realms.remove('evs-' + process.pid);
+    await withSettings(config, { 'global.mode': 'development',
+      'authn.sessionsEndedBefore': String(Date.now()) }, async function () {
+      t.equal(gone(), 'nynnn', 'development: an access token outlives it, as ' +
+              'it outlives a sign-out');
+    });
+    t.equal(gone(), 'nnnnn', 'the instant put back, none is on the list');
+    await withSettings(config, { 'global.mode': 'product' },
+                       async function () {
+      const logout = require(ROOT + '/logout/logout');
+      t.check(!!logout, 'the logout reader is loaded');
+      const answer = await actions.sessionsAction({ action: 'end-all' },
+                                                  { by: 'test' });
+      t.check(answer && answer.ok === true &&
+              stats.onRevokedList(access) && stats.onRevokedList(refresh) &&
+              !stats.onRevokedList(offline) && !stats.onRevokedList(machine),
+              'the act puts those tokens on the list other cells read, and ' +
+              'no other', JSON.stringify(answer));
+      const back = await actions.tokenAction({ action: 'restore',
+                                               jti: access }, { by: 'test' });
+      t.check(back && back.ok === false && stats.isRevoked(access),
+              'and one of them cannot be restored', JSON.stringify(back));
+      const other = issue('other-in-set', { session: '', setId: stamp + 'set',
+        claims: { typ: 'ID' } });
+      const ended = issue('ended-in-set', { session: stamp + 's1',
+                                            setId: stamp + 'set' });
+      stats.revoke(other, 'test');
+      const held = stats.issuedSets().filter(function (one) {
+        return one.members.some(function (member) {
+          return String(member.jti || member.identifier || '') === ended;
+        });
+      })[0] || {};
+      const set = await actions.tokenAction({ action: 'restore-set',
+        set: held.setKey }, { by: 'test' });
+      t.check(set && set.ok === false && stats.isRevoked(other) &&
+              /every session/.test(JSON.stringify(set)),
+              'nor can a set that holds one, and nothing in it is',
+              JSON.stringify(set));
+      config.clearOverride('authn.sessionsEndedBefore');
+    });
+  });
+  log.debug("Leaving tokensEndWithEverySession().");
 }
 
 module.exports = {

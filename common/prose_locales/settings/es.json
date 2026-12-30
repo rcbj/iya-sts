@@ -11912,8 +11912,8 @@
     "text": "Raíces de sistema de archivos permitidas"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Directorios absolutos bajo los que puede escribir un destino de sistema de archivos, separados por comas. Vacío permite cualquier ruta absoluta que nombre un administrador. Una ruta relativa, una ruta que sale de su directorio y una ruta fuera de estas raíces se rechazan."
+    "en": "f9c6123240fb5c57",
+    "text": "Directorios absolutos bajo los que puede escribir un destino de sistema de archivos, separados por comas. Vacío permite cualquier ruta absoluta que nombre un administrador, y es el valor predeterminado en desarrollo. En modo producto los valores predeterminados son /usr/src/sts/data/audit-export y /var/log; un destino guardado con otra ruta antes de ese valor sigue funcionando. Una ruta relativa, una ruta que sale de su directorio y una ruta fuera de estas raíces se rechazan."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "El verify_client_ip de SPIRE: el certificado de host debe llevar una opción crítica source-address y la dirección del agente debe estar en ella."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Aceptar SHA-1 y claves RSA cortas en la atestación de nodos"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Si los atestadores de nodo sshpop y tpm_devid aceptan una firma sobre SHA-1 y una clave RSA de menos de 2048 bits. Un agente SPIRE cuya clave de host SSH es RSA firma sobre SHA-1, así que actívelo para él, o dé al host una clave de host y un certificado ECDSA o Ed25519. El valor predeterminado es desactivado en modo producto y activado en desarrollo."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

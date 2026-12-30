@@ -1637,6 +1637,14 @@ class AdminActions {
           errors: [AdminActions.grantRevokedSentence(found.jti)] });
       }
       if (action === 'restore') {
+        if (stats.endedWithEverySession(found.jti)) {
+          log.debug("Leaving AdminActions.tokenAction(). Ended with every session.");
+          return this.refused('STS-ADMIN-1162', { ok: false, errors: [
+            'The token with jti ' + found.jti + ' ended when every session in ' +
+            'this realm was ended, or cannot be read just now, so it cannot ' +
+            'be restored. Sign in again for ' +
+            'a new one.'] });
+        }
         const was = stats.restore(found.jti);
         log.debug("Leaving AdminActions.tokenAction(). Restored.");
         return { ok: true, jti: found.jti,
@@ -1840,6 +1848,22 @@ class AdminActions {
             grantRevoked.map(function (member) {
               return AdminActions.grantRevokedSentence(member.jti);
             })) });
+      }
+      // Nor is one holding a token that ended with every session, for the
+      // same reason.
+      const endedWithAll = action === 'restore-set'
+        ? revocable.filter(function (member) {
+          return member.revocationReach !== 'record-only' && member.jti &&
+            stats.endedWithEverySession(member.jti);
+        }) : [];
+      if (endedWithAll.length) {
+        log.debug("Leaving AdminActions.tokenAction(). The set holds a " +
+                  "token that ended with every session.");
+        return this.refused('STS-ADMIN-1162', { ok: false, setKey: setKey,
+          errors: ['Nothing in this set was restored: it holds ' +
+                   endedWithAll.length + ' token(s) that ended when every ' +
+                   'session in this realm was ended, and those cannot be ' +
+                   'restored. Sign in again for new ones.'] });
       }
       // EACH MEMBER THROUGH ITS OWN MECHANISM, decided by `revocationReach` and
       // never by the family: a JWT goes into the revoked-jti set that
@@ -2092,10 +2116,30 @@ class AdminActions {
         summary: 'ended every sign-on session in this realm',
         detail: { startedBefore: instant }
       });
+      // THE TOKENS THOSE SESSIONS ENDED WITH, as a sign-out ends them. The
+      // instant alone already has every door of this service refuse them
+      // (`admin_stats.isRevoked()`); revoking each one puts it on the status
+      // list, which another cell and a resource server read. A register that
+      // cannot all be read therefore loses only that, and is said.
+      const said = 'Every sign-on session in this realm has ended, and so ' +
+        'have the tokens that end with a session. ';
       log.debug("Leaving AdminActions.sessionsAction(). Ended all.");
-      return { ok: true, message: 'Every sign-on session in this realm has ' +
-        'ended. Issued tokens are not revoked by this: use Revoke all on ' +
-        'the Tokens page as well.' };
+      return Promise.resolve().then(function () {
+        return stats.revokeWhereAsync(function (record) {
+          return require('../authn/authn').endedWithEverySession(record);
+        }, 'the admin console (every session ended)', ADMIN_ACT);
+      }).then(function (count: number) {
+        return { ok: true, message: said + count + ' token(s) were ' +
+          'revoked.' };
+      }, function (e) {
+        log.debug("Caught in AdminActions.sessionsAction(): " +
+                  ((e && e.message) || e));
+        log.error(errorCodes.tag('STS-ADMIN-1163') + 'admin: not every ' +
+                  'token of the sessions ended could be read to be put on ' +
+                  'the status list: ' + ((e && e.message) || e));
+        return { ok: true, message: said + 'Not all of them could be put on ' +
+          'the status list; use Revoke all on the Tokens page as well.' };
+      });
     }
     if (action !== 'revoke') {
       log.debug("Leaving AdminActions.sessionsAction(). Unknown action.");
@@ -2312,6 +2356,14 @@ class AdminActions {
                   "revoked.");
         return this.refused('STS-ADMIN-1132', { ok: false,
           errors: [AdminActions.grantRevokedSentence(found.jti)] });
+      }
+      if (stats.endedWithEverySession(found.jti)) {
+        log.debug("Leaving AdminActions.logoutAction(). Ended with every session.");
+        return this.refused('STS-ADMIN-1162', { ok: false, errors: [
+          'The token with jti ' + found.jti + ' ended when every session in ' +
+          'this realm was ended, or cannot be read just now, so it cannot ' +
+          'be restored. Sign in again for ' +
+          'a new one.'] });
       }
       const was = stats.restore(found.jti);
       log.debug("Leaving AdminActions.logoutAction().");

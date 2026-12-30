@@ -237,16 +237,21 @@ volume. rcbj's four decisions, and what each became:
   environment is `docker inspect`, `/proc/1/environ` and every child. The
   test launchers' per-run secret and the product modes' Kerberos passwords
   take the same road, by way of the seeder's environment.
-* **The operator path**: the secret is for the FIRST token. Each seeder run
-  prints an operator token (read on `secret/sts-admin`, `STS_BAO_OPERATOR_TTL`,
-  24 hours); after that the operator makes an application of their own with
+* **The operator path**: the secret is for the FIRST token. A seeder run with
+  `STS_BAO_PRINT_CREDENTIALS=true` prints an operator token (read on
+  `secret/sts-admin`, `STS_BAO_OPERATOR_TTL`, 24 hours); after that the operator makes an application of their own with
   ADMIN_READ and ADMIN_WRITE and a client secret, on client credentials — in
   the default realm for every realm, in a realm for that realm.
   `docs/v1.3.x/management-api.md` is the procedure.
 * **The root token is revoked after seeding.** The initialising run uses it in
   memory and revokes it last; a volume from before #254 that kept
   `seed/root.token` has it used once and revoked, and the file deleted. The
-  recovery key is printed once and kept nowhere. Later runs hold
+  recovery key is kept nowhere, and printed on that run only when asked:
+  **the setting is off by default (ASVS 5.0.0 13.3.1)**, because this output
+  is a container's log. `docker compose run --rm` is the way to see either;
+  `STS_BAO_RECOVERY_PGP_KEY` has the store encrypt the recovery key instead,
+  and a run that initialises the store with neither WARNS while it is still
+  empty and can be started again. Later runs hold
   `seed/seeder.token` (`seeder.hcl`, periodic, renewed by each run): renew the
   certificate, prove, hand out start-up tokens — and **declare nothing**. A
   changed policy, role or mount on a running store is an operator's act with a
