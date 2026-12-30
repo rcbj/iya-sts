@@ -21331,7 +21331,14 @@ function ldapAddNow(req, res, next) {
       dn));
   }
   stampLdapRegistration(req, dn, attributes);
+  // The names an application entry is added with are registered again
+  // once it is stored, as a create's are (`applications.nameChangeOf()`).
+  const addNames = applications.nameChangeOf(null,
+    applicationNamesShape(dn, attributes));
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
+  if (addedEntry && addedEntry.ok !== false) {
+    applications.settleNameChange(addNames, '');
+  }
   // An application added over the socket WITH credentials (#221): each is
   // announced as created, as the registry announces its own.
   if (isUnder(addedEntry.dn, applicationsDn()) &&
@@ -21809,6 +21816,17 @@ server.del('', function (req, res, next) {
   const deletedPerson = isPersonEntry(stored);
   const deletedGroup = !!groupRuleFor(stored);
   const deletedAttributes = attributeSnapshot(stored);
+  // AN APPLICATION DELETED HERE ENDS EVERY NAME IT ANSWERED TO, before it
+  // goes, as the registry's delete does (`applications.nameChangeOf()`).
+  const deleteNames = deletedPerson ? null : applications.nameChangeOf(
+    applicationNamesShape(stored.dn, stored.attributes), null);
+  const deleteNamesRefused = applications.endGivenUpNames(deleteNames,
+    stored.dn);
+  if (deleteNamesRefused) {
+    log.debug('Leaving the LDAP delete handler. The end was refused.');
+    return next(endRefusal(req, deleteNamesRefused, 'a delete of ' + dn,
+      'nothing was deleted', dn));
+  }
   if (deletedPerson) {
     // The one path every door's person delete takes (#351): by its DN, and
     // what they held read and ended as a batch — of one, here, since an LDAP
@@ -21833,6 +21851,8 @@ server.del('', function (req, res, next) {
     noteRoleChange(stored.dn, deletedAttributes, {});
   } else if (!deletedPerson && isUnder(stored.dn, applicationsDn()) &&
              normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
+    applications.settleNameChange(deleteNames,
+      'its application entry was deleted (an LDAP delete)');
     noteApplicationRemoved(stored, 'an LDAP delete');
   } else if (!deletedPerson && isUnder(stored.dn, spiffeEntriesDn()) &&
              normalizeDn(stored.dn) !== normalizeDn(spiffeEntriesDn())) {
@@ -22103,8 +22123,23 @@ function ldapModifyNow(req, res, next) {
           'exist; nothing is stored at ' + nothing.join(', ')), dn));
     }
   }
+  // A NAME THE MODIFY GIVES UP ENDS BEFORE IT IS COMMITTED, and one it
+  // takes is registered again after (`applications.nameChangeOf()`), as a
+  // registry edit's do in writeApplication().
+  const modifyNames = applications.nameChangeOf(
+    applicationNamesShape(stored.dn, stored.attributes),
+    applicationNamesShape(stored.dn, working));
+  const modifyNamesRefused = applications.endGivenUpNames(modifyNames,
+    stored.dn, ldapAdministrator(req));
+  if (modifyNamesRefused) {
+    log.debug('Leaving the LDAP modify handler. The end was refused.');
+    return next(endRefusal(req, modifyNamesRefused, 'a modify of ' + dn,
+      'nothing was changed', dn));
+  }
   working.modifytimestamp = [generalizedTime()];
   stored.attributes = working;
+  applications.settleNameChange(modifyNames,
+    'its application entry no longer answers to it (an LDAP modify)');
   // THE DN IS NAMED (#754). A modify changes the one entry it names, and a
   // touch with no DN made the next flush in a windowed process
   // `collect(null)`: every entry the window held serialised and compared,
@@ -22314,8 +22349,9 @@ server.modifyDN('', function (req, res, next) {
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
-  entries.delete(normalizeDn(dn));
-  stored.dn = target;
+  // THE ATTRIBUTES THE ENTRY WILL HAVE, worked out before anything moves,
+  // so the names the rename gives up can be ended first (below).
+  const movedAttributes = attributeSnapshot(stored);
   // The RDN's own attribute has to hold the new value, or the entry no longer
   // describes itself. deleteOldRdn says whether the OLD value goes; a client
   // that clears it and never sets the new one is the commonest way to end up
@@ -22332,14 +22368,14 @@ server.modifyDN('', function (req, res, next) {
     if (oldParts.length >= 2) {
       const oldType = oldParts[0].trim().toLowerCase();
       const oldValue = oldParts.slice(1).join('=').trim().toLowerCase();
-      const held = stored.attributes[oldType] || [];
+      const held = movedAttributes[oldType] || [];
       const kept = held.filter(function (value) {
         return String(value).toLowerCase() !== oldValue;
       });
       if (kept.length) {
-        stored.attributes[oldType] = kept;
+        movedAttributes[oldType] = kept;
       } else {
-        delete stored.attributes[oldType];
+        delete movedAttributes[oldType];
       }
     }
   }
@@ -22347,14 +22383,34 @@ server.modifyDN('', function (req, res, next) {
   if (rdnParts.length >= 2) {
     const rdnType = rdnParts[0].trim().toLowerCase();
     const rdnValue = rdnParts.slice(1).join('=').trim();
-    const current = stored.attributes[rdnType] || [];
+    const current = movedAttributes[rdnType] || [];
     if (current.indexOf(rdnValue) === -1) {
-      stored.attributes[rdnType] = current.concat([rdnValue]);
+      movedAttributes[rdnType] = current.concat([rdnValue]);
     }
   }
+  // A NAME THE RENAME GIVES UP ENDS BEFORE IT IS COMMITTED, and one it
+  // takes is registered again after (`applications.nameChangeOf()`): out
+  // of ou=applications every name the entry answered to ends, as at a
+  // delete; into it, each is registered as at an add; within it, an
+  // identifier or an audience name the new RDN takes the place of ends.
+  const renameNames = applications.nameChangeOf(
+    applicationNamesShape(dn, stored.attributes),
+    applicationNamesShape(target, movedAttributes));
+  const renameNamesRefused = applications.endGivenUpNames(renameNames,
+    dn, ldapAdministrator(req));
+  if (renameNamesRefused) {
+    log.debug('Leaving the LDAP modifyDN handler. The end was refused.');
+    return next(endRefusal(req, renameNamesRefused, 'a rename of ' + dn,
+      'nothing was renamed', dn));
+  }
+  entries.delete(normalizeDn(dn));
+  stored.dn = target;
+  stored.attributes = movedAttributes;
   stored.attributes.modifytimestamp = [generalizedTime()];
   entries.set(normalizeDn(target), stored);
   touchDirectory();
+  applications.settleNameChange(renameNames,
+    'its application entry no longer answers to it (an LDAP rename)');
   // ITS GROUPS AND ROLES FOLLOW IT (2026-11-10): moveGroupMemberships() and
   // `roles.renameMember()`, so nothing is left naming the old DN or name.
   const groupCnBefore = String((before.cn || [])[0] || '');
@@ -24081,6 +24137,89 @@ function withUnownedAttributes(existing, attributes, owned) {
   return out;
 }
 
+// WHO DRIVES AN LDAP WRITE, for the bound on the record of ends
+// (`applications.endGivenUpNames()`): a bound DN holding Admin Write, of the
+// service or of the realm, as directoryWriteRefusal() asks it, is an
+// administrator and goes over the bound; any other write is refused at it.
+function ldapAdministrator(req) {
+  log.debug("Entering ldapAdministrator().");
+  const boundDn = req ? boundDnOf(req) : '';
+  const administrator = !!boundDn &&
+    (boundDnHoldsRole(boundDn, 'write') ||
+     boundDnHoldsRealmRole(boundDn, 'write'));
+  log.debug("Leaving ldapAdministrator(). " + administrator);
+  return { administrator: administrator,
+           actor: administrator ? boundDn : '' };
+}
+
+// THE LDAP REFUSAL OF A WRITE WHOSE END WAS REFUSED (`endGivenUpNames()`):
+// the record of ends is full (STS-REG-0392, an administrative limit, RFC
+// 4511 adminLimitExceeded) or could not be written (STS-REG-0391,
+// unavailable). Nothing was changed in either case.
+function endRefusal(req, refused, what, nothing, dn) {
+  log.debug("Entering endRefusal().");
+  const full = errorCodes.codeOf(refused) === 'STS-REG-0392';
+  const code = full ? 'STS-REG-0392' : 'STS-REG-0391';
+  const why = full ? 'the record of ended tokens is full' :
+    'the end of what was issued under a name it gives up could not be ' +
+    'recorded';
+  const error = full ?
+    new ldap.AdminLimitExceededError(why + '; ' + nothing) :
+    new ldap.UnavailableError(why + '; ' + nothing);
+  log.debug("Leaving endRefusal().");
+  return ldapRefusal(req, code, what + ' gives up a name of the ' +
+    'application, and ' + why, coded(code, error), dn);
+}
+
+// THE IDENTIFIER THE REGISTRY FILES AN APPLICATION ENTRY UNDER, for the
+// names its tokens end under (`applications.nameChangeOf()`): its
+// `appIdentifier`, and an entry without one by its cn RDN, as the registry
+// reads it (`applicationDn()` files an identifier as `cn=`). '' for an entry
+// that is not directly an application.
+function registryIdentifierOf(dn, attributes) {
+  log.debug('Entering registryIdentifierOf().');
+  const a = attributes || {};
+  const own = Object.keys(a).filter(function (name) {
+    return name.toLowerCase() === 'appidentifier';
+  }).map(function (name) {
+    return valuesOf(a[name])[0];
+  }).filter(Boolean)[0];
+  if (own) {
+    log.debug('Leaving registryIdentifierOf(). appIdentifier.');
+    return String(own);
+  }
+  const pair = rdnPairs(splitRdns(String(dn || ''))[0] || '').filter(
+    function (one) {
+      return one.attribute === 'cn';
+    })[0];
+  log.debug('Leaving registryIdentifierOf(). ' + (pair ? 'cn.' : 'None.'));
+  return pair ? unescapeDnValue(pair.value) : '';
+}
+
+// An entry under ou=applications, the container itself not counted: the
+// same test the credential and removal notices use.
+function isApplicationEntryDn(dn) {
+  log.debug('Entering isApplicationEntryDn().');
+  const out = !!dn && isUnder(dn, applicationsDn()) &&
+    normalizeDn(dn) !== normalizeDn(applicationsDn());
+  log.debug('Leaving isApplicationEntryDn(). ' + out);
+  return out;
+}
+
+// What an application entry at `dn` with `attributes` answers to, as
+// `applications.nameChangeOf()` takes it; null where `dn` is not an
+// application entry.
+function applicationNamesShape(dn, attributes) {
+  log.debug('Entering applicationNamesShape().');
+  if (!isApplicationEntryDn(dn)) {
+    log.debug('Leaving applicationNamesShape(). Not an application.');
+    return null;
+  }
+  log.debug('Leaving applicationNamesShape().');
+  return { identifier: registryIdentifierOf(dn, attributes),
+           attributes: attributes || {} };
+}
+
 // Create or replace an application entry. REPLACE rather than merge FOR THE
 // ATTRIBUTES THE REGISTRY OWNS, and that is the one place this differs from
 // `applyVcAttributes()`'s "fill only what is absent" rule — deliberately, and
@@ -24141,13 +24280,51 @@ function writeApplication(identifier, attributes, options) {
     ? options.owned : applications.ownedAttributeNames();
   const written = existing
     ? withUnownedAttributes(existing, attributes, owned) : attributes;
+  // A NAME THE WRITE GIVES UP ENDS FIRST, and one it takes is registered
+  // again once it is stored (`applications.nameChangeOf()`), compared with
+  // the entry as it is stored now. A sighting this service files itself
+  // registers nothing it adds.
+  const nameChange = applications.nameChangeOf(
+    existing ? applicationNamesShape(existing.dn, existing.attributes)
+             : null,
+    applicationNamesShape(dn, written),
+    { registers: !(options && options.observation) });
+  const endRefused = applications.endGivenUpNames(nameChange,
+    identifier, { administrator: !!(options && options.administrator),
+      actor: (options && options.actor) || '' });
+  if (endRefused) {
+    // Handed back on the options, since this line's answer is a boolean:
+    // save() gives it to the door that asked (updateApplication()).
+    if (options) {
+      options.refused = endRefused;
+    }
+    log.debug('Leaving writeApplication(). The end was refused.');
+    return false;
+  }
   const created = existing ? existing.createdAt : generalizedTime();
-  const stored = putEntry(dn, written, {
-    origin: existing ? existing.origin : 'application',
-    // Only an entry that was already there. A create is the record the next
-    // request reads, and losing it is a client the token endpoint cannot find.
-    observation: !!(existing && options && options.observation)
-  });
+  let stored = null;
+  try {
+    stored = putEntry(dn, written, {
+      origin: existing ? existing.origin : 'application',
+      // Only an entry that was already there. A create is the record the
+      // next request reads, and losing it is a client the token endpoint
+      // cannot find.
+      observation: !!(existing && options && options.observation)
+    });
+  } catch (e) {
+    log.debug('Caught in writeApplication(): ' + ((e && e.message) || e));
+    // Not stored: the names it would have given up are still the entry's.
+    applications.keepNameChange(nameChange);
+    throw e;
+  }
+  // Not stored, whatever the reason: the names it would have given up are
+  // still the entry's.
+  if (!stored || stored.ok === false) {
+    applications.keepNameChange(nameChange);
+  } else {
+    applications.settleNameChange(nameChange,
+      'its application entry no longer answers to it');
+  }
   stored.createdAt = created;
   stored.attributes.createtimestamp = [created];
   stored.attributes.modifytimestamp = [generalizedTime()];

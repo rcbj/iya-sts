@@ -627,6 +627,10 @@
     "en": "d0041a29161906a3",
     "text": "Une application a été supprimée du registre"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "Une écriture d’un administrateur a dépassé la limite des traces de jetons terminés"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "Une partie de confiance a été enregistrée via une OpenID Federation"

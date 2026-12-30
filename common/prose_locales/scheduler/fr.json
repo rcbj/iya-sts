@@ -4,8 +4,8 @@
     "text": "Nettoyage des jetons d’applications terminés"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré ou son entrée supprimée) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
+    "en": "6c739fe6a4010254",
+    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré, son entrée supprimée ou un nom abandonné) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

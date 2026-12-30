@@ -513,6 +513,13 @@ const tokens = realms.map({
     }
     if (record && record.client_id) {
       out.push('c:' + String(record.client_id));
+      // And folded, where it is not lower-case already: the directory finds
+      // a client whatever the case of its client_id, and an application's
+      // end reaches every spelling (`applications.js`'s endKeyOf()).
+      const folded = String(record.client_id).toLowerCase();
+      if (folded !== String(record.client_id)) {
+        out.push('cl:' + folded);
+      }
     }
     if (record && record.jkt) {
       out.push('jkt:' + String(record.jkt));

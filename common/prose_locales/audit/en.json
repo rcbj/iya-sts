@@ -156,6 +156,7 @@
   "audit.actions.consent.deny.label": "A person refused an application's scopes",
   "audit.actions.consent.revoke.label": "A recorded consent was taken back",
   "audit.actions.application.delete.label": "An application was deleted from the registry",
+  "audit.actions.application.token-ends-over-bound.label": "An administrator's write went over the bound on records of ended tokens",
   "audit.actions.oidfed.registered.label": "A relying party was registered through an OpenID Federation",
   "audit.actions.oidfed.registration-refused.label": "A registration through an OpenID Federation was refused",
   "audit.actions.admin.view.label": "A console page was viewed",

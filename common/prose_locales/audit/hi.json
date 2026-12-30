@@ -627,6 +627,10 @@
     "en": "d0041a29161906a3",
     "text": "एक अनुप्रयोग रजिस्ट्री से हटाया गया"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "किसी व्यवस्थापक का लेखन समाप्त टोकनों के अभिलेखों की सीमा से आगे गया"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "एक रिलाइंग पार्टी OpenID Federation के माध्यम से पंजीकृत की गई"
