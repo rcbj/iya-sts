@@ -203,7 +203,8 @@ function inTheRegistry(t) {
   const app = p.graph.nodes.filter(function (node) {
     return node.application === APP && !/^urn:uuid:/.test(node.presented);
   })[0] || {};
-  t.equal([a.parent, b.parent].join(' '), [app.id, app.id].join(' '),
+  t.check(!!app.id && !!a.id && !!b.id && a.id !== b.id &&
+          a.parent === app.id && b.parent === app.id,
           '1. both agents name the one application as their parent',
           JSON.stringify(p.graph.nodes));
   t.equal([(p.looks[a.id] || {}).shape, (p.looks[b.id] || {}).shape,
@@ -252,7 +253,8 @@ function inTheRegistry(t) {
   const alone = picture([record('urn:uuid:' + bare, '')]);
   const lone = nodeOf(alone.graph, 'urn:uuid:' + bare) || {};
   t.equal([(alone.looks[lone.id] || {}).shape, lone.parent || '',
-           ((alone.drawn.boxes || {})[lone.id] || {}).parent].join(' | '),
+           String(((alone.drawn.boxes || {})[lone.id] || {}).parent)]
+            .join(' | '),
           'agent |  | ', '3. an agent with no application is a box of its ' +
           'own');
 
@@ -384,9 +386,11 @@ function inTheDrawing(t) {
   const beside = draw(true);
   const one = (plain.boxes || {})[both.id] || {};
   const two = (beside.boxes || {})[both.id] || {};
-  t.equal([one.width, one.height, one.parent].join(' '),
-          [two.width, two.height, ''].join(' '),
-          '6. a Kerberos both box is the same size, in no box');
+  t.check(one.width > 0 && one.height > 0 && one.parent === '' &&
+          two.width === one.width && two.height === one.height &&
+          two.parent === '',
+          '6. a Kerberos both box is the same size, in no box',
+          JSON.stringify([one, two]));
   t.check(!Object.keys(beside.boxes || {}).some(function (id) {
     return beside.boxes[id].parent === both.id;
   }) && /<circle cx="[-\d.]+" cy="[-\d.]+" r="(?!1\.6")/.test(beside.svg),
