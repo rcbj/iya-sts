@@ -226,6 +226,19 @@ specialist agent that only a planning agent calls. Such an agent can be marked
 then takes a delegation only from another agent that hands one on, and nobody
 delegates to it directly.
 
+Two kinds of delegation to an agent are told apart here:
+
+* A **direct delegation** is one a person gives an agent themselves: the
+  delegator is the person (or another party that is not an agent, such as an
+  application), and it is the first link of its chain.
+* An **onward delegation** is one an agent hands on to another agent, within a
+  delegation it holds that names the second agent in `delegates`. Its
+  delegator is an agent, and its chain still begins with the person who gave
+  the first agent its delegation.
+
+An agent that is not onward only takes both. An onward-only agent takes only
+the second kind.
+
 By default an agent is not onward only. A person may delegate to it directly,
 as to every agent before this setting existed. A Security Administrator sets
 the mark:
@@ -251,13 +264,24 @@ While an agent is onward only:
 * an agent that holds a delegation naming it in `delegates` can still hand
   that delegation on to it, exactly as before.
 
-**A delegation a person already gave it is kept, and is not honoured.** The
-mark does not change or revoke anything that is stored. But the delegation is
-checked against the mark as it is at every use, as every other limit is, so
-from the next use on nothing is issued, renewed or exchanged on it, a token
-from it that is checked again is refused with `STS-AGENT-1048`, and the agent
-cannot hand it on. Taking the mark off honours it again, unless it has ended
-in the meantime. To end such a delegation for good, revoke it.
+**Marking an agent onward only revokes every direct delegation to it.** Each
+one is revoked exactly as if it had been withdrawn: what the agent handed on
+from it is revoked with it, each has the audit row and the signal a
+withdrawal has, and the tokens issued on it are treated as a withdrawal's
+are. The answer says how many were revoked, and the act's audit row records
+the number. An onward delegation to it, handed on by another agent, is left as
+it is.
+
+**Taking the mark off restores nothing.** A revoked delegation stays revoked;
+the person delegates again if they want to. The mark is also checked at every
+use, as every other limit is, so a delegation that was being granted at the
+very moment the agent was marked is refused at its first use with
+`STS-AGENT-1048` if it was not revoked.
+
+Over SCIM, the Agent resource carries the mark as `onwardOnly` in this
+service's extension, `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent`.
+Only a caller holding the Security Administrator role changes it there, and a
+change has the same effect as above.
 
 ## An agent that runs with nobody present
 

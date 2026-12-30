@@ -3044,11 +3044,15 @@ class Agents {
    * policy has admitted a security administrator and nobody else, as for
    * `namePolicy()`.
    *
-   * WHAT IS ALREADY STORED IS NOT CHANGED. A person's delegation to the agent
-   * stays as it is, and the boundary (`xacml/agent_boundary.ts`,
-   * `onward-only`) refuses it at every later decision while the mark is on:
-   * nothing is issued, renewed or exchanged on it, and no agent hands it on.
-   * Taking the mark off lets it be used again, unless it has ended.
+   * MARKING IT REVOKES EVERY DIRECT DELEGATION TO IT (rcbj, 2026-12-30): a
+   * delegation whose delegator is a person and whose delegate is this agent
+   * is revoked the way a withdrawal revokes it (`revokeDirect()`), with its
+   * descendants, and taking the mark off restores none of them. A delegation
+   * handed on to it by another agent is left as it is. The mark is stored
+   * FIRST and the rows are read after it, so a grant that raced the mark
+   * and was stored after the read is refused at its use by the boundary
+   * (`xacml/agent_boundary.ts`, `onward-only`), which reads the mark as it
+   * is now; a grant that reads the stored mark is refused at the door.
    *
    * @param held - the agent
    * @param form - the body: `onwardOnly`, true or false
@@ -3078,16 +3082,37 @@ class Agents {
       log.debug("Leaving Agents.sayOnwardOnly(). Refused.");
       return refused;
     }
+    let revoked = 0;
+    let complete = true;
+    if (value === 'TRUE') {
+      // Read after the mark is stored: see the comment above.
+      const ended = this.revokeDirect(held.identifier, actor.name);
+      revoked = ended.revoked;
+      complete = ended.complete;
+    }
     if (value !== held.onwardOnly) {
       this.recorded('agent.update', held.identifier, actor.name,
         'changed onwardOnly', { changed: ['onwardOnly'],
           previous: held.onwardOnly ? 'onward only' : 'direct allowed',
-          next: value ? 'onward only' : 'direct allowed' });
+          next: value ? 'onward only' : 'direct allowed',
+          revoked: revoked });
+    }
+    if (!complete) {
+      // The mark IS stored, and the boundary refuses what is left at its
+      // use; the answer is not a success, because a row may still be
+      // stored live. Saying it again revokes what is left.
+      const unfinished = this.refuse('STS-AGENT-0373', 'The agent ' +
+        held.identifier + ' takes delegations only from another agent, ' +
+        'but ' + NOT_CASCADED);
+      log.debug("Leaving Agents.sayOnwardOnly(). Incomplete.");
+      return unfinished;
     }
     log.debug("Leaving Agents.sayOnwardOnly().");
     return { ok: true,
       message: value ? 'The agent ' + held.identifier + ' takes ' +
-        'delegations only from another agent.' : 'A person may delegate ' +
+        'delegations only from another agent' + (revoked ? '; ' + revoked +
+        ' direct delegation' + (revoked === 1 ? ' was' : 's were') +
+        ' revoked.' : '.') : 'A person may delegate ' +
         'to the agent ' + held.identifier + ' directly.',
       agent: this.viewOf(this.one(held.identifier) || held) };
   }
@@ -5700,6 +5725,76 @@ class Agents {
     }
     log.debug("Leaving Agents.revokeDelegations(). " + complete);
     return complete;
+  }
+
+  /**
+   * Revokes every DIRECT delegation to this agent, one whose delegator is
+   * not an agent, when it is marked onward only (#3676, rcbj 2026-12-30).
+   * The delegate index is read (`delegatorsOf()`), never the register, and
+   * each row goes through `revoke()`, the store path, audit rows, signals
+   * and token revocation of a withdrawal, so its descendants end with it. A
+   * delegation another agent handed on to it is left as it is.
+   *
+   * The index is read again after a pass that revoked something, so a grant
+   * stored while the first pass ran is found; one stored after the last
+   * read is refused at its use by the boundary, which reads the mark.
+   *
+   * @param agentId - the agent
+   * @param actor - who acted
+   * @returns how many were revoked, and whether every one was stored
+   */
+  revokeDirect(agentId: string, actor: string):
+      { revoked: number; complete: boolean } {
+    const { log, properties } = this.deps;
+    const self = this;
+    log.debug("Entering Agents.revokeDirect().");
+    let revoked = 0;
+    let complete = true;
+    const tried = new Set<string>();
+    try {
+      const delegations = require('./agent_delegations');
+      const party = delegations.AgentDelegations.party;
+      const asked = AGENT_CN.test(agentId) ?
+        'urn:uuid:' + agentId.toLowerCase() : agentId;
+      for (let pass = 0; pass < properties.AGENT_ONWARD_PASSES; pass++) {
+        let found = 0;
+        const rows = Agents.relationshipsOf(delegations.delegatorsOf(asked));
+        rows.forEach(function (row: Json): void {
+          if (!row || !row.id || row.status === 'revoked' ||
+              tried.has(String(row.id))) {
+            return;
+          }
+          const from = party(row.delegator);
+          if (!from || from.kind === 'agent' ||
+              !Agents.namesAgent(row.delegate, agentId)) {
+            return;
+          }
+          tried.add(String(row.id));
+          found++;
+          const ok = self.cascaded(function (): Json {
+            return delegations.revoke(row.id, { actor: actor,
+              through: 'management',
+              reason: 'the agent takes delegations only from another agent' });
+          }, String(row.id), 'revoked', agentId, actor);
+          if (ok) {
+            revoked++;
+          }
+          complete = ok && complete;
+        });
+        if (!found) {
+          break;
+        }
+      }
+    } catch (e) {
+      // The mark is already stored, and the boundary refuses at use what
+      // could not be revoked here.
+      log.debug("Caught in Agents.revokeDirect(): " +
+        ((e && (e as Error).message) || e));
+      this.cascadeFailed('', 'revoked', agentId, actor);
+      complete = false;
+    }
+    log.debug("Leaving Agents.revokeDirect(). " + revoked);
+    return { revoked: revoked, complete: complete };
   }
 
   /**

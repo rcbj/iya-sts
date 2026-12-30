@@ -110,6 +110,9 @@ const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
 const FAULTS = Object.freeze(['STS-AGENT-0006', 'STS-AGENT-0350',
   'STS-AGENT-0373', 'STS-AGENT-0519']);
 
+// The role a Security Administrator holds (#645), as `scim.ts` names it.
+const SECURITY_ROLE = 'SECURITY_ADMIN';
+
 // The lifecycles `active` is true in.
 const ON = Object.freeze(['active', 'restricted']);
 
@@ -253,6 +256,36 @@ class ScimAgents {
     return yes;
   }
 
+  // Whether the caller holds SECURITY_ADMIN now, as `Scim.securityRefusal()`
+  // asks it: an application that is a member of the role, or a person on the
+  // realm's roster with it. It is the standing a Security Administrator's act
+  // on an agent needs, which only `onwardOnly` reaches over SCIM (#3676);
+  // `scim:write` alone is never it.
+  private securityAdministers(req: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.securityAdministers().");
+    const decision = (req && req.scimAuth) || null;
+    if (!decision || decision.anonymous || !decision.principal) {
+      log.debug("Leaving ScimAgents.securityAdministers(). Nobody.");
+      return false;
+    }
+    let yes = false;
+    try {
+      const name = String(decision.principal);
+      yes = decision.isClient
+        ? roles.rolesOf({ kind: 'application', name: name,
+          authenticated: true }).indexOf(SECURITY_ROLE) >= 0
+        : adminRbac.holdsSecurity(name, realms.currentId()) === true;
+    } catch (e) {
+      // A roster that cannot be read holds nobody.
+      log.debug("Caught in ScimAgents.securityAdministers(): " +
+                ((e && e.message) || e));
+      yes = false;
+    }
+    log.debug("Leaving ScimAgents.securityAdministers(). " + yes);
+    return yes;
+  }
+
   // Who asks, as the policy's rules about agents are told it. The scope SCIM
   // admitted the request with stands for `owner:read` and `owner:write`.
   private callerFor(req: Json): Json {
@@ -262,6 +295,8 @@ class ScimAgents {
     const name = decision.anonymous ? '' : String(decision.principal || '');
     const administration = this.deps.administration();
     const standing = (this.administers(req, true) ? ['administrator'] : [])
+      .concat(this.securityAdministers(req) ? ['security-administrator'] :
+        [])
       .concat(name && !decision.isClient ? ['owner', 'owner-read'] : []);
     const caller = administration.describe({ name: name,
       kind: decision.isClient ? 'application' : 'person',
@@ -532,6 +567,7 @@ class ScimAgents {
       purpose: view.purpose || undefined,
       expiresAt: view.expiresAt || undefined,
       capabilities: (view.capabilities || []).slice(),
+      onwardOnly: view.onwardOnly === true,
       lifecycleState: view.effectiveLifecycle || undefined
     };
     Object.keys(own).forEach(function (name: string): void {
@@ -769,6 +805,32 @@ class ScimAgents {
     return out;
   }
 
+  /**
+   * What a write says of `onwardOnly` where it differs from what the agent
+   * holds, or null (#3676). A PUT that leaves it out leaves it as it is; a
+   * PATCH that removes it takes the mark off. It is not the register's
+   * `update`, so `changes()` leaves it out: it is a Security
+   * Administrator's act of its own.
+   *
+   * @param data - the resource written, coerced by the schema
+   * @param before - the register's view, or null for a create
+   * @param patched - whether it is a PATCH's result
+   * @returns true or false to set, or null for no change
+   */
+  onwardAsked(data: Json, before: Json, patched: boolean): boolean | null {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.onwardAsked().");
+    const own: Json = (data && data[EXTENSION]) || {};
+    if (!patched && own.onwardOnly === undefined) {
+      log.debug("Leaving ScimAgents.onwardAsked(). Not said.");
+      return null;
+    }
+    const asked = own.onwardOnly === true;
+    const held = !!before && before.onwardOnly === true;
+    log.debug("Leaving ScimAgents.onwardAsked(). " + asked);
+    return asked === held ? null : asked;
+  }
+
   // The lifecycle act a change of `active` asks for, or '' where the agent
   // already is that way.
   private moveFor(active: boolean, view: Json): string {
@@ -863,6 +925,11 @@ class ScimAgents {
       const first = { lifecycle: 'pending', effectiveLifecycle: 'pending' };
       const start = this.actFor(data, first, first, true);
       let made = this.act(req, 'create', '', this.changes(data, null, false));
+      if (this.onwardAsked(data, null, false) === true) {
+        // A new agent has no delegation, so this revokes nothing.
+        made = this.act(req, 'setOnwardOnly', made.id, { onwardOnly: true },
+          true);
+      }
       if (start.action) {
         try {
           made = this.act(req, start.action, made.id,
@@ -878,16 +945,28 @@ class ScimAgents {
       log.debug("Leaving ScimAgents.ingress(). Created.");
       return this.resourceFor(made, base);
     }
-    this.actorFor(req, 'update', id);
+    // WHO, first. A Security Administrator who is not an administrator is
+    // asked for the one act of theirs this resource reaches (#3676); any
+    // other change they write is asked again, as the act it is, below.
+    this.actorFor(req, !this.administers(req, true) &&
+      this.securityAdministers(req) ? 'setOnwardOnly' : 'update', id);
     const patchedFrom = this.read.get(resource);
     let view = this.one(id);
     const before = patchedFrom || view;
     const body = this.changes(data, before, !!patchedFrom);
     // Decided first, so that an ended agent is refused with nothing stored.
     this.actFor(data, before, view, false);
-    const edited = Object.keys(body).length > 0;
+    let edited = Object.keys(body).length > 0;
     if (edited) {
       view = this.act(req, 'update', id, body);
+    }
+    const onward = this.onwardAsked(data, before, !!patchedFrom);
+    if (onward !== null) {
+      // The register's own act: a Security Administrator's, which revokes
+      // every direct delegation when it marks the agent (#3676).
+      view = this.act(req, 'setOnwardOnly', id, { onwardOnly: onward },
+        edited);
+      edited = true;
     }
     const move = this.actFor(data, before, view, false);
     if (move.action) {

@@ -2198,6 +2198,20 @@
     },
     {
      "drawn": {
+      "name": "onwardOnly",
+      "type": "boolean",
+      "multiValued": false,
+      "description": "True when the agent is onward only: it takes a delegation only from another agent handing one on, and nobody else delegates to it directly. Setting it revokes every direct delegation to it, and taking it off restores none. Only a Security Administrator changes it.",
+      "required": false,
+      "mutability": "readWrite",
+      "returned": "default"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
       "name": "lifecycleState",
       "type": "string",
       "multiValued": false,

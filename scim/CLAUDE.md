@@ -455,6 +455,17 @@ of an agent entry stays refused, the section above.
   change, which an operator may not make.
 * **`externalId` is out of the published schema** because the register has no
   place for it (#206's rule).
+* **`onwardOnly` (#3676) is the one Security Administrator's act this
+  resource reaches**: read on every agent, and a change of it is the
+  register's `setOnwardOnly`, never part of `update`, so marking revokes
+  every direct delegation as `/admin-api` does. `callerFor()` adds the
+  `security-administrator` standing when the caller holds SECURITY_ADMIN now
+  (`securityAdministers()`, the question `Scim.securityRefusal()` asks), and
+  the policy's `SECURITY_ACTS` decides; `scim:write` alone is never it. A
+  Security Administrator who is not an administrator passes the first
+  question as that act, and any other change they write is asked again as
+  the act it is. A PUT that leaves it out keeps it; a PATCH that removes it
+  takes the mark off. `tests/agent_scim_resource.js` section J.
 * The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
   draft (checked 2026-12-23). No conformance is claimed.
 * **The governance extension (#3028, section 23) is `scim_agent_governance.ts`**,

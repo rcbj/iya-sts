@@ -7551,7 +7551,7 @@ Scope: `admin:security`.
 
 **Say whether a person may delegate to one agent directly (#3676)**
 
-Marks the agent onward only, or takes the mark off. An onward-only agent takes a delegation only from another agent handing one on: the user portal does not offer it, and a delegation to it from a person, or from any other party that is not an agent, is refused by every door. A delegation a person gave it before is kept as it is and is not honoured while the mark is on. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it.
+Marks the agent onward only, or takes the mark off. An onward-only agent takes a delegation only from another agent handing one on: the user portal does not offer it, and a delegation to it from a person, or from any other party that is not an agent, is refused by every door. Marking it revokes every delegation a person gave it directly, as a withdrawal would, with what was handed on from each; the answer's `message` says how many. Taking the mark off restores none of them. A delegation another agent handed on to it is left as it is. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 

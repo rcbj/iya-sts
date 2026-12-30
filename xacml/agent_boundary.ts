@@ -372,8 +372,9 @@ class AgentBoundary {
         A.not(A.within(A.env(AGENT.PRINCIPAL_KIND),
           A.words(['person', 'group', 'application'])))]))],
       // Whichever door the delegation is made through, and at every later
-      // decision about one made before the agent was marked: the mark is
-      // read as it is now (#3676). An agent's own hand-off is from an agent.
+      // decision: the mark is read as it is now (#3676), so a grant that
+      // raced the mark and escaped its revocation is refused at its use. An
+      // agent's own hand-off is from an agent.
       ['onward-only', 'Nobody but an agent delegates to an agent that takes ' +
         'delegations only from another agent.', chain(
         A.one(FACT.DIRECT_TO_ONWARD_ONLY, TYPE.BOOLEAN, 'boolean'))],

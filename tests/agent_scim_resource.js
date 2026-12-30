@@ -24,7 +24,10 @@
 //   H. Bulk and the search across types ask the same;
 //   I. the governance extension (section 23): off by default, each lifecycle
 //      read in the draft's words, each state written as the register's act,
-//      and a state it does not reach refused with nothing stored.
+//      and a state it does not reach refused with nothing stored;
+//   J. onwardOnly (#3676) is read, and written only by a Security
+//      Administrator: marking revokes a person's direct delegation, a PUT
+//      that leaves it out keeps it, a PATCH that removes it takes it off.
 //
 // The child's console output is its report, so childMain() uses nothing of
 // this file and has no Entering/Leaving pair.
@@ -708,6 +711,70 @@ function childMain() {
         await read(w) === 'archived/terminated/false',
       'I12. a deleted agent is not found, one archived is read',
       r.status + ' ' + deleted.status);
+
+      // J. onwardOnly (#3676): read and written, a Security Administrator's.
+      const securityGroup = String(config.value('admin.securityGroup'));
+      if (!ldap.readGroupEntry(ldap.groupDnFor(securityGroup))) {
+        ldap.createGroup(securityGroup, { members: [] });
+      }
+      ldap.createUser('asr-security', { invent: false });
+      ldap.addGroupMember(writeGroup, 'asr-security', { actor: 'test' });
+      ldap.addGroupMember(securityGroup, 'asr-security', { actor: 'test' });
+      const security = as('asr-security');
+      const o = await fresh();
+      r = await admin('GET', '/Agents/' + o);
+      note(r.status === HttpStatus.OK && r.json[EXT].onwardOnly === false,
+        'J1. a new agent is read as not onward only', r.text);
+      const given = agents.delegate({ delegator: dnOf('asr-owner'),
+        delegate: 'urn:uuid:' + o, sponsor: dnOf('asr-owner'),
+        scopes: ['openid'], operations: ['read'],
+        audiences: ['https://asr.example'], resources: ['https://asr.example'],
+        expiresAt: '2099-01-01T00:00:00Z' },
+      { actor: 'the-admin', through: 'management' });
+      note(given.ok === true, 'J2. fixture: a person delegates to it directly',
+        JSON.stringify(given));
+      r = await admin('PATCH', '/Agents/' + o, set(EXT + ':onwardOnly', true));
+      note(r.status === HttpStatus.FORBIDDEN &&
+        register(o).onwardOnly === false && r.text.indexOf('STS-') < 0,
+      'J3. an administrator who is no Security Administrator does not mark it',
+      r.status + r.text);
+      r = await security('PATCH', '/Agents/' + o,
+        set(EXT + ':onwardOnly', true));
+      const status = function () {
+        const read = require(ROOT + '/common/agent_delegations')
+          .read(given.relationship.id);
+        return read && read.relationship ? read.relationship.status : '';
+      };
+      note(r.status === HttpStatus.OK && r.json[EXT].onwardOnly === true &&
+        register(o).onwardOnly === true && status() === 'revoked' &&
+        rows(function (row) {
+          return row.action === 'agent.update' && row.target === o &&
+            row.protocol === 'SCIM' && row.detail &&
+            row.detail.revoked === 1;
+        }) === 1,
+      'J4. a Security Administrator marks it, which revokes the direct ' +
+        'delegation, over SCIM', r.status + r.text + status());
+      r = await admin('GET', '/Agents/' + o);
+      const keptPut = await admin('PUT', '/Agents/' + o, Object.assign({},
+        r.json, { [EXT]: { sponsor: idOf('asr-sponsor') },
+          displayName: 'Kept onward' }));
+      note(keptPut.status === HttpStatus.OK &&
+        register(o).onwardOnly === true &&
+        register(o).displayName === 'Kept onward',
+      'J5. a PUT that leaves it out keeps it, and an administrator may ' +
+        'change the rest', keptPut.status + keptPut.text);
+      r = await security('PATCH', '/Agents/' + o, patch([{ op: 'remove',
+        path: EXT + ':onwardOnly' }]));
+      note(r.status === HttpStatus.OK && register(o).onwardOnly === false &&
+        status() === 'revoked',
+      'J6. a PATCH that removes it takes the mark off, and restores nothing',
+      r.status + r.text + status());
+      const onwardNew = await security('POST', '/Agents', resource({
+        [EXT]: { onwardOnly: true } }));
+      note(onwardNew.status === HttpStatus.CREATED &&
+        register(onwardNew.json.id).onwardOnly === true,
+      'J7. a Security Administrator creates one onward only',
+      onwardNew.status + onwardNew.text);
     });
     server.close();
     finish();

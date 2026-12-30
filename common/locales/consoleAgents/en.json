@@ -78,7 +78,7 @@
   "onwardDirect": "A person may delegate to it directly",
   "onwardOnlyValue": "Onward only: it takes a delegation only from another agent",
   "setOnwardOnly": "Save",
-  "onwardOnlyHelp": "An agent that is onward only is not offered to people in the user portal, and a delegation from a person to it is refused, whichever way it is asked for. A delegation a person already gave it is not used while it is onward only. Another agent may still hand it a delegation on.",
+  "onwardOnlyHelp": "An agent that is onward only is not offered to people in the user portal, and a delegation from a person to it is refused, whichever way it is asked for. Marking it revokes every delegation a person already gave it, and taking the mark off restores none. Another agent may still hand it a delegation on.",
   "schemas": "Schemas of its transactions, and of what it is answered",
   "schemaOperation": "Operation",
   "schemaUseHead": "Use",

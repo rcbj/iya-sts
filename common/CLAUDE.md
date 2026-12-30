@@ -20883,13 +20883,28 @@ whether it takes a delegation only from another agent handing one on**
   and nothing per door was added. An agent's onward hand-off is from an agent
   and is not touched. The portal also leaves the agent out of *Which agent?*
   (`PortalAgentDelegations.pickable()`), which decides nothing.
-* **A change applies to new delegations; an existing one is not rewritten,
-  and is not honoured while the mark is on.** The mark is read as it is at
-  each decision, so a delegation a person gave before stops being honoured at
-  its next use, as a withdrawn one does, and is honoured again if the mark is
-  taken off before it ends. Nothing is revoked: revoking is still the
-  administrator's act. This is the safer of the two readings rcbj named; it
-  is recorded in the PR for rcbj to confirm.
+* **MARKING REVOKES EVERY DIRECT DELEGATION TO THE AGENT, AND TAKING THE MARK
+  OFF RESTORES NOTHING** (rcbj, 2026-12-30: "backwards compatibility is not a
+  concern in this situation. ignore it or delete it."). `Agents.revokeDirect()`
+  reads the delegate index (`delegatorsOf()`), never the register, and each
+  row whose delegator is not an agent goes through `AgentDelegations.revoke()`,
+  the withdrawal's own path: its descendants end with it, and it writes the
+  `delegation.revoke` row, the signal and the token revocation a withdrawal
+  does, with an `agent.delegation.cascaded` row beside each. The act's
+  `agent.update` row carries `revoked`, the count. An onward delegation to the
+  agent (its delegator an agent) is not touched. A row that could not be
+  stored makes the answer `STS-AGENT-0373`, the mark stored, and saying it
+  again finishes it.
+* **A GRANT RACING THE MARK.** The mark is stored FIRST and the index read
+  after it, and read again after a pass that revoked something
+  (`AGENT_ONWARD_PASSES`), so a grant stored while the first pass ran is
+  found. A grant that reads the stored mark is refused at the door; one
+  judged before the mark and stored after the last read is still refused at
+  its every use by the rule above, which reads the mark as it is now. That
+  rule is what closes the race, and it stays. `tests/agent_onward_only.js`
+  section 7.
+* **OVER SCIM** the Agent resource's extension carries `onwardOnly`, read and
+  written (`scim/CLAUDE.md`, *THE AGENT RESOURCE*).
 
 `tests/agent_onward_only.js` covers the default, the mark, the portal list,
 every door, an onward hand-off and a delegation made before the mark;

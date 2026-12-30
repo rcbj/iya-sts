@@ -32,10 +32,14 @@
 //  5. AN ONWARD HAND-OFF still works: a person delegates to the first agent,
 //     which hands the delegation on to the onward-only one, and the second
 //     agent may be issued on it.
-//  6. A DELEGATION MADE BEFORE THE MARK is kept as stored and is not honoured
-//     while the mark is on: its issuance is refused with STS-AGENT-1048 and
-//     the agent the person delegated to can no longer hand it on. Taking the
-//     mark off honours it again.
+//  6. DELEGATIONS MADE BEFORE THE MARK: marking the agent REVOKES a
+//     person's direct delegation to it, as a withdrawal does (its audit rows,
+//     and what the agent handed on from it), and says how many in its answer
+//     and its one audit row. A delegation another agent handed on to it is
+//     left as it is and still honoured. Taking the mark off restores nothing.
+//  7. A GRANT RACING THE MARK: one made at the same moment is refused or
+//     revoked; one stored between two reads of the delegate index is found
+//     by the second; one stored after the last read is refused at its use.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -324,35 +328,160 @@ function onward(t, alice, first, specialist) {
   log.debug('Leaving onward().');
 }
 
+// Who stands where in a delegation, read back from the register.
+function statusOf(id) {
+  log.debug('Entering statusOf().');
+  const read = delegations.read(id);
+  log.debug('Leaving statusOf().');
+  return read && read.relationship ? read.relationship.status : '';
+}
+
+// The audit rows a withdrawal writes for one delegation it revoked.
+function revokedRows(id) {
+  log.debug('Entering revokedRows().');
+  const out = audit.list().filter(function (row) {
+    return row.action === 'delegation.revoke' && row.target === id;
+  }).length;
+  log.debug('Leaving revokedRows(). ' + out);
+  return out;
+}
+
 async function earlier(t, alice) {
   log.debug('Entering earlier().');
-  t.log.info('=== 6. a delegation made before the mark ===');
+  t.log.info('=== 6. delegations made before the mark ===');
   const later = agentOf(alice, 'marked later ' + RUN);
   const next = agentOf(alice, 'below ' + RUN);
+  const other = agentOf(alice, 'hands on ' + RUN);
   const made = agents.delegate(terms(alice, later,
     { depth: 2, delegates: [next.urn] }),
   { actor: INTERNAL, through: 'management' });
   t.check(made.ok === true, 'fixture: a person delegates directly',
     JSON.stringify(made));
   const id = made.relationship.id;
-  t.equal(agents.issuanceRefusal(later.urn, made.relationship), null,
-    '6. it is honoured while the agent is not marked');
-  await mark(later.id, true);
-  const refused = agents.issuanceRefusal(later.urn, made.relationship);
-  t.check(!!refused && errorCodes.codeOf(refused) === ONWARD,
-    '6. once the agent is marked it is not honoured', JSON.stringify(refused));
-  t.equal(delegations.read(id).relationship.status, 'active',
-    '6. and it is kept as it was stored');
-  const handed = agents.delegate({ delegator: later.urn, delegate: next.urn,
+  const below = agents.delegate({ delegator: later.urn, delegate: next.urn,
     sponsor: alice.dn, parent: id, scopes: ['openid'], operations: ['read'],
     audiences: [AUDIENCE], resources: [AUDIENCE], depth: 1 },
   { actor: INTERNAL, through: 'management' });
-  t.check(handed.ok === false && errorCodes.codeOf(handed) === ONWARD,
-    '6. nor can that agent hand it on', JSON.stringify(handed));
-  await mark(later.id, false);
+  t.check(below.ok === true, 'fixture: that agent hands it on',
+    JSON.stringify(below));
+  const root = agents.delegate(terms(alice, other,
+    { depth: 2, delegates: [later.urn] }),
+  { actor: INTERNAL, through: 'management' });
+  const into = root.ok ? agents.delegate({ delegator: other.urn,
+    delegate: later.urn, sponsor: alice.dn, parent: root.relationship.id,
+    scopes: ['openid'], operations: ['read'], audiences: [AUDIENCE],
+    resources: [AUDIENCE], depth: 1 },
+  { actor: INTERNAL, through: 'management' }) : root;
+  t.check(into.ok === true, 'fixture: another agent hands one on to it',
+    JSON.stringify(into));
   t.equal(agents.issuanceRefusal(later.urn, made.relationship), null,
-    '6. taking the mark off honours it again');
+    '6. the direct one is honoured while the agent is not marked');
+  const before = changes(later.id).length;
+  const done = await mark(later.id, true);
+  t.check(done.status === HttpStatus.OK &&
+    /1 direct delegation was revoked/.test(String(done.body.message)),
+  '6. marking the agent says how many direct delegations it revoked',
+  JSON.stringify(done.body));
+  t.equal(statusOf(id), 'revoked',
+    '6. the person\'s direct delegation is revoked, not paused');
+  t.equal(statusOf(below.relationship.id), 'revoked',
+    '6. with what that agent handed on from it, as a withdrawal does');
+  t.equal(statusOf(into.relationship.id), 'active',
+    '6. a delegation another agent handed on to it is left as it is');
+  t.equal(agents.issuanceRefusal(later.urn, into.relationship), null,
+    '6. and the agent is still issued on that one');
+  t.check(revokedRows(id) === 1 && revokedRows(below.relationship.id) === 1,
+    '6. each revoked delegation has the audit row a withdrawal writes');
+  const rows = changes(later.id).slice(before);
+  t.check(rows.length === 1 && rows[0].detail &&
+    rows[0].detail.revoked === 1,
+  '6. and the act is one audit row naming how many it revoked',
+  JSON.stringify(rows));
+  await mark(later.id, false);
+  t.equal(statusOf(id), 'revoked',
+    '6. taking the mark off restores nothing');
+  const refused = agents.issuanceRefusal(later.urn, made.relationship);
+  t.check(!!refused, '6. and the revoked delegation is still not honoured',
+    JSON.stringify(refused));
   log.debug('Leaving earlier().');
+}
+
+// THE INDEX READ HIDES ONE ROW, as if it were stored after the read, for
+// `passes` reads of it; the real read after that.
+function hiding(rowId, passes) {
+  log.debug('Entering hiding().');
+  const real = delegations.delegatorsOf;
+  let left = passes;
+  delegations.delegatorsOf = function (delegate) {
+    const out = real.call(delegations, delegate);
+    if (left > 0 && out && Array.isArray(out.relationships)) {
+      left--;
+      return Object.assign({}, out, { relationships:
+        out.relationships.filter(function (one) {
+          return one.id !== rowId;
+        }) });
+    }
+    return out;
+  };
+  log.debug('Leaving hiding().');
+  return function () {
+    delegations.delegatorsOf = real;
+  };
+}
+
+async function racing(t, alice) {
+  log.debug('Entering racing().');
+  t.log.info('=== 7. a grant racing the mark ===');
+  // Both at once: whichever lands first, no direct delegation to the agent
+  // is left that it could be issued on.
+  const raced = agentOf(alice, 'raced ' + RUN);
+  const both = await Promise.all([mark(raced.id, true),
+    Promise.resolve().then(function () {
+      return agents.delegate(terms(alice, raced),
+        { actor: INTERNAL, through: 'management' });
+    })]);
+  const granted = both[1];
+  const usable = granted.ok === true &&
+    statusOf(granted.relationship.id) === 'active' &&
+    agents.issuanceRefusal(raced.urn, granted.relationship) === null;
+  t.check(both[0].status === HttpStatus.OK && !usable &&
+    (granted.ok === true || errorCodes.codeOf(granted) === ONWARD),
+  '7. a grant at the same moment as the mark is refused or revoked',
+  JSON.stringify(granted));
+  // Stored between two reads of the index: the first read revokes the one it
+  // finds, so the index is read again, and the second read finds it.
+  const between = agentOf(alice, 'between ' + RUN);
+  const bob = person('bob');
+  const first = agents.delegate(terms(bob, between),
+    { actor: INTERNAL, through: 'management' });
+  const second = agents.delegate(terms(alice, between),
+    { actor: INTERNAL, through: 'management' });
+  t.check(first.ok === true && second.ok === true,
+    'fixture: two people delegate to it directly');
+  let restore = hiding(second.relationship.id, 1);
+  try {
+    await mark(between.id, true);
+  } finally {
+    restore();
+  }
+  t.equal(statusOf(second.relationship.id), 'revoked',
+    '7. a grant stored while the mark was revoking is found and revoked');
+  // Stored after the last read: the rule refuses it at its use.
+  const after = agentOf(alice, 'after ' + RUN);
+  const late = agents.delegate(terms(alice, after),
+    { actor: INTERNAL, through: 'management' });
+  restore = hiding(late.relationship.id, 99);
+  try {
+    await mark(after.id, true);
+  } finally {
+    restore();
+  }
+  const refused = agents.issuanceRefusal(after.urn, late.relationship);
+  t.check(statusOf(late.relationship.id) === 'active' && !!refused &&
+    errorCodes.codeOf(refused) === ONWARD,
+  '7. one stored after the last read is refused at its use',
+  JSON.stringify(refused));
+  log.debug('Leaving racing().');
 }
 
 async function run(t) {
@@ -370,13 +499,15 @@ async function run(t) {
     '3. and still offers the agent beside it');
   onward(t, alice, first, specialist);
   await earlier(t, alice);
+  await racing(t, alice);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_onward_only',
   describe: 'An agent that takes a delegation only from another agent: the ' +
-    'default, the mark, the portal, every door, an onward hand-off and a ' +
-    'delegation made before the mark (#3676)',
+    'default, the mark, the portal, every door, an onward hand-off, the ' +
+    'revocation of delegations made before the mark, and a grant racing ' +
+    'it (#3676)',
   run: run
 };

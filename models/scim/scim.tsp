@@ -601,6 +601,11 @@ model IyaStsAgent {
   `capabilities`?: string[];
 
   @scimAttribute(#{
+    description: "True when the agent is onward only: it takes a delegation only from another agent handing one on, and nobody else delegates to it directly. Setting it revokes every direct delegation to it, and taking it off restores none. Only a Security Administrator changes it."
+  })
+  `onwardOnly`?: boolean;
+
+  @scimAttribute(#{
     description: "The agent's lifecycle, as it stands now.",
     mutability: "readOnly",
     direction: "out"
