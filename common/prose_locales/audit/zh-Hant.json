@@ -627,6 +627,10 @@
     "en": "d0041a29161906a3",
     "text": "應用程式從登錄中刪除"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "管理員的寫入超出了已終止權杖紀錄的上限"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "依賴方透過 OpenID Federation 完成註冊"
