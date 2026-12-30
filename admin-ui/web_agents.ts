@@ -172,7 +172,11 @@ class AgentsPage {
     const rows = agents.map(function (agent: Json): string {
       const href = PAGE + '?agent=' + encodeURIComponent(
         String(agent.id || ''));
-      return '<tr><td><a href="' + esc(href) + '"><code>' +
+      // A uuid wraps over many lines in a narrow column, so the link shows
+      // its start on one line and the whole id on hover (rcbj, 2026-12-29),
+      // the `oneline` rule admin.ts already draws.
+      return '<tr><td><a href="' + esc(href) + '" title="' +
+        esc(agent.id) + '"><code class="oneline">' +
         esc(agent.id) + '</code></a></td><td>' +
         esc(agent.displayName || '—') + '</td><td>' +
         esc(agent.purpose || '—') + '</td><td>' +

@@ -1000,6 +1000,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0301` | Something sealed under a new data key was not written, because the key's own row could not be (STS-KEYS-0093 says why). What was to be written is kept, and is tried again after the key row, so nothing is stored that a restart could not open (#3344). | HTTP 503 where a response waited for the write |
+| `STS-KEYS-0302` | oauth2.idTokenSigningAlg names an algorithm the realm may not sign with (keys.signingAlgorithms, keys.pqcOnly or a switch), so an ID Token whose client registered no algorithm was signed RS256, OpenID Connect's own default, instead. Logged once per realm (#3598). | none — the setting should name an algorithm the realm signs with |
 
 ## STS-PKI
 
@@ -5979,6 +5980,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1005` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token issued for one transaction, which is for that operation at its own service alone. | HTTP 400 invalid_request |
 | `STS-AGENT-1006` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 | `STS-AGENT-1007` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1010` | An agent host was created or changed with operation classes of its own that are not a list of operation=class, each class read, reversible or consequential, at most 64 (#3584). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
+| `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
 
 ## STS-HWTOKEN
 
@@ -7852,7 +7856,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0111` | A console or /admin-api write put a value on oauthAuthorizationDetailsTypes that is not a type name. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0112` | A console or /admin-api write put an unusable authorization_details type definition on oauthAuthorizationDetailsType: not a name or a JSON object, a stray member, a location that is not an absolute URI, a schema that does not compile, or the built-in openid_credential. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0120` | An RFC 7591 registration or RFC 7592 update gave require_pushed_authorization_requests a value that is not a boolean. | invalid_client_metadata (HTTP 400) |
-| `STS-REG-0121` | A console or /admin-api write put a value other than TRUE or FALSE on oauthRequirePushedAuthorizationRequests or (#178) oauthHttpSignedRequests. | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-REG-0121` | A console or /admin-api write put a value other than TRUE or FALSE on oauthRequirePushedAuthorizationRequests, on oauthSealOriginClients (#3587) or (#178) oauthHttpSignedRequests. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0130` | A registration gave an RFC 8705 certificate subject parameter a value that is not what it names (a DN, host name, URI, IP address or mailbox). | invalid_client_metadata (HTTP 400) |
 | `STS-REG-0131` | A registration gave more than one of RFC 8705 section 2.1.2's five certificate subject parameters. | invalid_client_metadata (HTTP 400) |
 | `STS-REG-0132` | A registration gave tls_client_certificate_bound_access_tokens a value that is not a boolean. | invalid_client_metadata (HTTP 400) |

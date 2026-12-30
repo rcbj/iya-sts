@@ -239,7 +239,9 @@ async function prepare(realm) {
     invent: false, credential: "password", password: SECRET,
     attributes: { cn: "Kid " + PERSON, givenName: "Kid", sn: PERSON,
                   mail: PERSON + "@jkid.test" } }, "created " + PERSON);
-  for (const one of [["jkid-rs", null], ["jkid-es", "ES256"],
+  // jkid-rs names RS256: its ID Token is checked against the RSA key, and
+  // a client that names nothing is ES384 since iya-sts #3598.
+  for (const one of [["jkid-rs", "RS256"], ["jkid-es", "ES256"],
                      ["jkid-pq", "ML-DSA-44"]]) {
     const fields = { oauthClientId: [one[0]], oauthClientSecret: SECRET,
                      oauthTokenEndpointAuthMethod: "client_secret_post",

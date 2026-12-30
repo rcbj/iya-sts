@@ -492,7 +492,8 @@ class IdentityAssertionIssue {
         'What this request presents descends from more clients than an ' +
         'identity assertion issued from it may.');
     }
-    TokenOrigins.stamp(payload, origins);
+    TokenOrigins.stamp(payload, origins,
+      IdentityAssertionIssue.seals(origins, clientId, audience, input));
     // What was GRANTED, which may be less than was asked for (section
     // 4.3.3): the server that reads this has no other record of it.
     const scope = asked.scopes.join(' ');
@@ -531,6 +532,25 @@ class IdentityAssertionIssue {
       { origins: actors }], require('../common/admin_stats'));
     log.debug("Leaving IdentityAssertionIssue.descent(). " +
               (out ? out.length : 'Too many.'));
+    return out;
+  }
+
+  // Whether the list is sealed for that server (#3587, rcbj 2026-12-29): the
+  // application this is issued to, or one it lists, asks for it, and the
+  // server is outside this realm. A server of this realm has the key anyway.
+  private static seals(origins: Json[], clientId: string, audience: string,
+      input: Json): boolean {
+    log.debug("Entering IdentityAssertionIssue.seals().");
+    const applications = require('../common/applications');
+    const asked = origins.length > 0 && [clientId]
+      .concat(origins.map((one) => String(one.client_id)))
+      .some((one) => applications.sealsOriginClients(one));
+    const server = asked && typeof input.serverOf === 'function'
+      ? input.serverOf(audience) : null;
+    const out = asked &&
+      !(server && server.realm ===
+        String(require('../common/realms').currentId()));
+    log.debug("Leaving IdentityAssertionIssue.seals(). " + out);
     return out;
   }
 
@@ -756,7 +776,8 @@ class IdentityAssertionIssue {
         'policy, does not allow what was asked for.');
     }
     const kept = transaction ? IdentityAssertionIssue.forTransaction(
-      left.scopes, left.targets, transaction, agent) : left.scopes;
+      left.scopes, left.targets, transaction, agent, String(who.clientId ||
+        '')) : left.scopes;
     if (left.scopes.length && !kept.length) {
       // An assertion that names no scope limits none where it is redeemed.
       log.debug("Leaving IdentityAssertionIssue.allowed(). No scope left.");
@@ -771,14 +792,16 @@ class IdentityAssertionIssue {
   // The scopes an assertion for one transaction carries, which are those the
   // token of an approved one has (`OAuth2Server.transactionScopes()`): of the
   // scopes that name an operation, the transaction's own at its service, and
-  // those the realm classes only `read`. The server that redeems it may not
-  // narrow it, so no other operation is put in front of it. Where the
-  // operation is at a service behind a gateway, the gateway's own scope for
-  // it is one that transaction needs too (`leadsTo()`). ONE APPROVAL IS FOR
-  // ONE PLACE: where the service's own scope is asked for beside it, or the
-  // scopes of two gateways that lead there, no gateway's is carried.
+  // those the chain's classes make only `read` (#3584): the hosts of the
+  // delegation's agents over the realm's, and the asking client's host,
+  // which only adds (#3589). The server that redeems it may not narrow it,
+  // so no other operation is put in front of it. Where the operation is at a
+  // service behind a gateway, the gateway's own scope for it is one that
+  // transaction needs too (`leadsTo()`). ONE APPROVAL IS FOR ONE PLACE:
+  // where the service's own scope is asked for beside it, or the scopes of
+  // two gateways that lead there, no gateway's is carried.
   private static forTransaction(scopes: string[], targets: string[],
-      transaction: Json, agent: Json): string[] {
+      transaction: Json, agent: Json, clientId: string): string[] {
     log.debug("Entering IdentityAssertionIssue.forTransaction().");
     const { OAuth2Server } = require('./oauth2');
     const held = require('../common/agent_delegations').liveById(
@@ -787,15 +810,18 @@ class IdentityAssertionIssue {
     const relationship = held.ok === true ? held.relationship : null;
     const audiences = OAuth2Server.transactionAudiences(targets, resource,
                                                         operation);
+    const classes = OAuth2Server.chainClasses(relationship,
+      clientId ? { clientIds: [clientId] } : undefined);
     const own: string[] = String(OAuth2Server.transactionScopes(scopes,
-      operation, resource, relationship, audiences))
+      operation, resource, relationship, audiences,
+      clientId ? { clientIds: [clientId] } : undefined))
       .split(' ').filter(Boolean);
     const gateways = own.some(function (one: string): boolean {
       return OAuth2Server.namesApproved(one, operation, resource,
-                                        relationship, audiences);
+                                        relationship, audiences, classes);
     }) ? [] : scopes.map(function (one: string): string {
       return IdentityAssertionIssue.leadsTo(one, targets, transaction,
-                                            relationship);
+                                            relationship, classes);
     });
     const single = new Set(gateways.filter(Boolean)).size === 1;
     const out = scopes.filter(function (one: string, i: number): boolean {
@@ -815,7 +841,7 @@ class IdentityAssertionIssue {
   // define a permission of the operation's name. Another permission of the
   // gateway's is for another call, whatever its class.
   private static leadsTo(scope: string, targets: string[],
-      transaction: Json, relationship: Json): string {
+      transaction: Json, relationship: Json, classes: Json[] | null): string {
     log.debug("Entering IdentityAssertionIssue.leadsTo().");
     const applications = require('../common/applications');
     const { AgentDecision } = require('../authzen/agent_decision');
@@ -835,7 +861,7 @@ class IdentityAssertionIssue {
     };
     const named = String(require('../common/agent_operations').scopeOperation(
       scope, { operations: (relationship || {}).operations,
-               audiences: targets }) || '');
+               audiences: targets, classes: classes }) || '');
     if (!gateway || (targets.length && gateway !== asked) ||
         named.toLowerCase() !== operation.toLowerCase()) {
       log.debug("Leaving IdentityAssertionIssue.leadsTo(). Not its scope.");
@@ -1024,12 +1050,17 @@ class IdentityAssertionIssue {
   }
 
   // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
-  // withdrawn or the entry deleted since, as at every exchange.
+  // withdrawn or the entry deleted since, as at every exchange. A SAML
+  // assertion names an entity ID and no client, so it is asked by that name
+  // as well: the entry that has it now may not be the one it was issued to.
   private static ended(opened: Opened | Refused, kind?: string):
       Refused | null {
     log.debug("Entering IdentityAssertionIssue.ended().");
-    const code = opened.ok === true
-      ? dpop.endedTokenCode(opened.claims, kind) : '';
+    const claims: Json = opened.ok === true ? opened.claims : null;
+    const code = !claims ? '' : dpop.endedTokenCode(claims, kind) ||
+      (claims.saml_audience && require('../common/applications')
+        .audienceTokensEnded(claims.saml_audience, claims.origin_at)
+        ? 'STS-OAUTH-1060' : '');
     log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
     // error-code: none — the ended-client slot's own code, carried
     return code ? Object.assign(IdentityAssertionIssue.refusal(code,

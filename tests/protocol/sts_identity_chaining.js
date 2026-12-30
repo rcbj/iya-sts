@@ -17,7 +17,8 @@
 // Then what must not work: a client that may not ask for that server, a scope
 // the token lacks, a token somebody else holds, a revoked token, the grant
 // used twice, at the wrong server or as an ID Token, and, with a key, the
-// grant without the proof.
+// grant without the proof. The grant also lists the applications it came from,
+// readable or encrypted (#3587).
 //
 // `local: true`. The realms are removed only on a private probe.
 // ===========================================================================
@@ -215,6 +216,41 @@ async function bound(subject) {
   log.debug('Leaving bound().');
 }
 
+// The applications a grant came from (#3426): readable by the other domain,
+// or encrypted where one of them asks for it (#3587).
+async function origins(subject) {
+  log.debug('Entering origins().');
+  const claimsNow = async function () {
+    const got = await chain(SERVICE, subject, { scope: 'orders:read' });
+    assert.strictEqual(got.status, HttpStatus.OK, K.shown(got));
+    return { token: got.json.access_token,
+             said: K.decode(got.json.access_token).payload };
+  };
+  const plain = await claimsNow();
+  K.check('5. a grant lists the application its access token was issued to',
+    function () {
+      assert.ok(plain.said.sts_oc === undefined &&
+        (plain.said.sts_origin_clients || []).some(function (one) {
+          return one.client_id === PORTAL;
+        }), JSON.stringify(plain.said));
+    });
+  await K.ok(K.rb(A) + '/admin-api/applications/set', { application: PORTAL,
+    attribute: 'oauthSealOriginClients', value: 'TRUE' }, 'the option');
+  const sealed = await claimsNow();
+  K.check('5. and hides it from the other domain where that application ' +
+    'asks', function () {
+    assert.ok(sealed.said.sts_origin_clients === undefined &&
+      String(sealed.said.sts_oc).split('.').length === 5 &&
+      JSON.stringify(sealed.said).indexOf(PORTAL) < 0,
+    JSON.stringify(sealed.said));
+  });
+  const back = await redeem(sealed.token);
+  K.check('5. which redeems it as before', function () {
+    assert.strictEqual(back.status, HttpStatus.OK, K.shown(back));
+  });
+  log.debug('Leaving origins().');
+}
+
 async function refusals(subject, spare) {
   log.debug('Entering refusals().');
   const wide = await chain(SERVICE, subject, { scope: 'orders:read orders:write' });
@@ -255,8 +291,9 @@ async function test() {
   const subject = await signIn('openid orders:read');
   const spare = await works(subject);
   await bound(subject);
+  await origins(subject);
   await refusals(subject, spare);
   log.debug('Leaving test().');
 }
 
-K.main(test, 13);
+K.main(test, 16);
