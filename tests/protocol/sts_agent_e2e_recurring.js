@@ -212,8 +212,14 @@ async function approvedOnce(s, grant) {
   facts: facts, page: { who: 'alice', open: '/portal/agent-approvals',
                         shows: ['Nothing is waiting.', '2 / 4'] },
   token: 'received', received: { at: 'service:payroll' },
-  audit: { action: 'agent.approval.spent', contains: ['week-2',
-    'Run 2 of a standing approval'] } });
+  // The standing approval is the assistant's, on Alice's delegation to it,
+  // and the assistant spent this run when its assertion was redeemed. The
+  // gateway's exchange spends nothing, so in the agent form, where the
+  // token's chain names the gateway first, the row still names the
+  // assistant.
+  audit: { action: 'agent.approval.spent', agent: 'assistant',
+    delegation: grant.id, contains: ['week-2',
+      'Run 2 of a standing approval'] } });
   await s.step({ number: 4, say: 'The payment tool was called, with a ' +
     'token for this one run.',
   facts: facts, page: { none: NOBODY }, token: 'received',
@@ -221,10 +227,13 @@ async function approvedOnce(s, grant) {
   // The asker asked about the assistant, in the session of the token it
   // holds: a gateway is an application, with no session of its own. A
   // gateway that asks holds the token it was sent; where the service asks
-  // for itself, it holds the token that arrived there (`s.decided()`).
+  // for itself, it holds the token that arrived there (`s.decided()`). A
+  // gateway that asks is answered on the assistant's own delegation,
+  // Alice's, as `s.decided()` has it; `onward` is that one only in the
+  // application form.
   audit: { action: 'authzen.decision', agent: 'assistant',
     session: (s.gateway.can.asksAuthzen ? ran.own : ran.claims).sessionId,
-    delegation: grant.onward } });
+    delegation: s.gateway.can.asksAuthzen ? grant.id : grant.onward } });
   log.debug('Leaving approvedOnce().');
 }
 
