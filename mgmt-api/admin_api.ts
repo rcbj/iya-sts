@@ -844,6 +844,10 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   // #2247
   '/attribute-sources/:action', '/hardware-tokens/:action',
   '/openpgp/:action', '/kerberos/trusts/:action',
+  // Agents' acts with a path of their own (`RECENT_SIGN_IN_ACTIONS`).
+  '/agent-hosts/create', '/agent-hosts/update', '/agent-holds/restore',
+  '/agent-sessions/open', '/agent-standing/restore',
+  '/agent-standing/schedule',
   '/kerberos/claims/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
   '/audit-export/:action'];
@@ -858,7 +862,27 @@ const RECENT_SIGN_IN_ACTIONS = {
     'add-certificate', 'set-service-account', 'add-service-account-owner',
     'remove-service-account-owner', 'set-service-account-destination',
     'rotate-password', 'set-may-act', 'set-not-delegated',
-    'set-delegation-semantics', 'answer-ciba-request'],
+    'set-delegation-semantics', 'answer-ciba-request',
+    // Each is a way to sign in as the person, or says which one is theirs.
+    'issue-tls-client-certificate', 'issue-signing-certificate',
+    'federation-link', 'federation-unlink', 'enrol-self-issued-subject',
+    'set-pseudonyms', 'import-u2f-key', 'finish-passkey-enrolment',
+    'finish-passkey-upgrade', 'begin-passkey-enrolment',
+    'begin-passkey-upgrade',
+    // An account that cannot sign in is let back in.
+    'enable'],
+  // A credential suspended is one a wallet presents again.
+  '/vc-status/:action': ['reinstate'],
+  // AGENTS (#3028), tagged `Directory`: what lets an agent act, says for whom,
+  // or gives it a credential. What stops one is not asked (a suspension, a
+  // hold, a revocation, a quarantine), so it is never waited for.
+  '/agents/:action': ['create', 'update', 'activate', 'resume',
+    'unrestrict', 'releaseQuarantine', 'issueCredential', 'rotateCredential',
+    'activateCredential', 'attestWorkload', 'resolveCredential',
+    'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema'],
+  '/agent-delegations/:action': ['grant', 'resume'],
+  '/agent-platforms/:action': ['register', 'update', 'resume'],
+  '/agent-risk/:action': ['clearCompromise'],
   '/tokens/:action': ['restore', 'restore-artifact', 'restore-set'],
   '/logout/:action': ['restore-token', 'restore-kerberos'],
   '/mail/:action': ['save-template'],
@@ -867,6 +891,10 @@ const RECENT_SIGN_IN_ACTIONS = {
   // list of them a new one would be missing from.
   '/scheduler/:action': ['run']
 };
+
+// What a certificate sign-in profile and an outside PIV card read to find the
+// person (`common/certificate_binding.ts`, `common/piv_attestation.ts`).
+const WAY_IN_ATTRIBUTES = ['stscertificatebinding', 'stspivcarduuid'];
 
 class AdminApi {
   /**
@@ -2064,6 +2092,31 @@ class AdminApi {
     return AdminApi.signInIsStale(caller);
   }
 
+  /**
+   * Says whether a person editor's body names, anywhere, an attribute that
+   * binds a certificate or a card to the person.
+   *
+   * @param body - the request's body
+   * @returns true when it does
+   */
+  static namesWayIn(body): boolean {
+    log.debug("Entering AdminApi.namesWayIn().");
+    const names = function (value, depth): boolean {
+      if (typeof value === 'string') {
+        // An attribute may carry options (`;binary`).
+        return WAY_IN_ATTRIBUTES.indexOf(
+          value.trim().toLowerCase().split(';')[0]) >= 0;
+      }
+      return !!value && typeof value === 'object' && depth < 6 &&
+        Object.keys(value).some(function (key) {
+          return names(key, depth) || names(value[key], depth + 1);
+        });
+    };
+    const found = names(body, 0);
+    log.debug("Leaving AdminApi.namesWayIn(). " + found);
+    return found;
+  }
+
   // Which of the families above a POST to a row is in: the family's name,
   // or null where the act needs no recent sign-in beyond the list above.
   /**
@@ -2073,9 +2126,10 @@ class AdminApi {
    * @param action - the action the request names, '' for none
    * @param securityChange - what the gate classified the request as, if
    *   anything (#645)
+   * @param body - the request's body, for an act on an attribute it names
    * @returns the family's name, or null
    */
-  static recentSignInFamilyOf(entry, action, securityChange?) {
+  static recentSignInFamilyOf(entry, action, securityChange?, body?) {
     log.debug("Entering AdminApi.recentSignInFamilyOf().");
     const asked = String(action || '');
     const declared = (entry && entry.actions || []).filter(function (one) {
@@ -2104,6 +2158,12 @@ class AdminApi {
       log.debug("Leaving AdminApi.recentSignInFamilyOf(). " + route + " " +
                 asked + ".");
       return route + ' ' + asked;
+    }
+    // THE PERSON EDITOR'S ACTS, by the attribute: one that says which
+    // certificate or card signs in as the person is a way in.
+    if (route === '/users/:action' && AdminApi.namesWayIn(body)) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). A way in.");
+      return route + ' ' + asked + ' of a sign-in binding';
     }
     log.debug("Leaving AdminApi.recentSignInFamilyOf(). None.");
     return null;
@@ -15491,7 +15551,7 @@ class AdminApi {
         // in recently, and the decisions on held acts (tag `Admin roles`)
         // are asked it as well.
         const family = AdminApi.recentSignInFamilyOf(entry, asked,
-          res.locals.securityChange);
+          res.locals.securityChange, self.deps.parseBody(req));
         if (family && AdminApi.signInIsStale(res.locals.apiCaller)) {
           log.debug("The management API asked for a recent sign-in before " +
                     (entry.operationId || path) + " (" + family + ").");

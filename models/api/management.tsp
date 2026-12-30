@@ -48752,7 +48752,8 @@ op `reportHardwareTokenLost`(@js(#{`examples`:#[#{`key`:"yubico/12345678"}]}) `r
     @js(#{`description`:"The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`).",`maxLength`:200}) `key`?: string;
     @js(#{`description`:"What happened to it; `lost` where none is given."}) `reason`?: "lost" | "stolen";
     @js(#{`description`:"With `credentialId` and no `key`: whose passkey it is.",`maxLength`:256}) `username`?: string;
-    @js(#{`description`:"A passkey whose device gave no serial, by its credential id (base64url).",`maxLength`:2048}) `credentialId`?: string
+    @js(#{`description`:"A passkey whose device gave no serial, by its credential id (base64url).",`maxLength`:2048}) `credentialId`?: string;
+    @js(#{`description`:"How the report was verified: who made it, and how you know it was them. Required in product mode, at least 8 characters. Recorded in the audit log.",`maxLength`:500}) `evidence`?: string
   },
   `responses/200/content/application~1json/schema`: {
     `ok`: boolean;

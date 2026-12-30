@@ -379,7 +379,8 @@ address, and a mailbox is often what the recovery itself proved.
    tokens** tab (`POST /account-api/tokens` with `action` `lost`), or an
    administrator on **Directory → Hardware tokens**, or:
    ```bash
-   api hardware-tokens/lost '{"key":"yubico/12345678"}'
+   api hardware-tokens/lost '{"key":"yubico/12345678",
+     "evidence":"Called back on the number on file"}'
    ```
 2. Every certificate on it is revoked for `keyCompromise` and published on
    the CRL and OCSP, the sessions it started end, a CAEP credential-change is

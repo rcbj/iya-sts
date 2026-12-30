@@ -234,6 +234,10 @@ class PortalAgentSponsorships {
         tag: 'Agent sponsorships', access: 'person',
         mirrors: 'POST ' + ctx.PORTAL + '/agent-sponsorships',
         body: ModelZod.body('account', 'answerAgentSponsorship'),
+        // Accepting makes the person answer for the agent.
+        recentAuthFor: function (body): boolean {
+          return String((body || {}).action || '') === 'accept';
+        },
         handler: function (_req, res, caller, input): unknown {
           return self.answer(ctx, res, caller, input.body)
             .catch(function (e: unknown): unknown {

@@ -21,7 +21,10 @@
 // its password factor, the OAuth password grant, an LDAP simple bind,
 // WS-Trust's UsernameToken, SCIM and SSF Basic, EST. `common/credentials.ts`
 // calls `recordFailure()` with the name as typed, the door (its `via`) and
-// the refusal's code; the address is the audit log's ambient one.
+// the refusal's code; the address is the audit log's ambient one. The KDC
+// verifies a password as a KEY and never calls `verify()`, so
+// `kerberos/krb5_kdc.js` calls `recordFailure()` itself (door "a Kerberos
+// AS-REQ"), for a person of the directory only.
 //
 // **WHAT IS KEPT, AND WHAT IS NOT** (#62's plan, §7):
 //
@@ -41,9 +44,6 @@
 //
 // The door `via` is `verify()`'s own sentence ("an LDAP simple bind"), kept as
 // it is, because that is what an operator reading the page wants to see.
-// Kerberos is the one password door not here: a pre-authentication failure
-// is decided inside `kerberos/krb5_kdc.js`, which does not call `verify()`
-// (`kerberos/CLAUDE.md`).
 //
 // A LIBRARY (rule 3): no route. `credentials.ts` requires it lazily.
 // ===========================================================================

@@ -5100,10 +5100,12 @@ const SETTINGS = [
     type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
     perProcess: true,
     description: 'The private keys of the certificate authority (the ' +
-                 'Root, each Intermediate and Issuing CA) are held sealed ' +
-                 'in each process\'s memory, under a key made at random ' +
-                 'for that process, and unsealed for the certificate, CRL ' +
-                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'Root, each Intermediate and Issuing CA), and those kept ' +
+                 'with it (the SSH user authorities\', pinned signers\' ' +
+                 'and the Certificate Workbench\'s), are held sealed in ' +
+                 'each process\'s memory, under a key made at random for ' +
+                 'that process, and unsealed for the signature that needs ' +
+                 'one. An unsealed key is kept ' +
                  'this long after its last use, so a responder answering ' +
                  'many requests unseals it once, and is then sealed again ' +
                  '(its bytes zeroed). Zero unseals the key for every ' +
@@ -21357,10 +21359,11 @@ const SETTINGS = [
     runtime: true,
     description: 'Whether every refused password — at the sign-in screen, ' +
                  'an LDAP bind, the password grant, WS-Trust, SCIM Basic, ' +
-                 'EST — is recorded with the person it was about (or a ' +
-                 'keyed digest of a name that matched nobody), the network ' +
-                 'it came from and the error code. Held in the database ' +
-                 'only where it can be sealed, which product mode ensures.' },
+                 'EST, Kerberos — is recorded with the person it was ' +
+                 'about (or a keyed digest of a name that matched ' +
+                 'nobody), the network it came from and the error code. ' +
+                 'Held in the database only where it can be sealed, which ' +
+                 'product mode ensures.' },
 
   { key: 'risk.failureRetentionDays', group: 'Risk',
     label: 'Keep failures (days)',
@@ -26121,8 +26124,11 @@ const SETTINGS = [
                  'authenticator app, an app password, a one-time code or ' +
                  'YubiKey OTP token, a set of recovery codes, a ' +
                  'certificate, a certificate sign-in binding, an S/MIME ' +
-                 'certificate or an OpenPGP key of theirs is added or ' +
-                 'removed, by whom and when. Several changes made by one ' +
+                 'certificate, an OpenPGP key, a self-issued ID key, a ' +
+                 'HOBA key, a link to a partner that signs them in or, ' +
+                 'where people sign in with a wallet, a credential in ' +
+                 'their wallet is added or removed, by whom and when. ' +
+                 'Several changes made by one ' +
                  'act are one message. Off sends none of these; the ' +
                  'password-changed notice is not affected. Nothing is sent ' +
                  'while security notices are off or no transport is ' +

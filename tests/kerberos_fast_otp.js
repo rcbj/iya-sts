@@ -350,6 +350,14 @@ async function productChild() {
   const asn1 = require(R + '/kerberos/krb5_asn1.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
+  // Who is told that a code was refused after the right password.
+  out.codeRefused = [];
+  require(R + '/common/mail_uses').secondFactorRefused =
+    function (username, facts) {
+      out.codeRefused.push(username + ' ' + facts.method + ' ' +
+                           facts.firstFactor);
+      return { ok: true };
+    };
   const credentials = require(R + '/common/credentials');
   // #64: the realm-wide requirement is the authentication policy's.
   const authnPolicy = require(R + '/common/authn_policy');
@@ -740,6 +748,10 @@ async function productChild() {
                   strengthened: good.strengthened, flags: good.flags };
   out.otpReplay = brief(await fastReq('kfotp',
     otpRequest(challenge, cookie, PW, nextCode)));
+  out.otpWrongCode = brief(await fastReq('kfotp',
+    otpRequest(challenge, cookie, PW,
+               String((Number(nextCode) + 500000) % 1000000)
+                 .padStart(6, '0'))));
   // --- 4d-i. the cheap refusals come before the PIN's PBKDF2 (#2488) ---
   // Every string-to-key the KDC makes is counted, so "refused before the
   // PIN" is observed rather than inferred from a code.
@@ -787,6 +799,20 @@ async function productChild() {
       restore();
     });
   }
+  // --- 4d-iii. what the failure register holds about kfotp and kflimit so
+  // far: read twice a moment apart, since nothing waits for a row ---
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 300);
+  });
+  out.registered = {};
+  const heldRows = await require(R + '/risk/risk_store').listFailures(
+    String(require(R + '/common/realms').currentId() || ''),
+    { limit: 200, door: 'a Kerberos AS-REQ' }, false);
+  heldRows.rows.forEach(function (row) {
+    const who = require(R + '/common/helpers').nameForSubject(row.subject) ||
+                'nobody';
+    (out.registered[who] = out.registered[who] || []).push(row.errorCode);
+  });
   // --- 4d-ii. the PIN over enctype 20, whose key is at a raised count ---
   const keys20 = personKeys.personKeys('kfotp20');
   out.otp20Iterations = keys20 && keys20.iterations
@@ -1161,6 +1187,23 @@ function otpPreauthentication(t, r) {
           'the control: a code-shaped value (spaces allowed) with a wrong ' +
           'PIN still derives the PIN and is PREAUTH_FAILED',
           JSON.stringify(r.otpShapedWrongPin));
+  // kfotp: a wrong timestamp outside FAST (4a), a wrong challenge and two
+  // wrong PINs, and none of the refusals
+  // that say nothing of the password. kflimit: five guesses checked, the
+  // sixth and the right one refused unchecked by the limit.
+  const rows = r.registered || {};
+  t.check(JSON.stringify((rows.kfotp || []).slice(0).sort()) ===
+            JSON.stringify(['STS-KRB-0016', 'STS-KRB-0142', 'STS-KRB-0148',
+                            'STS-KRB-0148']) &&
+          (rows.kflimit || []).length === 5 && !rows.kfnone && !rows.nobody,
+          'each refused PASSWORD, in FAST or out, is one row in the failure ' +
+          'register, and a wrong code, a spent one, a missing PIN or a ' +
+          'guess past the limit is none', JSON.stringify(rows));
+  const told = r.codeRefused || [];
+  t.check(told.length === 1 && /^kfotp\S* totp password$/.test(told[0]),
+          'a wrong code after the right password is told to its person; a ' +
+          'spent one, which a client that lost the reply sends again, is not',
+          JSON.stringify(told));
   t.check(r.steps.confirmed20 === true && r.otp20Iterations === 600000,
           'a holder\'s aes256-cts-hmac-sha384-192 key is made at 600000 ' +
           'iterations in product (#2404)', JSON.stringify({

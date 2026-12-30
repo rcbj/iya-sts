@@ -51,10 +51,18 @@ async function inside(t) {
     return doc;
   });
   const ops = accountApi.operations().filter(function (op) {
-    return op.recentAuth;
+    return op.recentAuth || op.recentAuthFor;
   });
   t.check(ops.length >= 14, 'the account API marks the operations that ' +
           'need a recent sign-in (' + ops.length + ')');
+  const supervise = ops.filter(function (op) {
+    return op.operationId === 'superviseAgent';
+  })[0].recentAuthFor;
+  t.check(supervise({ act: 'review', delegations: ['end:a', 'confirm:b'] }) &&
+          supervise({ act: 'review', answer: 'confirm' }) &&
+          supervise({ act: 'restore' }) && !supervise({ act: 'suspend' }) &&
+          !supervise({ act: 'review', delegations: 'end:a' }),
+          'keeping an agent\'s delegation asks it, and ending one does not');
   const answer = accountApi.stepUpAnswer();
   t.check(answer && answer.ok === false && answer.stepUp &&
           answer.stepUp.prompt === 'login' &&

@@ -5308,7 +5308,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'hours whatever happens next), the endpoints, both event types ' +
           'with every member, all eight RFC 9493 subject formats with an ' +
           'example of each, the six complex-subject members, the ' +
-          'authentication schemes, the streams that exist right now, the ten ' +
+          'authentication schemes, the streams that exist right now ' +
+          '(development mode only), the ten ' +
           'things you can do to make it fail, and the five things it ' +
           'deliberately does not do. The one to read first: SSF IS THE PIPE ' +
           'AND NOT THE VOCABULARY — it defines two events of its own, both ' +

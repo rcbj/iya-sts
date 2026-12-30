@@ -953,7 +953,7 @@ op updateAgentHost(
     @js(#{`description`:"Refused. A security administrator sets this."})
     `standing`?: boolean;
   },
-  `responses/200/content/application~1json/schema`: AgentPortalHostSaved,
+  `responses/200/content/application~1json/schema`: AgentPortalHostSaved | AccountStepUpAnswer,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1125,7 +1125,7 @@ op grantOwnAgentDelegation(
     @js(#{`description`:"Whether the agent may run with nobody present. Only the agent's sponsor may say so. Left out, it may not."})
     `unattended`?: boolean;
   },
-  `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted | AccountStepUpAnswer,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1278,7 +1278,7 @@ op actOnOwnAgentDelegation(
     `id`: string;
     `action`: "suspend" | "resume" | "revoke";
   },
-  `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged | AccountStepUpAnswer,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1659,7 +1659,7 @@ op superviseAgent(
     @js(#{`description`:"A review's answer about each live delegation: `confirm:` or `end:` and its id."})
     `delegations`?: string | string[];
   },
-  `responses/200/content/application~1json/schema`: AgentSupervisionDone,
+  `responses/200/content/application~1json/schema`: AgentSupervisionDone | AccountStepUpAnswer,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1813,7 +1813,7 @@ op answerAgentSponsorship(
     `id`: string;
     `action`: "accept" | "decline";
   },
-  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered,
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered | AccountStepUpAnswer,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,

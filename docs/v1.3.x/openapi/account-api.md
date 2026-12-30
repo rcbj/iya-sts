@@ -944,9 +944,17 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2141,10 +2149,18 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string | yes | The portal page that lists it. |
-| `id` | string | yes | The new delegation's id. |
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string | yes | The portal page that lists it. |
+| `(shape 1).id` | string | yes | The new delegation's id. |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2447,92 +2463,100 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `view` | object | yes |  |
-| `view.approvedEachTime` | list | yes | The delegation's operations that this realm's rules have you approve each time, whatever the delegation says. Empty where none is known to; another delegation of the chain can still ask. |
-| `view.approvedEachTime[]` | string |  |  |
-| `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
-| `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
-| `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
-| `view.delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
-| `view.delegation.allows[]` | string |  |  |
-| `view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
-| `view.delegation.audiences` | list | yes |  |
-| `view.delegation.audiences[]` | string |  |  |
-| `view.delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
-| `view.delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
-| `view.delegation.byName` | string |  | That agent's registered name, or empty. |
-| `view.delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
-| `view.delegation.delegateNames[]` | string |  |  |
-| `view.delegation.delegates` | list | yes | The agents it may be passed to. |
-| `view.delegation.delegates[]` | string |  |  |
-| `view.delegation.depth` | integer | yes | How many hops it covers, including itself. |
-| `view.delegation.expiresAt` | string | yes |  |
-| `view.delegation.history` | list | yes |  |
-| `view.delegation.history[]` | object |  | One change to a delegation. |
-| `view.delegation.history[].act` | string | yes |  |
-| `view.delegation.history[].at` | string | yes |  |
-| `view.delegation.history[].from` | string | yes |  |
-| `view.delegation.history[].to` | string | yes |  |
-| `view.delegation.history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
-| `view.delegation.id` | string | yes |  |
-| `view.delegation.mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
-| `view.delegation.notBefore` | string | yes | When it may first be used, or empty. |
-| `view.delegation.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
-| `view.delegation.operationClasses[]` | string |  |  |
-| `view.delegation.operations` | list | yes |  |
-| `view.delegation.operations[]` | string |  |  |
-| `view.delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
-| `view.delegation.places[]` | string |  |  |
-| `view.delegation.resources` | list | yes |  |
-| `view.delegation.resources[]` | string |  |  |
-| `view.delegation.scopes` | list | yes |  |
-| `view.delegation.scopes[]` | string |  |  |
-| `view.delegation.status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
-| `view.delegation.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
-| `view.kind` | one of `delegation` | yes |  |
-| `view.onward` | list | yes | What the agent passed on, and what was passed on from there: at most twenty. |
-| `view.onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
-| `view.onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
-| `view.onward[].agentName` | string | yes | The agent's registered name, or empty. |
-| `view.onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
-| `view.onward[].allows[]` | string |  |  |
-| `view.onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
-| `view.onward[].audiences` | list | yes |  |
-| `view.onward[].audiences[]` | string |  |  |
-| `view.onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
-| `view.onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
-| `view.onward[].byName` | string |  | That agent's registered name, or empty. |
-| `view.onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
-| `view.onward[].delegateNames[]` | string |  |  |
-| `view.onward[].delegates` | list | yes | The agents it may be passed to. |
-| `view.onward[].delegates[]` | string |  |  |
-| `view.onward[].depth` | integer | yes | How many hops it covers, including itself. |
-| `view.onward[].expiresAt` | string | yes |  |
-| `view.onward[].history` | list | yes |  |
-| `view.onward[].history[]` | object |  | One change to a delegation. |
-| `view.onward[].history[].act` | string | yes |  |
-| `view.onward[].history[].at` | string | yes |  |
-| `view.onward[].history[].from` | string | yes |  |
-| `view.onward[].history[].to` | string | yes |  |
-| `view.onward[].history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
-| `view.onward[].id` | string | yes |  |
-| `view.onward[].mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
-| `view.onward[].notBefore` | string | yes | When it may first be used, or empty. |
-| `view.onward[].operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
-| `view.onward[].operationClasses[]` | string |  |  |
-| `view.onward[].operations` | list | yes |  |
-| `view.onward[].operations[]` | string |  |  |
-| `view.onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
-| `view.onward[].places[]` | string |  |  |
-| `view.onward[].resources` | list | yes |  |
-| `view.onward[].resources[]` | string |  |  |
-| `view.onward[].scopes` | list | yes |  |
-| `view.onward[].scopes[]` | string |  |  |
-| `view.onward[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
-| `view.onward[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
-| `view.onwardMore` | boolean | yes | Whether there are more than `onward` holds. |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).view` | object | yes |  |
+| `(shape 1).view.approvedEachTime` | list | yes | The delegation's operations that this realm's rules have you approve each time, whatever the delegation says. Empty where none is known to; another delegation of the chain can still ask. |
+| `(shape 1).view.approvedEachTime[]` | string |  |  |
+| `(shape 1).view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
+| `(shape 1).view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
+| `(shape 1).view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
+| `(shape 1).view.delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `(shape 1).view.delegation.allows[]` | string |  |  |
+| `(shape 1).view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
+| `(shape 1).view.delegation.audiences` | list | yes |  |
+| `(shape 1).view.delegation.audiences[]` | string |  |  |
+| `(shape 1).view.delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
+| `(shape 1).view.delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
+| `(shape 1).view.delegation.byName` | string |  | That agent's registered name, or empty. |
+| `(shape 1).view.delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `(shape 1).view.delegation.delegateNames[]` | string |  |  |
+| `(shape 1).view.delegation.delegates` | list | yes | The agents it may be passed to. |
+| `(shape 1).view.delegation.delegates[]` | string |  |  |
+| `(shape 1).view.delegation.depth` | integer | yes | How many hops it covers, including itself. |
+| `(shape 1).view.delegation.expiresAt` | string | yes |  |
+| `(shape 1).view.delegation.history` | list | yes |  |
+| `(shape 1).view.delegation.history[]` | object |  | One change to a delegation. |
+| `(shape 1).view.delegation.history[].act` | string | yes |  |
+| `(shape 1).view.delegation.history[].at` | string | yes |  |
+| `(shape 1).view.delegation.history[].from` | string | yes |  |
+| `(shape 1).view.delegation.history[].to` | string | yes |  |
+| `(shape 1).view.delegation.history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
+| `(shape 1).view.delegation.id` | string | yes |  |
+| `(shape 1).view.delegation.mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
+| `(shape 1).view.delegation.notBefore` | string | yes | When it may first be used, or empty. |
+| `(shape 1).view.delegation.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `(shape 1).view.delegation.operationClasses[]` | string |  |  |
+| `(shape 1).view.delegation.operations` | list | yes |  |
+| `(shape 1).view.delegation.operations[]` | string |  |  |
+| `(shape 1).view.delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `(shape 1).view.delegation.places[]` | string |  |  |
+| `(shape 1).view.delegation.resources` | list | yes |  |
+| `(shape 1).view.delegation.resources[]` | string |  |  |
+| `(shape 1).view.delegation.scopes` | list | yes |  |
+| `(shape 1).view.delegation.scopes[]` | string |  |  |
+| `(shape 1).view.delegation.status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `(shape 1).view.delegation.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
+| `(shape 1).view.kind` | one of `delegation` | yes |  |
+| `(shape 1).view.onward` | list | yes | What the agent passed on, and what was passed on from there: at most twenty. |
+| `(shape 1).view.onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
+| `(shape 1).view.onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
+| `(shape 1).view.onward[].agentName` | string | yes | The agent's registered name, or empty. |
+| `(shape 1).view.onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `(shape 1).view.onward[].allows[]` | string |  |  |
+| `(shape 1).view.onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
+| `(shape 1).view.onward[].audiences` | list | yes |  |
+| `(shape 1).view.onward[].audiences[]` | string |  |  |
+| `(shape 1).view.onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
+| `(shape 1).view.onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
+| `(shape 1).view.onward[].byName` | string |  | That agent's registered name, or empty. |
+| `(shape 1).view.onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `(shape 1).view.onward[].delegateNames[]` | string |  |  |
+| `(shape 1).view.onward[].delegates` | list | yes | The agents it may be passed to. |
+| `(shape 1).view.onward[].delegates[]` | string |  |  |
+| `(shape 1).view.onward[].depth` | integer | yes | How many hops it covers, including itself. |
+| `(shape 1).view.onward[].expiresAt` | string | yes |  |
+| `(shape 1).view.onward[].history` | list | yes |  |
+| `(shape 1).view.onward[].history[]` | object |  | One change to a delegation. |
+| `(shape 1).view.onward[].history[].act` | string | yes |  |
+| `(shape 1).view.onward[].history[].at` | string | yes |  |
+| `(shape 1).view.onward[].history[].from` | string | yes |  |
+| `(shape 1).view.onward[].history[].to` | string | yes |  |
+| `(shape 1).view.onward[].history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
+| `(shape 1).view.onward[].id` | string | yes |  |
+| `(shape 1).view.onward[].mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
+| `(shape 1).view.onward[].notBefore` | string | yes | When it may first be used, or empty. |
+| `(shape 1).view.onward[].operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `(shape 1).view.onward[].operationClasses[]` | string |  |  |
+| `(shape 1).view.onward[].operations` | list | yes |  |
+| `(shape 1).view.onward[].operations[]` | string |  |  |
+| `(shape 1).view.onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `(shape 1).view.onward[].places[]` | string |  |  |
+| `(shape 1).view.onward[].resources` | list | yes |  |
+| `(shape 1).view.onward[].resources[]` | string |  |  |
+| `(shape 1).view.onward[].scopes` | list | yes |  |
+| `(shape 1).view.onward[].scopes[]` | string |  |  |
+| `(shape 1).view.onward[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `(shape 1).view.onward[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
+| `(shape 1).view.onwardMore` | boolean | yes | Whether there are more than `onward` holds. |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -3294,25 +3318,33 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string |  |  |
-| `ok` | boolean | yes |  |
-| `view` | object |  |  |
-| `view.host` | object, or null |  | One agent host as the portal draws it. |
-| `view.host.displayName` | string |  |  |
-| `view.host.id` | string |  |  |
-| `view.host.live` | integer |  |  |
-| `view.host.operators` | list |  |  |
-| `view.host.operators[]` | string |  |  |
-| `view.host.owners` | list |  |  |
-| `view.host.owners[]` | string |  |  |
-| `view.host.role` | one of empty, `owner`, `operator`, `both` |  |  |
-| `view.host.roles` | list |  |  |
-| `view.host.roles[]` | string |  |  |
-| `view.host.supervisors` | list |  | The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's. |
-| `view.host.supervisors[]` | string |  |  |
-| `view.host.unique` | integer |  |  |
-| `view.kind` | one of `host` |  |  |
-| `view.role` | one of empty, `owner`, `operator`, `both` |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).view` | object |  |  |
+| `(shape 1).view.host` | object, or null |  | One agent host as the portal draws it. |
+| `(shape 1).view.host.displayName` | string |  |  |
+| `(shape 1).view.host.id` | string |  |  |
+| `(shape 1).view.host.live` | integer |  |  |
+| `(shape 1).view.host.operators` | list |  |  |
+| `(shape 1).view.host.operators[]` | string |  |  |
+| `(shape 1).view.host.owners` | list |  |  |
+| `(shape 1).view.host.owners[]` | string |  |  |
+| `(shape 1).view.host.role` | one of empty, `owner`, `operator`, `both` |  |  |
+| `(shape 1).view.host.roles` | list |  |  |
+| `(shape 1).view.host.roles[]` | string |  |  |
+| `(shape 1).view.host.supervisors` | list |  | The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's. |
+| `(shape 1).view.host.supervisors[]` | string |  |  |
+| `(shape 1).view.host.unique` | integer |  |  |
+| `(shape 1).view.kind` | one of `host` |  |  |
+| `(shape 1).view.role` | one of empty, `owner`, `operator`, `both` |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -3735,36 +3767,44 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `view` | object | yes |  |
-| `view.accountable` | boolean | yes | Whether you are the person who signs the accountability record of the realm's agents. |
-| `view.deputies` | list | yes |  |
-| `view.deputies[]` | object |  | One agent the person is the deputy of. |
-| `view.deputies[].agent` | string | yes |  |
-| `view.deputies[].agentName` | string | yes |  |
-| `view.deputies[].lifecycle` | string | yes |  |
-| `view.deputies[].owner` | string | yes | The owner's name in the directory. |
-| `view.deputies[].ownerState` | one of `active`, `disabled`, `gone`, `unknown` | yes | What the directory says of the owner. It is not an answer to what the deputy may do. |
-| `view.deputyPaging` | object | yes | One page of a portal list. |
-| `view.deputyPaging.page` | integer |  |  |
-| `view.deputyPaging.pages` | integer |  |  |
-| `view.deputyPaging.per` | integer |  |  |
-| `view.deputyPaging.total` | integer |  |  |
-| `view.kind` | one of `sponsorships` | yes |  |
-| `view.paging` | object | yes | One page of a portal list. |
-| `view.paging.page` | integer |  |  |
-| `view.paging.pages` | integer |  |  |
-| `view.paging.per` | integer |  |  |
-| `view.paging.total` | integer |  |  |
-| `view.rows` | list | yes |  |
-| `view.rows[]` | object |  | One request to take over as an agent's sponsor. |
-| `view.rows[].agent` | string | yes | The agent's id. |
-| `view.rows[].agentName` | string | yes |  |
-| `view.rows[].at` | string | yes |  |
-| `view.rows[].from` | string | yes | The username of the sponsor who left. |
-| `view.rows[].id` | string | yes | The request's id. |
-| `view.rows[].purpose` | string | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).view` | object | yes |  |
+| `(shape 1).view.accountable` | boolean | yes | Whether you are the person who signs the accountability record of the realm's agents. |
+| `(shape 1).view.deputies` | list | yes |  |
+| `(shape 1).view.deputies[]` | object |  | One agent the person is the deputy of. |
+| `(shape 1).view.deputies[].agent` | string | yes |  |
+| `(shape 1).view.deputies[].agentName` | string | yes |  |
+| `(shape 1).view.deputies[].lifecycle` | string | yes |  |
+| `(shape 1).view.deputies[].owner` | string | yes | The owner's name in the directory. |
+| `(shape 1).view.deputies[].ownerState` | one of `active`, `disabled`, `gone`, `unknown` | yes | What the directory says of the owner. It is not an answer to what the deputy may do. |
+| `(shape 1).view.deputyPaging` | object | yes | One page of a portal list. |
+| `(shape 1).view.deputyPaging.page` | integer |  |  |
+| `(shape 1).view.deputyPaging.pages` | integer |  |  |
+| `(shape 1).view.deputyPaging.per` | integer |  |  |
+| `(shape 1).view.deputyPaging.total` | integer |  |  |
+| `(shape 1).view.kind` | one of `sponsorships` | yes |  |
+| `(shape 1).view.paging` | object | yes | One page of a portal list. |
+| `(shape 1).view.paging.page` | integer |  |  |
+| `(shape 1).view.paging.pages` | integer |  |  |
+| `(shape 1).view.paging.per` | integer |  |  |
+| `(shape 1).view.paging.total` | integer |  |  |
+| `(shape 1).view.rows` | list | yes |  |
+| `(shape 1).view.rows[]` | object |  | One request to take over as an agent's sponsor. |
+| `(shape 1).view.rows[].agent` | string | yes | The agent's id. |
+| `(shape 1).view.rows[].agentName` | string | yes |  |
+| `(shape 1).view.rows[].at` | string | yes |  |
+| `(shape 1).view.rows[].from` | string | yes | The username of the sponsor who left. |
+| `(shape 1).view.rows[].id` | string | yes | The request's id. |
+| `(shape 1).view.rows[].purpose` | string | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -4398,8 +4438,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -7895,9 +7943,17 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -8492,9 +8548,17 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -8609,12 +8673,20 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `audience` | string |  |  |
-| `challenge` | string |  |  |
-| `expires_at` | string or number, or null |  |  |
-| `ok` | boolean |  |  |
-| `proof_endpoint` | string |  |  |
-| `typ` | string |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).audience` | string |  |  |
+| `(shape 1).challenge` | string |  |  |
+| `(shape 1).expires_at` | string or number, or null |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 1).proof_endpoint` | string |  |  |
+| `(shape 1).typ` | string |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -8707,137 +8779,145 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `device` | object |  |  |
-| `device.applications` | list |  |  |
-| `device.applications[]` | string |  |  |
-| `device.attestation` | object |  |  |
-| `device.attestation.format` | string |  |  |
-| `device.attestation.keyId` | string |  |  |
-| `device.attestation.level` | string |  |  |
-| `device.attestation.summary` | string |  |  |
-| `device.compliance` | string |  |  |
-| `device.complianceChange` | object |  |  |
-| `device.complianceChange.actor` | string |  |  |
-| `device.complianceChange.at` | string |  |  |
-| `device.complianceChange.previous` | string |  |  |
-| `device.complianceChange.reason` | string |  |  |
-| `device.complianceChange.source` | string |  |  |
-| `device.complianceChange.status` | string |  |  |
-| `device.created` | string |  |  |
-| `device.dn` | string |  |  |
-| `device.enrolment` | object |  |  |
-| `device.enrolment.actor` | string |  |  |
-| `device.enrolment.at` | string |  |  |
-| `device.enrolment.method` | string |  |  |
-| `device.id` | string |  |  |
-| `device.keyKinds` | list |  |  |
-| `device.keyKinds[]` | string |  |  |
-| `device.keys` | list |  |  |
-| `device.keys[].added` | string |  |  |
-| `device.keys[].addedBy` | string |  |  |
-| `device.keys[].attestation` | object |  |  |
-| `device.keys[].attestation.chainSerials` | list |  |  |
-| `device.keys[].attestation.chainSerials[]` | string |  |  |
-| `device.keys[].attestation.format` | string |  |  |
-| `device.keys[].attestation.freshness` | object |  |  |
-| `device.keys[].attestation.freshness.detail` | string |  |  |
-| `device.keys[].attestation.freshness.status` | string |  |  |
-| `device.keys[].attestation.level` | string |  |  |
-| `device.keys[].attestation.revocation` | object |  |  |
-| `device.keys[].attestation.revocation.chainSerials` | list |  |  |
-| `device.keys[].attestation.revocation.chainSerials[]` | string |  |  |
-| `device.keys[].attestation.revocation.checkedAt` | string |  |  |
-| `device.keys[].attestation.revocation.listVersion` | string |  |  |
-| `device.keys[].attestation.revocation.reason` | string |  |  |
-| `device.keys[].attestation.revocation.serial` | string |  |  |
-| `device.keys[].attestation.revocation.status` | string |  |  |
-| `device.keys[].attestation.revocation.why` | string |  |  |
-| `device.keys[].attestation.summary` | string |  |  |
-| `device.keys[].attestation.verifiedAt` | string |  |  |
-| `device.keys[].id` | string |  |  |
-| `device.keys[].kind` | string |  |  |
-| `device.keys[].label` | string |  |  |
-| `device.keys[].material` | object |  |  |
-| `device.keys[].material.aaguid` | string |  |  |
-| `device.keys[].material.attachment` | string |  |  |
-| `device.keys[].material.certificate` | string |  |  |
-| `device.keys[].material.credentialId` | string |  |  |
-| `device.keys[].material.issuer` | string |  |  |
-| `device.keys[].material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
-| `device.keys[].material.notAfter` | string |  |  |
-| `device.keys[].material.serial` | string |  |  |
-| `device.keys[].material.subject` | string |  |  |
-| `device.keys[].proof` | string |  |  |
-| `device.keys[].thumbprint` | string |  |  |
-| `device.label` | string |  |  |
-| `device.lastUsed` | string |  |  |
-| `device.model` | string |  |  |
-| `device.nativeSso` | boolean |  |  |
-| `device.os` | string |  |  |
-| `device.owner` | string |  |  |
-| `device.ownerKind` | string |  |  |
-| `device.platform` | string |  |  |
-| `device.rememberedBrowser` | object |  |  |
-| `device.rememberedBrowser.browser` | string |  |  |
-| `device.rememberedBrowser.generation` | number |  |  |
-| `device.rememberedBrowser.issuedAt` | string |  |  |
-| `device.rememberedBrowser.secondFactorAt` | string |  |  |
-| `device.riskChange` | object |  |  |
-| `device.riskChange.actor` | string |  |  |
-| `device.riskChange.at` | string |  |  |
-| `device.riskChange.beforeCompromise` | string |  |  |
-| `device.riskChange.level` | string |  |  |
-| `device.riskChange.previous` | string |  |  |
-| `device.riskChange.reason` | string |  |  |
-| `device.riskChange.source` | string |  |  |
-| `device.riskLevel` | string |  |  |
-| `device.sessionLive` | boolean |  |  |
-| `device.status` | string |  |  |
-| `device.statusChange` | object |  |  |
-| `device.statusChange.actor` | string |  |  |
-| `device.statusChange.at` | string |  |  |
-| `device.statusChange.previous` | string |  |  |
-| `device.statusChange.reason` | string |  |  |
-| `device.statusChange.source` | string |  |  |
-| `device.statusChange.status` | string |  |  |
-| `key` | object |  |  |
-| `key.added` | string |  |  |
-| `key.addedBy` | string |  |  |
-| `key.attestation` | object |  |  |
-| `key.attestation.chainSerials` | list |  |  |
-| `key.attestation.chainSerials[]` | string |  |  |
-| `key.attestation.format` | string |  |  |
-| `key.attestation.freshness` | object |  |  |
-| `key.attestation.freshness.detail` | string |  |  |
-| `key.attestation.freshness.status` | string |  |  |
-| `key.attestation.level` | string |  |  |
-| `key.attestation.revocation` | object |  |  |
-| `key.attestation.revocation.chainSerials` | list |  |  |
-| `key.attestation.revocation.chainSerials[]` | string |  |  |
-| `key.attestation.revocation.checkedAt` | string |  |  |
-| `key.attestation.revocation.listVersion` | string |  |  |
-| `key.attestation.revocation.reason` | string |  |  |
-| `key.attestation.revocation.serial` | string |  |  |
-| `key.attestation.revocation.status` | string |  |  |
-| `key.attestation.revocation.why` | string |  |  |
-| `key.attestation.summary` | string |  |  |
-| `key.attestation.verifiedAt` | string |  |  |
-| `key.id` | string |  |  |
-| `key.kind` | string |  |  |
-| `key.label` | string |  |  |
-| `key.material` | object |  |  |
-| `key.material.aaguid` | string |  |  |
-| `key.material.attachment` | string |  |  |
-| `key.material.certificate` | string |  |  |
-| `key.material.credentialId` | string |  |  |
-| `key.material.issuer` | string |  |  |
-| `key.material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
-| `key.material.notAfter` | string |  |  |
-| `key.material.serial` | string |  |  |
-| `key.material.subject` | string |  |  |
-| `key.proof` | string |  |  |
-| `key.thumbprint` | string |  |  |
-| `ok` | boolean |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).device` | object |  |  |
+| `(shape 1).device.applications` | list |  |  |
+| `(shape 1).device.applications[]` | string |  |  |
+| `(shape 1).device.attestation` | object |  |  |
+| `(shape 1).device.attestation.format` | string |  |  |
+| `(shape 1).device.attestation.keyId` | string |  |  |
+| `(shape 1).device.attestation.level` | string |  |  |
+| `(shape 1).device.attestation.summary` | string |  |  |
+| `(shape 1).device.compliance` | string |  |  |
+| `(shape 1).device.complianceChange` | object |  |  |
+| `(shape 1).device.complianceChange.actor` | string |  |  |
+| `(shape 1).device.complianceChange.at` | string |  |  |
+| `(shape 1).device.complianceChange.previous` | string |  |  |
+| `(shape 1).device.complianceChange.reason` | string |  |  |
+| `(shape 1).device.complianceChange.source` | string |  |  |
+| `(shape 1).device.complianceChange.status` | string |  |  |
+| `(shape 1).device.created` | string |  |  |
+| `(shape 1).device.dn` | string |  |  |
+| `(shape 1).device.enrolment` | object |  |  |
+| `(shape 1).device.enrolment.actor` | string |  |  |
+| `(shape 1).device.enrolment.at` | string |  |  |
+| `(shape 1).device.enrolment.method` | string |  |  |
+| `(shape 1).device.id` | string |  |  |
+| `(shape 1).device.keyKinds` | list |  |  |
+| `(shape 1).device.keyKinds[]` | string |  |  |
+| `(shape 1).device.keys` | list |  |  |
+| `(shape 1).device.keys[].added` | string |  |  |
+| `(shape 1).device.keys[].addedBy` | string |  |  |
+| `(shape 1).device.keys[].attestation` | object |  |  |
+| `(shape 1).device.keys[].attestation.chainSerials` | list |  |  |
+| `(shape 1).device.keys[].attestation.chainSerials[]` | string |  |  |
+| `(shape 1).device.keys[].attestation.format` | string |  |  |
+| `(shape 1).device.keys[].attestation.freshness` | object |  |  |
+| `(shape 1).device.keys[].attestation.freshness.detail` | string |  |  |
+| `(shape 1).device.keys[].attestation.freshness.status` | string |  |  |
+| `(shape 1).device.keys[].attestation.level` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation` | object |  |  |
+| `(shape 1).device.keys[].attestation.revocation.chainSerials` | list |  |  |
+| `(shape 1).device.keys[].attestation.revocation.chainSerials[]` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.checkedAt` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.listVersion` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.reason` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.serial` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.status` | string |  |  |
+| `(shape 1).device.keys[].attestation.revocation.why` | string |  |  |
+| `(shape 1).device.keys[].attestation.summary` | string |  |  |
+| `(shape 1).device.keys[].attestation.verifiedAt` | string |  |  |
+| `(shape 1).device.keys[].id` | string |  |  |
+| `(shape 1).device.keys[].kind` | string |  |  |
+| `(shape 1).device.keys[].label` | string |  |  |
+| `(shape 1).device.keys[].material` | object |  |  |
+| `(shape 1).device.keys[].material.aaguid` | string |  |  |
+| `(shape 1).device.keys[].material.attachment` | string |  |  |
+| `(shape 1).device.keys[].material.certificate` | string |  |  |
+| `(shape 1).device.keys[].material.credentialId` | string |  |  |
+| `(shape 1).device.keys[].material.issuer` | string |  |  |
+| `(shape 1).device.keys[].material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
+| `(shape 1).device.keys[].material.notAfter` | string |  |  |
+| `(shape 1).device.keys[].material.serial` | string |  |  |
+| `(shape 1).device.keys[].material.subject` | string |  |  |
+| `(shape 1).device.keys[].proof` | string |  |  |
+| `(shape 1).device.keys[].thumbprint` | string |  |  |
+| `(shape 1).device.label` | string |  |  |
+| `(shape 1).device.lastUsed` | string |  |  |
+| `(shape 1).device.model` | string |  |  |
+| `(shape 1).device.nativeSso` | boolean |  |  |
+| `(shape 1).device.os` | string |  |  |
+| `(shape 1).device.owner` | string |  |  |
+| `(shape 1).device.ownerKind` | string |  |  |
+| `(shape 1).device.platform` | string |  |  |
+| `(shape 1).device.rememberedBrowser` | object |  |  |
+| `(shape 1).device.rememberedBrowser.browser` | string |  |  |
+| `(shape 1).device.rememberedBrowser.generation` | number |  |  |
+| `(shape 1).device.rememberedBrowser.issuedAt` | string |  |  |
+| `(shape 1).device.rememberedBrowser.secondFactorAt` | string |  |  |
+| `(shape 1).device.riskChange` | object |  |  |
+| `(shape 1).device.riskChange.actor` | string |  |  |
+| `(shape 1).device.riskChange.at` | string |  |  |
+| `(shape 1).device.riskChange.beforeCompromise` | string |  |  |
+| `(shape 1).device.riskChange.level` | string |  |  |
+| `(shape 1).device.riskChange.previous` | string |  |  |
+| `(shape 1).device.riskChange.reason` | string |  |  |
+| `(shape 1).device.riskChange.source` | string |  |  |
+| `(shape 1).device.riskLevel` | string |  |  |
+| `(shape 1).device.sessionLive` | boolean |  |  |
+| `(shape 1).device.status` | string |  |  |
+| `(shape 1).device.statusChange` | object |  |  |
+| `(shape 1).device.statusChange.actor` | string |  |  |
+| `(shape 1).device.statusChange.at` | string |  |  |
+| `(shape 1).device.statusChange.previous` | string |  |  |
+| `(shape 1).device.statusChange.reason` | string |  |  |
+| `(shape 1).device.statusChange.source` | string |  |  |
+| `(shape 1).device.statusChange.status` | string |  |  |
+| `(shape 1).key` | object |  |  |
+| `(shape 1).key.added` | string |  |  |
+| `(shape 1).key.addedBy` | string |  |  |
+| `(shape 1).key.attestation` | object |  |  |
+| `(shape 1).key.attestation.chainSerials` | list |  |  |
+| `(shape 1).key.attestation.chainSerials[]` | string |  |  |
+| `(shape 1).key.attestation.format` | string |  |  |
+| `(shape 1).key.attestation.freshness` | object |  |  |
+| `(shape 1).key.attestation.freshness.detail` | string |  |  |
+| `(shape 1).key.attestation.freshness.status` | string |  |  |
+| `(shape 1).key.attestation.level` | string |  |  |
+| `(shape 1).key.attestation.revocation` | object |  |  |
+| `(shape 1).key.attestation.revocation.chainSerials` | list |  |  |
+| `(shape 1).key.attestation.revocation.chainSerials[]` | string |  |  |
+| `(shape 1).key.attestation.revocation.checkedAt` | string |  |  |
+| `(shape 1).key.attestation.revocation.listVersion` | string |  |  |
+| `(shape 1).key.attestation.revocation.reason` | string |  |  |
+| `(shape 1).key.attestation.revocation.serial` | string |  |  |
+| `(shape 1).key.attestation.revocation.status` | string |  |  |
+| `(shape 1).key.attestation.revocation.why` | string |  |  |
+| `(shape 1).key.attestation.summary` | string |  |  |
+| `(shape 1).key.attestation.verifiedAt` | string |  |  |
+| `(shape 1).key.id` | string |  |  |
+| `(shape 1).key.kind` | string |  |  |
+| `(shape 1).key.label` | string |  |  |
+| `(shape 1).key.material` | object |  |  |
+| `(shape 1).key.material.aaguid` | string |  |  |
+| `(shape 1).key.material.attachment` | string |  |  |
+| `(shape 1).key.material.certificate` | string |  |  |
+| `(shape 1).key.material.credentialId` | string |  |  |
+| `(shape 1).key.material.issuer` | string |  |  |
+| `(shape 1).key.material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
+| `(shape 1).key.material.notAfter` | string |  |  |
+| `(shape 1).key.material.serial` | string |  |  |
+| `(shape 1).key.material.subject` | string |  |  |
+| `(shape 1).key.proof` | string |  |  |
+| `(shape 1).key.thumbprint` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **201**: The device is registered: `{ ok, device, key }`.
 
@@ -13823,9 +13903,17 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -16563,54 +16651,62 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `view` | object |  |  |
-| `view.alfa` | string |  |  |
-| `view.alfaEditing` | boolean |  |  |
-| `view.custom` | list |  |  |
-| `view.custom[].alfa` | string |  |  |
-| `view.custom[].description` | string |  |  |
-| `view.custom[].id` | string |  |  |
-| `view.enabled` | boolean |  |  |
-| `view.ok` | boolean |  |  |
-| `view.paging` | object |  |  |
-| `view.paging.page` | integer |  |  |
-| `view.paging.pages` | integer |  |  |
-| `view.paging.total` | integer |  |  |
-| `view.pending` | list |  |  |
-| `view.pending[].client` | string |  |  |
-| `view.pending[].expiresAt` | number |  |  |
-| `view.pending[].id` | string |  |  |
-| `view.pending[].permissions` | list |  |  |
-| `view.pending[].permissions[].resource_id` | string |  |  |
-| `view.pending[].permissions[].resource_scopes` | list |  |  |
-| `view.pending[].permissions[].resource_scopes[]` | string |  |  |
-| `view.pending[].requestingParty` | string |  |  |
-| `view.recipients` | list |  |  |
-| `view.recipients[]` | string |  |  |
-| `view.resources` | list |  |  |
-| `view.resources[].id` | string |  |  |
-| `view.resources[].name` | string |  |  |
-| `view.resources[].resourceServer` | string |  |  |
-| `view.resources[].scopes` | list |  |  |
-| `view.resources[].scopes[]` | string |  |  |
-| `view.resources[].shares` | list |  |  |
-| `view.resources[].shares[].acr` | string |  |  |
-| `view.resources[].shares[].askMe` | boolean |  |  |
-| `view.resources[].shares[].expires` | string |  |  |
-| `view.resources[].shares[].id` | string |  |  |
-| `view.resources[].shares[].recipient` | object |  |  |
-| `view.resources[].shares[].recipient.claim` | string |  |  |
-| `view.resources[].shares[].recipient.kind` | string |  |  |
-| `view.resources[].shares[].recipient.label` | string |  |  |
-| `view.resources[].shares[].recipient.value` | string |  |  |
-| `view.resources[].shares[].resourceId` | string |  |  |
-| `view.resources[].shares[].scopes` | list |  |  |
-| `view.resources[].shares[].scopes[]` | string |  |  |
-| `view.resources[].type` | string |  |  |
-| `view.version` | string or number, or null |  |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).go` | string |  |  |
+| `(shape 1).message` | string |  |  |
+| `(shape 1).ok` | boolean |  |  |
+| `(shape 1).view` | object |  |  |
+| `(shape 1).view.alfa` | string |  |  |
+| `(shape 1).view.alfaEditing` | boolean |  |  |
+| `(shape 1).view.custom` | list |  |  |
+| `(shape 1).view.custom[].alfa` | string |  |  |
+| `(shape 1).view.custom[].description` | string |  |  |
+| `(shape 1).view.custom[].id` | string |  |  |
+| `(shape 1).view.enabled` | boolean |  |  |
+| `(shape 1).view.ok` | boolean |  |  |
+| `(shape 1).view.paging` | object |  |  |
+| `(shape 1).view.paging.page` | integer |  |  |
+| `(shape 1).view.paging.pages` | integer |  |  |
+| `(shape 1).view.paging.total` | integer |  |  |
+| `(shape 1).view.pending` | list |  |  |
+| `(shape 1).view.pending[].client` | string |  |  |
+| `(shape 1).view.pending[].expiresAt` | number |  |  |
+| `(shape 1).view.pending[].id` | string |  |  |
+| `(shape 1).view.pending[].permissions` | list |  |  |
+| `(shape 1).view.pending[].permissions[].resource_id` | string |  |  |
+| `(shape 1).view.pending[].permissions[].resource_scopes` | list |  |  |
+| `(shape 1).view.pending[].permissions[].resource_scopes[]` | string |  |  |
+| `(shape 1).view.pending[].requestingParty` | string |  |  |
+| `(shape 1).view.recipients` | list |  |  |
+| `(shape 1).view.recipients[]` | string |  |  |
+| `(shape 1).view.resources` | list |  |  |
+| `(shape 1).view.resources[].id` | string |  |  |
+| `(shape 1).view.resources[].name` | string |  |  |
+| `(shape 1).view.resources[].resourceServer` | string |  |  |
+| `(shape 1).view.resources[].scopes` | list |  |  |
+| `(shape 1).view.resources[].scopes[]` | string |  |  |
+| `(shape 1).view.resources[].shares` | list |  |  |
+| `(shape 1).view.resources[].shares[].acr` | string |  |  |
+| `(shape 1).view.resources[].shares[].askMe` | boolean |  |  |
+| `(shape 1).view.resources[].shares[].expires` | string |  |  |
+| `(shape 1).view.resources[].shares[].id` | string |  |  |
+| `(shape 1).view.resources[].shares[].recipient` | object |  |  |
+| `(shape 1).view.resources[].shares[].recipient.claim` | string |  |  |
+| `(shape 1).view.resources[].shares[].recipient.kind` | string |  |  |
+| `(shape 1).view.resources[].shares[].recipient.label` | string |  |  |
+| `(shape 1).view.resources[].shares[].recipient.value` | string |  |  |
+| `(shape 1).view.resources[].shares[].resourceId` | string |  |  |
+| `(shape 1).view.resources[].shares[].scopes` | list |  |  |
+| `(shape 1).view.resources[].shares[].scopes[]` | string |  |  |
+| `(shape 1).view.resources[].type` | string |  |  |
+| `(shape 1).view.version` | string or number, or null |  |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

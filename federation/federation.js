@@ -604,6 +604,9 @@ const PATTERN_INPUT_MAX = FederationProperties.PATTERN_INPUT_MAX;
 // since #2220, which XACML, SPIFFE and RFC 9396 access types use too; this
 // module was its first caller and keeps its own bounds (PATTERN_MAX,
 // PATTERN_INPUT_MAX) and its own anchoring.
+const patternStopped = PatternSafety.onceEach(function (line) {
+  log.warn(errorCodes.tag('STS-CORE-0196') + 'federation: ' + line);
+});
 
 /**
  * Says why a `fedSubjectPattern` may not be used: too long, a backreference, a
@@ -668,7 +671,12 @@ function subjectPatternMatches(text, value) {
     log.debug("Leaving subjectPatternMatches(). The value is too long.");
     return false;
   }
-  const matched = new RegExp('^(?:' + pattern + ')$', 'i').test(subject);
+  const answer = PatternSafety.matches(
+    new RegExp('^(?:' + pattern + ')$', 'i'), subject);
+  if (answer === null) {
+    patternStopped(pattern);
+  }
+  const matched = answer === true;
   log.debug("Leaving subjectPatternMatches(). " + matched);
   return matched;
 }

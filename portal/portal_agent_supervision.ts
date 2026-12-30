@@ -940,6 +940,14 @@ class PortalAgentSupervision {
         operationId: 'superviseAgent', tag: 'Agent supervision',
         access: 'person', mirrors: 'POST ' + ctx.PORTAL + at,
         body: ModelZod.body('account', 'superviseAgent'),
+        // What lets an agent act again; stopping one is never waited for.
+        recentAuthFor: function (body): boolean {
+          const act = String((body || {}).act || '');
+          return ['resume', 'releaseQuarantine', 'restore'].indexOf(act) >= 0 ||
+            (act === 'review' && ((body || {}).answer === 'confirm' ||
+              ([] as Json[]).concat((body || {}).delegations || [])
+                .some((one: Json) => /^confirm:/.test(String(one)))));
+        },
         handler: function (_req, res, caller, input): unknown {
           return self.answered(ctx, res, () =>
             self.handle(ctx, res, caller, input.body));
