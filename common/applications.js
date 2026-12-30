@@ -8549,8 +8549,14 @@ function audienceNamesEntry(entry, aud) {
     .filter(function (one) {
       return one !== undefined && one !== null && String(one) !== '';
     }).map(String);
+  // `urn:sts:client:<client_id>` too (#3682): the absolute URI a client's
+  // own client_credentials token is addressed to when it declares no
+  // `oauthAudience` (`OAuth2Server.clientCredentialsAudience()`).
   const names = [String(entry.identifier)]
     .concat(valuesOf(fields.oauthClientId).map(String))
+    .concat(valuesOf(fields.oauthClientId).map(function (one) {
+      return 'urn:sts:client:' + String(one);
+    }))
     .concat(valuesOf(fields.oauthAudience).map(String));
   const base = permissionBaseOf(valuesOf(fields.oauthPermissionBaseUri)[0] ||
                                 '');

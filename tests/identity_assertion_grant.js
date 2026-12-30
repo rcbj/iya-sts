@@ -133,13 +133,27 @@ function childMain() {
       link('bob', 'person-1', false);
 
       // --- 2. The client.
-      await w.refusedFor('2. a grant another client presents',
-        'STS-AGENT-0621', jag(), { clientId: other.client,
-          clientAuthenticated: true });
-      await w.refusedFor('2. a grant whose client did not authenticate',
-        'STS-AGENT-0621', jag(), { clientId: desk.client });
-      await w.refusedFor('2. a grant no client presents', 'STS-AGENT-0621',
-        jag(), {});
+      const another = await w.refusedFor('2. a grant another client ' +
+        'presents', 'STS-AGENT-0621', jag(), { clientId: other.client,
+        clientAuthenticated: true });
+      note(another.error === 'invalid_grant' && another.status === 400,
+        '2. as invalid_grant: an authenticated client the grant was not ' +
+        'issued to (section 4.4.1, #3682)', JSON.stringify(another));
+      // ID-JAG section 4.4: neither client authentication nor a
+      // sender-constrained grant MUST be invalid_client. This server takes
+      // no unauthenticated client, bound or not (#3682).
+      for (const [what, extra, claims] of [
+        ['whose client did not authenticate', { clientId: desk.client },
+          {}],
+        ['no client presents', {}, {}],
+        ['bound to a key, whose client did not authenticate',
+          { clientId: desk.client }, { cnf: { jkt: w.JKT } }]]) {
+        const unproven = await w.refusedFor('2. a grant ' + what,
+          'STS-AGENT-0621', jag(claims), extra);
+        note(unproven.error === 'invalid_client' && unproven.status === 401,
+          '2. a grant ' + what + ' is invalid_client, 401 (section 4.4, ' +
+          '#3682)', JSON.stringify(unproven));
+      }
       await w.refusedFor('2. a grant naming no client', 'STS-AGENT-0621',
         jag({ client_id: undefined }), mine);
       await w.refusedFor('2. a grant naming its clients in a list',
@@ -211,6 +225,18 @@ function childMain() {
       back();
       await w.accepted('6. and it is issued once the delegation lists them',
         jag(), mine);
+      // --- 6b. A resource the assertion itself names is one this server
+      // governs, or the grant is invalid_grant (section 4.4.1, #3682).
+      const fromClaim = Object.assign({}, mine, { resources: [] });
+      await w.accepted('6b. a grant whose resource claim names a resource ' +
+        'this server governs is valid', jag({ resource: w.AUDIENCE }),
+      fromClaim);
+      const ungoverned = await w.refusedFor('6b. a grant whose resource ' +
+        'claim names a resource no application maps', 'STS-AGENT-1053',
+      jag({ resource: 'https://nobody-' + w.stamp + '.example/' }),
+      fromClaim);
+      note(ungoverned.error === 'invalid_grant' && ungoverned.status === 400,
+        '6b. as invalid_grant, not invalid_target', JSON.stringify(ungoverned));
 
       // --- 7. A Resource Authorization Server does not share the allow.
       const OTHER = 'agk-ras-' + w.stamp;

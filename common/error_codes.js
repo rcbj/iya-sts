@@ -10823,7 +10823,8 @@ const CODES = [
   { code: 'STS-OAUTH-0141',
     summary: 'A refresh token was presented by a client other than the one ' +
       'it was issued to (RFC 6749 section 6; every mode since #187).',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0142',
     summary: 'A refresh request asked for scope the original grant did ' +
       'not carry (RFC 6749 section 6; every mode since #187).',
@@ -11132,17 +11133,21 @@ const CODES = [
   { code: 'STS-OAUTH-0213',
     summary: 'A refresh token did not verify (bad signature, expired, or not ' +
       'issued here).',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0214',
     summary: 'A refresh token has been revoked.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0215',
     summary: 'A DPoP-bound refresh token was presented without a DPoP proof.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0216',
     summary: 'A DPoP-bound refresh token was presented with a proof from a ' +
       'different key.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0217',
     summary: 'A refresh request asked for an RFC 8707 resource the original ' +
       'grant does not carry.',
@@ -12274,7 +12279,8 @@ const CODES = [
     summary: 'A refresh token granted without offline_access was presented ' +
       'after the sign-on session it came from ended (OIDC Core ' +
       'section 11).',
-    spec: 'HTTP 400 {error: invalid_grant}' },
+    spec: 'HTTP 400 {error: invalid_grant}; invalid_request where ' +
+      'the token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0569',
     summary: 'A redirect_uri matched none of the redirect URIs the client ' +
       'registered (OIDC Core section 3.1.2.1), outside RFC 9700 mode.',
@@ -14242,7 +14248,8 @@ const CODES = [
       'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
       'token register does not say whom the token is about and its sign-on ' +
       'session has ended.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request in a token ' +
+      'exchange (#3682)' },
   { code: 'STS-OAUTH-1132',
     summary: 'A request that authenticates or is granted with an assertion ' +
       '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
@@ -27237,13 +27244,13 @@ const CODES = [
     summary: 'An agent\'s token exchange presented a JWT-SVID that did ' +
       'not verify: its signature, its expiry, its audience or ' +
       'its trust domain (#3028).',
-    spec: '' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0375',
     summary: 'An agent\'s token exchange presented the JWT-SVID of a ' +
       'workload that is not an active credential of that agent: ' +
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
-    spec: '' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0390',
     summary: 'An agent session was refused because the delegation it names ' +
       'is not live (#3028).',
@@ -27832,7 +27839,9 @@ const CODES = [
     summary: 'An agent platform\'s assertion was refused because the ' +
       'client that presented it did not authenticate, or it was issued to ' +
       'another client (#3028).',
-    spec: '' },
+    spec: 'HTTP 401 invalid_client where the client did not authenticate, ' +
+      'HTTP 400 invalid_grant where it is another client; a workload ' +
+      'grant\'s unauthenticated client is invalid_grant (#3682)' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +
       'because no one person is linked to its subject (#3028).',
@@ -28571,7 +28580,7 @@ const CODES = [
     summary: 'An identity assertion was not issued because audience did ' +
       'not name exactly one authorization server. Nothing was issued ' +
       '(#3028).',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0902',
     summary: 'An identity assertion was not issued because the subject ' +
       'token was not an ID Token or a refresh token this authorization ' +
@@ -28602,12 +28611,13 @@ const CODES = [
       'that names no registered application is not refused for this. ' +
       'Nothing was issued, and a redemption that is refused here does ' +
       'not spend the assertion (#3028).',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_target; invalid_grant where an identity ' +
+      'assertion\'s own resource claim names it (#3682)' },
   { code: 'STS-AGENT-0906',
     summary: 'No identity assertion was issued: the audience held a comma ' +
       'or white space, so it is a list and not one authorization server\'s ' +
       'issuer identifier. Nothing was signed.',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0907',
     summary: 'No identity assertion was issued: the audience is an ' +
       'authorization server of this service, of this realm or another, ' +
@@ -28715,8 +28725,7 @@ const CODES = [
       'presented is not one this realm issued to the application ' +
       'of the client that asks, is outside its validity, or its ' +
       'sign-on session has ended. Nothing was signed.',
-    spec: 'HTTP 400 invalid_request; invalid_grant where the session ' +
-      'ended while the request was judged' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0945',
     summary: 'A JWT DPoP grant was refused: the request carries no DPoP ' +
       'proof. The assertion was not spent.',
@@ -28788,7 +28797,7 @@ const CODES = [
     summary: 'Continuing work would have passed a limit: the actors in a ' +
       'chain, its steps, the branches from one step, or the ' +
       'requests in a minute. Nothing was signed.',
-    spec: 'HTTP 400 invalid_grant' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0959',
     summary: 'A client asked to continue work to an authorization server ' +
       'or a resource that the record, or the chain as it was begun, ' +
@@ -29064,7 +29073,7 @@ const CODES = [
   { code: 'STS-AGENT-1013',
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
-    spec: 'HTTP 400 invalid_grant' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
       'carry over to the gateway registered as an agent directly below it, ' +
@@ -29167,6 +29176,12 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1053',
+    summary: 'An identity assertion was not redeemed because its resource ' +
+      'claim names a resource no registered application maps, so this ' +
+      'Resource Authorization Server does not govern it (ID-JAG section ' +
+      '4.4.1). The assertion was not spent (#3682).',
+    spec: 'HTTP 400 invalid_grant' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

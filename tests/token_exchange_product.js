@@ -302,14 +302,16 @@ function childMain() {
                                             row && row.intermediary]));
       // a2. The actor named by a VERIFIED actor_token: the client's own
       // client_credentials token, which since #550 is addressed to the
-      // client itself (it declares no oauthAudience, so its client_id).
+      // client itself (it declares no oauthAudience, so, since #3682,
+      // `urn:sts:client:<client_id>`, an absolute URI).
       const frontCc = await post(port, Object.assign(
         { grant_type: 'client_credentials', scope: 'api' },
         as('txp-front')));
       const frontClaims = frontCc.json.access_token
         ? claimsOf(frontCc.json.access_token) : {};
       const frontSub = frontClaims.sub || '';
-      note(frontCc.status === HttpStatus.OK && frontClaims.aud === 'txp-front',
+      note(frontCc.status === HttpStatus.OK &&
+           frontClaims.aud === 'urn:sts:client:txp-front',
            P + 'a2-aud. a client_credentials token asking for nothing else ' +
            'is addressed to the client itself (#550)',
            frontCc.status + ' ' + JSON.stringify(frontClaims.aud));
