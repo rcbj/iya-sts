@@ -7145,7 +7145,9 @@ not stood in on, so nothing falls back to a token no delegation limits.
 SUBJECT ON ONE PATH ONLY** (the review of #3659). `TokenParty.of()` reads
 `username` before `sub`, so `standInHop()` also holds a `sub` this realm can
 name (a `urn:uuid:` or `urn:sts:client:`) to the chain's first delegator; a
-pairwise `sub` leaves `username` to say it. A token whose `sub` is an agent is
+pairwise `sub` leaves `username` to say it. The token endpoint names a
+person's `urn:uuid:` subject afresh before this (`calledNow()`), so the check
+is the backstop for a subject it does not ask about, an agent's included. A token whose `sub` is an agent is
 admitted only as the agent's own token with nobody present (no `act`,
 `agent-for-sponsor`); one that also carries an `act` is the chain used as the
 grant (0105). A stand-in with no delegation to stand in on is STS-AGENT-1024.

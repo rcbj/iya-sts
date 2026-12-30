@@ -347,15 +347,19 @@ async function handedOn(t, k, server, w) {
 async function aboutWhom(t, k, server, w) {
   log.debug('Entering aboutWhom().');
   // An agent's `sub`, Alice's `username`, and an `act` naming the
-  // assistant, on Alice's delegation to the assistant.
+  // assistant, on the delegation the assistant handed on to the specialist.
+  // `sts_agent` says the `sub` is the agent, as an agent's own token does,
+  // so the directory is not asked who it is first. It is no stand-in: were
+  // it one, it would be refused as one, under STS-AGENT-1024.
   const agentSub = await signed(w, { client_id: w.assistant.client,
-    sub: w.specialist.urn, username: w.owner.name, scope: 'openid',
-    audience: w.gatewayAt, relationshipId: w.root.id,
-    act: { sub: w.assistant.urn } });
-  refused(t, await exchangeBy(server, w.gateway, agentSub, API),
-    'E. a token whose sub is an agent and which carries an act is not ' +
-    'stood in on: it is no stand-in at all, but an exchange with no ' +
-    'delegation of its own', 'STS-AGENT-0105');
+    sub: w.specialist.urn, sts_agent: w.specialist.urn,
+    username: w.owner.name, scope: 'openid', audience: w.gatewayAt,
+    relationshipId: w.handed.id, act: { sub: w.assistant.urn } });
+  const notStood = await exchangeBy(server, w.gateway, agentSub, API);
+  refused(t, notStood, 'E. a token whose sub is an agent and which carries ' +
+    'an act is not stood in on');
+  t.check(notStood.code !== 'STS-AGENT-1024',
+    'E. and is not even taken for a stand-in', brief(notStood));
   // Bob's `sub` and Alice's `username`, the same otherwise.
   const bob = kit.person(k, 'stand-in-carol-' + w.tag);
   const bobs = claimsOf(await require('../oauth-oidc/oauth2')
@@ -371,6 +375,15 @@ async function aboutWhom(t, k, server, w) {
   refused(t, await exchangeBy(server, w.gateway, twoPeople, API),
     'E. a token whose sub is somebody other than its username is not ' +
     'stood in on', 'STS-AGENT-1024');
+  // A client's `sub` beside Alice's `username`: the directory is not asked
+  // who a client is by its subject, so the stand-in asks it.
+  const clientSub = await signed(w, { client_id: w.assistant.client,
+    sub: 'urn:sts:client:' + w.plain, username: w.owner.name,
+    scope: 'openid', audience: w.gatewayAt, relationshipId: w.root.id,
+    act: { sub: w.assistant.urn } });
+  refused(t, await exchangeBy(server, w.gateway, clientSub, API),
+    'E. nor one whose sub is a client and whose username is the person',
+    'STS-AGENT-1024');
   log.debug('Leaving aboutWhom().');
 }
 
@@ -523,7 +536,8 @@ async function nobodyPresent(t, k, server, w) {
   const watched = kit.grant(k, w.owner.dn, daytime.urn, {
     audiences: [API, w.gatewayAt], resources: [API, w.gatewayAt] });
   const attended = await signed(w, { client_id: daytime.client,
-    sub: daytime.urn, username: w.owner.name, scope: 'openid',
+    sub: daytime.urn, sts_agent: daytime.urn, username: w.owner.name,
+    scope: 'openid',
     audience: w.gatewayAt, relationshipId: watched.id,
     situation: 'agent-for-sponsor' });
   refused(t, await exchangeBy(server, w.gateway, attended, API),
