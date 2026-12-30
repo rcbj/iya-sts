@@ -2,6 +2,7 @@
 title: "More common passwords are refused without a network"
 kind: changed
 issue: 3635
+pr: 3636
 ---
 A second bundled list holds the ten thousand most common passwords of 12
 characters or more, the shortest product mode accepts by default. A password on
