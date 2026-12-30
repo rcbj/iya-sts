@@ -338,7 +338,12 @@ everybody and every application on it, until an administrator
 | Portal, Passkeys | *I lost the device it is on* or *That device was stolen* on a passkey, for a device that is not listed as a hardware token |
 | Console, Directory → Hardware tokens | *Report lost* or *Report stolen* |
 | `POST /account-api/tokens` | `action` `lost`, `reason` `lost` (the default) or `stolen`, and `key` or `credentialId` |
-| `POST /admin-api/hardware-tokens/lost` | `reason`, and `key`, or `username` with `credentialId` |
+| `POST /admin-api/hardware-tokens/lost` | `reason`, `evidence`, and `key`, or `username` with `credentialId` |
+
+In product mode an administrator also says **how the report was verified**
+(`evidence`, 8 to 500 characters), for example "called back on the number on
+file". It is kept on the audit rows. Without it the report is refused
+(`STS-HWTOKEN-0035`).
 
 The `key` is `<vendor>/<serial>`. It may also be the one a
 [PSKC import](one-time-code-tokens.md) answered for an OATH token,

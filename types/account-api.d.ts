@@ -93,6 +93,14 @@ export interface AccountContext {
 export interface AccountOperationRow {
   /** Needs a sign-in within `account.recentAuthMinutes` (ASVS 5.0.0 7.5.1). */
   recentAuth?: boolean;
+  /**
+   * For an operation of several acts, which of them ask for a recent sign-in:
+   * asked once the body has validated.
+   */
+  recentAuthFor?(body: any): boolean;
+  /** Asked for a recent sign-in, it answers 403 with `stepUp`, its 200
+   *  answer having members it always carries. */
+  recentAuthRefused?: boolean;
   method: 'GET' | 'POST';
   // The full path, `/account-api/...`. Express parameters (`:id`) allowed.
   path: string;

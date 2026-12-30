@@ -1573,6 +1573,11 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.attemptBasic(). Not a Basic credential.");
       return null;
     }
+    // A browser resends one it was once given, whichever page asked.
+    if (this.fromAnotherSite(req, 'a Basic credential', true)) {
+      log.debug("Leaving ScimAuth.attemptBasic(). Another site's request.");
+      return null;
+    }
     const header = String(req.headers['authorization'] || '');
     const encoded = header.replace(/^\s*Basic\s+/i, '').trim();
     let decoded = '';
@@ -1890,6 +1895,11 @@ class ScimAuth {
     log.debug("Entering ScimAuth.attemptDigest().");
     if (this.authorizationScheme(req) !== 'digest') {
       log.debug("Leaving ScimAuth.attemptDigest(). Not a Digest credential.");
+      return null;
+    }
+    // A browser resends one it was once given, whichever page asked.
+    if (this.fromAnotherSite(req, 'a Digest credential', true)) {
+      log.debug("Leaving ScimAuth.attemptDigest(). Another site's request.");
       return null;
     }
     const params = this.authParams(req.headers['authorization']);
@@ -2561,6 +2571,12 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.attemptCookie(). The session names nobody.");
       return null;
     }
+    // A PAGE ELSEWHERE IS NOT THE PERSON. A browser attaches this cookie to a
+    // request whichever page made it, and scimBody() reads any content type.
+    if (this.fromAnotherSite(req, 'the browser sign-on session')) {
+      log.debug("Leaving ScimAuth.attemptCookie(). Another site's request.");
+      return null;
+    }
     log.debug("Leaving ScimAuth.attemptCookie(). The session belongs " +
               "to " + username +
               ".");
@@ -2570,6 +2586,42 @@ class ScimAuth {
       sessionId: String(session.id || ''),
       note: 'the browser sign-on session (' + (session.acr || 'no acr') + ')'
     };
+  }
+
+  /**
+   * Says whether a write was made by another site's page in a browser, which
+   * a credential the browser attaches by itself does not authenticate.
+   *
+   * A read is not asked: CORS keeps its answer from the page. Nor is a
+   * program, which sends neither `Origin` nor `Sec-Fetch-Site`
+   * (`cors.crossSiteBrowserRequest()`).
+   *
+   * @param req - the request
+   * @param what - the credential, for the audit row
+   * @param written - true for a credential a page can also set itself, in
+   *   `Authorization`: a page on an origin CORS allows (`appCorsOrigin`) may,
+   *   and a browser lets no other page set one
+   * @returns true when the credential must not be taken
+   */
+  private fromAnotherSite(req, what: string, written?: boolean): boolean {
+    const { log, errorCodes, audit } = this.deps;
+    log.debug("Entering ScimAuth.fromAnotherSite().");
+    const method = String(req.method || '').toUpperCase();
+    if (method === 'GET' || method === 'HEAD' ||
+        !require('../common/cors').crossSiteBrowserRequest(req) ||
+        (written && require('../common/cors').decide(req).allowed)) {
+      log.debug("Leaving ScimAuth.fromAnotherSite(). No.");
+      return false;
+    }
+    audit.failure('STS-SCIM-0098', {
+      protocol: 'SCIM', channel: 'http', target: req.originalUrl || req.url,
+      summary: what + ' was not accepted as a SCIM credential: the request ' +
+               'was made by a page on another site',
+      outcome: 'refused'
+    });
+    log.debug("Leaving ScimAuth.fromAnotherSite(). " +
+              errorCodes.tag('STS-SCIM-0098'));
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -2622,6 +2674,13 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.attemptClientCertificate(). No certificate " +
                 "verified " +
                 "on this connection.");
+      return null;
+    }
+    // A browser presents a certificate as it does a cookie: to whichever page
+    // made the request.
+    if (this.fromAnotherSite(req, 'a verified client certificate')) {
+      log.debug("Leaving ScimAuth.attemptClientCertificate(). Another " +
+                "site's request.");
       return null;
     }
     // REVOCATION, CONSULTED (2026-09-12). `common/app.js` computed the verdict
@@ -2818,7 +2877,7 @@ class ScimAuth {
    *   with
    */
   registerHobaKey(req) {
-    const { log, stsCrypto, mode, parseBody, authn, directory,
+    const { log, stsCrypto, mode, parseBody, authn, directory, config,
             errorCodes } = this.deps;
     log.debug("Entering ScimAuth.registerHobaKey().");
     if (!this.schemeOn('scim.authHoba')) {
@@ -2892,7 +2951,17 @@ class ScimAuth {
                 'full stop could not be read back out of it.' });
     }
 
-    const session = authn.sessionOf(req);
+    // A session is this request's only where this service's own page sent it.
+    const held = authn.sessionOf(req);
+    const session = held && !this.fromAnotherSite(req, 'a sign-on session, ' +
+      'for a HOBA key registration,') ? held : null;
+    if (held && !session && !mode.opensTestControls()) {
+      log.debug("Leaving ScimAuth.registerHobaKey(). Another site's request.");
+      return this.coded('STS-SCIM-0099', { ok: false, status:
+                        HttpStatus.FORBIDDEN,
+        detail: 'A HOBA key is registered from a page of this service, in ' +
+                'the browser its owner signed in with.' });
+    }
     const username = String(body.username ||
       (session && session.user && session.user.username) || '').trim();
     // WHO IS ASKING, which the rest of this function decides nothing on in
@@ -2959,6 +3028,20 @@ class ScimAuth {
                 'SCIM or an LDAP add — and register the key while signed in ' +
                 'as ' +
                 'them.' });
+    }
+
+    // THE SIGN-IN MUST BE RECENT, as for every other way in a person adds to
+    // their own account (`account.recentAuthMinutes`, 0 in development).
+    const minutes = Number(config.value('account.recentAuthMinutes'));
+    if (entry && minutes > 0 && !mode.opensTestControls() &&
+        !(Date.now() / 1000 - Number(authn.lastAuthenticatedAt(session)) <=
+          minutes * 60)) {
+      log.debug("Leaving ScimAuth.registerHobaKey(). The sign-in is old.");
+      return this.coded('STS-SCIM-0100', { ok: false, status:
+                        HttpStatus.FORBIDDEN,
+        detail: 'Registering a key needs a sign-in from the last ' + minutes +
+                ' minute' + (minutes === 1 ? '' : 's') + '. Sign in again ' +
+                'and register the key.' });
     }
 
     // ---------------------------------------------------------------------

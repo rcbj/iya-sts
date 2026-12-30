@@ -3158,7 +3158,7 @@ be asked (`STS-LDAP-0139` on the rejection) is 503, anything else 500, both
 `mgmt-api/hardware_tokens_api.ts`, spread into the table as the post-login
 activities' are: `GET /admin-api/hardware-tokens` (the page's view: `tokens`,
 `paging`, `capped`, `q`, `status`) and `POST
-/admin-api/hardware-tokens/lost` (`{ key }`, mirroring `POST
+/admin-api/hardware-tokens/lost` (`{ key, evidence }`, mirroring `POST
 /admin/hardware-tokens`). Both are `common/hardware_tokens.ts`'s. Nothing
 here records a serial: a token reaches the register only from attestation.
 The act's answer lists `retired` and `notRetired` WITHOUT their error codes

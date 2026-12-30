@@ -239,6 +239,109 @@ function pick(base, mine, theirs) {
   return { value: theirs, conflict: true };
 }
 
+// Visits the X.509 authorities of a row: `fn(tier, name)` answers the tier
+// to put in its place. The row itself when none changed.
+function mapAuthorities(row, fn) {
+  log.debug("Entering mapAuthorities().");
+  const out = Object.assign({}, row);
+  let changed = false;
+  ['root', 'intermediate'].forEach(function (name) {
+    if (out[name] && typeof out[name] === 'object') {
+      const next = fn(out[name], name);
+      changed = changed || next !== out[name];
+      out[name] = next;
+    }
+  });
+  const issuing = Object.assign({}, out.issuing);
+  let moved = false;
+  Object.keys(issuing).forEach(function (useCase) {
+    if (issuing[useCase] && typeof issuing[useCase] === 'object') {
+      const next = fn(issuing[useCase], 'issuing:' + useCase);
+      moved = moved || next !== issuing[useCase];
+      issuing[useCase] = next;
+    }
+  });
+  if (moved) {
+    out.issuing = issuing;
+  }
+  log.debug("Leaving mapAuthorities().");
+  return changed || moved ? out : row;
+}
+
+/**
+ * A row whose authorities have the private keys it lacks and `held` has. A
+ * key is taken only where the row names no value for it at all and both
+ * authorities are over the same public key, so a replaced authority never
+ * gets the old one's. An act that erased an authority's key on purpose would
+ * have to write `''`, a value, and not leave the member out.
+ *
+ * @param row - the row that may lack keys
+ * @param held - the row to take them from, or null
+ * @param carry - optional; `(out, from, name)` puts one key on the copy and
+ *   answers whether there was one. By default the value is copied
+ * @returns `{ row, kept }`: the row, or a copy, and the authorities that
+ *   were given a key
+ */
+function keepTierKeys(row, held, carry) {
+  log.debug("Entering keepTierKeys().");
+  const kept = [];
+  if (!row || !held) {
+    log.debug("Leaving keepTierKeys(). Nothing to compare.");
+    return { row: row, kept: kept };
+  }
+  const put = carry || function (out, from, name) {
+    if (from[name]) {
+      out[name] = from[name];
+    }
+    return !!from[name];
+  };
+  const out = mapAuthorities(row, function (tier, name) {
+    const from = name.indexOf('issuing:') === 0
+      ? (held.issuing || {})[name.slice('issuing:'.length)] : held[name];
+    if (!from) {
+      return tier;
+    }
+    let copy = null;
+    [['privateKeyPem', 'publicKeyPem'],
+     ['altPrivateKeyPem', 'altPublicKeyPem']].forEach(function (pair) {
+      if (tier[pair[0]] !== undefined || !tier[pair[1]] ||
+          tier[pair[1]] !== from[pair[1]]) {
+        return;
+      }
+      const next = copy || Object.assign({}, tier);
+      if (put(next, from, pair[0])) {
+        copy = next;
+      }
+    });
+    if (copy) {
+      kept.push(name);
+    }
+    return copy || tier;
+  });
+  log.debug("Leaving keepTierKeys(). " + kept.length + ".");
+  return { row: out, kept: kept };
+}
+
+/**
+ * The authorities of a row that have a certificate and no private key.
+ *
+ * @param row - the row, or null
+ * @param holds - `(tier)`, whether that tier has its private key
+ * @returns their names: `root`, `intermediate` or `issuing:<use case>`
+ */
+function keylessTiers(row, holds) {
+  log.debug("Entering keylessTiers().");
+  const out = [];
+  mapAuthorities(row || {}, function (tier, name) {
+    if (tier.certificatePem && !holds(tier)) {
+      out.push(name);
+    }
+    return tier;
+  });
+  log.debug("Leaving keylessTiers(). " + out.length + ".");
+  return out;
+}
+
 // Rest parameters rather than `arguments` (#50): the type checker reads a
 // function that names no parameter as taking none.
 function keysOf(...objects) {
@@ -970,6 +1073,8 @@ function merge(base, mine, theirs, options) {
  * @namespace
  */
 module.exports = {
+  keepTierKeys: keepTierKeys,
+  keylessTiers: keylessTiers,
   merge: merge,
   // The invariant on its own, for `keystore.js`: a row is sealed through one
   // path when nobody else has written it and through `merge()` when somebody

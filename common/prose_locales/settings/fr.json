@@ -2024,8 +2024,8 @@
     "text": "Clé d'autorité de certification descellée conservée pendant (secondes)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour le certificat, la CRL ou la réponse OCSP qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
+    "en": "b7536ad04063932b",
+    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) et celles conservées avec elle (celles des autorités SSH d'utilisateurs, des signataires épinglés et de l'atelier de certificats) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour la signature qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -11144,8 +11144,8 @@
     "text": "Enregistrer les échecs attribuables"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST, Kerberos — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Avis de modification des identifiants"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME ou une clé OpenPGP lui appartenant est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME, une clé OpenPGP, une clé d’identifiant auto-émis, une clé HOBA, un lien avec un partenaire qui la connecte ou, là où l’on se connecte avec un portefeuille, un justificatif dans son portefeuille est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

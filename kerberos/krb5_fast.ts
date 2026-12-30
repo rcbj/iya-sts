@@ -1038,7 +1038,8 @@ class Krb5Fast {
       log.debug('Leaving Krb5Fast.checkEncryptedChallenge(). Wrong key.');
       // What a wrong password looks like here — the same answer
       // PA-ENC-TIMESTAMP gets.
-      return this.refuse(24, 'STS-KRB-0142', 'PREAUTH_FAILED');
+      return Object.assign(this.refuse(24, 'STS-KRB-0142', 'PREAUTH_FAILED'),
+                           { passwordRefused: true });
     }
     const at = this.now();
     if (Math.abs(at.getTime() - opened.patimestamp.getTime()) >
@@ -1232,20 +1233,24 @@ class Krb5Fast {
     // raised one would be refused with the right password. An app password
     // derives no Kerberos key, so it fails here like any other.
     let pinOk = false;
+    let checked = false;
     try {
       const held = await principals.longTermKey(client, etype);
       const derived = await cryptoLib.krb5StringToKey(etype, req.pin,
         kbytes.utf8(client.salt || ''), principals.keyS2kparams(client, etype));
       pinOk = held.length === derived.length &&
               cryptoLib.bytesEqualConstantTime(held, derived);
+      checked = true;
     } catch (e) {
       log.debug('Caught in Krb5Fast.checkOtpRequest(): ' +
                 ((e && e.message) || e));
+      // Refused, and not recorded as a password the person got wrong.
       pinOk = false;
     }
     if (!pinOk) {
       log.debug('Leaving Krb5Fast.checkOtpRequest(). Wrong PIN.');
-      return this.refuse(24, 'STS-KRB-0148', 'PREAUTH_FAILED');
+      return Object.assign(this.refuse(24, 'STS-KRB-0148', 'PREAUTH_FAILED'),
+                           { passwordRefused: checked });
     }
     // THE CODE, through the sign-in screen's own verifier and its once-only
     // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`) —
@@ -1266,14 +1271,18 @@ class Krb5Fast {
       log.debug('Leaving Krb5Fast.checkOtpRequest(). Code refused: ' +
                 reason);
       if (reason === 'replay') {
-        return this.refuse(24, 'STS-KRB-0150', 'PREAUTH_FAILED: that code ' +
-                           'has already been used; wait for the next one');
+        return Object.assign(this.refuse(24, 'STS-KRB-0150',
+          'PREAUTH_FAILED: that code has already been used; wait for the ' +
+          // Not told to the person: a client that lost the reply sends its
+          // request again, over UDP above all.
+          'next one'), { secondFactorRefused: false });
       }
       if (reason === 'store') {
         return this.refuse(24, 'STS-KRB-0151', 'PREAUTH_FAILED: the code ' +
                            'could not be proved unspent just now');
       }
-      return this.refuse(24, 'STS-KRB-0149', 'PREAUTH_FAILED');
+      return Object.assign(this.refuse(24, 'STS-KRB-0149', 'PREAUTH_FAILED'),
+                           { secondFactorRefused: true });
     }
     log.info('krb5-fast: OTP pre-authentication verified the password and ' +
              'an authenticator code for ' + client.name.join('/') +
