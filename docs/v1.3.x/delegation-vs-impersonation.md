@@ -155,6 +155,14 @@ step 7:
 credentials and sends it as `actor_token`.** The payroll service's AuthZEN
 question (step 7) is about the assistant in the application form and about
 the gateway's agent in the agent form: its `subject` is the token's `actor`.
+That follows RFC 8693 section 4.1, under which an access decision considers
+the token's top-level claims and its current actor, the outermost `act`, and
+never a nested one. In the agent form the current actor is the gateway's
+agent, which is also the `actor`. In the application form the current actor
+is the gateway's client, which is no agent, and the top-level `actor` claim
+names the agent the person delegated to, the assistant. The gateway is still
+checked there: it must be the token's client and the application the
+assistant's application names as its gateway, or the call is refused.
 
 The gateway as an application:
 
