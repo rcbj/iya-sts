@@ -9544,12 +9544,17 @@ function materializeEntry(realmId, key, row) {
  *
  * @param realmId - the realm
  * @param key - the entry's normalised DN
+ * @param isIt - told the entry held there, whether it is the one to take out
  * @returns true when it was removed
  */
-function dematerializeEntry(realmId, key) {
+function dematerializeEntry(realmId, key, isIt) {
   log.debug("Entering dematerializeEntry().");
   if (!directory || typeof directory.removeEntry !== 'function') {
     log.debug("Leaving dematerializeEntry(). No directory.");
+    return false;
+  }
+  if (isIt && !isIt(entryAt(realmId, key))) {
+    log.debug("Leaving dematerializeEntry(). Somebody else's.");
     return false;
   }
   const was = restoring;
@@ -9814,6 +9819,7 @@ module.exports = {
   currentDriver: currentDriver,
   materializeEntry: materializeEntry,
   dematerializeEntry: dematerializeEntry,
+  entryAt: entryAt,
   // FOR `tests/database_password.js` ONLY, and it is worth saying why a
   // private function is exported at all. The claim this feature makes is that
   // a password read from a secret store REACHES THE CONNECTION STRING — and

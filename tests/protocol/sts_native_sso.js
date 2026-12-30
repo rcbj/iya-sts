@@ -139,6 +139,37 @@ function payloadOf(jwt) {
     .toString("utf8"));
 }
 
+function headerOf(jwt) {
+  log.debug("Entering headerOf().");
+  log.debug("Leaving headerOf().");
+  return JSON.parse(Buffer.from(String(jwt).split(".")[0], "base64url")
+    .toString("utf8"));
+}
+
+// Native SSO section 3.4 hashes `ds_hash` as OIDC Core 3.1.3.6 hashes
+// at_hash: the left half of the hash of the ID Token header's own alg. That
+// alg is ES384 by default since iya-sts #3598, so it is read from the header
+// rather than assumed. Written out here, as OIDC Core's table, rather than
+// read from the service.
+const HASH_OF = {
+  RS256: "sha256", PS256: "sha256", ES256: "sha256",
+  RS384: "sha384", PS384: "sha384", ES384: "sha384",
+  RS512: "sha512", PS512: "sha512", ES512: "sha512", EdDSA: "sha512"
+};
+
+function halfHash(value, alg) {
+  log.debug("Entering halfHash(). alg=" + alg);
+  const hash = HASH_OF[alg];
+  if (!hash) {
+    log.debug("Leaving halfHash(). No hash for " + alg + ".");
+    throw new Error("this job hashes no ID Token signed " + alg);
+  }
+  const digest = crypto.createHash(hash).update(String(value), "ascii")
+    .digest();
+  log.debug("Leaving halfHash().");
+  return digest.subarray(0, digest.length / 2).toString("base64url");
+}
+
 function jar() {
   log.debug("Entering jar().");
   const cookies = {};
@@ -461,9 +492,8 @@ async function test() {
     assert.strictEqual(firstGrant.tokens.status, HttpStatus.OK,
                        firstGrant.tokens.text.slice(0, 300));
     assert.ok(/^[A-Za-z0-9_-]{43}$/.test(secret), firstGrant.tokens.text);
-    const expected = crypto.createHash("sha256").update(secret).digest()
-      .subarray(0, 16).toString("base64url");
-    assert.strictEqual(claims.ds_hash, expected);
+    assert.strictEqual(claims.ds_hash,
+                       halfHash(secret, headerOf(idToken).alg));
     assert.ok(claims.sid, JSON.stringify(claims));
   });
   let held = await devicesOf();

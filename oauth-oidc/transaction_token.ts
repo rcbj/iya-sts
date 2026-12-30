@@ -105,7 +105,7 @@ interface Asked {
   /** Whether a sign-on session is still live. */
   sessionIsLive(id: string): boolean;
   /** Why the cell a person is homed in refuses them, or ''. */
-  homeRefusal(username: string): Promise<string>;
+  homeRefusal(claims: Json): Promise<string>;
 }
 
 /** What a token rests on, read again for every replacement. */
@@ -337,7 +337,7 @@ class TransactionToken {
     }
     const subject = read.claims;
     const home = subject.username
-      ? await asked.homeRefusal(String(subject.username)) : '';
+      ? await asked.homeRefusal(subject) : '';
     if (home) {
       log.debug("Leaving TransactionToken.issue(). Home refused.");
       return { refused: this.refuse('STS-AGENT-0653', 'invalid_request',

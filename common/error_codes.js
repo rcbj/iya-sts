@@ -28486,7 +28486,8 @@ const CODES = [
       'presented is not one this realm issued to the application ' +
       'of the client that asks, is outside its validity, or its ' +
       'sign-on session has ended. Nothing was signed.',
-    spec: 'HTTP 400 invalid_request' },
+    spec: 'HTTP 400 invalid_request; invalid_grant where the session ' +
+      'ended while the request was judged' },
   { code: 'STS-AGENT-0945',
     summary: 'A JWT DPoP grant was refused: the request carries no DPoP ' +
       'proof. The assertion was not spent.',
@@ -28574,9 +28575,9 @@ const CODES = [
       'in refused it. Nothing was signed.',
     spec: 'HTTP 400 unauthorized_client' },
   { code: 'STS-AGENT-0962',
-    summary: 'A request about continued work could not be judged, because ' +
-      'a register or the store shared by the processes could not be ' +
-      'asked. Nothing was signed.',
+    summary: 'A request for an identity assertion, or about continued work, ' +
+      'could not be judged, because a register, the directory or the store ' +
+      'shared by the processes could not be asked. Nothing was signed.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-AGENT-0963',
     summary: 'The keys of an Identity Continuation Assertion\'s issuer ' +
@@ -28831,7 +28832,6 @@ const CODES = [
     summary: 'An operator of an agent host tried to change its operation ' +
       'classes, which a Security Administrator changes (#3584).',
     spec: 'HTTP 403 on /admin-api/agent-hosts' },
-  // ===== KAIF ==============================================================
   { code: 'STS-KAIF-0001',
     summary: 'A KAIF request was refused because oauth2.kaif is off in ' +
       'this realm.',
@@ -28892,7 +28892,12 @@ const CODES = [
     summary: 'A request for a KAIF grant carried a DPoP proof that was ' +
       'refused.',
     spec: 'invalid_dpop_proof or use_dpop_nonce (HTTP 400)' },
-  // ===== HWTOKEN ===========================================================
+=======
+  { code: 'STS-AGENT-1013',
+    summary: 'An identity assertion was not issued because the token ' +
+      'presented is about nobody this realm holds now. Nothing was signed.',
+    spec: 'HTTP 400 invalid_grant' },
+  // ===== KAIF =======================================================  // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
       'source that is not attestation (the FIDO enterprise ' +

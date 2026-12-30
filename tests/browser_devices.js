@@ -30,6 +30,8 @@
 //      compromised, the sign-in is refused, and the cookie is cleared.
 //   I. the pure halves: which browser a User-Agent names, and what counts
 //      as a second factor in an amr.
+//   K. the box, once chosen, is drawn ticked for the browser session, until
+//      a sign-in with it unticked (#3610).
 //   J. "an administrator is always asked" reads the roster of the realm
 //      signed in to, not the default realm's (#2236).
 // ===========================================================================
@@ -182,7 +184,7 @@ function childMain() {
       const fields = { username: username, password: 'anything',
                        action: 'login' };
       if (remember) {
-        fields.remember_browser = '1';
+        fields.remember_browser = remember === 'off' ? '0' : '1';
       }
       const answer = await authnScreen.follow({ port: port, jar: b.jar,
         userAgent: b.userAgent, at: screen, opened: page, fields: fields });
@@ -281,6 +283,33 @@ function childMain() {
          /Path=\//.test(setLine),
          'B5. the cookie is HttpOnly, SameSite=Lax, Path=/', setLine);
 
+    // --- K. the box stays ticked for the browser session (#3610) ----------
+    const choiceName = browserDevices.choiceCookieName();
+    const tickedIn = async function (b) {
+      let at = await b.go('GET', authorizeAt + '&prompt=login');
+      for (let i = 0; i < 4 &&
+           !/\/authn\/login\?/.test(String(at.headers.location || ''));
+           i++) {
+        at = await b.go('GET', pathOf(at.headers.location));
+      }
+      const page = await authnScreen.open({ port: port, jar: b.jar,
+        userAgent: b.userAgent, at: pathOf(at.headers.location) });
+      return page.view && page.view.rememberChosen;
+    };
+    const choiceLine = (firstDone.setCookie || []).filter(function (l) {
+      return l.indexOf(choiceName + '=') === 0;
+    })[0] || '';
+    note(first.page.view.rememberChosen === false,
+         'K1. a browser that never chose it is shown the box unticked');
+    note(/^sts_remember=1;/.test(choiceLine) && /HttpOnly/.test(choiceLine) &&
+         !/Max-Age|Expires/i.test(choiceLine),
+         'K2. the choice is kept in a session cookie that names nobody',
+         choiceLine);
+    note(await tickedIn(b1) === true,
+         'K3. the next sign-in screen in that browser draws it ticked');
+    note(await tickedIn(browser(port, CHROME)) === false,
+         'K4. another browser session does not');
+
     // --- C. the token -----------------------------------------------------
     const gen1Cookie = b1.jar[cookieName];
     const claims = browserDevices.read(gen1Cookie);
@@ -305,6 +334,7 @@ function childMain() {
 
     // --- E. skip off: still asked ------------------------------------------
     const b1e = withCookie(CHROME, gen1Cookie);
+    b1e.jar[choiceName] = '1';
     const second = await passwordStep(b1e, authorizeAt, 'bd-alice', false);
     note(asksCode(second.answer),
          'E1. with the policy off, a remembered browser is still asked for ' +
@@ -318,10 +348,14 @@ function childMain() {
          'E2. the sign-in issued generation 2, onto the same device',
          JSON.stringify(d2.browser));
 
+    note(b1e.jar[choiceName] === '1',
+         'K5. a sign-in that did not carry the box leaves the choice alone');
+
     // --- F. skip on ---------------------------------------------------------
     policyWith({ rememberedBrowserSkipsSecondFactor: true });
     const b1f = withCookie(CHROME, gen2Cookie);
-    const third = await passwordStep(b1f, authorizeAt, 'bd-alice', false);
+    b1f.jar[choiceName] = '1';
+    const third = await passwordStep(b1f, authorizeAt, 'bd-alice', 'off');
     let landed = third.answer;
     for (let i = 0; i < 5 && landed.status >= HttpStatus.MULTIPLE_CHOICES &&
          landed.status < HttpStatus.BAD_REQUEST &&
@@ -335,6 +369,10 @@ function childMain() {
          'F1. with the policy on, the password alone signs in on the ' +
          'remembered browser, and the audit log says the factor was skipped',
          third.answer.status + ' ' + String(landed.headers.location || ''));
+    note(third.page.view.rememberChosen === true && !b1f.jar[choiceName] &&
+         await tickedIn(b1f) === false,
+         'K6. signing in with it unticked ends the choice',
+         JSON.stringify(b1f.jar[choiceName]));
     note(devices.byId(d1.id).browser.gen === 3,
          'F2. and the token was issued again (generation 3)');
     // THE CONSOLE SIGNS IN IN THE BROWSER since the cutover (#446): its
