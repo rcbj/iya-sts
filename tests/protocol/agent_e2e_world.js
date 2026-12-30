@@ -701,33 +701,30 @@ async function make(root, spec, gateway, state) {
     }
     receivers.push(service.client);
   }
+  // A PEER IS ITS AGENT'S ONE APPLICATION (rcbj, 2026-12-30: "Do not
+  // create multiple application objects to represent the same thing"). The
+  // address a token for the peer is issued to, and its permissions, are on
+  // the application of the agent that is the peer (`party()` below); it
+  // was `e2e-<peer>-api-<stamp>`, an API of its own. A token an agent was
+  // called with is for the gateway or for a peer, and what is behind that
+  // is asked for with it: the peer's agent delegates to every receiver by
+  // its `ACTS`, as the gateway does.
   for (const one of spec.peers || []) {
     w.peers[one.name] = { name: one.name, scope: one.scope,
       agent: one.agent, audience: placeOf(one.name),
-      party: 'peer:' + one.name };
-    receivers.push(clientOf(one.name + '-api'));
-    await api(receivers[receivers.length - 1], null,
-              w.peers[one.name].audience);
-  }
-  // A token an agent was called with is for the gateway or for a peer, and
-  // what is behind that is asked for with it.
-  // The gateway's own client is a door too, and its lines are the `ACTS`
-  // it is made with below.
-  const doors = Object.keys(w.peers).map(function (name) {
-    return clientOf(name + '-api');
-  });
-  for (const door of doors) {
-    for (const one of receivers) {
-      if (one !== door) {
-        await kit.admin(base, '/applications/add', { application: door,
-          attribute: 'appAllowedToDelegateTo', value: one });
-      }
-    }
+      party: 'peer:' + one.name, client: clientOf(one.agent) };
+    receivers.push(clientOf(one.agent));
   }
   await application(web, w.strict ? w.keyFor(web).jwk : null,
                     { oauthRedirectUri: [landing],
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
-    oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
+    oauthResponseType: ['code'],
+    // The gateway too: the agent exchanges a token for the person, issued
+    // for this application, for one addressed to the gateway, and in
+    // product the delegation rule asks this application to delegate to it
+    // (`delegation_policy.ts`). The gateway is no receiver of its own
+    // (`receivers`, above).
+    appAllowedToDelegateTo: receivers.concat(own) });
 
   // A gateway that asks by external authorization. Its certificate is one the
   // realm issued, which is also how the realm is chosen, and the rules on the
@@ -867,9 +864,27 @@ async function make(root, spec, gateway, state) {
   async function party(name, jwk, fields) {
     log.debug('Entering party(). ' + name);
     const client = clientOf(name);
+    // The peers this agent is: their addresses and permissions are its own.
+    const peers = Object.keys(w.peers).filter(function (one) {
+      return w.peers[one].agent === name;
+    }).map(function (one) {
+      return w.peers[one].audience;
+    });
+    const others = function (list) {
+      log.debug('Entering others().');
+      log.debug('Leaving others().');
+      return list.filter(function (one) {
+        return one !== client;
+      });
+    };
     await application(client, jwk, Object.assign({
-      oauthAudience: ['https://' + client + '.example.com'] }, ACTS,
-    fields || {}));
+      oauthAudience: ['https://' + client + '.example.com'].concat(peers) },
+    ACTS, { appAllowedToDelegateTo: others(receivers) }, peers.length ? {
+      oauthPermissionBaseUri: peers[0],
+      oauthPermission: [].concat.apply([], peers.map(function (one) {
+        return declared[one];
+      })),
+      appAllowedToActOnBehalfOf: others(callers) } : {}, fields || {}));
     w.agents[name] = { name: name, client: client, urn: '' };
     log.debug('Leaving party().');
   }
@@ -1555,8 +1570,8 @@ async function make(root, spec, gateway, state) {
     for (const one of spec.peers || []) {
       peers.push({ name: one.name, agent: one.agent,
         audience: w.peers[one.name].audience, skills: one.skills || [],
-        api: { client: clientOf(one.name + '-api'),
-               secret: secrets[clientOf(one.name + '-api')] },
+        // It asks about a token for it as its agent's one application.
+        api: { client: clientOf(one.agent) },
         description: one.description || one.name,
         task: await taskOf(one.agent, { services: one.services,
           peers: one.peers, scopes: one.scopes },
@@ -1605,6 +1620,10 @@ async function make(root, spec, gateway, state) {
     if (one.kind !== 'kerberos') {
       parties[one.name] = clientOf(one.name);
     }
+  });
+  // A peer is its agent's application, and has none of its own.
+  Object.keys(w.peers).forEach(function (name) {
+    parties[w.peers[name].agent] = w.peers[name].client;
   });
   await oneApplicationPerParty(base, parties, stamp);
   log.debug('Leaving make(). ' + id);
