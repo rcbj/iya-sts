@@ -171,15 +171,6 @@ function base() {
   return 'https://' + HOST + require('../common/realms').currentPrefix();
 }
 
-// A token this realm signs, with the claims given.
-async function signed(claims) {
-  log.debug('Entering signed().');
-  const out = await require('../oauth-oidc/oauth2').accessTokenAsync(base(),
-    claims);
-  log.debug('Leaving signed().');
-  return out;
-}
-
 function exchangeBy(server, client, subjectToken, resource, extra) {
   log.debug('Entering exchangeBy(). ' + client);
   log.debug('Leaving exchangeBy().');
