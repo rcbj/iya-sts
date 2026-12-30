@@ -519,6 +519,8 @@ async function nobodyPresent(t, k, server, w) {
   t.check(stood.claims.sub === w.nightly.urn &&
     JSON.stringify(stood.claims).indexOf(w.owner.name) < 0,
   'C. the token is about the agent, and no person is in it', brief(stood));
+  t.check(!('id_token' in own.json) && !('id_token' in stood.json),
+    'C. so neither comes with an ID Token (#3705)', brief(stood));
   // The actor of a token with nobody present is its sponsor or nobody, as on
   // the agent's own token; the gateway is neither, and is only in `act`.
   t.check(stood.claims.situation === 'agent-for-sponsor' &&
