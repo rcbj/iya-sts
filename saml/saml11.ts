@@ -93,6 +93,7 @@ import errorCodes = require('../common/error_codes');
 import stats = require('../common/admin_stats');
 // The configured signature algorithms and the one reading of how a session
 // authenticated — both libraries beside this file, argued in their headers.
+import AssertionSubject = require('./assertion_subject');
 import documentSettings = require('./document_settings');
 import authnContext = require('./authn_context');
 // THE AssertionID NAMES ITS CELL (#98 D10): see buildSaml11Assertion().
@@ -490,7 +491,9 @@ class Saml11Assertions {
     // assertion, and a relying party's server reaches whichever cell is
     // nearest it. Twelve base64url characters keep the value an xsd:ID;
     // single-cell mode adds nothing.
-    const id = cellLocator.stamp(genId());
+    // It says whose it is: assertion_subject.ts.
+    const id = cellLocator.stamp(AssertionSubject.stamp(genId(),
+      String(opts.subject || '')));
     const now = iso(0);
     const lifetimeMin = opts.lifetimeMin > 0 ? opts.lifetimeMin : 60;
     // Widened at both ends by saml.clockSkewS, for the reason saml2.ts gives at

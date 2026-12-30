@@ -310,8 +310,12 @@ SOFTWARE.
 without a network (#3040): [SecLists](https://github.com/danielmiessler/SecLists)'
 `Passwords/Common-Credentials/10k-most-common.txt`, copied byte for byte from
 commit `e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9`, and shipped in the image.
-It is under the MIT licence below. It is not Pwned Passwords, and nothing of
-Have I Been Pwned's is in it.
+`common/common_passwords_long.txt` (#3635) is a selection from two more of its
+lists at commit `04314e6b06dc07e80da2f83175838c09f0bb0911`,
+`Pwdb_top-1000000.txt` and `xato-net-10-million-passwords-1000000.txt`: the
+10,000 best-placed passwords of 12 characters or more, lower-cased.
+Both are under the MIT licence below. Neither is Pwned Passwords, and nothing of
+Have I Been Pwned's is in them.
 
 ```
 MIT License
@@ -356,5 +360,5 @@ data in particular must remain isolated in that database and must not be
 bundled with a software distribution. The fixtures in `tests/` are synthetic:
 documentation address ranges and invented names in each provider's format.
 `tests/no_third_party_datasets.js` fails if a provider's file is ever added. The
-bundled list of common passwords above is not one of these providers' data:
-it is SecLists', under the MIT licence, which permits redistribution.
+bundled lists of common passwords above are not one of these providers' data:
+they are SecLists', under the MIT licence, which permits redistribution.

@@ -145,9 +145,10 @@ const RESET_ANSWER = 'If that names an account here with an email address ' +
 //
 // The CAEP credential types (`ssf/account_signals.ts`) a change arrives
 // under, as the kind the mail names. A type not listed is not mailed: the
-// Kerberos keys (derived from the password, whose change is mailed), a
-// wallet credential this service issued, a self-issued key, a HOBA or ACME
-// key, the emailed factor (which tells the person itself).
+// Kerberos keys (derived from the password, whose change is mailed), an ACME
+// key (it signs nobody in), the emailed factor (which tells the person
+// itself). A credential issued to a wallet is told only while the realm signs
+// people in with one (`oid4vp.signIn`): otherwise it is no way in.
 // ---------------------------------------------------------------------------
 const CREDENTIAL_KINDS: Record<string, string> = {
   'fido2-roaming': 'passkey',
@@ -156,16 +157,22 @@ const CREDENTIAL_KINDS: Record<string, string> = {
   'app': 'totp',
   'urn:iya:sts:credential-type:hotp-token': 'hotp',
   'urn:iya:sts:credential-type:yubikey-otp': 'yubiotp',
+  'urn:iya:sts:credential-type:self-issued-key': 'self-issued-key',
+  'urn:iya:sts:credential-type:hoba-key': 'hoba-key',
+  'verifiable-credential': 'wallet-credential',
   'x509': 'certificate'
 };
 
 // The kinds a door may name directly (`credentialChanged()`), beside those:
 // the ones held only as directory attributes, told by `ldap_server.js` —
 // since 2026-11-30 (ASVS 5.0.0 6.3.7) the person's username renamed and
-// their other sign-in names (`stsPseudonym`) changed as well.
+// their other sign-in names (`stsPseudonym`) changed as well, and a partner's
+// subject linked to them or unlinked (`federationLink`).
 const OWN_KINDS = ['passkey', 'totp', 'app-password', 'hotp', 'yubiotp',
                    'recovery-codes', 'certificate', 'certificate-binding',
-                   'smime', 'openpgp', 'username', 'sign-in-names'];
+                   'smime', 'openpgp', 'username', 'sign-in-names',
+                   'wallet-credential', 'self-issued-key', 'hoba-key',
+                   'federation-link'];
 
 // One change, as a notice line.
 interface CredentialChangeItem {
@@ -1164,7 +1171,9 @@ class MailUses {
     }
     helpers.log.debug("Leaving MailUses.credentialChangeOf(). " + kind);
     return { username: username, kind: kind, change: change,
-             label: String(notice.friendlyName || ''),
+             // The kind is said beside the label, so a HOBA key's is its id.
+             label: String(notice.friendlyName || '')
+               .replace(kind === 'hoba-key' ? /^HOBA key / : /^$/, ''),
              by: entity === 'user' ? 'user' : 'admin' };
   }
 
@@ -1192,7 +1201,9 @@ class MailUses {
     }
     let on = true;
     try {
-      on = !!config.value('mail.credentialChangeNotices');
+      on = !!config.value('mail.credentialChangeNotices') &&
+           (one.kind !== 'wallet-credential' ||
+            !!config.value('oid4vp.signIn'));
     } catch (e) {
       log.debug("Caught in MailUses.credentialChanged(): " +
                 ((e && e.message) || e));

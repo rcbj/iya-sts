@@ -284,6 +284,31 @@ function childMain() {
     const again = await go(once);
     note(again.ok === true && again.response.access_token ===
       won.response.access_token, '5. sent again, it is given the same one');
+    // A retry is asked what the first request was: home, and who it is about.
+    const homes = [];
+    refused('5. sent again, when home refuses', 'STS-AGENT-0961',
+      'unauthorized_client', await go(once, { home: async (who) => {
+        homes.push(who);
+        return { ok: false };
+      } }));
+    note(homes.join() === aliceSub, '5. and home is asked by the subject',
+      homes.join());
+    refused('5. sent again, when home does not answer', 'STS-AGENT-0962',
+      'temporarily_unavailable', await go(once, { home: async () => {
+        return { ok: false, unanswered: true };
+      } }));
+    const naming = helpers.nameForSubjectOrThrow;
+    helpers.nameForSubjectOrThrow = function () {
+      return '';
+    };
+    refused('5. sent again, when the person is gone', 'STS-AGENT-0954',
+      'invalid_continuation', await go(once));
+    helpers.nameForSubjectOrThrow = function () {
+      throw new Error('the directory could not be read');
+    };
+    refused('5. sent again, when the directory cannot be read',
+      'STS-AGENT-0962', 'temporarily_unavailable', await go(once));
+    helpers.nameForSubjectOrThrow = naming;
     refused('5. sent again for something else', 'STS-AGENT-0955',
       'invalid_request', await go(once, { audiences: [LAST] }));
     refused('5. sent again with another key', 'STS-AGENT-0956',

@@ -88,7 +88,10 @@ device. `GET /admin-api/devices/new` answers the same fields, each with
    `application/json` for a device app holding the portal session. The
    answer names the challenge, the `aud` to sign for (this page's absolute
    address) and the `typ`. A challenge is bound to that session, lives
-   `devices.challengeTtlSeconds` and is answered once.
+   `devices.challengeTtlSeconds` and is answered once. In product, a sign-in
+   older than fifteen minutes is answered `200` with `"ok": false` and a
+   `stepUp` instead, here and at the proof below: an app reads `ok` before it
+   reads the challenge or the device, and sends the person to sign in again.
 2. The device answers with **one** of:
    * a compact JWS with header `{"typ":"device-key-proof+jwt","alg":…,
      "jwk":<the public key>}` over `{"nonce":<challenge>,"aud":<aud>,
@@ -186,6 +189,14 @@ treats it follows from that.
 
    It lasts `devices.browserTokenLifetimeDays` (180 days), and each time the
    browser is used the clock starts again. Page scripts cannot read it.
+
+**The box stays ticked for the browser session.** After a sign-in with
+**Remember this browser** ticked, every later sign-in screen in that browser
+draws it ticked, until the browser is closed. Signing in with it unticked stops
+that; it does not forget a browser already remembered, which is done on
+`/portal/devices`. The choice is a session cookie of its own, `sts_remember`,
+one per trust realm. It holds no name and no device, and it does nothing but
+tick the box.
 
 ### What the token is
 

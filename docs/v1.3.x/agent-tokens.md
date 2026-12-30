@@ -117,6 +117,19 @@ A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
 refresh.
 
+**An approved transaction carries through the exchange.** A token issued on a
+person's approval carries that one `agent_transaction` in
+`authorization_details`. Exchanged again, by the agent it was approved for or
+by a gateway
+[also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+directly below that agent, the issued token carries the same entry and the
+approved operation's scope. The exchange does not have to name the
+transaction. Only an `agent_transaction` entry is carried this way: no other
+`authorization_details` type is carried from the subject token. Where the
+agent exchanging is neither of the two, or `agents.approvalCarriesToGateway`
+is off, the token is still issued, without the transaction, and the audit
+row records `STS-AGENT-1023`.
+
 ## When a person signs in to the agent
 
 A person can sign in to an agent's own client: with the authorization code
@@ -601,6 +614,22 @@ exchange. Every other one is left out, and the rest is issued. Where nothing
 asked for is left, or nobody may approve the operation
 (`agents.neverOperations`), the request is refused with `access_denied`
 (`STS-AGENT-0942`).
+
+An agent that calls a service through a gateway asks for the gateway's scope,
+while the transaction is at the service. The gateway's scope for that
+operation is carried when the gateway's application lists the service's
+application in `appAllowedToDelegateTo`, the transaction's resource is at that
+service, and both applications define a permission with the operation's name.
+The gateway's other permissions are left out, reading ones too, except that a
+scope asked for by its bare name is kept where the realm classes that operation
+only as `read`. One approval is for one place: a request that names the scopes
+of two such gateways, or the service's own scope beside a gateway's, is issued
+no gateway's scope for the operation.
+
+**A gateway must honour `authorization_details`.** Its scope names the
+operation and not the service. Where two services behind it have an operation
+of that name, only the transaction in `authorization_details` says which one
+the person approved, on which resource and with what terms.
 
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in

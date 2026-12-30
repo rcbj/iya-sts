@@ -87,7 +87,7 @@ const projections = realms.map({
     // process's directory too. A reconciler that throws applies nothing.
     restore: function (key: string, value: any, held: any, realmId: string) {
       log.debug("Entering the projection restore reconciler.");
-      CellSessions.materialize(realmId, value);
+      CellSessions.place(realmId, held, value);
       log.debug("Leaving the projection restore reconciler.");
       return value;
     },
@@ -222,10 +222,74 @@ class CellSessions {
   }
 
   /**
-   * Takes a projection out of this process's directory.
+   * Puts a projection into this process's directory in place of the one held
+   * for the same person. One renamed at home has another DN, and the entry
+   * under the old one would go on answering for them after the projection
+   * that says whose it is had gone.
    *
    * @param realmId - the realm
-   * @param projection - `{ dn }`
+   * @param was - the projection held until now, or nothing
+   * @param projection - `{ dn, attributes, home }`
+   */
+  static place(realmId: string, was: any, projection: any): void {
+    log.debug("Entering CellSessions.place().");
+    if (was && was.dn && projection && projection.dn &&
+        CellSessions.keyOf(was.dn) !== CellSessions.keyOf(projection.dn)) {
+      CellSessions.dematerialize(realmId, was);
+    }
+    CellSessions.materialize(realmId, projection);
+    log.debug("Leaving CellSessions.place().");
+  }
+
+  // A person held under their identifier, with no name and no place that
+  // could be somebody else's.
+  private static unnamed(projection: any): any {
+    log.debug("Entering CellSessions.unnamed().");
+    const uuid = String(projection.uuid).toLowerCase();
+    log.debug("Leaving CellSessions.unnamed().");
+    return Object.assign({}, projection, {
+      name: uuid,
+      dn: String(projection.dn).replace(/^(?:\\.|[^,\\])+/, 'uid=' + uuid),
+      attributes: Object.assign({}, projection.attributes, { uid: [uuid] })
+    });
+  }
+
+  // Holds a projection in the ambient realm. SOMEBODY ELSE HELD AT ITS PLACE
+  // was renamed at home too, and that news is still on its way: they are
+  // held under their identifier until it is here, so that a sign-out finds
+  // what they hold. Where the place is that of somebody homed here, it is
+  // the one arriving who is held so.
+  private static hold(realmId: string, projection: any): void {
+    log.debug("Entering CellSessions.hold().");
+    const mine = String(projection.uuid).toLowerCase();
+    const there = require('../persistence/persistence').entryAt(
+      realmId || realms.DEFAULT_ID, CellSessions.keyOf(projection.dn));
+    const theirs = there ? CellSessions.uuidOf(there.attributes || {}) : '';
+    let next = projection;
+    if (there && theirs !== mine) {
+      const other = theirs ? projections.get(theirs) : null;
+      if (other) {
+        const aside = CellSessions.unnamed(other);
+        projections.set(theirs, aside);
+        CellSessions.place(realmId, other, aside);
+      } else if (String(there.origin || '')
+                   .indexOf(PROJECTION_ORIGIN) !== 0) {
+        next = CellSessions.unnamed(projection);
+      }
+    }
+    const was = projections.get(String(projection.uuid));
+    projections.set(String(projection.uuid), next);
+    CellSessions.place(realmId, was, next);
+    log.debug("Leaving CellSessions.hold().");
+  }
+
+  /**
+   * Takes a projection out of this process's directory. The place may be
+   * somebody else's by now, renamed to the name this person had or homed
+   * here, and then nothing is taken out.
+   *
+   * @param realmId - the realm
+   * @param projection - `{ dn, uuid }`
    */
   static dematerialize(realmId: string, projection: any): void {
     log.debug("Entering CellSessions.dematerialize().");
@@ -234,7 +298,12 @@ class CellSessions {
       return;
     }
     require('../persistence/persistence').dematerializeEntry(
-      realmId, CellSessions.keyOf(projection.dn));
+      realmId, CellSessions.keyOf(projection.dn), function (entry: any) {
+        return !!entry && String(entry.origin || '')
+          .indexOf(PROJECTION_ORIGIN) === 0 && (!projection.uuid ||
+          CellSessions.uuidOf(entry.attributes || {}) ===
+            String(projection.uuid).toLowerCase());
+      });
     log.debug("Leaving CellSessions.dematerialize().");
   }
 
@@ -298,6 +367,39 @@ class CellSessions {
     };
   }
 
+  /**
+   * What a `refresh-projection` says when it is sent: the person as they are
+   * then. One tried again an hour later does not tell the other cell how
+   * they were.
+   *
+   * @param body - the body as it was queued
+   * @returns the body to send
+   */
+  refreshNow(body: any): any {
+    log.debug("Entering CellSessions.refreshNow().");
+    const self = this;
+    let projection: any = null;
+    const queued = (body && body.projection) || {};
+    const realm = realms.get(String((body && body.realm) || '') ||
+                             realms.DEFAULT_ID);
+    if (realm && queued.uuid) {
+      try {
+        realms.run(realm, function () {
+          const name = String(require('./helpers')
+            .nameForSubject('urn:uuid:' + queued.uuid) || '');
+          projection = name ? self.projectionOf(name) : null;
+        });
+      } catch (e) {
+        // What was queued is sent: news of a change is worth more than none.
+        log.debug("Caught in CellSessions.refreshNow(): " +
+                  ((e && e.message) || e));
+      }
+    }
+    log.debug("Leaving CellSessions.refreshNow(). " + !!projection);
+    return projection ? Object.assign({}, body, { projection: projection })
+      : body;
+  }
+
   // -------------------------------------------------------------------------
   // EXPORT, AT HOME: the middleware `app.js` installs below the barrier, in
   // the process that serves the request.
@@ -322,13 +424,22 @@ class CellSessions {
       // home whenever the last answer is older than cells.subjectCheckS
       // (D6); one home refuses is ended here, and the request goes on as a
       // request with no session — which, for a sign-in, restarts at home.
-      if (!req.stsCellRelay && projections.size) {
+      // One home did not answer about is kept and not honoured on this
+      // request (`awaitsHome()`).
+      // A REQUEST ANOTHER CELL RELAYED HERE IS NO DIFFERENT: the browser is
+      // pinned to the cell that holds the session, not to the person's home.
+      if (!req.stsHomeAsked && (projections.size ||
+          (req.headers && req.headers.cookie))) {
+        req.stsHomeAsked = true;
         self.recheckProjected(req).then(function () {
-          next();
+          cellSessionExport(req, res, next);
         }, function (err: any) {
-          log.debug("Caught in cellSessionExport(): " +
-                    ((err && err.message) || err));
-          next();
+          log.warn(errorCodes.tag('STS-CELL-0056') + 'cells: the sessions ' +
+                   'of a request could not be confirmed with home (' +
+                   ((err && err.message) || err) + '); those of a person ' +
+                   'homed elsewhere are not honoured on it.');
+          req.stsAwaitsHome = 'all';
+          cellSessionExport(req, res, next);
         });
         return;
       }
@@ -351,17 +462,115 @@ class CellSessions {
     };
   }
 
-  // The periodic confirmation of a projected session in use.
+  // The periodic confirmation of the projected sessions a request presents:
+  // every account the browser is signed in to, because which of them it acts
+  // as may be chosen later, by a hint the protocol reads. One home does not
+  // confirm is not honoured on this request; one it refuses was ended.
   private async recheckProjected(req: any): Promise<void> {
     log.debug("Entering CellSessions.recheckProjected().");
     const authn = require('../authn/authn');
-    const session = authn.sessionOf(req);
-    const username = session && session.user
-      ? String(session.user.username || '') : '';
-    if (username && this.isProjected(realms.currentId(), 'name', username)) {
-      await this.confirmSubject(realms.currentId(), username, false);
+    const held = new Map<string, any>();
+    [authn.sessionOf(req)].concat(authn.accountSessionsOf(req)).forEach(
+      function (session: any) {
+        if (session && session.id) {
+          held.set(String(session.id), session);
+        }
+      });
+    const waiting = new Set<string>();
+    const subjects = Array.from(held.values()).map(function (session: any) {
+      return String((session.user && session.user.sub) || '');
+    }).filter(function (sub) {
+      return /^urn:uuid:/i.test(sub);
+    });
+    if (subjects.length) {
+      // Read off the event loop, for `projectedPersonOf()`.
+      await this.deps.directory().warmSubjectsAsync(subjects);
     }
-    log.debug("Leaving CellSessions.recheckProjected().");
+    await Promise.all(Array.from(held.values()).map(async (session: any) => {
+      const person = this.projectedPersonOf(session);
+      if (person && !(await this.confirmSubject(realms.currentId(), person,
+                                                false)).ok) {
+        waiting.add(String(session.id));
+      }
+    }));
+    if (waiting.size) {
+      req.stsAwaitsHome = waiting;
+    }
+    log.debug("Leaving CellSessions.recheckProjected(). " + waiting.size);
+  }
+
+  // Whom a session is of, as home is asked about them, or '' for somebody
+  // homed here. By the subject: the name in the session is the one they
+  // signed in with.
+  private projectedPersonOf(session: any): string {
+    log.debug("Entering CellSessions.projectedPersonOf().");
+    const user = (session && session.user) || {};
+    const known = /^urn:uuid:/i.test(String(user.sub || ''));
+    const person = String((known ? user.sub : user.username) || '');
+    const held = !!person && (this.isProjected(realms.currentId(),
+      known ? 'uuid' : 'name', person) || (known && this.isCopied(person)));
+    log.debug("Leaving CellSessions.projectedPersonOf(). " + held);
+    return held ? person : '';
+  }
+
+  // An entry copied from another cell, whether or not it is still recorded
+  // as one held here: `confirmSubject()` refuses it where it is not.
+  private isCopied(sub: string): boolean {
+    log.debug("Entering CellSessions.isCopied().");
+    let copied = false;
+    try {
+      const entry = this.deps.directory().entryByUuid(sub);
+      copied = !!entry &&
+        String(entry.origin || '').indexOf(PROJECTION_ORIGIN) === 0;
+    } catch (e) {
+      log.debug("Caught in CellSessions.isCopied(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving CellSessions.isCopied(). " + copied);
+    return copied;
+  }
+
+  /**
+   * Where a person held here for another cell is homed, as their session
+   * came with it: for when the routing index cannot be read.
+   *
+   * @param realmId - the realm
+   * @param kind - 'name' or 'uuid'
+   * @param value - the login name or the entryUUID
+   * @returns the cell id, or '' for somebody not held here
+   */
+  homeHeldFor(realmId: string, kind: string, value: string): string {
+    log.debug("Entering CellSessions.homeHeldFor().");
+    const wanted = String(value || '').trim().toLowerCase()
+      .replace(/^urn:uuid:/, '');
+    let home = '';
+    projections.realmMap(realmId || realms.DEFAULT_ID).forEach(
+      function (p: any, uuid: string) {
+        if (!home && (kind === 'uuid' ? uuid : String(p.name || '')) ===
+              wanted) {
+          home = String(p.home || '');
+        }
+      });
+    log.debug("Leaving CellSessions.homeHeldFor(). " + !!home);
+    return home;
+  }
+
+  /**
+   * Whether a request may not act as a session, because the home of its
+   * person did not confirm them (D6). The session is kept: home is asked
+   * again on the next request.
+   *
+   * @param req - the request
+   * @param session - the session it presents
+   * @returns true when it may not
+   */
+  awaitsHome(req: any, session: any): boolean {
+    log.debug("Entering CellSessions.awaitsHome().");
+    const waiting = req && req.stsAwaitsHome;
+    const out = waiting === 'all' ? !!this.projectedPersonOf(session)
+      : !!waiting && !!session && waiting.has(String(session.id));
+    log.debug("Leaving CellSessions.awaitsHome(). " + out);
+    return out;
   }
 
   private async maybeExport(req: any, res: any): Promise<void> {
@@ -519,8 +728,7 @@ class CellSessions {
     realms.run(realm, function () {
       const projected = Object.assign({}, p, {
         attributes: CellSessions.credentialFree(p.attributes || {}) });
-      projections.set(String(p.uuid), projected);
-      CellSessions.materialize(realm.id || '', projected);
+      CellSessions.hold(realm.id || '', projected);
       require('../authn/authn').sessions.set(String(s.id), s);
     });
     confirmed.set(String(body.realm || '') + '|' + p.uuid,
@@ -553,9 +761,8 @@ class CellSessions {
           if (!held || String(held.home || '') !== ctx.peer) {
             return;
           }
-          out = CellSessions.endHere(String(held.name || ''),
-                                     String(body.reason ||
-                                            'revoked at home'));
+          out = CellSessions.endHere(held, String(body.reason ||
+                                                  'revoked at home'));
           if (out.all) {
             projections.delete(uuid);
             CellSessions.dematerialize(realm.id || '', held);
@@ -574,15 +781,30 @@ class CellSessions {
   // service ends everything for an identity (`logout/logout.ts`).
   // Answers whether everything was ended. What can be ended and was not is a
   // failure; what no sign-out can end is not.
-  private static endHere(name: string, why: string): { ended: number;
-                                                       all: boolean } {
+  // The person is found by their entryUUID, under whatever name it has here.
+  // One whose entry is not in this process is put there for the act, under
+  // their identifier, because what they hold is found through the name the
+  // directory gives them.
+  private static endHere(held: any, why: string): { ended: number;
+                                                    all: boolean } {
     log.debug("Entering CellSessions.endHere().");
     let ended = 0;
     let all = false;
     const failures: string[] = [];
+    let lent: any = null;
     try {
       // A global sign-out of the identity, initiated by POLICY in CAEP's
       // words (#239): home said so. `why` is logged, not sent anywhere.
+      const subject = 'urn:uuid:' + String(held.uuid || '');
+      if (!require('../ldap/ldap_server').entryByUuid(subject)) {
+        lent = CellSessions.unnamed(held);
+        CellSessions.materialize(realms.currentId(), lent);
+      }
+      const name = require('./helpers').nameForSubject(subject);
+      if (!name) {
+        // error-code: none — logged below as STS-CELL-0053
+        throw new Error('the person could not be looked up');
+      }
       const result = require('../logout/logout').terminate(name, null,
         { by: 'cells', initiatingEntity: 'policy', failures: failures });
       ended = ((result && result.terminated) || []).length;
@@ -598,6 +820,9 @@ class CellSessions {
       log.warn(errorCodes.tag('STS-CELL-0053') + 'cells: what this cell ' +
                'held for a person homed elsewhere could not be ended: ' +
                ((e && e.message) || e));
+    }
+    if (lent) {
+      CellSessions.dematerialize(realms.currentId(), lent);
     }
     log.debug("Leaving CellSessions.endHere(). " + all);
     return { ended: ended, all: all };
@@ -618,10 +843,12 @@ class CellSessions {
       if (!held || String(held.home || '') !== ctx.peer) {
         return;
       }
+      // With the name and the place home gives them now: a rename there is
+      // one here.
       const next = Object.assign({}, held, {
+        dn: String(p.dn || held.dn), name: String(p.name || held.name || ''),
         attributes: CellSessions.credentialFree(p.attributes || {}) });
-      projections.set(String(p.uuid), next);
-      CellSessions.materialize(realm.id || '', next);
+      CellSessions.hold(realm.id || '', next);
       refreshed = true;
     });
     log.debug("Leaving CellSessions.opRefreshProjection().");
@@ -1057,7 +1284,19 @@ class CellSessions {
       log.debug("Leaving CellSessions.personWritten(). Revoked.");
       return;
     }
-    const projection = this.projectionOf(String(held.name || ''));
+    // Under the name they have now, in their own realm: a rename is one of
+    // the changes told, and this is called from the store's flush.
+    const self = this;
+    let projection: any = null;
+    realms.run(realms.get(realmId) || realms.get(realms.DEFAULT_ID),
+      function () {
+        projection = self.projectionOf(String(require('./helpers')
+          .nameForSubject('urn:uuid:' + uuid) || held.name || ''));
+      });
+    if (!projection) {
+      log.debug("Leaving CellSessions.personWritten(). Not found.");
+      return;
+    }
     Object.keys(held.cells).forEach(function (cellId) {
       try {
         require('./cell_deliveries').deliver(cellId, 'refresh-projection',
@@ -1134,25 +1373,53 @@ class CellSessions {
    * Asks home whether a projected person may still be issued anything.
    * A person homed here, or single-cell mode, is always confirmed.
    *
+   * A `urn:uuid:` subject finds them whatever they are called; a login name
+   * finds only who is held under it, and a person renamed at home may still
+   * be held under the old one.
+   *
    * @param realmId - the realm
-   * @param username - the person
+   * @param person - the person's subject, or login name
    * @param force - ask even inside `cells.subjectCheckS`
    * @returns a promise of `{ ok, why }`, with `unanswered` where home did
    *   not say
    */
-  async confirmSubject(realmId: string, username: string,
+  async confirmSubject(realmId: string, person: string,
                        force?: boolean): Promise<{ ok: boolean; why: string;
                                                    unanswered?: boolean }> {
     log.debug("Entering CellSessions.confirmSubject().");
-    if (!cells.isMulti() || !this.isProjected(realmId, 'name', username)) {
+    const wanted = String(person || '').trim().toLowerCase();
+    const uuid = /^urn:uuid:/.test(wanted)
+      ? wanted.replace(/^urn:uuid:/, '') : '';
+    if (!cells.isMulti() ||
+        !this.isProjected(realmId, uuid ? 'uuid' : 'name', wanted)) {
+      // NOT HELD IS NOT HOMED HERE. An entry copied from another cell whose
+      // projection is gone, or is under another name, says whose it is.
+      let copied = '';
+      try {
+        copied = cells.isMulti()
+          ? await this.copiedUuid(realmId, wanted, uuid) : '';
+      } catch (e) {
+        log.warn(errorCodes.tag('STS-CELL-0056') + 'cells: whether a person ' +
+                 'is homed here could not be read (' +
+                 ((e && e.message) || e) + '); refused, fail-closed.');
+        log.debug("Leaving CellSessions.confirmSubject(). Not read.");
+        return { ok: false, unanswered: true,
+                 why: 'the person could not be looked up' };
+      }
+      if (copied && !uuid && this.isProjected(realmId, 'uuid', copied)) {
+        log.debug("Leaving CellSessions.confirmSubject(). By the entry.");
+        return this.confirmSubject(realmId, 'urn:uuid:' + copied, force);
+      }
       log.debug("Leaving CellSessions.confirmSubject(). Not projected.");
-      return { ok: true, why: '' };
+      return copied
+        ? { ok: false, why: 'the person is no longer held here' }
+        : { ok: true, why: '' };
     }
     let held: any = null;
     projections.realmMap(realmId || realms.DEFAULT_ID).forEach(
-      function (p: any) {
-        if (!held && String(p.name || '') ===
-            String(username || '').toLowerCase()) {
+      function (p: any, key: string) {
+        if (!held && (uuid ? key === uuid
+          : String(p.name || '') === wanted)) {
           held = p;
         }
       });
@@ -1178,17 +1445,21 @@ class CellSessions {
       if (state !== 'active') {
         realms.run(realms.get(realmId) || realms.get(realms.DEFAULT_ID),
           function () {
+            // As they are held now: home's news may have come meanwhile.
+            const now = projections.get(String(held.uuid)) || held;
             // Kept while something is not ended, so that home is asked, and
             // the person refused, again.
-            if (CellSessions.endHere(String(held.name),
-                                     'home says ' + state).all) {
-              projections.delete(String(held.uuid));
-              CellSessions.dematerialize(realmId, held);
+            if (CellSessions.endHere(now, 'home says ' + state).all) {
+              projections.delete(String(now.uuid));
+              CellSessions.dematerialize(realmId, now);
             }
           });
         log.debug("Leaving CellSessions.confirmSubject(). " + state);
-        return { ok: false, why: 'the person\'s home cell says the account ' +
-                                 'is ' + state };
+        // What home said is for the log: the answer goes to whoever asks.
+        log.info('cells: the home cell of a person held here says the ' +
+                 'account is ' + state + '; refused.');
+        return { ok: false, why: 'the person\'s home cell did not confirm ' +
+                                 'the account' };
       }
       log.debug("Leaving CellSessions.confirmSubject(). Confirmed.");
       return { ok: true, why: '' };
@@ -1216,6 +1487,33 @@ class CellSessions {
                why: 'the person\'s home region cannot be reached ' +
                     'to confirm the account' };
     }
+  }
+
+  // The entryUUID of the entry a person is found by here, where that entry
+  // is another cell's copy; '' for anybody else.
+  // The store is asked first, off the event loop, where the directory holds
+  // a part of it only.
+  private async copiedUuid(realmId: string, name: string,
+                           uuid: string): Promise<string> {
+    log.debug("Entering CellSessions.copiedUuid().");
+    const directory = this.deps.directory();
+    if (uuid) {
+      await directory.warmSubjectsAsync(['urn:uuid:' + uuid]);
+    } else {
+      await require('./helpers').warmPeopleAsync([name]);
+    }
+    let out = '';
+    realms.run(realms.get(realmId) || realms.get(realms.DEFAULT_ID),
+      function () {
+        const entry = uuid ? directory.entryByUuid(uuid)
+          : directory.existingUserEntry(name);
+        if (entry && String(entry.origin || '')
+              .indexOf(PROJECTION_ORIGIN) === 0) {
+          out = CellSessions.uuidOf(entry.attributes || {});
+        }
+      });
+    log.debug("Leaving CellSessions.copiedUuid(). " + !!out);
+    return out;
   }
 
   /**
@@ -1340,9 +1638,14 @@ export = {
   middleware: () => sessions.middleware(),
   isProjected: (realmId: string, kind: string, value: string): boolean =>
     sessions.isProjected(realmId, kind, value),
+  awaitsHome: (req: any, session: any): boolean =>
+    sessions.awaitsHome(req, session),
   projectionOf: (username: string) => sessions.projectionOf(username),
-  confirmSubject: (realmId: string, username: string, force?: boolean) =>
-    sessions.confirmSubject(realmId, username, force),
+  refreshNow: (body: any): any => sessions.refreshNow(body),
+  homeHeldFor: (realmId: string, kind: string, value: string): string =>
+    sessions.homeHeldFor(realmId, kind, value),
+  confirmSubject: (realmId: string, person: string, force?: boolean) =>
+    sessions.confirmSubject(realmId, person, force),
   revokeExports: (realmId: string, uuid: string, why: string): void =>
     sessions.revokeExports(realmId, uuid, why),
   subjectTerminated: (realmId: string, username: string): void =>

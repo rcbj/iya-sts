@@ -110,6 +110,19 @@ module.exports = {
                 'not', JSON.stringify(development));
       });
 
+      // A sign-in's risk the door asked for and could not have.
+      const doored = Object.assign({}, asked, { risk: { unread: true } });
+      const heard = ['product', 'development'].map(function (m) {
+        return inMode(m, function () {
+          return gate.check(doored);
+        });
+      });
+      t.check(heard[0].allowed === false &&
+              errorCodes.codeOf(heard[0]) === 'STS-XACML-0363' &&
+              heard[1].allowed === true,
+              '1. a sign-in whose risk its door could not read is refused in ' +
+              'product and not in development', JSON.stringify(heard));
+
       // The realm's own state, and the entry a Kerberos service is.
       const ticket = Object.assign({}, asked, {
         kind: gate.ISSUANCE.KERBEROS_TICKET, application: 'HTTP/iuf.example' });

@@ -181,6 +181,7 @@ namespace IyaSts.Api.Console {
     `firstAt`?: numeric;
     `lastAt`?: numeric;
     `selfTarget`?: boolean;
+    `parent`?: string;
     `chiefRole`?: string;
     `grants`?: integer;
     `exposes`?: integer;
@@ -2398,6 +2399,7 @@ op `getConsoleNewApplicationForm`(`responses/200/content/application~1json/schem
       `mode`?: NullableString
     };
     `resourceMetadataImport`?: WithWellKnownAcceptsNonconformingDialsInternalAddresses;
+    `clientDocuments`?: ClientDocumentsPublished;
     `editable`?: ({
       `name`?: string;
       `mode`?: Shape9;

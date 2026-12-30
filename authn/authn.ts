@@ -466,6 +466,7 @@ const SESSION_COOKIE = 'sts_session';
 // ---------------------------------------------------------------------------
 import AuthnProperties = require('./properties');
 const SESSION_TTL_MS = AuthnProperties.SESSION_TTL_MS;
+const DRIFT_RETRY_MS = AuthnProperties.DRIFT_RETRY_MS;
 
 // ---------------------------------------------------------------------------
 // THE ONE NAME AN UNAUTHENTICATED SESSION EVER CARRIES (2026-09-05).
@@ -2374,6 +2375,14 @@ class Authn {
                 "now and is kept.");
       return null;
     }
+    // NOR ONE WHOSE PERSON'S HOME CELL DID NOT CONFIRM THEM (#98 D6): kept,
+    // as above, and asked about again on the next request.
+    if (!toEnd && req && req.stsAwaitsHome &&
+        require('../common/cell_sessions').awaitsHome(req, session)) {
+      log.debug("Leaving Authn.honouredSession(). The person's home cell " +
+                "did not confirm them; the session is kept.");
+      return null;
+    }
     if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
@@ -2396,6 +2405,14 @@ class Authn {
       log.debug("Leaving Authn.honouredSession(). The account was " +
                 "deleted; the " +
                 "session was ended.");
+      return null;
+    }
+    // IT IS THE PERSON'S WHO SIGNED IN, BY WHAT THEY ARE CALLED NOW. Whatever
+    // reads the session's name decides or asserts by it, and somebody else
+    // may have been given the one they signed in with.
+    if (!this.namedAsNow(id, session) && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whose session it is could " +
+                "not be read; it is not honoured now and is kept.");
       return null;
     }
     // A SESSION BOUND TO A BROWSER KEY NEEDS ITS BOUND COOKIE (#725). Not
@@ -2421,6 +2438,35 @@ class Authn {
     log.debug("Leaving Authn.honouredSession(). Signed in as " +
               session.user.username + ".");
     return session;
+  }
+
+  // Puts the name a session's person has now on it, and what is made from the
+  // name, and stores it where it changed. False where it could not be read.
+  private namedAsNow(id, session): boolean {
+    const { log, helpers } = this.deps;
+    log.debug("Entering Authn.namedAsNow().");
+    const user = session.user || {};
+    const sub = String(user.sub || '');
+    if (session.authenticated === false || !/^urn:uuid:/i.test(sub) ||
+        !helpers.hasSubjectResolver()) {
+      log.debug("Leaving Authn.namedAsNow(). No subject to ask about.");
+      return true;
+    }
+    let now = '';
+    try {
+      now = String(helpers.nameForSubjectOrThrow(sub) || '');
+    } catch (e) {
+      log.debug("Caught in Authn.namedAsNow(): " + ((e && e.message) || e));
+      log.debug("Leaving Authn.namedAsNow(). Unread.");
+      return false;
+    }
+    if (now && now !== user.username) {
+      session.user = Object.assign({}, user, helpers.userFor(now),
+                                   { sub: user.sub });
+      sessions.realmMap().set(id, session);
+    }
+    log.debug("Leaving Authn.namedAsNow().");
+    return true;
   }
 
   // ===========================================================================
@@ -7395,7 +7441,9 @@ class Authn {
               c.address ? prefixOf(String(c.address)) : ''].join('|');
     };
     const is = keyOf(now);
-    if (is === keyOf(last.context) || is === session.riskDriftKey) {
+    if (is === keyOf(last.context) || (is === session.riskDriftKey &&
+        !(session.riskDriftRetryAt &&
+          Date.now() >= Number(session.riskDriftRetryAt)))) {
       return;
     }
     log.debug("Entering Authn.noticeRiskDrift(). " + session.id);
@@ -7422,6 +7470,7 @@ class Authn {
       moved.push('network');
     }
     session.riskDriftKey = is;
+    delete session.riskDriftRetryAt;
     sessions.set(session.id, session);
     if (!moved.length) {
       // Only the device's version moved: remembered, so it is not
@@ -7444,7 +7493,15 @@ class Authn {
         String(session.user.username || '')),
       userAgent: String(headers['user-agent'] || '') })
       .then(function (assessment: any): void {
-        if (assessment) {
+        // Unread, the session keeps the risk it had, and is assessed again
+        // on a later request, at most once in DRIFT_RETRY_MS.
+        if (assessment && assessment.unread === true) {
+          const live = sessions.get(session.id);
+          if (live && live.riskDriftKey === is) {
+            live.riskDriftRetryAt = Date.now() + DRIFT_RETRY_MS;
+            sessions.set(session.id, live);
+          }
+        } else if (assessment) {
           self.adoptSessionRisk(session.id, engine.riskOf(assessment));
         }
       }, function (e: any): void {
@@ -7707,15 +7764,16 @@ class Authn {
   //
   // Answers the assessment, or null: a keyed API caller or an
   // unauthenticated session is not a person signing in, a name with no
-  // entry has no subject to assess, and a failure in the engine is never a
-  // failed sign-in (STS-RISK-0013). Null means "no facts", and the policy
-  // decides on roles.
+  // entry has no subject to assess. Null means "no facts", and the policy
+  // decides on roles. A failure in the engine (STS-RISK-0013) answers
+  // `{ unread: true }`, which the gate refuses on in product.
   // ---------------------------------------------------------------------------
   /**
    * Scores a sign-in's risk before `startSession()`, for the issuance policy to
    * decide on.
    *
-   * Never a refusal itself: a failure in the engine answers null.
+   * Never a refusal itself: a failure in the engine answers
+   * `{ unread: true }`, which the issuance gate judges.
    *
    * @param req - the request
    * @param username - who is signing in
@@ -7764,7 +7822,8 @@ class Authn {
       deviceAwaited: d.deviceAwaited === true,
       userAgent: String(headers['user-agent'] || '') });
     log.debug("Leaving Authn.assessSignIn(). " +
-              (assessment ? assessment.level : 'Not assessed.'));
+              (assessment ? assessment.level || 'Unread.'
+                          : 'Not assessed.'));
     return assessment;
   }
 
@@ -9315,8 +9374,11 @@ class Authn {
                                     this.registeredDeviceFor(extra, username),
                                     username);
     }
-    const risk = extra.risk && riskEngine ? riskEngine.riskOf(extra.risk)
-                                          : null;
+    const riskRead = extra.risk && riskEngine
+      ? riskEngine.riskOf(extra.risk) : null;
+    // What a session keeps: a risk that could not be read is a fact for the
+    // gate below, and never the session's.
+    const risk = riskRead && riskRead.unread === true ? null : riskRead;
     let riskDecision = String(extra.riskDecision || 'permit');
     // THE AUTHENTICATION AS AN EVENT (#457), what the session is about to
     // record — enough of one for `common/authn_mechanisms.ts` to say which
@@ -9414,7 +9476,7 @@ class Authn {
         // device rules.
         : { device: this.registeredDeviceFor(extra, username) },
       extra.risk !== undefined && riskEngine
-        ? { risk: riskEngine.factsOf(risk, amr, acr,
+        ? { risk: riskEngine.factsOf(riskRead, amr, acr,
                                      extra.credential &&
                                      extra.credential.kind
                                        ? [String(extra.credential.kind)]
@@ -11276,13 +11338,20 @@ class Authn {
     const { log, realms } = this.deps;
     log.debug("Entering Authn.sessionById().");
     const key = String(id || '');
+    let found = null;
     if (this.windowOn()) {
       const read = sessionWindow.get(realms.currentId(), key);
-      log.debug("Leaving Authn.sessionById().");
-      return read.ok ? read.session : null;
+      found = read.ok ? read.session : null;
+    } else {
+      found = sessions.get(key) || null;
+    }
+    // Unread, the name on it stays: the session is not over for that, and
+    // whoever answers with the name asks again.
+    if (found) {
+      this.namedAsNow(key, found);
     }
     log.debug("Leaving Authn.sessionById().");
-    return sessions.get(key) || null;
+    return found;
   }
 
   /**
@@ -12980,6 +13049,9 @@ class Authn {
         secondFactor: bd.hasSecondFactor(session && session.amr),
         remember: !!(record && record.rememberBrowser)
       });
+      // The box as it was sent, kept for the browser session (#3610). Here
+      // rather than in screenAct(): the session cookie REPLACES the header.
+      bd.keepChoice(res, record && record.rememberChoice);
     } catch (e) {
       log.warn(errorCodes.tag('STS-DEVICE-0045') + 'authn: the remembered ' +
                'browser could not be settled after a sign-in: ' +
@@ -15764,7 +15836,8 @@ class Authn {
   //     the step, and the person proves it again.
   //   * the ORIGINAL pending sign-in is put back under its SAME id with a
   //     fresh expiry and nothing of the attempt on it (no sentence, no armed
-  //     passkey challenge, no "remember this browser" ticked), so the
+  //     passkey challenge, nothing to register — the "remember this browser"
+  //     box is drawn as they left it, #3610), so the
   //     relying party's request — its returnTo, its demands, its client —
   //     completes after the person signs in again.
   //   * the answer is the sign-in screen for that record, the address every
@@ -16908,6 +16981,11 @@ class Authn {
                  via: String(record.mechanismVia || '') },
       // "REMEMBER THIS BROWSER" (#265), where the realm offers it.
       remember: !!this.deps.browserDevices().enabled() && !locked,
+      // DRAWN TICKED (#3610) as this sign-in's last attempt left it, and
+      // otherwise where it was chosen earlier in this browser session.
+      rememberChosen: !locked && (record.rememberChoice
+        ? record.rememberChoice === 'on'
+        : !!this.deps.browserDevices().choiceKept(req)),
       // THE ROLE BOX (#1072, rcbj's decision 2): drawn on every sign-in to
       // an application where the realm defines a dynamic role and neither
       // `roles.dynamicSelection` nor the application turns it off. It says
@@ -21148,6 +21226,9 @@ class Authn {
     // record so that whichever step finishes the sign-in — this one or a
     // second factor's — registers the browser (refusedSession()).
     record.rememberBrowser = String(body.remember_browser || '') === '1';
+    // AND HOW THE BOX WAS LEFT (#3610): `on`, `off`, or '' where the act did
+    // not carry it, which is not the same as unticking it.
+    record.rememberChoice = String(body.remember_choice || '');
     // AND "CHOOSE ROLES FOR THIS SIGN-IN" (#1072), carried the same way, so
     // whichever step finishes the sign-in knows to draw the role step.
     record.chooseRoles = String(body.choose_roles || '') === '1';

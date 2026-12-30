@@ -297,6 +297,7 @@ macOS apps.
 [The compose stack](docker-compose.md) ·
 [Availability and resource limits](availability.md) ·
 [System sizing](sizing.md) ·
+[NTP and DNS](sizing.md#ntp-and-dns) ·
 [Dependencies, limits and timeouts](dependencies.md) ·
 [Persistence](persistence.md) ·
 [PostgreSQL schema](postgres-schema.md) ·

@@ -50,8 +50,15 @@ the session locally. The home cell stays in charge:
 
 * A disable, a password change or a sign-out everywhere at home is pushed to
   that cell.
-* That cell asks home again before every refresh or token exchange, and
-  whenever its last answer is older than `cells.subjectCheckS`.
+* That cell asks home again before every refresh or token exchange; before it
+  redeems an authorization code, a device code, a CIBA request or a credential
+  offer; before it issues for a password or for an RFC 7523 or RFC 7522
+  assertion; before a GNAP grant continues or its token is rotated; and
+  whenever its last answer is older than `cells.subjectCheckS`. An
+  authorization code is spent by being presented, so one that meets a silent
+  home is not presented again: the application starts its sign-in over.
+* A person renamed at home is renamed in that cell too, and stays one person
+  there. Home is asked about the person, not the name.
 
 > **Warning.** Each entry in `cells.permittedTransfers` decides that personal
 > data may be processed in the serving jurisdiction. Add one only where the
@@ -71,8 +78,11 @@ refused there rather than relayed.
 
 **If home cannot be reached.** With `cells.homeUnreachable=fail-closed`, the
 default, a sign-in or refresh for someone homed in an unreachable cell is
-refused. `fail-open` lets a session held elsewhere be refreshed for up to
-`cells.failOpenGraceS`.
+refused, and their session in another cell signs them in nowhere. The session
+is kept, and works again once home answers. No verifiable credential is issued
+to them there, no WS-Trust token to or about them, and no SAML query about
+them is answered, until it does. `fail-open`
+lets a session held elsewhere be refreshed for up to `cells.failOpenGraceS`.
 
 > **Warning.** In `fail-open`, a disable or revocation made at home during the
 > outage is not seen until home answers again.

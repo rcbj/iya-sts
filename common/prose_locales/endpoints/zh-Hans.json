@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "域的登录徽标"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "自我描述的客户端的徽标副本"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "个人的个人资料照片"
@@ -2139,6 +2143,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "Bluesky 关系的客户端元数据 (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "关系的客户端元数据文档（#3516）"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "OpenID Connect 关系的加密密钥（#168）"
@@ -2174,6 +2182,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID 提供方配置（带路径的颁发者）"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "开发中客户端的元数据文档（#3516）"
   },
   "endpoints.route./oauth2/identity-assertion-issuer.name": {
     "en": "2b7b3fac86923c6f",

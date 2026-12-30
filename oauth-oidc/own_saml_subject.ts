@@ -109,7 +109,7 @@ class OwnSamlSubject {
    * @param clientId - the authenticated client that presents it
    * @param issuer - this realm's SAML entity ID
    * @param sessionOf - answers a live sign-on session by its id, as
-   *   `{ username, authTime, acr, amr }`, or null
+   *   `{ username, sub, authTime, acr, amr }`, or null
    * @returns the claims an ID Token of that sign-in would carry, or null
    *   where it is not this client's, not this realm's, or its session is over
    */
@@ -146,7 +146,8 @@ class OwnSamlSubject {
     // `saml_audience` is the entity ID it was addressed to, which an end is
     // recorded under too: this entry may hold it since another one ended.
     const issued = Date.parse(read.root.getAttribute('IssueInstant') || '');
-    const sub = helpers.subjectForName(session.username);
+    const sub = String(session.sub ||
+                       helpers.subjectForName(session.username) || '');
     log.debug("Leaving OwnSamlSubject.claims(). " + !!sub);
     return sub ? { sub: sub, username: session.username, exp: window.exp,
                    azp: clientId, saml_audience: entityId,

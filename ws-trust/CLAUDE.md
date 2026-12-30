@@ -1444,7 +1444,18 @@ issuance policy's roles are theirs. **Fail-closed (D6)**: home refusing
 (`STS-CELL-0124`, 403) or unreachable (`STS-CELL-0125`, 503) is a Fault and
 no token. A person already held here as a projection is read as they are.
 A NameID that is not a login name (an email address, a pairwise value) is
-unknown to the routing index and served where it arrives. Held in process by `tests/cell_saml_federation.js`.
+unknown to the routing index and served where it arrives. Held in process by `tests/cell_saml_federation.js`. A subject held here as a
+projection is confirmed at home first (`confirmSubject()`, 2026-12-29), and a
+routing index that cannot be read is a 503 Fault, never "homed here". A
+delegated JWT is asked about by its `sub` (`claimedByJwt()`). The requester is
+confirmed too (`requesterRefusal()`): one known by a certificate or a Kerberos
+token is served where they arrive. `handleRst()` then refuses a token to or
+about somebody held for another cell whom nobody asked about (`unasked()`),
+because only it knows whom the request VERIFIED. All of it goes by the entry
+and not the login name: a pseudonym finds the same person
+(`CellRouting.homeOf()` too). A Renew nobody signs is about whom its
+RenewTarget names, so they are confirmed as a requester is, and an assertion
+of this service there has to stand (`assertionStandingProblem()`).
 
 ## KERBEROS TOKENS IN EVERY SEAT (#658, 2026-11-03)
 

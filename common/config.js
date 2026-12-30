@@ -5100,10 +5100,12 @@ const SETTINGS = [
     type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
     perProcess: true,
     description: 'The private keys of the certificate authority (the ' +
-                 'Root, each Intermediate and Issuing CA) are held sealed ' +
-                 'in each process\'s memory, under a key made at random ' +
-                 'for that process, and unsealed for the certificate, CRL ' +
-                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'Root, each Intermediate and Issuing CA), and those kept ' +
+                 'with it (the SSH user authorities\', pinned signers\' ' +
+                 'and the Certificate Workbench\'s), are held sealed in ' +
+                 'each process\'s memory, under a key made at random for ' +
+                 'that process, and unsealed for the signature that needs ' +
+                 'one. An unsealed key is kept ' +
                  'this long after its last use, so a responder answering ' +
                  'many requests unseals it once, and is then sealed again ' +
                  '(its bytes zeroed). Zero unseals the key for every ' +
@@ -12348,6 +12350,134 @@ const SETTINGS = [
                  'keys is picked up quickly and a stream of invented kids ' +
                  'cannot make this service fetch on every request. Each ' +
                  'process of this service counts this time on its own.' },
+
+  // CLIENT ID METADATA DOCUMENTS (#3516): a client_id that is the https URL
+  // of a document describing the client. `oauth-oidc/client_id_metadata.ts`
+  // fetches it and `oauth-oidc/client_id_url.ts` holds the rules of the URL
+  // and of the list, whose write rule refuses an entry that is neither an
+  // origin nor such a URL.
+  { key: 'oauth2.clientIdMetadataDocuments', group: 'OAuth 2.0 / OIDC',
+    label: 'Accept Client ID Metadata Documents',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_DOCUMENTS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Whether a client_id may be the https URL of a document ' +
+                 'that describes the client (OAuth Client ID Metadata ' +
+                 'Document, draft-ietf-oauth-client-id-metadata-document-' +
+                 '03). Off, the default, such a client_id is treated like ' +
+                 'any other. On, only the URLs that ' +
+                 'oauth2.clientIdMetadataAllowed names are accepted, and ' +
+                 'the authorization server metadata says ' +
+                 'client_id_metadata_document_supported.' },
+  { key: 'oauth2.clientIdMetadataAllowed', group: 'OAuth 2.0 / OIDC',
+    label: 'Accepted Client ID Metadata Documents',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_ALLOWED', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Which documents this realm accepts, comma-separated: an ' +
+                 'exact client_id URL (https://apps.example.com/client.json) ' +
+                 'or an origin (https://apps.example.com), which accepts ' +
+                 'every document it serves. Compared as written. Empty, the ' +
+                 'default, accepts none. Taking an entry off the list ' +
+                 'refuses its clients at once.' },
+  { key: 'oauth2.clientIdMetadataMinCacheS', group: 'OAuth 2.0 / OIDC',
+    label: 'Least Client ID Metadata Document cache (s)',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_MIN_CACHE_S', type: 'int',
+    dflt: 300, min: 10, max: 86400, runtime: true,
+    description: 'The least time a fetched document is used before it is ' +
+                 'fetched again, whatever its Cache-Control says, and the ' +
+                 'time used when it says nothing. An error or an invalid ' +
+                 'document is never kept.' },
+  { key: 'oauth2.clientIdMetadataMaxCacheS', group: 'OAuth 2.0 / OIDC',
+    label: 'Greatest Client ID Metadata Document cache (s)',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_MAX_CACHE_S', type: 'int',
+    dflt: 3600, min: 10, max: 604800, runtime: true,
+    description: 'The greatest time a fetched document is used before it ' +
+                 'is fetched again, whatever its Cache-Control says. It is ' +
+                 'also how long a key or a redirect URI the client has ' +
+                 'removed may go on being accepted. Below ' +
+                 'oauth2.clientIdMetadataMinCacheS, this one is used.' },
+  { key: 'oauth2.clientIdMetadataMaxBytes', group: 'OAuth 2.0 / OIDC',
+    label: 'Largest Client ID Metadata Document (bytes)',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_MAX_BYTES', type: 'int',
+    dflt: 5120, min: 512, max: 1048576, runtime: true,
+    description: 'A larger document is refused. The draft recommends 5 KB. ' +
+                 'A client with post-quantum keys publishes them at a ' +
+                 'jwks_uri, or needs this raised.' },
+  { key: 'oauth2.clientIdMetadataMaxClients', group: 'OAuth 2.0 / OIDC',
+    label: 'Most clients registered from documents',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_MAX_CLIENTS', type: 'int',
+    dflt: 1000, min: 1, max: 100000, runtime: true,
+    description: 'How many clients this realm holds from Client ID ' +
+                 'Metadata Documents. One more is refused until the ' +
+                 'clean-up job removes those whose document was not ' +
+                 'fetched for 90 days, or an administrator does.' },
+  { key: 'oauth2.clientIdMetadataInternalAddresses',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Fetch Client ID Metadata Documents from internal addresses',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_INTERNAL_ADDRESSES', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Whether a document, its jwks_uri or its logo may be ' +
+                 'fetched from a loopback, private, link-local or reserved ' +
+                 'address. Off, the default. The draft allows it only for ' +
+                 'development and testing. On, ' +
+                 'security.outboundAllowedHosts still decides.' },
+  { key: 'oauth2.clientIdMetadataSameOriginRedirects',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Hold a document client\'s redirect URIs to its own origin',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_SAME_ORIGIN_REDIRECTS',
+    type: 'bool', dflt: false, runtime: true,
+    description: 'On, a Client ID Metadata Document is refused when one of ' +
+                 'its redirect_uris is not on the origin of its client_id. ' +
+                 'A document this service publishes itself ' +
+                 '(oauth2.clientIdMetadataService) is exempt, so a ' +
+                 'developer can still use localhost.' },
+  { key: 'oauth2.clientIdMetadataRevokeOnRefusal',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Revoke tokens when a client\'s document is refused',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_REVOKE_ON_REFUSAL', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, a client whose document is fetched again and refused ' +
+                 'for any lasting reason loses its access and refresh ' +
+                 'tokens. Off, the default, that happens only when the ' +
+                 'document names another client_id or its key was replaced; ' +
+                 'otherwise the client is refused until its document is ' +
+                 'valid again. A host that cannot be reached never revokes.' },
+  { key: 'oauth2.clientIdMetadataReviewed', group: 'OAuth 2.0 / OIDC',
+    label: 'Reviewed publishers of Client ID Metadata Documents',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_REVIEWED', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Whose clients are shown without a warning, ' +
+                 'comma-separated: an exact client_id URL, an origin, or ' +
+                 'every host under a domain (https://*.example.com). ' +
+                 'Anybody else\'s client is shown with its host name, a ' +
+                 'warning that its name was not checked, and no logo. This ' +
+                 'list accepts nothing; oauth2.clientIdMetadataAllowed ' +
+                 'does.' },
+  { key: 'oauth2.clientIdMetadataLogos', group: 'OAuth 2.0 / OIDC',
+    label: 'Show the logo of a reviewed document client',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_LOGOS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'On, this service fetches the logo_uri of a client on ' +
+                 'oauth2.clientIdMetadataReviewed, checks that it is a ' +
+                 'PNG, JPEG or WebP image, and serves its own copy. A ' +
+                 'browser is never sent to the client\'s address. Off, the ' +
+                 'default, no document client has a logo.' },
+  { key: 'oauth2.clientIdMetadataService', group: 'OAuth 2.0 / OIDC',
+    label: 'Publish Client ID Metadata Documents for developers',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_SERVICE', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'On, an administrator can publish a document here for a ' +
+                 'client that is still being developed, and give the ' +
+                 'developer its client_id URL. This realm accepts it while ' +
+                 'oauth2.clientIdMetadataDocuments is on, and the sign-in ' +
+                 'and consent pages say it is under development. Off, the ' +
+                 'default, none is served or accepted.' },
+  { key: 'oauth2.clientIdMetadataServiceDays', group: 'OAuth 2.0 / OIDC',
+    label: 'How long a published development document lasts (days)',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_SERVICE_DAYS', type: 'int',
+    dflt: 30, min: 1, max: 365, runtime: true,
+    description: 'When a document published with ' +
+                 'oauth2.clientIdMetadataService ends. After that its URL ' +
+                 'answers 404 and its client is refused.' },
 
   { key: 'oauth2.requestUriFragmentCheck', group: 'OAuth 2.0 / OIDC',
     label: 'Check a request_uri\'s SHA-256 fragment against its content',
@@ -21357,10 +21487,11 @@ const SETTINGS = [
     runtime: true,
     description: 'Whether every refused password — at the sign-in screen, ' +
                  'an LDAP bind, the password grant, WS-Trust, SCIM Basic, ' +
-                 'EST — is recorded with the person it was about (or a ' +
-                 'keyed digest of a name that matched nobody), the network ' +
-                 'it came from and the error code. Held in the database ' +
-                 'only where it can be sealed, which product mode ensures.' },
+                 'EST, Kerberos — is recorded with the person it was ' +
+                 'about (or a keyed digest of a name that matched ' +
+                 'nobody), the network it came from and the error code. ' +
+                 'Held in the database only where it can be sealed, which ' +
+                 'product mode ensures.' },
 
   { key: 'risk.failureRetentionDays', group: 'Risk',
     label: 'Keep failures (days)',
@@ -21454,8 +21585,9 @@ const SETTINGS = [
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
                  'itself never leaves this service. A password on the ' +
-                 'bundled list of the ten thousand most common passwords ' +
-                 'is refused without asking, so screening still works ' +
+                 'bundled lists (the ten thousand most common passwords, ' +
+                 'and the ten thousand most common of 12 characters or ' +
+                 'more) is refused without asking, so screening still works ' +
                  'with no outbound access. An unreachable API sets the ' +
                  'password unscreened rather than refusing it, unless ' +
                  'risk.breachCheckFailClosed is on. Also asked at sign-in ' +
@@ -26120,8 +26252,11 @@ const SETTINGS = [
                  'authenticator app, an app password, a one-time code or ' +
                  'YubiKey OTP token, a set of recovery codes, a ' +
                  'certificate, a certificate sign-in binding, an S/MIME ' +
-                 'certificate or an OpenPGP key of theirs is added or ' +
-                 'removed, by whom and when. Several changes made by one ' +
+                 'certificate, an OpenPGP key, a self-issued ID key, a ' +
+                 'HOBA key, a link to a partner that signs them in or, ' +
+                 'where people sign in with a wallet, a credential in ' +
+                 'their wallet is added or removed, by whom and when. ' +
+                 'Several changes made by one ' +
                  'act are one message. Off sends none of these; the ' +
                  'password-changed notice is not affected. Nothing is sent ' +
                  'while security notices are off or no transport is ' +
@@ -27344,6 +27479,22 @@ const SETTINGS = [
     description: 'The longest an access token issued on an approved ' +
                  'transaction lives. No refresh token is issued beside ' +
                  'it.' },
+  // #3585 (rcbj, 2026-12-29: "Make this configurable. Default to 'yes'.").
+  // `common/agent_carry_over.ts` reads it and is the one place it decides.
+  { key: 'agents.approvalCarriesToGateway', group: 'Agents',
+    label: 'An approval carries over to the gateway\'s agent',
+    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_GATEWAY', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, a person\'s approval of a transaction ' +
+                 'for an agent also counts for a gateway registered as an ' +
+                 'agent directly below it, when the agent\'s application ' +
+                 'names that gateway in oauthAgentGateway, the call is for ' +
+                 'the same transaction and audience, and the person who ' +
+                 'approved is the one the delegation begins with. The ' +
+                 'approval is still spent once, by whichever of the two ' +
+                 'uses it, and a hold or a suspension anywhere in the ' +
+                 'chain still refuses. Off, the gateway\'s agent needs an ' +
+                 'approval of its own.' },
   { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
     label: 'Transaction Token lifetime (seconds)',
     env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',

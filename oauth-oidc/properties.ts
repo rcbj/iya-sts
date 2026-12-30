@@ -248,5 +248,36 @@ class OauthOidcProperties {
   // transaction's resource that `transactionService()` walks up to find its
   // service. A deeper resource is its own service.
   static readonly TRANSACTION_SEGMENTS_MAX = 32;
+  // oauth-oidc/client_id_url.ts: the longest client_id read as the URL of a
+  // Client ID Metadata Document, which is the longest client_id the key
+  // prefetch reads.
+  static readonly CLIENT_ID_URL_MAX = 512;
+  // oauth-oidc/client_id_metadata.ts: how long one fetch of a document may
+  // take, since a person's browser or a token request waits for it.
+  static readonly CLIENT_DOCUMENT_FETCH_MS = 5000;
+  // The same file: how long a request waits for another process that is
+  // fetching the same document, and how often it looks.
+  static readonly CLIENT_DOCUMENT_WAIT_MS = 7000;
+  static readonly CLIENT_DOCUMENT_POLL_MS = 100;
+  // The same file: how long a document that was valid is still used while
+  // its host cannot be reached, and how long before it is asked again.
+  static readonly CLIENT_DOCUMENT_STALE_MS = 24 * 60 * 60 * 1000;
+  static readonly CLIENT_DOCUMENT_RETRY_MS = 60 * 1000;
+  /** The grain of a token's `iat`, which is a whole second. */
+  static readonly IAT_GRAIN_MS = 1000;
+  // The same file: how many documents one host may be asked for in a minute
+  // by one realm, every node counted together.
+  static readonly CLIENT_DOCUMENT_HOST_LIMIT = 60;
+  // The same file: how long a client registered from a document is kept
+  // after its document was last fetched, how often the clean-up job looks,
+  // and how many it removes between two turns of the event loop.
+  static readonly CLIENT_DOCUMENT_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+  static readonly CLIENT_DOCUMENT_CLEANUP_MS = 6 * 60 * 60 * 1000;
+  static readonly CLIENT_DOCUMENT_REMOVE_SLICE = 20;
+  // The same file: the largest logo it copies, and its longest side.
+  static readonly CLIENT_LOGO_BYTES = 128 * 1024;
+  static readonly CLIENT_LOGO_SIDE = 1024;
+  // oauth-oidc/client_id_service.ts: how many documents one realm publishes.
+  static readonly CLIENT_DOCUMENTS_PUBLISHED = 500;
 }
 export = OauthOidcProperties;
