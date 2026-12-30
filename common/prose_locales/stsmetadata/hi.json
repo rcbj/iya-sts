@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial: उपभोग किया जाता है, प्रकाशित नहीं। /admin/applications/new किसी संरक्षित संसाधन का मेटाडेटा दस्तावेज़ पढ़ता है — चिपकाया गया, अपलोड किया गया या URL से प्राप्त — हर अनुभाग 2 सदस्य और अनुभाग 3.3 का resource मिलान जाँचता है, और उससे एक अनुप्रयोग बनाता है। यह सेवा अपना कोई संरक्षित-संसाधन मेटाडेटा प्रकाशित नहीं करती, WWW-Authenticate का resource_metadata पैरामीटर नहीं पढ़ती (अनुभाग 5), और signed_metadata सत्यापित नहीं करती।"
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full प्राधिकरण सर्वर के लिए, और हर क्षेत्र में डिफ़ॉल्ट रूप से बंद (oauth2.clientIdMetadataDocuments)। जिस क्लाइंट का client_id व्यवस्थापक की सूची का https URL है, उसे वहाँ के दस्तावेज़ से पढ़ा जाता है: प्राधिकरण, पुश्ड प्राधिकरण, टोकन, डिवाइस और बैकचैनल प्रमाणीकरण एंडपॉइंट पर। वैकल्पिक भागों की अपनी सेटिंग हैं। मसौदे से सख्त: URL अपने सामान्य रूप में लिखा होना चाहिए, और oauth2.clientIdMetadataInternalAddresses चालू न होने पर पता सार्वजनिक होना चाहिए। क्लाइंट के रूप में, FAPI प्रोफ़ाइल वाला फ़ेडरेशन संबंध अपना दस्तावेज़ प्रकाशित करता है।"
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full, तीन संक्रियाओं के लिए: पंजीकृत क्लाइंट को पढ़ना, अद्यतन करना और हटाना, प्रत्येक उसके साथ जारी पंजीकरण एक्सेस टोकन से रक्षित, /oauth2/register/{client_id} पर और हर नामित प्राधिकरण सर्वर के अंतर्गत। अद्यतन को client_id तथा जारी किया गया कोई भी client_secret नामित करना होता है (अनुभाग 2.2) और वह डिफ़ॉल्ट लागू करके लौटाया जाता है; ऐसे क्लाइंट का टोकन जो अब मौजूद नहीं, निरस्त होकर 401 invalid_token से उत्तरित होता है (अनुभाग 3)।"
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "NON-SPEC (#717). इस क्षेत्र के लिए /admin-api/branding/logo के माध्यम से अपलोड किया PNG, JPEG या WebP लोगो, इस ऑरिजिन से परोसा गया ताकि साइन-इन पृष्ठों का img-src 'self' उसे स्वीकार करे और कोई तीसरा पक्ष न जाने कि कौन साइन इन कर रहा है; nosniff, सैंडबॉक्स किया, उसके डाइजेस्ट का ETag। 404 जहाँ क्षेत्र के पास कोई नहीं।"
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "Client ID Metadata Document का logo_uri (#3516), जिसे दस्तावेज़ पढ़ते समय कॉपी किया गया और इसी मूल से दिया जाता है, ताकि सहमति पृष्ठ किसी तीसरे पक्ष से उसे न माँगे (अनुभाग 10.9)। PNG, JPEG या WebP; nosniff, सैंडबॉक्स में। oauth2.clientIdMetadataLogos बंद रहने पर 404, जो डिफ़ॉल्ट है।"
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "NON-SPEC इस सेवा की सूची में: AT Protocol की OAuth प्रोफ़ाइल का कोई पंजीकरण नहीं है, इसलिए इस सार्वजनिक JSON दस्तावेज़ का पता ही client id है, और Bluesky का सर्वर इसे लाता है। इसमें कोई कुंजी नहीं है, और जो संबंध उपयोग योग्य नहीं है वह 404 का उत्तर देता है।"
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "क्लाइंट के रूप में यह सेवा: किसी OpenID Connect संबंध के अपने client_id पर मौजूद दस्तावेज़, उस भागीदार के लिए जो क्लाइंट को पंजीकृत करने के बजाय वहाँ पढ़ता है। केवल तब दिया जाता है जब संबंध कुंजी से प्रमाणित होता है (FAPI प्रोफ़ाइल) और उसका fedClientId यही पता है; अन्यथा 404।"
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "संबंध की वर्तमान एन्क्रिप्शन कुंजी एक JWKS के रूप में, use: enc, उस alg के साथ जिसे वह स्वीकार करता है — जिसे भागीदार इस relying party के jwks_uri (या उसके jwks) के रूप में पंजीकृत करता है ताकि ID Token को एन्क्रिप्ट किया जा सके (OpenID Connect Registration section 2, Core section 10.2)। कोई कुंजी जिसे किसी रोटेशन ने बदला हो federation.encryptionKeyGraceS तक अभी भी डिक्रिप्ट करती है और कभी प्रकाशित नहीं होती। Cache-Control: no-store. OpenID Connect के service-provider-पक्ष के संबंध के अलावा किसी भी चीज़ के लिए 404."
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "हस्ताक्षर कुंजी एक एकल RS256 JWK के रूप में, उसके x5c के साथ। हर प्रारंभ पर नए सिरे से बनती है, इसलिए no-store के साथ दी जाती है।"
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "वह दस्तावेज़ जिसे व्यवस्थापक ने ऐसे क्लाइंट के लिए प्रकाशित किया जिसका अभी अपना सार्वजनिक पता नहीं है (अनुभाग 10.13)। उसका URL ही client_id है, वह oauth2.clientIdMetadataServiceDays के बाद समाप्त होता है, और केवल यह क्षेत्र उसे पढ़ता है। oauth2.clientIdMetadataService बंद रहने पर 404, जो डिफ़ॉल्ट है।"
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",

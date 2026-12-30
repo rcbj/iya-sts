@@ -174,6 +174,10 @@ import refreshTokenCrypto = require('../oauth-oidc/refresh_token_crypto');
 // RFC 9728 protected resource metadata, for `load-resource-metadata`. A
 // library: it registers nothing and requires nothing that reaches back here.
 import resourceMetadata = require('../oauth-oidc/protected_resource_metadata');
+// OAuth Client ID Metadata Documents (#3516), for the four client-document
+// actions.
+import clientIdMetadata = require('../oauth-oidc/client_id_metadata');
+import ClientIdUrl = require('../oauth-oidc/client_id_url');
 // RFC 7591 SECTION 2.3 (2026-09-13): a LIBRARY (rule 3) registering no route,
 // which signs a software statement as this realm and writes it onto the entry.
 import softwareStatement = require('../oauth-oidc/software_statement');
@@ -658,7 +662,11 @@ const APPLICATION_ACTIONS = ['create', 'set', 'add', 'remove',
                              'upload-wstrust-decryption-key',
                              'remove-wstrust-decryption-key',
                              'revoke-registration', 'refresh-metadata',
-                             'load-resource-metadata', 'generate-did-key',
+                             'load-resource-metadata',
+                             'refresh-client-document',
+                             'register-client-document',
+                             'publish-client-document',
+                             'unpublish-client-document', 'generate-did-key',
                              'sign-domain-linkage', 'set-custom-claim',
                              'remove-custom-claim', 'set-claim-attributes',
                              'set-claim-selections',
@@ -9118,6 +9126,45 @@ class AdminActions {
     return text;
   }
 
+  // The LDIF an import posts: the text box, or the file's text.
+  private static ldifOf(body: any): string {
+    helpers.log.debug("Entering AdminActions.ldifOf().");
+    const file = body.file && typeof body.file === 'object'
+      ? String(body.file.text || '')
+      : (typeof body.file === 'string' ? body.file : '');
+    helpers.log.debug("Leaving AdminActions.ldifOf().");
+    return String(body.ldif || '').trim() ? String(body.ldif) : file;
+  }
+
+  // The client_ids an act would put on an application that this realm would
+  // also register from a Client ID Metadata Document (#3516). None, and
+  // nothing waits, in a realm that takes no such documents.
+  private documentClientIdsIn(action: string, identifier: string,
+                              body: any): string[] {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminActions.documentClientIdsIn().");
+    if (['create', 'set', 'add', 'update-fields', 'import-ldif']
+          .indexOf(action) < 0 ||
+        !ClientIdUrl.enabled()) {
+      log.debug("Leaving AdminActions.documentClientIdsIn(). None.");
+      return [];
+    }
+    const named = action === 'create'
+      ? [String(body.identifier || identifier)]
+      : action === 'import-ldif'
+        ? applications.identifiersInLdif(AdminActions.ldifOf(body)) : [];
+    const listed = body.attribute === 'oauthClientId' ? body.value
+      : (this.applicationFieldsFrom(body) as any).oauthClientId;
+    ([] as unknown[]).concat(listed === undefined ? [] : listed)
+      .forEach(function (one: unknown): void {
+        named.push.apply(named, String(one).split(/\s+/));
+      });
+    log.debug("Leaving AdminActions.documentClientIdsIn().");
+    return named.filter(function (one: string): boolean {
+      return ClientIdUrl.accepts(one);
+    });
+  }
+
   /**
    * Performs a `/admin/applications` action: create, edit attributes, confirm
    * or discard an observed address, manage secrets, software statements and TLS
@@ -9158,7 +9205,9 @@ class AdminActions {
                       'issue-wstrust-decryption-key',
                       'upload-wstrust-decryption-key',
                       'remove-wstrust-decryption-key',
-                      'revoke-registration', 'generate-did-key',
+                      'revoke-registration', 'refresh-client-document',
+                      'register-client-document',
+                      'unpublish-client-document', 'generate-did-key',
                       'sign-domain-linkage', 'set-custom-claim',
                       'remove-custom-claim', 'set-claim-attributes',
                       'set-claim-selections',
@@ -9178,6 +9227,19 @@ class AdminActions {
                                    'holds it — the client_id, wtrealm, ' +
                                    'AppliesTo, entityID or service principal ' +
                                    'name.'] });
+    }
+
+    // A client_id THIS REALM ALSO TAKES FROM A METADATA DOCUMENT (#3516) is
+    // registered here while no process is registering it from there.
+    const contended = (context || {}).alone ? []
+      : this.documentClientIdsIn(action, identifier, body);
+    if (contended.length) {
+      log.debug("Leaving AdminActions.applicationsAction(). Waiting for the " +
+                "client_id.");
+      return clientIdMetadata.alone(contended, function () {
+        return (self as any).applicationsAction(body, protocols,
+          Object.assign({}, context || {}, { alone: true }));
+      });
     }
 
     if (action === 'create') {
@@ -10044,11 +10106,8 @@ class AdminActions {
                            .toString('base64') }] };
     }
     if (action === 'import-ldif') {
-      const file = body.file && typeof body.file === 'object'
-        ? String(body.file.text || '')
-        : (typeof body.file === 'string' ? body.file : '');
-      const text = String(body.ldif || '').trim() ? String(body.ldif) : file;
-      const imported = applications.importApplicationLdif(text,
+      const imported = applications.importApplicationLdif(
+        AdminActions.ldifOf(body),
         { actor: actor });
       if (!imported || imported.ok === false) {
         log.debug("Leaving AdminActions.applicationsAction(). import-ldif " +
@@ -10230,6 +10289,40 @@ class AdminActions {
         .then(function (result) {
           return self.refusedBy('STS-ADMIN-0644', result);
         });
+    }
+
+    // ---------------------------------------------------------------------
+    // OAUTH CLIENT ID METADATA DOCUMENTS (#3516): fetch one again, register a
+    // client from one for good, and publish or withdraw one for a client
+    // under development. `client_id_metadata.ts` decides everything about
+    // them. Promises, for `refresh-metadata`'s reason.
+    if (action === 'refresh-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Fetching a " +
+                "client document again.");
+      return clientIdMetadata.expire(identifier).then(function (result) {
+        return self.refusedBy('STS-OAUTH-1120', result);
+      });
+    }
+    if (action === 'register-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Registering a " +
+                "client from its document.");
+      return clientIdMetadata.preRegister((context || {}).request || {},
+                                          identifier, actor)
+        .then(function (result) {
+          return self.refusedBy('STS-OAUTH-1121', result);
+        });
+    }
+    if (action === 'publish-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Publishing a " +
+                "client document.");
+      return this.refusedBy('STS-OAUTH-1122', clientIdMetadata.publish(
+        (context || {}).request || {}, body.document, actor));
+    }
+    if (action === 'unpublish-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Withdrawing a " +
+                "client document.");
+      return this.refusedBy('STS-OAUTH-1120',
+                            clientIdMetadata.unpublish(identifier, actor));
     }
 
     // ---------------------------------------------------------------------

@@ -33,6 +33,13 @@
 // `referrerpolicy="no-referrer"` keeps the pending sign-in's address off
 // the request the browser makes for the image.
 //
+// A CLIENT FROM ITS OWN METADATA DOCUMENT (#3516) carries `document`: the
+// host its client_id proves is drawn beside the name it gives itself, with a
+// sentence where nobody here has reviewed it and another where it is still
+// being developed (draft-ietf-oauth-client-id-metadata-document-03, sections
+// 10.6, 10.10 and 10.13). Its logo is a copy on this origin, the one address
+// that is not https in the text.
+//
 // A view with no `clientDisplay` — no client, a client that registered
 // none of the three and no translation — draws nothing at all. A
 // language-tagged name is drawn even when there is no logo and no link
@@ -109,15 +116,30 @@ class WebClientDisplay {
       WebClientDisplay.https(tos)
         ? link('client-tos', tos, 'client.tos') : ''
     ].filter(Boolean);
-    const logo = WebClientDisplay.https(logoUri)
-      ? '<img id="client-logo" class="client-logo" src="' + esc(logoUri) +
+    const document = shown.document && typeof shown.document === 'object'
+      ? shown.document : null;
+    const copied = document &&
+      /^(\/[A-Za-z0-9._~-]+)*\/web\/client-logo\/[0-9a-f]{64}$/
+        .test(String(document.logo || '')) ? String(document.logo) : '';
+    const from = !document ? ''
+      : '<p class="app" id="client-host">' +
+        t.html(ns + '.client.host', { host: String(document.host || '') }) +
+        '</p>' + (document.development
+          ? '<p class="app" id="client-development">' +
+            t.html(ns + '.client.development') + '</p>'
+          : document.reviewed ? ''
+          : '<p class="app" id="client-unchecked">' +
+            t.html(ns + '.client.unchecked') + '</p>');
+    const logo = copied || WebClientDisplay.https(logoUri)
+      ? '<img id="client-logo" class="client-logo" src="' +
+        esc(copied || logoUri) +
         '" alt="' + esc(name) + '" referrerpolicy="no-referrer">' : '';
     // Present and not https: draw none of the block. Absent: a name with
     // no logo and no link is still the display.
     const carried = function (value: unknown): boolean {
       return value != null && String(value) !== '';
     };
-    if ((carried(logoUri) || carried(policy) || carried(tos)) &&
+    if (!document && (carried(logoUri) || carried(policy) || carried(tos)) &&
         !logo && !links.length) {
       return '';
     }
@@ -126,7 +148,7 @@ class WebClientDisplay {
     }
     return '<div class="client-display" id="client-display">' + logo +
       (name ? '<div class="client-name" id="client-name">' + esc(name) +
-              '</div>' : '') +
+              '</div>' : '') + from +
       (links.length ? '<div class="client-links">' + links.join(' ') +
                       '</div>' : '') + '</div>';
   }

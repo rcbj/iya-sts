@@ -7235,7 +7235,8 @@ person, and binds the assertion to the authenticated client. A SAML assertion
 this realm issued to that client's application is a subject since #3513
 (section 4.5); an access token stays refused. The pairwise `sub` the
 draft describes later is computed only where the audience's record names a
-`relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent `jti` is the used-assertion history.
+`relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent
+`jti` is the used-assertion history.
 
 **The names of the agent delegation use cases are defined once** (rcbj,
 2026-12-28), in `docs/v1.3.x/agent-identity.md`, *The kinds of agent
@@ -7516,3 +7517,71 @@ rows again.
   later.
 
 `tests/unread_revocation.js`, `tests/revocation_beyond_a_page.js`.
+
+## A CLIENT THAT DESCRIBES ITSELF AT ITS OWN client_id (#3516, 2026-12-28)
+
+draft-ietf-oauth-client-id-metadata-document-03, **with every optional part of
+it**. Off by default, per realm. Four files: `client_id_url.ts` (the URL's
+rules and the administrator's list), `client_id_document.ts` (the document's
+rules, pure), `client_id_metadata.ts` (the fetch, the row, what a change
+does), `client_id_service.ts` (documents this realm publishes for
+developers). Their headers argue each rule; what a reader elsewhere needs:
+
+* **A valid document becomes an ordinary application entry**
+  (`applications.register(…, { document: true })`), so consent, redirect
+  matching, key authentication, scope policy, the identity assertion grant and
+  an agent's credential are the ones every client has. Do not add a branch for
+  documents to any of them.
+* **It identifies a client and authorizes nothing.** An `agent_registration`
+  member is dropped. An administrator binds the client to an agent, or not.
+* **One gate, `admit()`, runs before every endpoint that reads a client.** A
+  new endpoint that reads a `client_id` goes behind it.
+* **What an administrator narrowed stays narrowed** when a changed document is
+  written (`clearForDocument()` in `common/applications.js`): the scopes, the
+  grant and response types and the authorization details types. The redirect
+  URIs, keys and name are the document's to say, and are replaced.
+* **Every key replaced is another client** (section 10.5): what it was issued
+  so far ends, by the rule of a withdrawn registration (#3426): the instant is
+  recorded (`applications.endClientTokens()`), so a token the revocation does
+  not reach, a code or a pushed request from before is refused at use. One key
+  kept is a rotation. **After a replacement the client is 503 for the margin
+  of the end** (`heldUntil`): another process may still issue by the old key
+  until it has heard, and may hold an old `jwks_uri` set for longer, so each
+  drops a set older than the replacement (`client_jwks.js`'s
+  `forgetOlder()`). Where the keys stayed, the client is good again once that
+  is committed (`applications.clientRegisteredAgain()`), never before.
+* **A `client_id` the realm stops accepting ends the same way.** Its tokens
+  are refused at once (`applications.tokensEnded()`), and `endDelisted()`
+  records the end when the setting changes, with the clean-up job behind it,
+  so listing it again brings nothing back.
+* **An address a document names is checked when it is connected to**, every
+  time: pass `fromDocument` to `client_jwks.js`, and ask
+  `applications.dialsPublicOnly(clientId)` before any other dial to an address
+  a client registered. A name may be public when the document is read and
+  internal a second later. A key set or request object cached without that
+  check never answers for such a client.
+* **It is a client registering itself**, so a new one waits while the record
+  of ends is full (`STS-REG-0386`), and the clean-up of an unused one is a
+  deletion, which ends its tokens. **An entry an administrator made, or one
+  that lists the URL as a `client_id`, is never fetched or replaced.**
+* **An unreachable host is not a refused document** (section 6.1): the last
+  good one serves for a day, and a client that never had one is 503. An
+  invalid document is never kept.
+* **The fetch and the write are one act** under
+  `common/registration_lock.ts`'s cluster claim, outside the request's own
+  unit (`writeScope.independent()`), or the first request's own refusal would
+  take the client from everybody who waited. An administrator's act that puts
+  such a URL on an application takes the same claim (`alone()`), and so do an
+  LDIF import and an LDAP add, modify or rename under `ou=applications`
+  (`aloneForClientIds()` in `ldap/ldap_server.js`).
+* **Consent is asked every time** (section 10.12), so `prompt=none` is
+  `consent_required`; `oauth2.consentRequired` off still turns it off.
+* **The JWT `typ` of an assertion is checked for these clients only** (section
+  5, `STS-OAUTH-1126`): another client that sends an odd one works today.
+* **They authenticate in development mode too.** The development rule that a
+  credential is observed is about clients somebody registered here.
+* **A redirect URI, and every error, of a refused document stays here.** The
+  browser is never sent to an address that was not accepted.
+
+Tests: `tests/client_id_metadata.js` in process, and
+`tests/protocol/sts_client_id_metadata.js` for the flow.

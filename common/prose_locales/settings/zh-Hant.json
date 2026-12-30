@@ -5827,6 +5827,110 @@
     "en": "e50612cd379bbda6",
     "text": "未知的 kid 可強制對同一個 jwks_uri 進行兩次擷取的最短間隔，讓輪替了金鑰的用戶端能很快被反映，而一連串捏造的 kid 也無法讓此服務在每個要求上都進行擷取。此服務的每個處理程序各自計算這段時間。"
   },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "接受 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "client_id 是否可以是描述用戶端的文件的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。關閉（預設）時，此類 client_id 與任何其他 client_id 的處理方式相同。啟用時，僅接受 oauth2.clientIdMetadataAllowed 指定的 URL，而且授權伺服器中繼資料會包含 client_id_metadata_document_supported。"
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "接受的 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "此領域接受哪些文件，以逗號分隔：確切的 client_id URL（https://apps.example.com/client.json），或來源（https://apps.example.com，接受它提供的每個文件）。按書寫內容進行比較。為空（預設）則不接受任何文件。從清單中移除項目會立即拒絕其用戶端。"
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Client ID Metadata Document 的最短快取時間（秒）"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "已擷取的文件在再次擷取之前的最短使用時間，不受其 Cache-Control 影響；未提供 Cache-Control 時也使用此時間。錯誤或無效的文件從不保留。"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Client ID Metadata Document 的最長快取時間（秒）"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "已擷取的文件在再次擷取之前的最長使用時間，不受其 Cache-Control 影響。這也是用戶端已移除的金鑰或重新導向 URI 可能繼續被接受的時長。如果小於 oauth2.clientIdMetadataMinCacheS，則使用此值。"
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Client ID Metadata Document 的大小上限（位元組）"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "更大的文件會被拒絕。草案建議 5 KB。使用後量子金鑰的用戶端應在 jwks_uri 處發佈金鑰，或需要調高此值。"
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "從文件註冊的用戶端數量上限"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "此領域保存多少個來自 Client ID Metadata Document 的用戶端。超出時會拒絕新的用戶端，直到清理作業移除 90 天內未擷取文件的用戶端，或由管理員移除。"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "從內部位址擷取 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "是否可以從回送、私人、連結本機或保留位址擷取文件、其 jwks_uri 或其標誌。預設關閉。草案僅允許將其用於開發和測試。啟用時，仍由 security.outboundAllowedHosts 決定。"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "將文件用戶端的重新導向 URI 限制在其自身的來源"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "啟用時，如果 Client ID Metadata Document 的某個 redirect_uris 不在其 client_id 的來源上，則拒絕該文件。由本服務自身發佈的文件（oauth2.clientIdMetadataService）不受此限制，因此開發人員仍可使用 localhost。"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "用戶端的文件被拒絕時撤銷權杖"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "啟用時，如果重新擷取用戶端的文件後因任何持久性原因將其拒絕，該用戶端會失去其存取權杖和重新整理權杖。關閉（預設）時，僅當文件指定了另一個 client_id 或其金鑰被替換時才會這樣；否則用戶端會被拒絕，直到其文件再次有效。無法連線的主機從不導致撤銷。"
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "已審核的 Client ID Metadata Document 發佈者"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "哪些發佈者的用戶端顯示時不帶警告，以逗號分隔：確切的 client_id URL、來源，或某個網域下的所有主機（https://*.example.com）。其他用戶端顯示時會帶有其主機名稱和名稱未經核實的警告，且沒有標誌。此清單不接受任何用戶端；由 oauth2.clientIdMetadataAllowed 決定接受與否。"
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "顯示已審核的文件用戶端的標誌"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "啟用時，本服務會擷取 oauth2.clientIdMetadataReviewed 中用戶端的 logo_uri，檢查它是否為 PNG、JPEG 或 WebP 影像，並提供自己的副本。瀏覽器從不會被傳送到用戶端的位址。關閉（預設）時，文件用戶端都沒有標誌。"
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "為開發人員發佈 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "啟用時，管理員可以在此為仍在開發中的用戶端發佈文件，並將其 client_id URL 提供給開發人員。oauth2.clientIdMetadataDocuments 啟用期間，此領域會接受它，而且登入和同意頁面會說明它正在開發中。關閉（預設）時，不提供也不接受任何此類文件。"
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "已發佈的開發文件的有效期（天）"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "使用 oauth2.clientIdMetadataService 發佈的文件何時到期。此後其 URL 傳回 404，其用戶端會被拒絕。"
+  },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
     "text": "以內容檢查 request_uri 的 SHA-256 片段"

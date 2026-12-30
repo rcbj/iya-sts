@@ -134,7 +134,7 @@ namespace IyaSts.Api.Common;
 
 @js(#{ `additionalProperties`:false, `properties`:#{ `linkedAt`:#{`type`:#["string","number","null"]}, `stale`:#{`type`:"boolean"} }, `$types`:#["object","null"] }) @hoisted model NullableObject29 {}
 
-@js(#{ `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `logo`:#{`type`:"string"}, `logoOrigin`:#{`type`:"string"}, `policy`:#{`type`:"string"}, `tos`:#{`type`:"string"}, `names`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}, `logos`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `policies`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `terms`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}} }, `$types`:#["object","null"] }) @hoisted model NullableObject30 {}
+@js(#{ `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `logo`:#{`type`:"string"}, `logoOrigin`:#{`type`:"string"}, `document`:#{`type`:"object", `additionalProperties`:false, `description`:"A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo.", `properties`:#{`host`:#{`type`:"string"}, `reviewed`:#{`type`:"boolean"}, `development`:#{`type`:"boolean"}, `logo`:#{`type`:"string"}}}, `policy`:#{`type`:"string"}, `tos`:#{`type`:"string"}, `names`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}, `logos`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `policies`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `terms`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}} }, `$types`:#["object","null"] }) @hoisted model NullableObject30 {}
 
 @js(#{ `additionalProperties`:false, `properties`:#{`register`:#{`type`:"string"}}, `$types`:#["object","null"] }) @hoisted model NullableObject31 {}
 
@@ -1165,6 +1165,10 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithIdLabelFamiliesEtc5 { `id`?: string; `label`?: string; `families`?: (string)[]; `kind`?: string; `what`?: string }
 
+@hoisted model ClientDocumentState { `url`?: string; `host`?: string; `accepted`?: boolean; `reviewed`?: boolean; `development`?: boolean; `fetchedAt`?: string; `freshUntil`?: string; `changedAt`?: string; `refusedAt`?: string }
+
+@hoisted model ClientDocumentsPublished { `accepts`?: boolean; `publishes`?: boolean; `published`?: ({ `clientId`?: string; `name`?: string; `createdBy`?: string; `createdAt`?: string; `expiresAt`?: string })[] }
+
 @hoisted model WithWellKnownAcceptsNonconformingDialsInternalAddresses { `wellKnown`?: string; `acceptsNonconforming`?: boolean; `dialsInternalAddresses`?: boolean }
 
 @hoisted model WithUserToken { `user`?: EmptyTextOrStringMin1Max2562; `token`?: EmptyTextOrStringMin1Max4096Matchingfb79a8 }
@@ -1624,7 +1628,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithStreamIdAudEndpointUrlEtc16 { `stream_id`?: string; `aud`?: NullOrStringOrString; `endpoint_url`?: string; `status`?: string; `state`?: string; `held`?: integer; `causes`?: Record<numeric>; `oldestAt`?: string; `newestAt`?: string; `deadLetteredEver`?: numeric; `deadSince`?: string; `failingSince`?: string; `nextProbeAt`?: string; `deadReason`?: string; `lastPushError`?: string; `lastPushAt`?: NullOrStringOrNumeric }
 
-@hoisted model WithBaseLoginAcsEtc18 { `base`?: string; `login`?: string; `acs`?: string; `metadata`?: string; `link`?: string; `notifications`?: string; `stepup`?: string; `profile`?: string; `slo`?: string; `backchannelLogout`?: string; `frontchannelLogout`?: string; `jwks`?: string; `atprotoClient`?: string; `initiateLogin`?: string; `fragmentScript`?: string; `requestObject`?: string; `webfinger`?: string; `signals`?: string }
+@hoisted model WithBaseLoginAcsEtc18 { `base`?: string; `login`?: string; `acs`?: string; `metadata`?: string; `link`?: string; `notifications`?: string; `stepup`?: string; `profile`?: string; `slo`?: string; `backchannelLogout`?: string; `frontchannelLogout`?: string; `jwks`?: string; `atprotoClient`?: string; `clientMetadata`?: string; `initiateLogin`?: string; `fragmentScript`?: string; `requestObject`?: string; `webfinger`?: string; `signals`?: string }
 
 @hoisted model WithSpecVersionIssuerJwksUriEtc13 { `spec_version`?: string; `issuer`?: string; `jwks_uri`?: string; `delivery_methods_supported`?: (string)[]; `configuration_endpoint`?: string; `status_endpoint`?: string; `add_subject_endpoint`?: string; `remove_subject_endpoint`?: string; `verification_endpoint`?: string; `default_subjects`?: string; `authorization_schemes`?: ({`spec_urn`?: string})[]; `critical_subject_members`?: (string)[] }
 

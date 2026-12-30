@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial: مُستهلَك، لا منشور. يقرأ /admin/applications/new وثيقة البيانات الوصفية لمورد محمي — ملصقة أو مرفوعة أو مجلوبة من URL — ويتحقق من كل عضو في القسم 2 ومن تطابق المورد في القسم 3.3، وينشئ تطبيقًا منها. لا تنشر هذه الخدمة بيانات وصفية لمورد محمي خاص بها، ولا تقرأ معامل resource_metadata في WWW-Authenticate (القسم 5)، ولا تتحقق من signed_metadata."
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full لخادم التفويض، ومتوقف افتراضيًا في كل نطاق (oauth2.clientIdMetadataDocuments). العميل الذي يكون client_id الخاص به عنوان URL من نوع https في قائمة المسؤول يُقرأ من المستند الموجود هناك: عند نقاط نهاية التفويض والتفويض المدفوع والرمز والجهاز والمصادقة عبر القناة الخلفية. للأجزاء الاختيارية إعدادات خاصة بها. أكثر صرامة من المسودة: يجب كتابة عنوان URL بصيغته المعيارية، ويجب أن يكون العنوان عامًا ما لم يكن oauth2.clientIdMetadataInternalAddresses مفعّلًا. وبصفته عميلًا، تنشر علاقة الاتحاد ذات ملف تعريف FAPI مستندها الخاص."
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full للعمليات الثلاث: قراءة عميل مسجّل وتحديثه وحذفه، وكل منها محروسة برمز وصول التسجيل الصادر معه، في /oauth2/register/{client_id} وتحت كل خادم تفويض مسمّى. يجب أن يسمّي التحديث client_id وأي client_secret أُصدر له (القسم 2.2) ويُعاد مع تطبيق الافتراضيات؛ ويُلغى الرمز الخاص بعميل لم يعد موجودًا ويُجاب عنه بـ 401 invalid_token (القسم 3)."
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "بلا مواصفة (#717). شعار PNG أو JPEG أو WebP المرفوع لنطاق الثقة هذا عبر /admin-api/branding/logo، يُقدَّم من هذا الأصل حتى يقبله img-src 'self' في صفحات تسجيل الدخول ولا يعرف طرف ثالث من يسجّل الدخول؛ nosniff، ومعزول، وETag من ملخّصه. 404 حيث لا شعار لنطاق الثقة."
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "قيمة logo_uri لمستند Client ID Metadata Document (#3516)، تُنسخ عند قراءة المستند وتُقدَّم من هذا الأصل، فلا تطلبها صفحة الموافقة من أي طرف ثالث (القسم 10.9). PNG أو JPEG أو WebP؛ مع nosniff وفي بيئة معزولة. 404 ما دام oauth2.clientIdMetadataLogos متوقفًا، وهو الوضع الافتراضي."
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "NON-SPEC في فهرس هذه الخدمة: ملف OAuth في AT Protocol بلا تسجيل، لذا عنوان وثيقة JSON العامة هذه هو معرّف العميل، ويجلبه خادم Bluesky. لا تحمل أي مفتاح، والعلاقة غير القابلة للاستخدام تجيب 404."
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "هذه الخدمة بصفتها عميلًا: المستند الموجود عند client_id الخاص بعلاقة OpenID Connect، لشريك يقرأ العميل هناك بدلاً من تسجيله. لا يُقدَّم إلا إذا كانت العلاقة تصادق بمفتاح (ملف تعريف FAPI) وكان fedClientId الخاص بها هو هذا العنوان؛ وإلا فالرد 404."
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "مفتاح التشفير الحالي للعلاقة بصفته JWKS، بالقيمة use: enc، مع alg الذي يقبله — ما يسجّله الشريك بصفته jwks_uri لهذا الطرف المعتمد (أو jwks الخاص به) لتشفير ID Token إليه (OpenID Connect Registration القسم 2، Core القسم 10.2). مفتاح استبدلته دورة ما زال يفك التشفير طوال federation.encryptionKeyGraceS ولا يُنشر أبدًا. Cache-Control: no-store. 404 لأي شيء عدا علاقة OpenID Connect من جانب مزوّد الخدمة."
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "مفتاح التوقيع بصفته JWK واحدًا من النوع RS256 مع x5c الخاص به. يُعاد توليده عند كل بدء، لذا يُقدَّم بقيمة no-store."
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "مستند نشره مسؤول لعميل ليس له عنوان عام خاص به بعد (القسم 10.13). عنوان URL الخاص به هو client_id، وينتهي بعد oauth2.clientIdMetadataServiceDays، ولا يقرؤه إلا هذا النطاق. 404 ما دام oauth2.clientIdMetadataService متوقفًا، وهو الوضع الافتراضي."
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",

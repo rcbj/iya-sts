@@ -1318,10 +1318,16 @@ class SharedSignals {
    * @returns the options `ssf_http.ts`'s push doors take
    */
   private pushOptionsFor(record: Json): Json {
-    const { log, streams } = this.deps;
+    const { log, streams, applications } = this.deps;
     log.debug('Entering SharedSignals.pushOptionsFor().');
     const out: Json = {
-      authorizationHeader: record.delivery.authorization_header
+      authorizationHeader: record.delivery.authorization_header,
+      // A client its own metadata document describes (#3516) names only
+      // public addresses, here too.
+      publicOnly: [record.createdBy, (record.ownerPerson || {}).client]
+        .some(function (one: unknown): boolean {
+          return applications.dialsPublicOnly(one);
+        })
     };
     [['timeoutMs', 'ssf.pushTimeoutMs'], ['retries', 'ssf.pushRetries'],
      ['retryDelayMs', 'ssf.pushRetryDelayMs']].forEach(function (pair) {

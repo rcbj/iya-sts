@@ -204,6 +204,8 @@ interface PushOptions {
   timeoutMs?: number;
   retries?: number;
   retryDelayMs?: number;
+  // Whether only a public address may be connected to (#3516).
+  publicOnly?: boolean;
 }
 
 interface SsfHttpDeps {
@@ -639,7 +641,8 @@ class SsfHttp {
     }
     const federationHttp = require('../federation/federation_http');
     log.debug("Leaving SsfHttp.pushSet(). Vetting the address.");
-    return federationHttp.vetHost(new URL(String(url).trim()).hostname)
+    return federationHttp.vetHost(new URL(String(url).trim()).hostname,
+      options && options.publicOnly ? { publicOnly: true } : undefined)
       .then(function (vetted: any) {
         if (!vetted.ok) {
           return { ok: false, status: 0, err: '', description: '',

@@ -5827,6 +5827,110 @@
     "en": "e50612cd379bbda6",
     "text": "Den kortaste tiden mellan två hämtningar av en jwks_uri som en okänd kid kan tvinga fram, så att en klient som har roterat sina nycklar plockas upp snabbt och en ström av påhittade kid-värden inte kan få den här tjänsten att hämta vid varje begäran. Varje process i den här tjänsten räknar den här tiden för sig."
   },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Godta Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "Om ett client_id får vara https-URL:en till ett dokument som beskriver klienten (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Av, som är standard, behandlas ett sådant client_id som alla andra. På godtas bara de URL:er som oauth2.clientIdMetadataAllowed anger, och auktoriseringsserverns metadata innehåller client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "Godtagna Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "Vilka dokument den här sfären godtar, kommaseparerade: en exakt client_id-URL (https://apps.example.com/client.json) eller ett ursprung (https://apps.example.com), som godtar varje dokument det levererar. Jämförs som skrivet. Tomt, som är standard, godtar inga. Tas en post bort från listan avvisas dess klienter genast."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Kortaste cachning av ett Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "Den kortaste tid ett hämtat dokument används innan det hämtas igen, vad dess Cache-Control än säger, och den tid som gäller när det inget säger. Ett fel eller ett ogiltigt dokument sparas aldrig."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Längsta cachning av ett Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "Den längsta tid ett hämtat dokument används innan det hämtas igen, vad dess Cache-Control än säger. Det är också hur länge en nyckel eller omdirigerings-URI som klienten har tagit bort kan fortsätta att godtas. Är den kortare än oauth2.clientIdMetadataMinCacheS gäller den här."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Största Client ID Metadata Document (byte)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "Ett större dokument avvisas. Utkastet rekommenderar 5 kB. En klient med postkvantnycklar publicerar dem på en jwks_uri eller behöver ett högre värde här."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "Flest klienter registrerade från dokument"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "Hur många klienter från Client ID Metadata Document den här sfären har. En till avvisas tills rensningsjobbet tar bort dem vars dokument inte har hämtats på 90 dagar, eller en administratör gör det."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "Hämta Client ID Metadata Document från interna adresser"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "Om ett dokument, dess jwks_uri eller dess logotyp får hämtas från en loopback-, privat, länklokal eller reserverad adress. Av är standard. Utkastet tillåter det bara för utveckling och test. På avgör security.outboundAllowedHosts fortfarande."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "Håll en dokumentklients omdirigerings-URI:er till dess eget ursprung"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "På avvisas ett Client ID Metadata Document när någon av dess redirect_uris inte ligger på ursprunget för dess client_id. Ett dokument som tjänsten själv publicerar (oauth2.clientIdMetadataService) är undantaget, så att en utvecklare fortfarande kan använda localhost."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "Återkalla token när en klients dokument avvisas"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "På förlorar en klient vars dokument hämtas igen och avvisas av ett varaktigt skäl sina åtkomst- och uppdateringstoken. Av, som är standard, sker det bara när dokumentet anger ett annat client_id eller dess nyckel har bytts ut; annars avvisas klienten tills dokumentet är giltigt igen. En värd som inte kan nås leder aldrig till återkallelse."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Granskade utgivare av Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "Vilkas klienter som visas utan varning, kommaseparerade: en exakt client_id-URL, ett ursprung eller varje värd under en domän (https://*.example.com). Alla andras klienter visas med värdnamn, en varning om att namnet inte har kontrollerats och ingen logotyp. Listan godtar ingenting; det gör oauth2.clientIdMetadataAllowed."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "Visa logotypen för en granskad dokumentklient"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "På hämtar tjänsten logo_uri för en klient i oauth2.clientIdMetadataReviewed, kontrollerar att den är en PNG-, JPEG- eller WebP-bild och levererar sin egen kopia. En webbläsare skickas aldrig till klientens adress. Av, som är standard, har ingen dokumentklient någon logotyp."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "Publicera Client ID Metadata Document för utvecklare"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "På kan en administratör publicera ett dokument här för en klient som ännu utvecklas och ge utvecklaren dess client_id-URL. Sfären godtar det medan oauth2.clientIdMetadataDocuments är på, och inloggnings- och samtyckessidorna säger att klienten är under utveckling. Av, som är standard, levereras eller godtas inget."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "Hur länge ett publicerat utvecklingsdokument gäller (dagar)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "När ett dokument som publicerats med oauth2.clientIdMetadataService upphör. Därefter svarar dess URL 404 och dess klient avvisas."
+  },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
     "text": "Kontrollera en request_uri:s SHA-256-fragment mot dess innehåll"

@@ -773,6 +773,11 @@ class FederationSp {
     app.get(federation.PATHS.atprotoClient + '/:id', (req, res) => {
       return this.atprotoClientEndpoint(req, res);
     });
+    // GET /federation/client-metadata/{id} — an OpenID Connect
+    // relationship's client, for a partner that reads it there (#3516).
+    app.get(federation.PATHS.clientMetadata + '/:id', (req, res) => {
+      return this.clientMetadataEndpoint(req, res);
+    });
     app.get(federation.PATHS.jwks + '/:id', (req, res) => {
       return this.jwksEndpoint(req, res);
     });
@@ -6762,6 +6767,44 @@ class FederationSp {
                                    this.acsUrl(base, record),
                                    String(record.fedName || record.fedId)));
     log.debug("Leaving FederationSp.atprotoClientEndpoint().");
+  }
+
+  // GET /federation/client-metadata/{id}: this service as the client of an
+  // OAuth Client ID Metadata Document (#3516). Served only for a relationship
+  // whose `fedClientId` IS this address, so an administrator chose it, and
+  // which authenticates with a key: the draft forbids a shared secret here
+  // (section 4.1), so a relationship that holds one has no document.
+  private async clientMetadataEndpoint(req, res) {
+    const { federation, errorCodes, baseUrlOf, log } = this.deps;
+    log.debug("Entering FederationSp.clientMetadataEndpoint().");
+    res.set('Cache-Control', 'no-store');
+    const record = federation.get(String(req.params.id || ''));
+    const base = baseUrlOf(req);
+    const own = record ? base + federation.PATHS.clientMetadata + '/' +
+                         encodeURIComponent(record.fedId) : '';
+    let metadata: any = null;
+    if (record && record.fedProtocol === 'oidc' &&
+        federation.isUsable(record) && String(record.fedClientId) === own) {
+      const made = await this.registrationMetadata(base, record);
+      if (made.ok && ['private_key_jwt', 'tls_client_auth']
+          .indexOf(made.metadata.token_endpoint_auth_method) >= 0) {
+        metadata = made.metadata;
+      }
+    }
+    if (!metadata) {
+      errorCodes.mark(res, 'STS-FED-0300');
+      res.status(HttpStatus.NOT_FOUND).type('text/plain')
+         .send('There is no such client.');
+      log.debug("Leaving FederationSp.clientMetadataEndpoint(). None.");
+      return;
+    }
+    res.status(HttpStatus.OK).json(Object.assign({
+      client_id: own,
+      client_uri: base,
+      token_endpoint_auth_methods_supported:
+        [metadata.token_endpoint_auth_method]
+    }, metadata));
+    log.debug("Leaving FederationSp.clientMetadataEndpoint().");
   }
 
   // ---------------------------------------------------------------------------

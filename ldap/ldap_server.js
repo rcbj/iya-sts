@@ -304,6 +304,7 @@ const audit = require('../common/audit');
 // Every refusal an LDAP handler answers, and every failure this module has on
 // its own, carries an STS-LDAP-* code — see common/error_codes.js. A leaf.
 const errorCodes = require('../common/error_codes');
+const ClientIdUrl = require('../oauth-oidc/client_id_url');
 const logInterval = require('../common/log_interval');
 const cacheRegistry = require('../common/cache_registry');
 const AgentDelegationIndex = require('../common/agent_delegation_index');
@@ -25964,11 +25965,71 @@ function screenedThen(req, next, passwords, run) {
   });
 }
 
+// A client_id THIS REALM ALSO TAKES FROM A METADATA DOCUMENT (#3516). A write
+// under ou=applications that names one runs while no process is registering
+// it from its document, as an administrator's act does
+// (`ClientIdMetadata.alone()`). Any other write runs at once, as it did.
+// `dn` is where the entry will be: a rename's is its new name.
+function aloneForClientIds(req, next, dn, attributes, body) {
+  log.debug('Entering aloneForClientIds().');
+  const values = normalizeDn(dn)
+    .endsWith(',' + normalizeDn(applicationsDn()))
+    ? ldapValuesByType(attributes) : {};
+  const urls = [].concat(values.oauthclientid || [],
+                         values.appidentifier || [], values.cn || [])
+    .filter(function (one) {
+      return ClientIdUrl.accepts(one);
+    });
+  if (!urls.length) {
+    log.debug('Leaving aloneForClientIds(). None.');
+    return body(next);
+  }
+  // `performOperation()` waits for `next`, which is called once.
+  req.stsAsyncOperation = true;
+  let answered = false;
+  const answerOnce = function (err) {
+    log.debug('Entering answerOnce().');
+    answered = true;
+    log.debug('Leaving answerOnce().');
+    return next(err);
+  };
+  log.debug('Leaving aloneForClientIds(). Waiting for the claim.');
+  return require('../oauth-oidc/client_id_metadata').alone(urls, function () {
+    body(answerOnce);
+    return { ok: true };
+  }).then(function (answer) {
+    if (!answered && answer.ok === false) {
+      const why = 'the document of this client_id is being read; try again';
+      answerOnce(ldapRefusal(req, 'STS-OAUTH-1114', 'a write to ' +
+        req.dn.toString() + ' was refused: ' + why,
+        coded('STS-OAUTH-1114', new ldap.BusyError(why)),
+        req.dn.toString()));
+    }
+  }).catch(function (e) {
+    const code = errorCodes.codeOf(e);
+    const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
+      code === 'STS-LDAP-0175';
+    log.error(errorCodes.tag(store ? code : 'STS-LDAP-0143') + 'ldap: a ' +
+              'write to ' + req.dn.toString() + ' could not be completed: ' +
+              ((e && e.stack) || e));
+    if (!answered) {
+      answerOnce(store
+        ? coded(code, new ldap.UnavailableError('the directory could not ' +
+                                                'be read'))
+        : coded('STS-LDAP-0143', new ldap.OperationsError('the write ' +
+                                                 'could not be completed')));
+    }
+  });
+}
+
 server.add('', function (req, res, next) {
   const run = function () {
     return screenedThen(req, next, clearPasswordsIn(req.attributes),
       function (answer) {
-        return ldapAddNow(req, res, answer);
+        return aloneForClientIds(req, answer, req.dn.toString(),
+          req.attributes, function (done) {
+            return ldapAddNow(req, res, done);
+          });
       });
   };
   if (!addAsksFirst(req)) {
@@ -26841,13 +26902,47 @@ server.modify('', function (req, res, next) {
     }).map(function (change) {
       return change.modification;
     })), function (answer) {
-    return ldapModifyNow(req, res, answer);
+    return aloneForClientIds(req, answer, req.dn.toString(),
+      (req.changes || []).filter(function (change) {
+        return change.operation !== 'delete';
+      }).map(function (change) {
+        return change.modification;
+      }), function (done) {
+      return ldapModifyNow(req, res, done);
+    });
   });
 });
 
 
 // --- modifyDN (rename) -----------------------------------------------------
+// What a rename would put on the entry: the values of its new RDN, and where
+// it moves to another container, every attribute it brings.
+function renameBrings(req, target) {
+  log.debug('Entering renameBrings().');
+  const dn = req.dn.toString();
+  const out = rdnPairs(splitRdns(target)[0] || '').map(function (pair) {
+    return { type: pair.attribute, values: [unescapeDnValue(pair.value)] };
+  });
+  const moves = normalizeDn(parentDn(target)) !== normalizeDn(parentDn(dn));
+  const stored = moves ? getEntry(dn) : null;
+  Object.keys((stored && stored.attributes) || {}).forEach(function (name) {
+    out.push({ type: name, values: valuesOf(stored.attributes[name]) });
+  });
+  log.debug('Leaving renameBrings(). ' + out.length);
+  return out;
+}
+
 server.modifyDN('', function (req, res, next) {
+  const target = req.newRdn.toString() + ',' +
+    (req.newSuperior ? req.newSuperior.toString()
+      : parentDn(req.dn.toString()));
+  return aloneForClientIds(req, next, target, renameBrings(req, target),
+    function (done) {
+      return ldapModifyDnNow(req, res, done);
+    });
+});
+
+function ldapModifyDnNow(req, res, next) {
   log.debug('Entering the LDAP modifyDN handler.');
   const dn = req.dn.toString();
   const newRdn = req.newRdn.toString();
@@ -27116,7 +27211,7 @@ server.modifyDN('', function (req, res, next) {
   res.end();
   log.debug('Leaving the LDAP modifyDN handler. The entry was renamed.');
   return next();
-});
+}
 
 // --- compare ---------------------------------------------------------------
 server.compare('', function (req, res, next) {

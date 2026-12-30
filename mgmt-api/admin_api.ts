@@ -525,7 +525,7 @@ const CONSOLE_TWINS = [
   { of: 'getNewApplicationForm', path: '/console/applications/new',
     operationId: 'getConsoleNewApplicationForm',
     members: ['fieldGroups', 'familyChoices', 'longTextAttributes',
-              'persistence', 'resourceMetadataImport'],
+              'persistence', 'resourceMetadataImport', 'clientDocuments'],
     drawing: false },
   { of: 'getDelegationUser', path: '/console/delegation/user',
     operationId: 'getConsoleDelegationUser',
@@ -8775,6 +8775,9 @@ class AdminApi {
             // For `issue-software-statement`: the issuer a statement names is
             // the one published at the address this request arrived on.
             base: baseUrlOf(req),
+            // For the client-document actions (#3516): what this realm's
+            // authorization server can do depends on where it is reached.
+            request: req,
             // For `add-certificate` and `remove-certificate` (#1227): who
             // the audit row names, as the person's twin names it.
             via: 'api', actor: self.callerNameOf(res)
@@ -8964,6 +8967,17 @@ class AdminApi {
 
           { action: 'load-resource-metadata',
             operationId: 'loadProtectedResourceMetadata' },
+
+          // OAUTH CLIENT ID METADATA DOCUMENTS (#3516): the Client document
+          // tab's button, and the two forms on the create page.
+          { action: 'refresh-client-document',
+            operationId: 'refreshApplicationClientDocument' },
+          { action: 'register-client-document',
+            operationId: 'registerApplicationFromClientDocument' },
+          { action: 'publish-client-document',
+            operationId: 'publishClientDocument' },
+          { action: 'unpublish-client-document',
+            operationId: 'unpublishClientDocument' },
 
           // AN APPLICATION AS AN LDIF FILE (#546): the Import / export tab of
           // the application's console page.

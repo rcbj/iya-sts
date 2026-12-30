@@ -14050,6 +14050,165 @@ const CODES = [
     spec: 'invalid_request (HTTP 400) for a token exchange, a Native SSO ' +
       'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
       'grant' },
+  // STS-OAUTH-1100 to 1126: OAuth Client ID Metadata Documents (#3516),
+  // numbered clear of the branches open beside it.
+  { code: 'STS-OAUTH-1100',
+    summary: 'The client_id is not a Client Identifier URL this server can ' +
+      'use (#3516): it is not https, it has user information, a ' +
+      'fragment, no path or a dot segment, it is not written in its ' +
+      'normal form, or the same URL already identifies this ' +
+      'authorization server, one it trusts or a resource server. ' +
+      'Nothing was fetched.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 3 and ' +
+      '10.1; 401 invalid_client, 400 on the page at the authorization ' +
+      'endpoint' },
+  { code: 'STS-OAUTH-1101',
+    summary: 'A client_id that is an https URL is not on ' +
+      'oauth2.clientIdMetadataAllowed, or is another spelling of one ' +
+      'that is registered (#3516). Nothing was fetched. Add its URL ' +
+      'or its origin to the list to accept it.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.8; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1102',
+    summary: 'A Client ID Metadata Document could not be fetched just now: ' +
+      'the network, a timeout, or a 5xx, 408 or 429 answer (#3516). ' +
+      'The last valid document is used for a day; a client that has ' +
+      'none is answered with this. The log line has the reason.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6.1; ' +
+      '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1103',
+    summary: 'The address of a Client ID Metadata Document answered with a ' +
+      'redirect, which is never followed (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1104',
+    summary: 'A Client ID Metadata Document is larger than ' +
+      'oauth2.clientIdMetadataMaxBytes (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.11; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1105',
+    summary: 'A Client ID Metadata Document, or a URL in it that this ' +
+      'service would dial, is at an address this service may not ' +
+      'dial: a special-use address while ' +
+      'oauth2.clientIdMetadataInternalAddresses is off, or one ' +
+      'security.outboundAllowedHosts does not admit (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.7; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1106',
+    summary: 'What is at a client_id is not a Client ID Metadata Document: ' +
+      'the status was not 200, the type was not JSON, or the body was ' +
+      'not one JSON object (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1107',
+    summary: 'A Client ID Metadata Document names another client_id than the ' +
+      'URL it was fetched from (#3516). The access and refresh tokens ' +
+      'of a client that had a valid document are revoked.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 4 and ' +
+      '6.1; 401 invalid_client' },
+  { code: 'STS-OAUTH-1108',
+    summary: 'A Client ID Metadata Document, or the software statement in ' +
+      'it, holds a client secret, names a method that uses one, or ' +
+      'publishes a private or symmetric key (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4.1; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1109',
+    summary: 'A Client ID Metadata Document has both jwks and jwks_uri, or ' +
+      'names a key method and has neither (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 4.1 ' +
+      'and 5; 401 invalid_client' },
+  { code: 'STS-OAUTH-1110',
+    summary: 'A Client ID Metadata Document names no client authentication ' +
+      'method this server supports, or its two members that name one ' +
+      'disagree (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1111',
+    summary: 'A Client ID Metadata Document names no grant type or no ' +
+      'response type this server supports (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1112',
+    summary: 'The metadata of a Client ID Metadata Document was refused by a ' +
+      'check every registration is held to, or could not be stored ' +
+      '(#3516). The log line has the reason.',
+    spec: 'RFC 7591 section 2; 401 invalid_client' },
+  { code: 'STS-OAUTH-1113',
+    summary: 'A client with a Client ID Metadata Document was refused ' +
+      'because the realm holds as many as ' +
+      'oauth2.clientIdMetadataMaxClients allows (#3516).',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1114',
+    summary: 'A Client ID Metadata Document was not fetched because its host ' +
+      'was asked too often in a minute, because another request held the ' +
+      'fetch for too long, or because the store\'s changes could not be ' +
+      'read. An administrator\'s act on the same client_id is refused with ' +
+      'it too (#3516).',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1115',
+    summary: 'A client whose document gives it no client authentication ' +
+      'method sent client authentication (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1116',
+    summary: 'A Client ID Metadata Document registers a redirect URI off the ' +
+      'origin of its client_id while ' +
+      'oauth2.clientIdMetadataSameOriginRedirects is on (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.2; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1117',
+    summary: 'The tokens of a client whose document no longer vouches for ' +
+      'them, or that the realm no longer accepts, could not all be ended, ' +
+      'or the end could not be stored (#3516). The client is refused until ' +
+      'they are; the next request tries again. Also the answer for a minute ' +
+      'after a client replaced every key.',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1118',
+    summary: 'A write of oauth2.clientIdMetadataAllowed or ' +
+      'oauth2.clientIdMetadataReviewed was refused: an entry is not a ' +
+      'client_id URL or an origin (#3516). A domain ' +
+      '(https://*.example.com) may be on the second list only.',
+    spec: '400 on /admin-api; the console shows the sentence' },
+  { code: 'STS-OAUTH-1119',
+    summary: 'A Client ID Metadata Document could not be processed because ' +
+      'of an unexpected error in this service (#3516). The log line ' +
+      'has the stack.',
+    spec: '503 temporarily_unavailable or 500 server_error' },
+  { code: 'STS-OAUTH-1120',
+    summary: 'An act named a client_id that has no Client ID Metadata ' +
+      'Document here (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1121',
+    summary: 'A client was not registered from its document because an ' +
+      'application with that client_id already exists (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1122',
+    summary: 'A Client ID Metadata Document for a client under development ' +
+      'was not published: the service is off, the realm is not ' +
+      'reached over https, the document is not valid, or the realm ' +
+      'publishes as many as it may (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1123',
+    summary: 'No Client ID Metadata Document or client logo is published at ' +
+      'this address, or it has ended (#3516).',
+    spec: '404' },
+  { code: 'STS-OAUTH-1124',
+    summary: 'An authorization request came from a client whose metadata ' +
+      'document registers no redirect URI (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4.2; ' +
+      '400 invalid_request, never redirected' },
+  { code: 'STS-OAUTH-1125',
+    summary: 'A client whose metadata document names a key method did not ' +
+      'authenticate, and nothing is held to verify that method by ' +
+      '(#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1126',
+    summary: 'A client assertion of a client with a metadata document states ' +
+      'a typ that is another kind of JWT (#3516). JWT, client- ' +
+      'authentication+jwt and no typ at all are accepted.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
   { code: 'STS-OAUTH-1130',
     summary: 'A token request or an introspection was refused for now ' +
       'because whom it is about could not be read: the person a token or a ' +
@@ -16777,6 +16936,12 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0300',
+    summary: 'No client metadata document is published at this address ' +
+      '(#3516). One is served only for a usable OpenID Connect ' +
+      'relationship that authenticates with a key and whose fedClientId ' +
+      'is this address.',
+    spec: 'HTTP 404' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -38308,8 +38473,9 @@ const CODES = [
       'comma and no white space, written in its canonical spelling).',
     spec: 'HTTP 400 (the management API)' },
   { code: 'STS-REG-0386',
-    summary: 'A registration a client makes for itself (RFC 7591, or ' +
-      'through an OpenID Federation) was refused: the realm holds ' +
+    summary: 'A registration a client makes for itself (RFC 7591, ' +
+      'through an OpenID Federation, or from its Client ID Metadata ' +
+      'Document) was refused: the realm holds ' +
       'applications.tokenEndsMax records of ended tokens. A withdrawal or ' +
       'a deletion is never refused; the records go as the sweep removes ' +
       'them.',

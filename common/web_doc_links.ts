@@ -359,6 +359,8 @@ const EXACT: Record<string, string> = {
     'applications.html#what-it-has-been-seen-doing',
   'tab-credentials':
     'pki.html#an-applications-credentials-on-its-own-page',
+  'tab-client-document': 'oauth-oidc.html' +
+    '#clients-that-describe-themselves-client-id-metadata-documents',
   'tab-origins':
     'applications.html#cors-which-pages-may-read-an-answer',
   'tab-statements':

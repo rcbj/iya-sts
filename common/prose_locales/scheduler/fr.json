@@ -471,6 +471,14 @@
     "en": "72166ea059d3fc98",
     "text": "Actualise, avant son expiration, le jeton de chaque personne auprès d’un Claims Provider qu’elle a lié, et supprime les demandes de liaison que personne n’a terminées (#147)."
   },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Clients issus de Client ID Metadata Document qui ne sont pas utilisés"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Supprime chaque client enregistré depuis son Client ID Metadata Document dont le document n’a pas été récupéré pendant 90 jours, sauf si l’identifiant d’un agent le nomme, les logos qu’aucun client n’utilise et les documents de développement expirés."
+  },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",
     "text": "Expiration des secrets client"
