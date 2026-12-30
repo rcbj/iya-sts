@@ -6038,6 +6038,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1044` | Which agent a proof or a client names could not be read: the agent register, a host, an entry's credentials or the realm did not answer, so nothing was decided (#3597). | refused at the door that asked, as an unreadable register |
 | `STS-AGENT-1045` | A JWT-SVID was presented to a realm that pins neither its public base URL (global.publicBaseUrl or its advertised listener's) nor its issuer (oauth2.issuer), so it has no audience an SVID can be addressed to (#3597). | refused at the door that asked |
 | `STS-AGENT-1046` | An agent's proof was asked about in a realm other than the one the request came to (#3597). | refused at the door that asked |
+| `STS-AGENT-1054` | A question about an agent was refused because the token it was asked for came through a client that is neither one of the agent's own OAuth clients nor a gateway the agent's application names in oauthAgentGateway (#3683). | AuthZEN decision false; ext_authz denied |
 
 ## STS-HWTOKEN
 

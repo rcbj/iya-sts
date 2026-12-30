@@ -29167,6 +29167,12 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1054',
+    summary: 'A question about an agent was refused because the token it ' +
+      'was asked for came through a client that is neither one of the ' +
+      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
+      'names in oauthAgentGateway (#3683).',
+    spec: 'AuthZEN decision false; ext_authz denied' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
