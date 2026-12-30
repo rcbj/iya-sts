@@ -35,7 +35,7 @@ module.exports = {
       log.debug("Leaving act().");
       return new Promise(function (resolve, reject) {
         const res = { locals: { apiCaller: { name: 'hre-admin', roles: [] } },
-          statusCode: 200, headersSent: false,
+          statusCode: HttpStatus.OK, headersSent: false,
           status: function (code) {
             res.statusCode = code;
             return res;

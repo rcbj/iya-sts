@@ -944,17 +944,13 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).go` | string |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -4848,17 +4844,13 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).go` | string |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -5453,17 +5445,13 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).go` | string |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -5578,20 +5566,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).audience` | string |  |  |
-| `(shape 1).challenge` | string |  |  |
-| `(shape 1).expires_at` | string or number, or null |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 1).proof_endpoint` | string |  |  |
-| `(shape 1).typ` | string |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `audience` | string |  |  |
+| `challenge` | string |  |  |
+| `expires_at` | string or number, or null |  |  |
+| `ok` | boolean |  |  |
+| `proof_endpoint` | string |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
+| `typ` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -5684,145 +5668,141 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).device` | object |  |  |
-| `(shape 1).device.applications` | list |  |  |
-| `(shape 1).device.applications[]` | string |  |  |
-| `(shape 1).device.attestation` | object |  |  |
-| `(shape 1).device.attestation.format` | string |  |  |
-| `(shape 1).device.attestation.keyId` | string |  |  |
-| `(shape 1).device.attestation.level` | string |  |  |
-| `(shape 1).device.attestation.summary` | string |  |  |
-| `(shape 1).device.compliance` | string |  |  |
-| `(shape 1).device.complianceChange` | object |  |  |
-| `(shape 1).device.complianceChange.actor` | string |  |  |
-| `(shape 1).device.complianceChange.at` | string |  |  |
-| `(shape 1).device.complianceChange.previous` | string |  |  |
-| `(shape 1).device.complianceChange.reason` | string |  |  |
-| `(shape 1).device.complianceChange.source` | string |  |  |
-| `(shape 1).device.complianceChange.status` | string |  |  |
-| `(shape 1).device.created` | string |  |  |
-| `(shape 1).device.dn` | string |  |  |
-| `(shape 1).device.enrolment` | object |  |  |
-| `(shape 1).device.enrolment.actor` | string |  |  |
-| `(shape 1).device.enrolment.at` | string |  |  |
-| `(shape 1).device.enrolment.method` | string |  |  |
-| `(shape 1).device.id` | string |  |  |
-| `(shape 1).device.keyKinds` | list |  |  |
-| `(shape 1).device.keyKinds[]` | string |  |  |
-| `(shape 1).device.keys` | list |  |  |
-| `(shape 1).device.keys[].added` | string |  |  |
-| `(shape 1).device.keys[].addedBy` | string |  |  |
-| `(shape 1).device.keys[].attestation` | object |  |  |
-| `(shape 1).device.keys[].attestation.chainSerials` | list |  |  |
-| `(shape 1).device.keys[].attestation.chainSerials[]` | string |  |  |
-| `(shape 1).device.keys[].attestation.format` | string |  |  |
-| `(shape 1).device.keys[].attestation.freshness` | object |  |  |
-| `(shape 1).device.keys[].attestation.freshness.detail` | string |  |  |
-| `(shape 1).device.keys[].attestation.freshness.status` | string |  |  |
-| `(shape 1).device.keys[].attestation.level` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation` | object |  |  |
-| `(shape 1).device.keys[].attestation.revocation.chainSerials` | list |  |  |
-| `(shape 1).device.keys[].attestation.revocation.chainSerials[]` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.checkedAt` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.listVersion` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.reason` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.serial` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.status` | string |  |  |
-| `(shape 1).device.keys[].attestation.revocation.why` | string |  |  |
-| `(shape 1).device.keys[].attestation.summary` | string |  |  |
-| `(shape 1).device.keys[].attestation.verifiedAt` | string |  |  |
-| `(shape 1).device.keys[].id` | string |  |  |
-| `(shape 1).device.keys[].kind` | string |  |  |
-| `(shape 1).device.keys[].label` | string |  |  |
-| `(shape 1).device.keys[].material` | object |  |  |
-| `(shape 1).device.keys[].material.aaguid` | string |  |  |
-| `(shape 1).device.keys[].material.attachment` | string |  |  |
-| `(shape 1).device.keys[].material.certificate` | string |  |  |
-| `(shape 1).device.keys[].material.credentialId` | string |  |  |
-| `(shape 1).device.keys[].material.issuer` | string |  |  |
-| `(shape 1).device.keys[].material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
-| `(shape 1).device.keys[].material.notAfter` | string |  |  |
-| `(shape 1).device.keys[].material.serial` | string |  |  |
-| `(shape 1).device.keys[].material.subject` | string |  |  |
-| `(shape 1).device.keys[].proof` | string |  |  |
-| `(shape 1).device.keys[].thumbprint` | string |  |  |
-| `(shape 1).device.label` | string |  |  |
-| `(shape 1).device.lastUsed` | string |  |  |
-| `(shape 1).device.model` | string |  |  |
-| `(shape 1).device.nativeSso` | boolean |  |  |
-| `(shape 1).device.os` | string |  |  |
-| `(shape 1).device.owner` | string |  |  |
-| `(shape 1).device.ownerKind` | string |  |  |
-| `(shape 1).device.platform` | string |  |  |
-| `(shape 1).device.rememberedBrowser` | object |  |  |
-| `(shape 1).device.rememberedBrowser.browser` | string |  |  |
-| `(shape 1).device.rememberedBrowser.generation` | number |  |  |
-| `(shape 1).device.rememberedBrowser.issuedAt` | string |  |  |
-| `(shape 1).device.rememberedBrowser.secondFactorAt` | string |  |  |
-| `(shape 1).device.riskChange` | object |  |  |
-| `(shape 1).device.riskChange.actor` | string |  |  |
-| `(shape 1).device.riskChange.at` | string |  |  |
-| `(shape 1).device.riskChange.beforeCompromise` | string |  |  |
-| `(shape 1).device.riskChange.level` | string |  |  |
-| `(shape 1).device.riskChange.previous` | string |  |  |
-| `(shape 1).device.riskChange.reason` | string |  |  |
-| `(shape 1).device.riskChange.source` | string |  |  |
-| `(shape 1).device.riskLevel` | string |  |  |
-| `(shape 1).device.sessionLive` | boolean |  |  |
-| `(shape 1).device.status` | string |  |  |
-| `(shape 1).device.statusChange` | object |  |  |
-| `(shape 1).device.statusChange.actor` | string |  |  |
-| `(shape 1).device.statusChange.at` | string |  |  |
-| `(shape 1).device.statusChange.previous` | string |  |  |
-| `(shape 1).device.statusChange.reason` | string |  |  |
-| `(shape 1).device.statusChange.source` | string |  |  |
-| `(shape 1).device.statusChange.status` | string |  |  |
-| `(shape 1).key` | object |  |  |
-| `(shape 1).key.added` | string |  |  |
-| `(shape 1).key.addedBy` | string |  |  |
-| `(shape 1).key.attestation` | object |  |  |
-| `(shape 1).key.attestation.chainSerials` | list |  |  |
-| `(shape 1).key.attestation.chainSerials[]` | string |  |  |
-| `(shape 1).key.attestation.format` | string |  |  |
-| `(shape 1).key.attestation.freshness` | object |  |  |
-| `(shape 1).key.attestation.freshness.detail` | string |  |  |
-| `(shape 1).key.attestation.freshness.status` | string |  |  |
-| `(shape 1).key.attestation.level` | string |  |  |
-| `(shape 1).key.attestation.revocation` | object |  |  |
-| `(shape 1).key.attestation.revocation.chainSerials` | list |  |  |
-| `(shape 1).key.attestation.revocation.chainSerials[]` | string |  |  |
-| `(shape 1).key.attestation.revocation.checkedAt` | string |  |  |
-| `(shape 1).key.attestation.revocation.listVersion` | string |  |  |
-| `(shape 1).key.attestation.revocation.reason` | string |  |  |
-| `(shape 1).key.attestation.revocation.serial` | string |  |  |
-| `(shape 1).key.attestation.revocation.status` | string |  |  |
-| `(shape 1).key.attestation.revocation.why` | string |  |  |
-| `(shape 1).key.attestation.summary` | string |  |  |
-| `(shape 1).key.attestation.verifiedAt` | string |  |  |
-| `(shape 1).key.id` | string |  |  |
-| `(shape 1).key.kind` | string |  |  |
-| `(shape 1).key.label` | string |  |  |
-| `(shape 1).key.material` | object |  |  |
-| `(shape 1).key.material.aaguid` | string |  |  |
-| `(shape 1).key.material.attachment` | string |  |  |
-| `(shape 1).key.material.certificate` | string |  |  |
-| `(shape 1).key.material.credentialId` | string |  |  |
-| `(shape 1).key.material.issuer` | string |  |  |
-| `(shape 1).key.material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
-| `(shape 1).key.material.notAfter` | string |  |  |
-| `(shape 1).key.material.serial` | string |  |  |
-| `(shape 1).key.material.subject` | string |  |  |
-| `(shape 1).key.proof` | string |  |  |
-| `(shape 1).key.thumbprint` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `device` | object |  |  |
+| `device.applications` | list |  |  |
+| `device.applications[]` | string |  |  |
+| `device.attestation` | object |  |  |
+| `device.attestation.format` | string |  |  |
+| `device.attestation.keyId` | string |  |  |
+| `device.attestation.level` | string |  |  |
+| `device.attestation.summary` | string |  |  |
+| `device.compliance` | string |  |  |
+| `device.complianceChange` | object |  |  |
+| `device.complianceChange.actor` | string |  |  |
+| `device.complianceChange.at` | string |  |  |
+| `device.complianceChange.previous` | string |  |  |
+| `device.complianceChange.reason` | string |  |  |
+| `device.complianceChange.source` | string |  |  |
+| `device.complianceChange.status` | string |  |  |
+| `device.created` | string |  |  |
+| `device.dn` | string |  |  |
+| `device.enrolment` | object |  |  |
+| `device.enrolment.actor` | string |  |  |
+| `device.enrolment.at` | string |  |  |
+| `device.enrolment.method` | string |  |  |
+| `device.id` | string |  |  |
+| `device.keyKinds` | list |  |  |
+| `device.keyKinds[]` | string |  |  |
+| `device.keys` | list |  |  |
+| `device.keys[].added` | string |  |  |
+| `device.keys[].addedBy` | string |  |  |
+| `device.keys[].attestation` | object |  |  |
+| `device.keys[].attestation.chainSerials` | list |  |  |
+| `device.keys[].attestation.chainSerials[]` | string |  |  |
+| `device.keys[].attestation.format` | string |  |  |
+| `device.keys[].attestation.freshness` | object |  |  |
+| `device.keys[].attestation.freshness.detail` | string |  |  |
+| `device.keys[].attestation.freshness.status` | string |  |  |
+| `device.keys[].attestation.level` | string |  |  |
+| `device.keys[].attestation.revocation` | object |  |  |
+| `device.keys[].attestation.revocation.chainSerials` | list |  |  |
+| `device.keys[].attestation.revocation.chainSerials[]` | string |  |  |
+| `device.keys[].attestation.revocation.checkedAt` | string |  |  |
+| `device.keys[].attestation.revocation.listVersion` | string |  |  |
+| `device.keys[].attestation.revocation.reason` | string |  |  |
+| `device.keys[].attestation.revocation.serial` | string |  |  |
+| `device.keys[].attestation.revocation.status` | string |  |  |
+| `device.keys[].attestation.revocation.why` | string |  |  |
+| `device.keys[].attestation.summary` | string |  |  |
+| `device.keys[].attestation.verifiedAt` | string |  |  |
+| `device.keys[].id` | string |  |  |
+| `device.keys[].kind` | string |  |  |
+| `device.keys[].label` | string |  |  |
+| `device.keys[].material` | object |  |  |
+| `device.keys[].material.aaguid` | string |  |  |
+| `device.keys[].material.attachment` | string |  |  |
+| `device.keys[].material.certificate` | string |  |  |
+| `device.keys[].material.credentialId` | string |  |  |
+| `device.keys[].material.issuer` | string |  |  |
+| `device.keys[].material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
+| `device.keys[].material.notAfter` | string |  |  |
+| `device.keys[].material.serial` | string |  |  |
+| `device.keys[].material.subject` | string |  |  |
+| `device.keys[].proof` | string |  |  |
+| `device.keys[].thumbprint` | string |  |  |
+| `device.label` | string |  |  |
+| `device.lastUsed` | string |  |  |
+| `device.model` | string |  |  |
+| `device.nativeSso` | boolean |  |  |
+| `device.os` | string |  |  |
+| `device.owner` | string |  |  |
+| `device.ownerKind` | string |  |  |
+| `device.platform` | string |  |  |
+| `device.rememberedBrowser` | object |  |  |
+| `device.rememberedBrowser.browser` | string |  |  |
+| `device.rememberedBrowser.generation` | number |  |  |
+| `device.rememberedBrowser.issuedAt` | string |  |  |
+| `device.rememberedBrowser.secondFactorAt` | string |  |  |
+| `device.riskChange` | object |  |  |
+| `device.riskChange.actor` | string |  |  |
+| `device.riskChange.at` | string |  |  |
+| `device.riskChange.beforeCompromise` | string |  |  |
+| `device.riskChange.level` | string |  |  |
+| `device.riskChange.previous` | string |  |  |
+| `device.riskChange.reason` | string |  |  |
+| `device.riskChange.source` | string |  |  |
+| `device.riskLevel` | string |  |  |
+| `device.sessionLive` | boolean |  |  |
+| `device.status` | string |  |  |
+| `device.statusChange` | object |  |  |
+| `device.statusChange.actor` | string |  |  |
+| `device.statusChange.at` | string |  |  |
+| `device.statusChange.previous` | string |  |  |
+| `device.statusChange.reason` | string |  |  |
+| `device.statusChange.source` | string |  |  |
+| `device.statusChange.status` | string |  |  |
+| `key` | object |  |  |
+| `key.added` | string |  |  |
+| `key.addedBy` | string |  |  |
+| `key.attestation` | object |  |  |
+| `key.attestation.chainSerials` | list |  |  |
+| `key.attestation.chainSerials[]` | string |  |  |
+| `key.attestation.format` | string |  |  |
+| `key.attestation.freshness` | object |  |  |
+| `key.attestation.freshness.detail` | string |  |  |
+| `key.attestation.freshness.status` | string |  |  |
+| `key.attestation.level` | string |  |  |
+| `key.attestation.revocation` | object |  |  |
+| `key.attestation.revocation.chainSerials` | list |  |  |
+| `key.attestation.revocation.chainSerials[]` | string |  |  |
+| `key.attestation.revocation.checkedAt` | string |  |  |
+| `key.attestation.revocation.listVersion` | string |  |  |
+| `key.attestation.revocation.reason` | string |  |  |
+| `key.attestation.revocation.serial` | string |  |  |
+| `key.attestation.revocation.status` | string |  |  |
+| `key.attestation.revocation.why` | string |  |  |
+| `key.attestation.summary` | string |  |  |
+| `key.attestation.verifiedAt` | string |  |  |
+| `key.id` | string |  |  |
+| `key.kind` | string |  |  |
+| `key.label` | string |  |  |
+| `key.material` | object |  |  |
+| `key.material.aaguid` | string |  |  |
+| `key.material.attachment` | string |  |  |
+| `key.material.certificate` | string |  |  |
+| `key.material.credentialId` | string |  |  |
+| `key.material.issuer` | string |  |  |
+| `key.material.jwk` | any JSON |  | A public JWK as the device presented it (RFC 7517): its members depend on its key type. A public JWK as the device presented it (RFC 7517): its members depend on its key type. |
+| `key.material.notAfter` | string |  |  |
+| `key.material.serial` | string |  |  |
+| `key.material.subject` | string |  |  |
+| `key.proof` | string |  |  |
+| `key.thumbprint` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **201**: The device is registered: `{ ok, device, key }`.
 
@@ -10734,17 +10714,13 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).go` | string |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -13482,62 +13458,58 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).go` | string |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean |  |  |
-| `(shape 1).view` | object |  |  |
-| `(shape 1).view.alfa` | string |  |  |
-| `(shape 1).view.alfaEditing` | boolean |  |  |
-| `(shape 1).view.custom` | list |  |  |
-| `(shape 1).view.custom[].alfa` | string |  |  |
-| `(shape 1).view.custom[].description` | string |  |  |
-| `(shape 1).view.custom[].id` | string |  |  |
-| `(shape 1).view.enabled` | boolean |  |  |
-| `(shape 1).view.ok` | boolean |  |  |
-| `(shape 1).view.paging` | object |  |  |
-| `(shape 1).view.paging.page` | integer |  |  |
-| `(shape 1).view.paging.pages` | integer |  |  |
-| `(shape 1).view.paging.total` | integer |  |  |
-| `(shape 1).view.pending` | list |  |  |
-| `(shape 1).view.pending[].client` | string |  |  |
-| `(shape 1).view.pending[].expiresAt` | number |  |  |
-| `(shape 1).view.pending[].id` | string |  |  |
-| `(shape 1).view.pending[].permissions` | list |  |  |
-| `(shape 1).view.pending[].permissions[].resource_id` | string |  |  |
-| `(shape 1).view.pending[].permissions[].resource_scopes` | list |  |  |
-| `(shape 1).view.pending[].permissions[].resource_scopes[]` | string |  |  |
-| `(shape 1).view.pending[].requestingParty` | string |  |  |
-| `(shape 1).view.recipients` | list |  |  |
-| `(shape 1).view.recipients[]` | string |  |  |
-| `(shape 1).view.resources` | list |  |  |
-| `(shape 1).view.resources[].id` | string |  |  |
-| `(shape 1).view.resources[].name` | string |  |  |
-| `(shape 1).view.resources[].resourceServer` | string |  |  |
-| `(shape 1).view.resources[].scopes` | list |  |  |
-| `(shape 1).view.resources[].scopes[]` | string |  |  |
-| `(shape 1).view.resources[].shares` | list |  |  |
-| `(shape 1).view.resources[].shares[].acr` | string |  |  |
-| `(shape 1).view.resources[].shares[].askMe` | boolean |  |  |
-| `(shape 1).view.resources[].shares[].expires` | string |  |  |
-| `(shape 1).view.resources[].shares[].id` | string |  |  |
-| `(shape 1).view.resources[].shares[].recipient` | object |  |  |
-| `(shape 1).view.resources[].shares[].recipient.claim` | string |  |  |
-| `(shape 1).view.resources[].shares[].recipient.kind` | string |  |  |
-| `(shape 1).view.resources[].shares[].recipient.label` | string |  |  |
-| `(shape 1).view.resources[].shares[].recipient.value` | string |  |  |
-| `(shape 1).view.resources[].shares[].resourceId` | string |  |  |
-| `(shape 1).view.resources[].shares[].scopes` | list |  |  |
-| `(shape 1).view.resources[].shares[].scopes[]` | string |  |  |
-| `(shape 1).view.resources[].type` | string |  |  |
-| `(shape 1).view.version` | string or number, or null |  |  |
-| `(shape 2)` | object |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).stepUp` | object | yes |  |
-| `(shape 2).stepUp.acrValues` | string |  |  |
-| `(shape 2).stepUp.maxAge` | number |  |  |
-| `(shape 2).stepUp.prompt` | string |  |  |
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
+| `view` | object |  |  |
+| `view.alfa` | string |  |  |
+| `view.alfaEditing` | boolean |  |  |
+| `view.custom` | list |  |  |
+| `view.custom[].alfa` | string |  |  |
+| `view.custom[].description` | string |  |  |
+| `view.custom[].id` | string |  |  |
+| `view.enabled` | boolean |  |  |
+| `view.ok` | boolean |  |  |
+| `view.paging` | object |  |  |
+| `view.paging.page` | integer |  |  |
+| `view.paging.pages` | integer |  |  |
+| `view.paging.total` | integer |  |  |
+| `view.pending` | list |  |  |
+| `view.pending[].client` | string |  |  |
+| `view.pending[].expiresAt` | number |  |  |
+| `view.pending[].id` | string |  |  |
+| `view.pending[].permissions` | list |  |  |
+| `view.pending[].permissions[].resource_id` | string |  |  |
+| `view.pending[].permissions[].resource_scopes` | list |  |  |
+| `view.pending[].permissions[].resource_scopes[]` | string |  |  |
+| `view.pending[].requestingParty` | string |  |  |
+| `view.recipients` | list |  |  |
+| `view.recipients[]` | string |  |  |
+| `view.resources` | list |  |  |
+| `view.resources[].id` | string |  |  |
+| `view.resources[].name` | string |  |  |
+| `view.resources[].resourceServer` | string |  |  |
+| `view.resources[].scopes` | list |  |  |
+| `view.resources[].scopes[]` | string |  |  |
+| `view.resources[].shares` | list |  |  |
+| `view.resources[].shares[].acr` | string |  |  |
+| `view.resources[].shares[].askMe` | boolean |  |  |
+| `view.resources[].shares[].expires` | string |  |  |
+| `view.resources[].shares[].id` | string |  |  |
+| `view.resources[].shares[].recipient` | object |  |  |
+| `view.resources[].shares[].recipient.claim` | string |  |  |
+| `view.resources[].shares[].recipient.kind` | string |  |  |
+| `view.resources[].shares[].recipient.label` | string |  |  |
+| `view.resources[].shares[].recipient.value` | string |  |  |
+| `view.resources[].shares[].resourceId` | string |  |  |
+| `view.resources[].shares[].scopes` | list |  |  |
+| `view.resources[].shares[].scopes[]` | string |  |  |
+| `view.resources[].type` | string |  |  |
+| `view.version` | string or number, or null |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

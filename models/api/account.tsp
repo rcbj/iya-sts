@@ -2267,7 +2267,7 @@ op `postPseudonyms`(`requestBody/content/application~1json/schema`: {
     `action`?: post_account_api_pseudonyms_b_application_json_action_h110;
     @js(#{`description`:"The name, for `add` and `remove`.",`maxLength`:254}) `value`?: string
   },
-  `responses/200/content/application~1json/schema`: WithOkMessageGo | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: WithStepUpOkMessageEtc4,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc43,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -3016,11 +3016,12 @@ op `actShared`(`requestBody/content/application~1json/schema`: {
     `page`?: EmptyTextOrIntegerFrom1To1000003
   },
   `responses/200/content/application~1json/schema`: {
+    `stepUp`?: WithAcrValuesPromptMaxAge;
     `ok`?: boolean;
     `message`?: string;
     `go`?: string;
     `view`?: WithOkEnabledResourcesEtc10
-  } | AccountStepUpAnswer,
+  },
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc416,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -4452,7 +4453,7 @@ op `setDelegate`(`requestBody/content/application~1json/schema`: {
       `maxLength`:1024
     }) `delegate`?: string
   },
-  `responses/200/content/application~1json/schema`: WithOkMessageGo | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: WithStepUpOkMessageEtc4,
   `responses/400/content/application~1json/schema`: {
     `ok`: boolean;
     `errors`: (string)[];
@@ -5232,7 +5233,7 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The device's model.",`maxLength`:128}) `model`?: string;
     @js(#{`description`:"The device's operating system.",`maxLength`:128}) `os`?: string
   },
-  `responses/200/content/application~1json/schema`: WithOkMessageGo | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: WithStepUpOkMessageEtc4,
   `responses/400/content/application~1json/schema`: {
     `ok`: boolean;
     `errors`: (string)[];
@@ -6178,13 +6179,14 @@ op `deviceChallenge`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"What the challenge is for; `key`, the only one."}) `purpose`?: "key"
   },
   `responses/200/content/application~1json/schema`: {
+    `stepUp`?: WithAcrValuesPromptMaxAge;
     `ok`?: boolean;
     `challenge`?: string;
     `audience`?: string;
     `typ`?: string;
     `expires_at`?: Shape;
     `proof_endpoint`?: string
-  } | AccountStepUpAnswer,
+  },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -6260,7 +6262,12 @@ op `deviceProof`(`requestBody/content/application~1json/schema`: {
     @js(#{`maxLength`:128}) `model`?: string;
     @js(#{`maxLength`:128}) `os`?: string
   },
-  `responses/200/content/application~1json/schema`: WithOkDeviceKey | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: {
+    `stepUp`?: WithAcrValuesPromptMaxAge;
+    `ok`?: boolean;
+    `device`?: NullableObject24;
+    `key`?: NullableObject25
+  },
   `responses/201/content/application~1json/schema`: WithOkDeviceKey,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -6570,7 +6577,7 @@ op `decideAccessRequest`(`requestBody/content/application~1json/schema`: {
     }) `request`: string;
     @js(#{`description`:"approve, deny or revoke."}) `action`: "approve" | "deny" | "revoke"
   },
-  `responses/200/content/application~1json/schema`: WithOkMessageGo | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: WithStepUpOkMessageEtc4,
   `responses/400/content/application~1json/schema`: {
     `ok`: boolean;
     `errors`: (string)[];
