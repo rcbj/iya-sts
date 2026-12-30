@@ -344,8 +344,8 @@
     "text": "Vor diesem Zeitpunkt begonnene Sitzungen sind beendet (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde."
+    "en": "38470416be07d650",
+    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde. Der Wert des Standard-Vertrauensbereichs gilt in jedem Vertrauensbereich."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",

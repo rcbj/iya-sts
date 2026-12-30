@@ -195,9 +195,9 @@ Scope: `admin:read`.
 
 `endAllSessions`
 
-**End every sign-on session in this realm**
+**End every sign-on session**
 
-Every session started before now ends the next time it is read. The tokens issued on those sessions end with them, by the rule one sign-out has: refresh tokens, and access tokens too in product mode. A refresh token with `offline_access` stays, as it does after a sign-out; /admin-api/tokens/revoke-all revokes it. GNAP grants approved on those sessions end too, with their tokens. A token ended this way cannot be restored.
+Every session started before now ends the next time it is read: in this realm or, asked of the default realm, in every realm. The tokens issued on those sessions end with them, by the rule one sign-out has: refresh tokens, and access tokens too in product mode. A refresh token with `offline_access` stays, as it does after a sign-out; /admin-api/tokens/revoke-all revokes it. GNAP grants approved on those sessions end too, with their tokens. A token ended this way cannot be restored.
 
 Scope: `admin:write`.
 

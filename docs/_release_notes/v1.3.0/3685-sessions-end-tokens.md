@@ -15,5 +15,7 @@ request or a credential offer made on one of those sessions is refused at the to
 (`STS-OAUTH-1135`), and a GNAP grant approved on one is refused with its tokens
 (`STS-GNAP-0915`), as it is when that one session is revoked.
 
-The act is about its own realm: used in the default realm, it ends the sessions and tokens
-of the default realm and of no other. To end them in several realms, use it in each.
+Used in the default realm, whose administrators administer the whole service, the act ends
+the sessions, tokens and grants of every realm, and the button says so. That holds also for
+a realm that had ended its own sessions earlier. Used in any other realm, it ends that
+realm's alone.

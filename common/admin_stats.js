@@ -1784,7 +1784,7 @@ function hasEndedSessionCheck() {
 // (every token presented): no Entering/Leaving pair.
 function endedWithEverySession(jti) {
   if (!endedSessionCheck ||
-      !(Number(config.value('authn.sessionsEndedBefore')) > 0)) {
+      !(config.laterOfRealmAndProcess('authn.sessionsEndedBefore') > 0)) {
     return false;
   }
   let record;

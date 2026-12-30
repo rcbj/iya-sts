@@ -1254,8 +1254,13 @@ on. The act then walks the
 register (`revokeWhereAsync()`) for the status list alone, which another cell
 and a resource server read, and answers ok if that fails (STS-ADMIN-1163).
 That walk is in the request, as Revoke all's is; cut off, it is finished by
-Revoke all. **The act is its own realm's** (`ownRealm` in `common/config.js`),
-and a code, device code, CIBA request or credential offer granted before it is
+Revoke all. **The act reaches the
+realm it is made in, and made in the DEFAULT realm it reaches every realm**
+(rcbj, 2026-12-30: that realm's administrators administer the service). Every
+reader takes the later of the realm's instant and the service's
+(`config.laterOfRealmAndProcess()`), or a realm that had ended its own would
+keep the older one; `AdminActions.endEverySession()` walks and audits each
+realm. A code, device code, CIBA request or credential offer granted before it is
 refused at redemption (`Authn.grantEndedWithEverySession()`). A GNAP grant is
 refused at use, `GnapRevocation.sessionProblem()`.
 

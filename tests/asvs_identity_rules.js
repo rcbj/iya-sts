@@ -78,6 +78,7 @@ async function run(t) {
           'one started after it has not');
   config.clearOverride('authn.sessionsEndedBefore');
   await tokensEndWithEverySession(t, config, authn, actions);
+  theButtonSaysWhatItReaches(t);
 
   const words = function (password) {
     return policy.problemsWith(password, { minLength: 12, history: 0 })
@@ -257,34 +258,16 @@ async function tokensEndWithEverySession(t, config, authn, actions) {
               'the status list is built from the list, not from the instant');
     });
     unreadableIsRefused(t);
-    // THE DEFAULT REALM'S ACT IS ITS OWN.
-    const made = realms.create({ id: 'evs-' + process.pid, name: 'evs' });
-    t.check(made && made.ok, 'another realm', JSON.stringify(made));
-    const there = realms.get('evs-' + process.pid);
-    await withSettings(config, settings, async function () {
-      realms.run(there, function () {
-        const theirs = issue('theirs', { session: stamp + 's9' });
-        t.equal(stats.isRevoked(theirs), false, 'the default realm\'s act ' +
-                'ends no token of another realm');
-        t.equal(authn.sessionEnded({ startedAt: Date.now() - 60000,
-                                     expires: Date.now() + 60000 }), '',
-                'and no session of it');
-        config.setOverride('authn.sessionsEndedBefore', String(Date.now()));
-        t.equal(stats.isRevoked(theirs), true, 'its own act does');
-        config.clearOverride('authn.sessionsEndedBefore');
-      });
-    });
-    realms.remove('evs-' + process.pid);
     await withSettings(config, { 'global.mode': 'development',
       'authn.sessionsEndedBefore': String(Date.now()) }, async function () {
       t.equal(gone(), 'nynnn', 'development: an access token outlives it, as ' +
               'it outlives a sign-out');
     });
     t.equal(gone(), 'nnnnn', 'the instant put back, none is on the list');
+    t.check(!!require(ROOT + '/logout/logout'),
+            'the logout reader is loaded');
     await withSettings(config, { 'global.mode': 'product' },
                        async function () {
-      const logout = require(ROOT + '/logout/logout');
-      t.check(!!logout, 'the logout reader is loaded');
       const answer = await actions.sessionsAction({ action: 'end-all' },
                                                   { by: 'test' });
       t.check(answer && answer.ok === true &&
@@ -314,8 +297,93 @@ async function tokensEndWithEverySession(t, config, authn, actions) {
               JSON.stringify(set));
       config.clearOverride('authn.sessionsEndedBefore');
     });
+    // THE DEFAULT REALM'S ACT REACHES EVERY REALM, a realm's own only its own.
+    const made = realms.create({ id: 'evs-' + process.pid, name: 'evs' });
+    t.check(made && made.ok, 'another realm', JSON.stringify(made));
+    const there = realms.get('evs-' + process.pid);
+    const actAsAdmin = function () {
+      log.debug("Entering actAsAdmin().");
+      log.debug("Leaving actAsAdmin().");
+      return actions.sessionsAction({ action: 'end-all' },
+                                    { by: 'a test', actor: 'evs-admin' });
+    };
+    const started = function (at) {
+      log.debug("Entering started().");
+      log.debug("Leaving started().");
+      return authn.sessionEnded({ startedAt: at,
+                                  expires: Date.now() + 60000 });
+    };
+    await withSettings(config, { 'global.mode': 'product' },
+                       async function () {
+      const ownBefore = Date.now();
+      const one = await realms.run(there, actAsAdmin);
+      t.check(one && one.ok && /this realm/.test(one.message),
+              'a realm\'s act says it is that realm\'s', JSON.stringify(one));
+      t.equal([realms.run(there, function () {
+        return started(ownBefore - 1);
+      }), started(ownBefore - 1)].join(), 'expired,',
+              'it ends that realm\'s sessions and none of the default ' +
+              'realm\'s');
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 5);
+      });
+      const between = Date.now();
+      const theirs = realms.run(there, function () {
+        return issue('theirs', { session: stamp + 's9',
+          claims: { iat: Math.floor(between / 1000) - 5 } });
+      });
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 5);
+      });
+      const all = await actAsAdmin();
+      t.check(all && all.ok && /every realm/.test(all.message),
+              'the default realm\'s act says it is every realm\'s',
+              JSON.stringify(all));
+      t.equal(realms.run(there, function () {
+        return [started(between), stats.isRevoked(theirs),
+                stats.onRevokedList(theirs)].join();
+      }), 'expired,true,true', 'it ends a session and a token of a realm ' +
+              'that had ended its own before, and puts the token on that ' +
+              'realm\'s list');
+      t.equal(realms.run(there, function () {
+        return require(ROOT + '/common/audit').list()
+          .filter(function (row) {
+            return /every sign-on session in every realm/.test(row.summary);
+          }).map(function (row) {
+            return row.actor;
+          }).join();
+      }), 'evs-admin', 'and that realm\'s audit log says so, and by whom');
+      t.equal(started(Date.now() + 5000), '', 'a later session is live');
+    });
+    config.clearOverride('authn.sessionsEndedBefore');
+    realms.remove('evs-' + process.pid);
   });
   log.debug("Leaving tokensEndWithEverySession().");
+}
+
+// The console's button names every realm where the act reaches every realm.
+function theButtonSaysWhatItReaches(t) {
+  log.debug("Entering theButtonSaysWhatItReaches().");
+  const kit = require(ROOT + '/admin-ui/web_kit');
+  const page = require(ROOT + '/logout/web_sessions');
+  const listBody = page.listBody;
+  page.listBody = function () {
+    return '';
+  };
+  try {
+    const drawn = [true, false].map(function (everyRealm) {
+      const ctx = kit.context({}, true);
+      ctx.everyRealm = everyRealm;
+      return page.body(ctx, { installed: true });
+    });
+    t.check(/End every session in every realm</.test(drawn[0]) &&
+            /End every session in this realm</.test(drawn[1]),
+            'the button says every realm in the default one, and this ' +
+            'realm elsewhere', drawn.join('\n'));
+  } finally {
+    page.listBody = listBody;
+  }
+  log.debug("Leaving theButtonSaysWhatItReaches().");
 }
 
 module.exports = {
