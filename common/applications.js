@@ -1848,9 +1848,25 @@ function flagProblem(attribute, value) {
 }
 
 /**
+ * Returns an attribute's values as stored, AN EMPTY ONE INCLUDED, which is
+ * where it differs from valuesOf(): the registry reads the first value, so
+ * `''` before `TRUE` is a flag that reads as not set.
+ *
+ * @param value - one value, a list of them, or nothing
+ * @returns the values, as strings
+ */
+function rawValuesOf(value) {
+  log.debug("Entering rawValuesOf().");
+  log.debug("Leaving rawValuesOf().");
+  return [].concat(value === undefined || value === null ? [] : value)
+    .map(String);
+}
+
+/**
  * Says why the flags of an application's entry may not be written as they
- * are, or answers '' when they may. Only a value this write ADDS is asked
- * about, so an entry already holding a wrong one can still be changed.
+ * are, or answers '' when they may. Only what this write changes is asked
+ * about, so an entry already holding a wrong value, or several, can still be
+ * changed.
  *
  * @param attributes - the entry as it would be, by attribute name
  * @param held - the entry before the write, by lower-cased name, or null
@@ -1864,8 +1880,8 @@ function flagWriteProblem(attributes, held) {
     if (problem || !row) {
       return;
     }
-    const before = valuesOf((held || {})[key.toLowerCase()]).map(String);
-    const values = valuesOf(attributes[key]).map(String);
+    const before = rawValuesOf((held || {})[key.toLowerCase()]);
+    const values = rawValuesOf(attributes[key]);
     const added = values.filter(function (one) {
       return before.indexOf(one) < 0;
     });
@@ -1873,8 +1889,14 @@ function flagWriteProblem(attributes, held) {
       return flagProblem(row.name, one);
     }).filter(Boolean)[0] || '';
     // A SECOND VALUE is what an `add` over a held one leaves. The registry
-    // reads the first, so the value just written would be the one ignored.
-    if (!problem && added.length && values.length > 1) {
+    // reads the first, so a value just written may be the one ignored.
+    // Several held already may stay or lose some; one more, one twice, or
+    // the same in another order (which changes the one read) is refused.
+    let next = 0;
+    before.forEach(function (one) {
+      next += next < values.length && one === values[next] ? 1 : 0;
+    });
+    if (!problem && values.length > 1 && next < values.length) {
       problem = row.name + ' holds one value, TRUE or FALSE. Replace the ' +
         'value it holds rather than adding another.';
     }

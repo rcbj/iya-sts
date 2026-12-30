@@ -148,6 +148,13 @@ async function oneFlag(client, flag, index, applicationsDn) {
   });
   assert.strictEqual(r.code, CONSTRAINT_VIOLATION, flag + " on an add: " +
                      r.code + " " + r.text);
+  // An empty value is a value: the one read would be it, not TRUE.
+  const pair = await settle(function (done) {
+    client.add(badDn, entry(badName, ["", "TRUE"]), done);
+  });
+  assert.strictEqual(pair.code, CONSTRAINT_VIOLATION, flag + ", an empty " +
+                     "value and TRUE on an add: " + pair.code + " " +
+                     pair.text);
   assert.ok(!/STS-[A-Z]/.test(r.text), "the answer carries a code: " + r.text);
   assert.strictEqual(await held(client, badDn, "cn"), null,
                      flag + ": the refused add stored an entry");
@@ -165,6 +172,9 @@ async function oneFlag(client, flag, index, applicationsDn) {
   r = await modify(client, dn, "add", flag, ["FALSE"]);
   assert.strictEqual(r.code, CONSTRAINT_VIOLATION, flag + ", a second " +
                      "value: " + r.code + " " + r.text);
+  r = await modify(client, dn, "replace", flag, ["", "TRUE"]);
+  assert.strictEqual(r.code, CONSTRAINT_VIOLATION, flag + ", an empty " +
+                     "value and TRUE on a replace: " + r.code + " " + r.text);
   assert.deepStrictEqual(await held(client, dn, flag), ["true"]);
   r = await modify(client, dn, "replace", flag, ["false"]);
   assert.strictEqual(r.code, 0, flag + " false on a replace: " + r.text);

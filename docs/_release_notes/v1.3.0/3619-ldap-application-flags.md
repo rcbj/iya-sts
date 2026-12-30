@@ -13,7 +13,8 @@ attributes; they now check every one, with the same answer.
 
 `TRUE` and `FALSE` are taken in any case. An attribute that overrides a setting
 still takes `yes`, `no`, `on`, `off`, `1` and `0`. A modify that adds a second
-value beside the one held is refused too: use a `replace`.
+value beside the one held is refused too, and so is an empty value beside
+another: use a `replace` with one value, or with none to clear it.
 
 **A script that writes these attributes over LDAP may need changing** if it
 writes another word, a space beside the value, or an `add` over a held value.

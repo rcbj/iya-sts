@@ -142,7 +142,7 @@ function plant(name, attribute, value) {
       delete attributes[key];
     }
   });
-  attributes[attribute] = [value];
+  attributes[attribute] = [].concat(value);
   const written = directory.writeApplication(name, attributes);
   log.debug("Leaving plant().");
   return written;
@@ -221,6 +221,79 @@ function overLdap(flag, index) {
   note('F3 it can be replaced', r.ok === true &&
        same(held(dn, flag), ['TRUE']), [r, held(dn, flag)]);
   log.debug("Leaving overLdap(). " + wrong.length);
+  return wrong;
+}
+
+// F9: an empty value beside another. The registry reads the first value, so
+// `''` before `TRUE` would be a flag that is written and reads as not set.
+function emptyBeside(flag, index) {
+  log.debug("Entering emptyBeside(). " + flag);
+  const wrong = [];
+  const note = function (what, ok, got) {
+    if (!ok) {
+      wrong.push(what + ': ' + JSON.stringify(got));
+    }
+  };
+  const refused = function (r) {
+    return r.ok === false && r.errorName === REFUSED;
+  };
+  const name = 'afg-pair-' + index + '-' + STAMP;
+  const dn = appDn(name);
+  let r;
+  [['', 'TRUE'], ['TRUE', '']].forEach(function (pair) {
+    r = add(dn, appEntry(name, { [flag]: pair }));
+    note('an add of ' + JSON.stringify(pair), refused(r) &&
+         newestCodeOn(dn) === CODE && held(dn, 'cn') === null, r);
+  });
+  r = add(dn, appEntry(name, { [flag]: 'TRUE' }));
+  note('an add of one value', r.ok === true, r);
+  [['', 'TRUE'], ['TRUE', ''], ['TRUE', 'TRUE']].forEach(function (pair) {
+    r = modify(dn, [['replace', flag, pair]]);
+    note('a replace with ' + JSON.stringify(pair), refused(r) &&
+         newestCodeOn(dn) === CODE && same(held(dn, flag), ['TRUE']),
+         [r, held(dn, flag)]);
+  });
+  r = modify(dn, [['add', flag, '']]);
+  note('an add of an empty value beside TRUE', refused(r) &&
+       same(held(dn, flag), ['TRUE']), [r, held(dn, flag)]);
+  // The clears: a lone empty value, then nothing at all.
+  r = modify(dn, [['replace', flag, '']]);
+  note('a replace with one empty value clears it', r.ok === true &&
+       !held(dn, flag).join(''), [r, held(dn, flag)]);
+  plant(name, flag, '');
+  r = modify(dn, [['add', flag, 'TRUE']]);
+  note('an add of TRUE beside a held empty value',
+       same(held(dn, flag), ['']) ? refused(r) : r.ok === true &&
+         same(held(dn, flag), ['TRUE']), [r, held(dn, flag)]);
+  r = modify(dn, [['replace', flag, []]]);
+  note('a replace with nothing clears it', r.ok === true &&
+       same(held(dn, flag), []), [r, held(dn, flag)]);
+
+  // An entry holding such a pair already, written before the check.
+  const PAIR = ['', 'TRUE'];
+  plant(name, flag, PAIR);
+  note('the pair is held', same(held(dn, flag), PAIR), held(dn, flag));
+  r = modify(dn, [['replace', 'appName', 'renamed ' + index]]);
+  note('another attribute can change', r.ok === true &&
+       same(held(dn, 'appName'), ['renamed ' + index]) &&
+       same(held(dn, flag), PAIR), [r, held(dn, flag)]);
+  r = modify(dn, [['replace', flag, PAIR]]);
+  note('the pair can be written back', r.ok === true &&
+       same(held(dn, flag), PAIR), [r, held(dn, flag)]);
+  r = modify(dn, [['replace', flag, ['TRUE', '']]]);
+  note('not in another order', refused(r) && same(held(dn, flag), PAIR),
+       [r, held(dn, flag)]);
+  r = modify(dn, [['add', flag, 'FALSE']]);
+  note('no third value', refused(r) && same(held(dn, flag), PAIR),
+       [r, held(dn, flag)]);
+  r = modify(dn, [['replace', flag, 'TRUE']]);
+  note('one value replaces it', r.ok === true &&
+       same(held(dn, flag), ['TRUE']), [r, held(dn, flag)]);
+  plant(name, flag, PAIR);
+  r = modify(dn, [['replace', flag, []]]);
+  note('it can be cleared', r.ok === true && same(held(dn, flag), []),
+       [r, held(dn, flag)]);
+  log.debug("Leaving emptyBeside(). " + wrong.length);
   return wrong;
 }
 
@@ -340,6 +413,10 @@ function run(t) {
         t.check(!wire.length, 'F1-F3. ' + flag + ' over LDAP: wrong ' +
                 'refused, lower case stored, cleared, and a held wrong ' +
                 'value left alone', wire.join('; '));
+        const pairs = emptyBeside(flag, index);
+        t.check(!pairs.length, 'F9. ' + flag + ': an empty value beside ' +
+                'another is refused as a second one, a clear is taken, and ' +
+                'a held pair can be changed', pairs.join('; '));
         const doors = agreement(flag, name, appDn(name));
         t.check(!doors.length, 'F4. ' + flag + ': the console and LDAP ' +
                 'answer alike', JSON.stringify(doors));
