@@ -94,12 +94,14 @@ type Advice = ReturnType<typeof toolPolicy.judge>['advice'][number];
 
 /**
  * Where one ask is: the addresses of all its questions (`places()`), and the
- * permissions each value named there, read once for the ask
+ * permissions each value named there and the application each address is
+ * at, each read once for the ask
  * (`permissionsAt()`).
  */
 interface Where {
   at: string[];
   seen: Map<string, string[]>;
+  apps: Map<string, Json | null>;
 }
 
 interface VerdictDeps {
@@ -336,7 +338,7 @@ class AgentVerdicts {
   // Once for each question at each pass of `within()`, so no Entering/Leaving
   // pair: `permissionsAt()` logs its own.
   private static wanted(questions: Question[],
-      where: Where = { at: [], seen: new Map() }): string[] {
+      where: Where = { at: [], seen: new Map(), apps: new Map() }): string[] {
     const out: string[] = [];
     questions.forEach(function (question) {
       AgentVerdicts.values(question).forEach(function (one) {
@@ -385,7 +387,9 @@ class AgentVerdicts {
   // name, read once for each value of an ask (`where.seen`). It is asked in
   // every spelling the never list is compared in, and for an address also
   // as `AgentOperations.plainAddress()` writes it (no fragment, query or
-  // user information, one `/` for a run of them), so the comparison may
+  // user information, one `/` for a run of them) and as
+  // `writtenAddress()` does (the same, its host in the case it was written,
+  // since an identifier is matched exactly), so the comparison may
   // refuse more spellings than one, never fewer. An escaped `/` (`%2F`) is
   // not a separator and is not read as one. A lookup that throws is not
   // caught: what cannot be read refuses.
@@ -397,19 +401,22 @@ class AgentVerdicts {
       return known;
     }
     const plain = operations.plainAddress(value);
+    const written = operations.writtenAddress(value);
     const tried = [value.trim()].concat(operations.spellings(value),
-      plain ? [plain].concat(operations.spellings(plain)) : []);
+      plain ? [plain].concat(operations.spellings(plain)) : [],
+      written ? [written] : []);
     const out: string[] = [];
     tried.filter((one, i) => !!one && tried.indexOf(one) === i)
       .forEach(function (text) {
-        operations.permissionIdsAt(text, where.at).forEach(function (id) {
-          [id, operations.scopeOperation(id, { classes: [] })]
-            .forEach(function (one) {
-              if (one && out.indexOf(one) < 0) {
-                out.push(one);
-              }
-            });
-        });
+        operations.permissionIdsAt(text, where.at, where.apps)
+          .forEach(function (id) {
+            [id, operations.scopeOperation(id, { classes: [] })]
+              .forEach(function (one) {
+                if (one && out.indexOf(one) < 0) {
+                  out.push(one);
+                }
+              });
+          });
       });
     where.seen.set(value, out);
     helpers.log.debug("Leaving AgentVerdicts.permissionsAt(). " +
@@ -700,7 +707,8 @@ class AgentVerdicts {
    *   null for a Permit
    */
   private bounded(action: string, facts: Facts, questions: Question[],
-      acting: string[], where: Where = { at: [], seen: new Map() }):
+      acting: string[],
+      where: Where = { at: [], seen: new Map(), apps: new Map() }):
       Denied | null {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.bounded().");
@@ -914,7 +922,7 @@ class AgentVerdicts {
     const refused = new Map<Question, Refused>();
     // One ask: its addresses, and what each value names there, read once.
     const where: Where = { at: AgentVerdicts.places(questions),
-                           seen: new Map() };
+                           seen: new Map(), apps: new Map() };
     let kept = questions;
     let got = kept.length ? this.bounded(action, facts, kept, acting, where)
       : null;

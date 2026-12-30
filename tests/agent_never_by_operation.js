@@ -67,6 +67,16 @@ const PAYROLL = Object.freeze({ application: 'nbo-vault',
 const LEDGER = Object.freeze({ application: 'nbo-ledger',
   audience: 'https://ledger.example/api',
   base: 'https://ledger.example/api/' });
+// An API whose audience is its bare origin, its permissions declared under
+// a base elsewhere: a resource beneath it is at it by its origin alone.
+const ORIGIN = Object.freeze({ application: 'nbo-origin',
+  audience: 'https://cee.example', base: 'https://cee.example/perms/' });
+// An API whose audience has a host in capitals, its base elsewhere: an
+// audience is matched exactly, so a resource beneath it is at it by the
+// origin as written.
+const UPPER = Object.freeze({ application: 'nbo-upper',
+  audience: 'https://Upper.example/api',
+  base: 'https://Upper.example/perms/' });
 
 // The ways a delegation may write one permission of one API.
 const SPELLINGS = Object.freeze({
@@ -100,7 +110,7 @@ function set(key, value) {
 function apis(k) {
   log.debug('Entering apis().');
   const classes = ['read=read', 'openid=read', 'shred=read', 'file=read'];
-  [PAYROLL, LEDGER].forEach(function (api) {
+  [PAYROLL, LEDGER, ORIGIN, UPPER].forEach(function (api) {
     world.must(k.applications.createApplication({
       identifier: api.application, kind: 'oauth2-client',
       name: api.application, protocols: ['oauth2'],
@@ -317,14 +327,15 @@ function barring(k, own) {
 // One API's permissions in one spelling, at its audience and at its
 // permission base, against an entry by name and one by the payroll
 // identifier, on one list.
-async function spelled(t, k, api, spelling, lists) {
+async function spelled(t, k, api, spelling, lists, owner = PAYROLL) {
   log.debug('Entering spelled(). ' + spelling);
   const w = delegated(k, api, spelling);
   const shred = SPELLINGS[spelling](api, 'shred');
   const file = SPELLINGS[spelling](api, 'file');
   const named = NO_PERMISSION.indexOf(spelling) < 0;
   const places = [api.audience, api.base].concat(DEEP.indexOf(spelling) >= 0
-    ? [api.base + 'records/42'] : []);
+    ? [api.base + 'records/42', api.audience.replace(/\/$/, '') +
+      '/records/42'] : []).filter((one, i, all) => all.indexOf(one) === i);
   for (const place of places) {
     const deep = place !== api.audience && place !== api.base;
     const where = api.application + ', ' + spelling + ' (' + shred +
@@ -336,8 +347,8 @@ async function spelled(t, k, api, spelling, lists) {
       says(t, before.file, YES, '1. nothing barred: ' + where + ', file');
     }
     for (const list of lists) {
-      for (const entry of ['shred', PAYROLL.base + 'shred']) {
-        const bars = named && (entry === 'shred' || api === PAYROLL);
+      for (const entry of ['shred', owner.base + 'shred']) {
+        const bars = named && (entry === 'shred' || api === owner);
         const number = (entry === 'shred' ? 2 : 4) + (list.own ? 1 : 0);
         const what = number + '. ' + entry + ' on the ' + list.name +
           ' list: ' + where;
@@ -431,6 +442,14 @@ async function run(t) {
         // by the same code as the realm's.
         await spelled(t, k, api, spelling, ['bare', 'identifier', 'query']
           .indexOf(spelling) >= 0 ? [realm, own] : [realm]);
+      }
+    }
+    // An API at its bare origin, and one whose host is in capitals: each
+    // one's identifier entry is its own, asked at a resource beneath its
+    // audience.
+    for (const api of [ORIGIN, UPPER]) {
+      for (const spelling of DEEP) {
+        await spelled(t, k, api, spelling, [realm, own], api);
       }
     }
     await unreadable(t, k);

@@ -461,9 +461,12 @@ class AgentOperations {
    *
    * @param value - one scope, or one operation
    * @param addresses - where it is asked for
+   * @param apps - the application each address is at, kept for one ask so
+   *   an address is resolved once however many values are asked about it
    * @returns the identifiers, each once; none for a value that names none
    */
-  static permissionIdsAt(value: string, addresses: string[]): string[] {
+  static permissionIdsAt(value: string, addresses: string[],
+      apps: Map<string, Json | null> = new Map()): string[] {
     helpers.log.debug("Entering AgentOperations.permissionIdsAt().");
     const wanted = String(value || '').trim();
     const applications = require('./applications');
@@ -478,7 +481,11 @@ class AgentOperations {
     if (wanted) {
       take(wanted);
       addresses.forEach(function (address: string) {
-        const app = AgentOperations.applicationAt(address);
+        let app = apps.get(address);
+        if (app === undefined) {
+          app = AgentOperations.applicationAt(address);
+          apps.set(address, app);
+        }
         const base = app ? applications.permissionBaseOf(
           (app.fields || {}).oauthPermissionBaseUri) : '';
         take(base ? base + wanted : '');
@@ -493,9 +500,17 @@ class AgentOperations {
    * The application an address is at: the one whose `oauthAudience` or
    * permission base it is, or, for a resource beneath an API
    * (`https://api.example/records/42`), the one at the longest prefix of
-   * its path that is either. The address is read as `plainAddress()` writes
-   * it, and each prefix is two lookups by key, so the cost is bounded by the
-   * number of its path segments.
+   * its path that is either, the bare origin (`https://api.example`, no `/`)
+   * last. The address is read as `plainAddress()` writes it, and each prefix
+   * is tried with and without a trailing `/`.
+   *
+   * An audience is matched EXACTLY, as `forAudience()` matches it everywhere
+   * else, so each prefix is tried under the origin as the address wrote it
+   * (its host in its own case) as well as under the URL parser's (the host
+   * in lower case): `https://Upper.example/api/r` is beneath an API
+   * registered as `https://Upper.example/api`, and beneath one registered as
+   * `https://upper.example/api` too. Each prefix is two lookups by key, so
+   * the cost is bounded by the number of its path segments.
    *
    * @param address - an audience, a resource or a location
    * @returns the application's view, or null
@@ -508,10 +523,14 @@ class AgentOperations {
     const tried: string[] = [raw];
     if (plain) {
       const url = new URL(plain);
+      const origins = [AgentOperations.writtenOrigin(raw), url.origin]
+        .filter((one, i, all) => !!one && all.indexOf(one) === i);
       const segments = url.pathname.split('/').filter(Boolean);
       for (let n = segments.length; n >= 0; n--) {
-        const path = url.origin + '/' + segments.slice(0, n).join('/');
-        tried.push(path, path.replace(/\/$/, '') + '/');
+        const path = n ? '/' + segments.slice(0, n).join('/') : '';
+        origins.forEach(function (origin) {
+          tried.push(origin + path, origin + path + '/');
+        });
       }
     }
     let out: Json | null = null;
@@ -523,6 +542,43 @@ class AgentOperations {
       }
     }
     helpers.log.debug("Leaving AgentOperations.applicationAt(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The origin of an address as it was written: its scheme and authority
+   * without user information, in the case the address gave them, where a
+   * URL parser writes the host in lower case. An audience and a permission
+   * identifier are matched exactly, so an API registered with a host in
+   * capitals is found only under this one. '' for what is not an address.
+   *
+   * @param value - the value
+   * @returns the origin, or ''
+   */
+  static writtenOrigin(value: string): string {
+    helpers.log.debug("Entering AgentOperations.writtenOrigin().");
+    const found = String(value || '').trim()
+      .match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i);
+    const out = found ? found[0].replace(/\/\/[^/@]*@/, '//') : '';
+    helpers.log.debug("Leaving AgentOperations.writtenOrigin().");
+    return out;
+  }
+
+  /**
+   * `plainAddress()` with the origin as it was written (`writtenOrigin()`):
+   * `https://Upper.example/perms/shred?v=1` is
+   * `https://Upper.example/perms/shred`. '' for what is not an address.
+   *
+   * @param value - the value
+   * @returns the address, or ''
+   */
+  static writtenAddress(value: string): string {
+    helpers.log.debug("Entering AgentOperations.writtenAddress().");
+    const plain = AgentOperations.plainAddress(value);
+    const origin = AgentOperations.writtenOrigin(value);
+    const out = plain && origin ?
+      origin + plain.slice(new URL(plain).origin.length) : plain;
+    helpers.log.debug("Leaving AgentOperations.writtenAddress().");
     return out;
   }
 

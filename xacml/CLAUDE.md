@@ -4665,14 +4665,18 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   names the permission of that name at each address of the WHOLE ask
   (`places()`), and an address is at the application whose audience or
   permission base is it or the longest prefix of its path
-  (`AgentOperations.applicationAt()`, a resource beneath an API included).
+  (`AgentOperations.applicationAt()`, a resource beneath an API included;
+  the bare origin is a prefix too, and each prefix is tried under the
+  origin in the case the address wrote it as well as in lower case, since
+  an audience is matched exactly).
   So an identifier on the list bars that one API's permission however it is
   asked for, and another API's of the same name stays allowed (rcbj,
   2026-12-29). **AN ASK THAT PAIRS A BARE NAME WITH SEVERAL APIS' ADDRESSES
   names that permission at each of them**, so an identifier entry for one of
   them refuses the bare name in that ask even where it was meant for
   another: a deliberate fail-safe, since the ask cannot say which. The
-  values are read once per ask (`Where.seen`). It is derived there and not by each door: a use, a
+  values and the addresses are read once per ask (`Where.seen`,
+  `Where.apps`). It is derived there and not by each door: a use, a
   renewal and an approval set no `acts` (setting it would ask the class at
   those doors too), and a door asks a scope and its audiences as separate
   questions. A lookup that throws refuses (`bounded()`, `names()`).
