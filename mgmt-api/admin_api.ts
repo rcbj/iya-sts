@@ -6587,13 +6587,21 @@ class AdminApi {
           // is the sentence in CAEP's `reason_admin`. Who ended it — `admin`
           // here — is stated by `sessionsAction()` itself since #242, rather
           // than read out of these words.
-          const result = adminActions.sessionsAction(self.withAction(req, body),
-            { by: 'the management API at /admin-api/sessions' });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0031');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API sessions action endpoint.");
+          // Ending every one answers with a promise: the tokens they ended
+          // are revoked a page at a time.
+          return Promise.resolve(adminActions.sessionsAction(
+            self.withAction(req, body),
+            { by: 'the management API at /admin-api/sessions',
+              actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-API-0031');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API sessions action " +
+                        "endpoint.");
+            });
         },
         actions: [
           { action: 'revoke', operationId: 'revokeSession' },

@@ -21,6 +21,8 @@
 //   4. The AWS environments list the region's private DNS domain in
 //      pki.revocationInternalHosts, where the callback task serves the CRLs
 //      of its jobs at its private name.
+//   5. The secret store's seeder prints no credential unless it is asked
+//      (ASVS 5.0.0 13.3.1).
 // ===========================================================================
 
 const fs = require('fs');
@@ -55,6 +57,11 @@ function run(t) {
           '2: and so does docker-compose-quick.yml');
   t.check(!/STS_DEBUGGER_ENABLED:-on/.test(main + quick),
           '2: neither turns it on by default');
+  t.check(/STS_BAO_PRINT_CREDENTIALS[=:]\s*"?\$\{STS_BAO_PRINT_CREDENTIALS:-(false)?\}/
+            .test(main) &&
+          /STS_BAO_PRINT_CREDENTIALS[=:]\s*"?\$\{STS_BAO_PRINT_CREDENTIALS:-(false)?\}/
+            .test(quick),
+          '5: neither has the seeder print the store\'s credentials');
   t.check(/PEP_TLS_INSECURE=true/.test(tests),
           '3: the test stack keeps its unverified PEP (a new Root each ' +
           'start in development)');

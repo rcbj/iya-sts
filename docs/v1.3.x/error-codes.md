@@ -2902,6 +2902,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 | `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
+| `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
 
@@ -4394,6 +4395,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
 | `STS-SPIFFE-0160` | In product mode, an X509-SVID presented to the SPIRE Server API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). Development mode accepts it, and tls.acceptSha224ClientCertificates admits it (STS-TLS-0105). | gRPC PERMISSION_DENIED |
 | `STS-SPIFFE-0161` | A realm's SPIRE Server API or Broker API listener could not take a new certificate though the one it presents is past half its life. It keeps the old one and the job spiffe.listener-certificate tries again at its next run; once the old one expires every caller refuses the listener. | an error log line |
+| `STS-SPIFFE-0162` | An sshpop or tpm_devid attestation was refused because a key or signature in it is too weak to rely on: SHA-1 (an ssh-rsa signature, or an attestation key that signs over SHA-1) or an RSA key under 2048 bits (ASVS 5.0.0 11.4.3). spiffe.allowWeakAttestation admits it. | gRPC PERMISSION_DENIED |
 
 ## STS-TLS
 
@@ -5407,6 +5409,7 @@ Raised from: gnap/.
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0913` | A conditional access policy caps a GNAP application to a list of scopes that names none of the rights its access token was approved for, or not all of those of a transaction a person approved; the token was left out of the response. | — |
 | `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
+| `STS-GNAP-0915` | A GNAP grant or token was not used, because the sign-on session it was approved on ended when every session in the realm was ended (authn.sessionsEndedBefore). | HTTP 400 invalid_continuation; at introspection, inactive |
 
 ## STS-DEVICE
 
@@ -7490,6 +7493,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1144` | A Resource Authorization Server's protectedResources list was not stored. An entry was not an https resource identifier (a fragment, userinfo, query, trailing slash, the well-known path itself, a dot segment, a non-canonical form), or the list was too long, duplicated a resource, named a path another realm serves, or was not a list of entries. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1145` | The name protected_resources was refused as a discovery override, removal or reset. The list is published only from a Resource Authorization Server's protectedResources configuration. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1160` | What an authorization server records about the servers it issues identity assertions for (identity_assertion_targets) was not stored: the value is not a list of entries that each name one issuer. Nothing was changed. | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
 
 ## STS-API
 
@@ -8039,6 +8044,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
 | `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
 | `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
+| `STS-REG-0394` | A write of an application's true-or-false attribute was refused: the value is neither, or an LDAP add would have given it a second one. Such a value used to be stored and read as not set. Write TRUE or FALSE, replacing the value held, or clear the attribute (#3619). | LDAP constraintViolation (19); HTTP 400 (the management API) |
 
 ## STS-DBG
 

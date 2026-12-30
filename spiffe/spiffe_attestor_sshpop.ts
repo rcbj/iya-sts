@@ -251,9 +251,25 @@ class SshpopAttestor {
       errorCodes.mark(call, 'STS-SPIFFE-0096');
       throw rpc.statusError(status.INTERNAL, 'cert has no valid principals');
     }
+    // SHA-1 and a short RSA key are refused unless the setting takes them
+    // (ASVS 5.0.0 11.4.3): the authority's signature on the certificate and
+    // the host key's own size here, the host key's signature below.
+    const strong = {
+      strongOnly: config.value('spiffe.allowWeakAttestation') !== true
+    };
+    const weak = strong.strongOnly
+      ? pki.sshWeakness(cert.signatureKey, cert.signature) ||
+        pki.sshWeakness(cert, null)
+      : '';
+    if (weak) {
+      log.debug("Leaving SshpopAttestor.attest(). Weak certificate.");
+      errorCodes.mark(call, 'STS-SPIFFE-0162');
+      throw rpc.permissionDenied('the host certificate is refused: ' + weak);
+    }
     const principal = cert.principals[0];
     const refused = await pki.checkSshHostCertificate(cert, principal,
-                                                      authorities, nowSec());
+                                                      authorities, nowSec(),
+                                                      strong);
     if (refused) {
       log.debug("Leaving SshpopAttestor.attest(). Host key refused.");
       errorCodes.mark(call, 'STS-SPIFFE-0096');
@@ -319,10 +335,20 @@ class SshpopAttestor {
     }
     const toBeSigned = crypto.digest('sha256',
                                      Buffer.concat([nonce, theirs]));
-    if (!(await pki.verifySshSignature(cert, toBeSigned, {
+    const answered = {
       format: String(signature.Format || ''),
       blob: Buffer.from(String(signature.Blob || ''), 'base64')
-    }))) {
+    };
+    const weakAnswer = strong.strongOnly ? pki.sshWeakness(cert, answered)
+                                         : '';
+    if (weakAnswer) {
+      log.debug("Leaving SshpopAttestor.attest(). Weak signature.");
+      errorCodes.mark(call, 'STS-SPIFFE-0162');
+      throw rpc.permissionDenied('the challenge response is refused: ' +
+                                 weakAnswer);
+    }
+    if (!(await pki.verifySshSignature(cert, toBeSigned, answered,
+                                       strong))) {
       log.debug("Leaving SshpopAttestor.attest(). Signature refused.");
       errorCodes.mark(call, 'STS-SPIFFE-0093');
       throw rpc.statusError(status.INTERNAL, 'failed to verify signature');

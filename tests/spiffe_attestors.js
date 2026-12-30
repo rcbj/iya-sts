@@ -394,6 +394,56 @@ async function childMain(packageRoot) {
   config.clearOverride('spiffe.sshpopCanonicalDomain');
   config.clearOverride('spiffe.sshpopAgentPathTemplate');
 
+  // WEAK SIGNATURES AND KEYS (spiffe.allowWeakAttestation; ASVS 5.0.0
+  // 11.4.3): an RSA host key of `bits`, signed for by `ca` (the ECDSA one, or
+  // an RSA one over SHA-1), answering in `format`.
+  const rsaBlob = function (pub) {
+    const jwk = pub.export({ format: 'jwk' });
+    return [mpint(Buffer.from(jwk.e, 'base64url')),
+            mpint(Buffer.from(jwk.n, 'base64url'))];
+  };
+  const rsaCa = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsaCaBlob = Buffer.concat([sshText('ssh-rsa')]
+    .concat(rsaBlob(rsaCa.publicKey)));
+  const rsaAttempt = async function (bits, format, caFormat) {
+    const host = nodeCrypto.generateKeyPairSync('rsa',
+                                                { modulusLength: bits });
+    const body = Buffer.concat([sshText('ssh-rsa-cert-v01@openssh.com'),
+      sshString(nodeCrypto.randomBytes(32))].concat(rsaBlob(host.publicKey), [
+      u64(8), u32(2), sshText('node2'),
+      sshString(sshText('node2.example.org')), u64(now - 60), u64(now + 3600),
+      sshString(Buffer.alloc(0)), sshString(Buffer.alloc(0)),
+      sshString(Buffer.alloc(0)), sshString(rsaCaBlob)]));
+    const digestOf = { 'ssh-rsa': 'sha1', 'rsa-sha2-256': 'sha256' };
+    const cert = Buffer.concat([body, sshString(Buffer.concat([
+      sshText(caFormat), sshString(nodeCrypto.sign(digestOf[caFormat], body,
+                                                   rsaCa.privateKey))]))]);
+    return attest('sshpop', sshPayload(cert), function (challengeBytes) {
+      const theirs = b(JSON.parse(challengeBytes.toString('utf8')).Nonce);
+      const mine = nodeCrypto.randomBytes(32);
+      const digest = nodeCrypto.createHash('sha256').update(theirs)
+        .update(mine).digest();
+      return Buffer.from(JSON.stringify({ Nonce: mine.toString('base64'),
+        Signature: { Format: format, Rest: null,
+          Blob: nodeCrypto.sign(digestOf[format], digest, host.privateKey)
+            .toString('base64') } }));
+    });
+  };
+  config.setOverride('spiffe.sshpopCertAuthorities', 'ssh-rsa ' +
+                     rsaCaBlob.toString('base64') + ' rsa-ca');
+  const sshCases = async function () {
+    return { strong: await rsaAttempt(2048, 'rsa-sha2-256', 'rsa-sha2-256'),
+             sha1: await rsaAttempt(2048, 'ssh-rsa', 'rsa-sha2-256'),
+             sha1Ca: await rsaAttempt(2048, 'rsa-sha2-256', 'ssh-rsa'),
+             short: await rsaAttempt(1024, 'rsa-sha2-256', 'rsa-sha2-256') };
+  };
+  config.setOverride('spiffe.allowWeakAttestation', false);
+  out.sshWeakRefused = await sshCases();
+  config.setOverride('spiffe.allowWeakAttestation', true);
+  out.sshWeakAllowed = await sshCases();
+  config.clearOverride('spiffe.allowWeakAttestation');
+  config.setOverride('spiffe.sshpopCertAuthorities', caLine);
+
   // ======================= tpm_devid =======================================
   // A software TPM. Structures by TPM 2.0 Part 2; nothing borrowed from the
   // server's own spiffe_tpm.ts.
@@ -405,10 +455,10 @@ async function childMain(packageRoot) {
   function tpm2b(buf) {
     return Buffer.concat([u16(buf.length), buf]);
   }
-  function rsaPublicArea(pub, attributes, symmetric, scheme) {
+  function rsaPublicArea(pub, attributes, symmetric, scheme, bits) {
     const jwk = pub.export({ format: 'jwk' });
     return Buffer.concat([u16(0x0001), u16(0x000b), u32(attributes),
-      tpm2b(Buffer.alloc(0)), symmetric, scheme, u16(2048), u32(0),
+      tpm2b(Buffer.alloc(0)), symmetric, scheme, u16(bits || 2048), u32(0),
       tpm2b(Buffer.from(jwk.n, 'base64url'))]);
   }
   function eccPublicArea(pub) {
@@ -463,7 +513,7 @@ async function childMain(packageRoot) {
   const devidCert = await issue('CN=device-42', pemOf(devidKey.publicKey),
     { alg: 'sha256-ecdsa', cert: devidCa.pem,
       key: pemOf(devidCaKey.privateKey, 'private') }, 'digital-signature');
-  // `signer` is { area, pss }: the AK public area the attestation names
+  // `signer` is { area, pss, sha1 }: the AK public area the attestation names
   // (always akKey's key), and whether it signs TPM_ALG_RSAPSS (salt as long
   // as the digest, as a TPM makes it) rather than TPM_ALG_RSASSA.
   function certify(certifiedArea, signer) {
@@ -472,14 +522,15 @@ async function childMain(packageRoot) {
       tpm2b(nameOf(by.area)), tpm2b(Buffer.alloc(0)), Buffer.alloc(17),
       Buffer.alloc(8), tpm2b(nameOf(certifiedArea)),
       tpm2b(nameOf(certifiedArea))]);
-    const sig = nodeCrypto.sign('sha256', attest, by.pss
+    const sig = nodeCrypto.sign(by.sha1 ? 'sha1' : 'sha256', attest, by.pss
       ? { key: akKey.privateKey, saltLength: 32,
           padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING }
       : { key: akKey.privateKey,
           padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
     return { attest: attest,
              signature: Buffer.concat([u16(by.pss ? 0x0016 : 0x0014),
-                                       u16(0x000b), tpm2b(sig)]) };
+                                       u16(by.sha1 ? 0x0004 : 0x000b),
+                                       tpm2b(sig)]) };
   }
   config.setOverride('spiffe.tpmDevidCaBundle', devidCa.pem);
   config.setOverride('spiffe.tpmEndorsementCaBundle', mfr.pem);
@@ -627,6 +678,76 @@ async function childMain(packageRoot) {
     CertifiedDevID: pssCertify.attest.toString('base64'),
     CertificationSignature: pssTampered.toString('base64') }),
     tpmAnswer(false, pssAkArea));
+  // An AK that signs over SHA-1, and a 1024-bit RSA DevID key.
+  const sha1Area = rsaPublicArea(akKey.publicKey, 0x00050072, u16(0x0010),
+                                 Buffer.concat([u16(0x0014), u16(0x0004)]));
+  const sha1Certify = certify(devidArea, { area: sha1Area, sha1: true });
+  const shortKey = nodeCrypto.generateKeyPairSync('rsa',
+                                                  { modulusLength: 1024 });
+  const shortCert = await issue('CN=device-short', pemOf(shortKey.publicKey),
+    { alg: 'sha256-ecdsa', cert: devidCa.pem,
+      key: pemOf(devidCaKey.privateKey, 'private') }, 'digital-signature');
+  const shortArea = rsaPublicArea(shortKey.publicKey, 0x00040072,
+    u16(0x0010), Buffer.concat([u16(0x0014), u16(0x000b)]), 1024);
+  const shortCertify = certify(shortArea);
+  // An endorsement key of 1024 bits, certified by the manufacturer. It is
+  // refused before the challenge, and with the setting on it is challenged,
+  // which is as far as this software TPM goes with it.
+  const smallEk = nodeCrypto.generateKeyPairSync('rsa',
+                                                 { modulusLength: 1024 });
+  const smallEkCert = await issue('CN=EK', pemOf(smallEk.publicKey),
+    { alg: 'sha256-ecdsa', cert: mfr.pem,
+      key: pemOf(mfrKey.privateKey, 'private') }, 'key-encipherment');
+  const smallEkArea = rsaPublicArea(smallEk.publicKey, 0x000300b2,
+    Buffer.concat([u16(0x0006), u16(128), u16(0x0043)]), u16(0x0010), 1024);
+  let smallEkChallenged = false;
+  const smallEkCase = async function () {
+    smallEkChallenged = false;
+    const answer = await attest('tpm_devid', tpmPayload({
+      EKCert: Buffer.from(smallEkCert.der).toString('base64'),
+      EKPub: smallEkArea.toString('base64') }), function () {
+      smallEkChallenged = true;
+      return Buffer.from('{}');
+    });
+    return { answer: answer, challenged: smallEkChallenged };
+  };
+  const tpmCases = async function () {
+    return {
+      strong: await attest('tpm_devid', tpmPayload(), tpmAnswer()),
+      sha1: await attest('tpm_devid', tpmPayload({
+        AKPub: sha1Area.toString('base64'),
+        CertifiedDevID: sha1Certify.attest.toString('base64'),
+        CertificationSignature: sha1Certify.signature.toString('base64') }),
+        tpmAnswer(false, sha1Area)),
+      short: await attest('tpm_devid', tpmPayload({
+        DevIDCert: [Buffer.from(shortCert.der).toString('base64')],
+        DevIDPub: shortArea.toString('base64'),
+        CertifiedDevID: shortCertify.attest.toString('base64'),
+        CertificationSignature: shortCertify.signature.toString('base64') }),
+        function (challengeBytes) {
+          const challenge = JSON.parse(challengeBytes.toString('utf8'));
+          return Buffer.from(JSON.stringify({
+            DevID: nodeCrypto.sign('sha256', b(challenge.DevID),
+                                   shortKey.privateKey).toString('base64'),
+            CredActivation: activate(b(challenge.CredActivation.Credential),
+                                     b(challenge.CredActivation.Secret))
+              .toString('base64') }));
+        })
+    };
+  };
+  config.setOverride('spiffe.allowWeakAttestation', false);
+  out.tpmWeakRefused = await tpmCases();
+  out.tpmSmallEk = [await smallEkCase()];
+  config.setOverride('spiffe.allowWeakAttestation', true);
+  out.tpmWeakAllowed = await tpmCases();
+  out.tpmSmallEk.push(await smallEkCase());
+  config.clearOverride('spiffe.allowWeakAttestation');
+  out.weakDefaults = ['product', 'development'].map(function (one) {
+    config.setOverride('global.mode', one);
+    const value = config.value('spiffe.allowWeakAttestation');
+    config.clearOverride('global.mode');
+    return value;
+  });
   out.state = instance.nodeAttestationState();
   return out;
 }
@@ -833,6 +954,29 @@ function run(t) {
   t.check(refused(out.tpmPssTampered, INVALID_ARGUMENT),
           'and a tampered RSAPSS certification signature is refused',
           show(out.tpmPssTampered));
+
+  t.log.info('=== weak signatures and keys ===');
+  const DENIED = 7;
+  [['sshpop', out.sshWeakRefused, out.sshWeakAllowed],
+   ['tpm_devid', out.tpmWeakRefused, out.tpmWeakAllowed]]
+    .forEach(function (row) {
+      Object.keys(row[1]).forEach(function (name) {
+        t.check(name === 'strong' ? row[1][name].ok
+                                  : refused(row[1][name], DENIED),
+                row[0] + ' with spiffe.allowWeakAttestation off: ' + name +
+                (name === 'strong' ? ' attests' : ' is refused'),
+                show(row[1][name]));
+        t.check(row[2][name].ok, row[0] + ' with it on: ' + name + ' attests',
+                show(row[2][name]));
+      });
+    });
+  t.check(refused(out.tpmSmallEk[0].answer, DENIED) &&
+          !out.tpmSmallEk[0].challenged && out.tpmSmallEk[1].challenged,
+          'tpm_devid with a short endorsement key is refused before the ' +
+          'challenge, and is challenged with the setting on',
+          JSON.stringify(out.tpmSmallEk));
+  t.equal(JSON.stringify(out.weakDefaults), '[false,true]',
+          'it is off in product and on in development by default');
 
   t.log.info('=== the table ===');
   const types = ((out.state || {}).attestors || []).map(function (a) {

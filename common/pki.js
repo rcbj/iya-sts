@@ -17483,6 +17483,32 @@ function sshFingerprint(key) {
   return stsCrypto.digest('sha256', key.blob, 'base64').replace(/=+$/, '');
 }
 
+/**
+ * Names what makes an SSH signature too weak to rely on: SHA-1 (the
+ * `ssh-rsa` format; RFC 8332's rsa-sha2-256 and rsa-sha2-512 are not), or an
+ * RSA key under 2048 bits.
+ *
+ * @param key - a parsed SSH key
+ * @param signature - `{ format, blob }`
+ * @returns '' when neither, otherwise which
+ */
+function sshWeakness(key, signature) {
+  log.debug("Entering sshWeakness().");
+  let weak = '';
+  if (key && key.type === 'ssh-rsa') {
+    const modulus = stsCrypto.exportJwk(key.key).n;
+    if (signature && signature.format === 'ssh-rsa') {
+      weak = 'the signature is over SHA-1 (ssh-rsa)';
+    } else if (Buffer.from(modulus, 'base64url').length * 8 <
+               CommonProperties.RSA_MIN_BITS) {
+      weak = 'the RSA key is shorter than ' + CommonProperties.RSA_MIN_BITS +
+        ' bits';
+    }
+  }
+  log.debug("Leaving sshWeakness(). " + weak);
+  return weak;
+}
+
 // Does `signature` (`{ format, blob }`) over `data` verify under the SSH key?
 // The formats Go's `Verify()` accepts for each key type and no others:
 // ssh-rsa (SHA-1), rsa-sha2-256 and rsa-sha2-512; the curve's own hash for
@@ -17494,13 +17520,19 @@ function sshFingerprint(key) {
  * @param key - a parsed SSH key
  * @param data - the signed bytes
  * @param signature - `{ format, blob }`
+ * @param options - `strongOnly: true` refuses SHA-1 and an RSA key under
+ *   2048 bits (ASVS 5.0.0 11.4.3), as `sshWeakness()` names them
  * @returns a promise of whether the signature verifies
  */
-async function verifySshSignature(key, data, signature) {
+async function verifySshSignature(key, data, signature, options) {
   log.debug("Entering verifySshSignature(). " + key.type + " / " +
             (signature && signature.format));
   if (!signature || !signature.blob) {
     log.debug("Leaving verifySshSignature(). No signature.");
+    return false;
+  }
+  if (options && options.strongOnly && sshWeakness(key, signature)) {
+    log.debug("Leaving verifySshSignature(). Too weak.");
     return false;
   }
   if (key.type === 'ssh-rsa') {
@@ -17552,10 +17584,11 @@ async function verifySshSignature(key, data, signature) {
  * @param principal - the host name it must be valid for
  * @param authorities - the trusted certificate authority keys
  * @param nowSeconds - the time to check validity at
+ * @param options - `strongOnly`, as `verifySshSignature()` takes it
  * @returns a promise of '' when acceptable, otherwise the reason it is not
  */
 async function checkSshHostCertificate(cert, principal, authorities,
-                                       nowSeconds) {
+                                       nowSeconds, options) {
   log.debug("Entering checkSshHostCertificate().");
   if (cert.kind !== SSH_HOST_CERT) {
     log.debug("Leaving checkSshHostCertificate(). Not a host cert.");
@@ -17568,12 +17601,12 @@ async function checkSshHostCertificate(cert, principal, authorities,
     log.debug("Leaving checkSshHostCertificate(). Unknown authority.");
     return 'ssh: no authorities for hostname: ' + principal;
   }
-  const options = Object.keys(cert.criticalOptions).filter(function (name) {
+  const critical = Object.keys(cert.criticalOptions).filter(function (name) {
     return name !== 'source-address';
   });
-  if (options.length) {
+  if (critical.length) {
     log.debug("Leaving checkSshHostCertificate(). Critical option.");
-    return 'ssh: unsupported critical option "' + options[0] +
+    return 'ssh: unsupported critical option "' + critical[0] +
            '" in certificate';
   }
   if (cert.principals.length && cert.principals.indexOf(principal) < 0) {
@@ -17592,7 +17625,7 @@ async function checkSshHostCertificate(cert, principal, authorities,
     return 'ssh: cert has expired';
   }
   if (!(await verifySshSignature(cert.signatureKey, cert.signed,
-                                 cert.signature))) {
+                                 cert.signature, options))) {
     log.debug("Leaving checkSshHostCertificate(). Signature.");
     return 'ssh: certificate signature does not verify';
   }
@@ -19912,6 +19945,7 @@ module.exports = {
   parseSshAuthorizedKey: parseSshAuthorizedKey,
   sshFingerprint: sshFingerprint,
   verifySshSignature: verifySshSignature,
+  sshWeakness: sshWeakness,
   checkSshHostCertificate: checkSshHostCertificate,
   // --- the SSH user CA's wire formats (#1955 P3) ---
   SSH_USER_CERT: SSH_USER_CERT,

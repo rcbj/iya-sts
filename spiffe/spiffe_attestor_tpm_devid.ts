@@ -326,6 +326,22 @@ class TpmDevidAttestor {
       throw this.refuse(call, 'STS-SPIFFE-0158', status.INVALID_ARGUMENT,
         'cannot verify that DevID is in the same TPM than AK: ' + akProblem);
     }
+    // SHA-1 and a short RSA key are refused unless the setting takes them
+    // (ASVS 5.0.0 11.4.3): the AK, whose signature is the proof below, the
+    // DevID key, whose signature answers the challenge, and the endorsement
+    // key, which the second challenge is encrypted to.
+    const weak = config.value('spiffe.allowWeakAttestation') === true ? ''
+      : (tpm.weakness(akPub) && 'the attestation key is ' +
+           tpm.weakness(akPub)) ||
+        (tpm.weakness(devidPub) && 'the DevID key is ' +
+           tpm.weakness(devidPub)) ||
+        (tpm.weakness(ekPub) && 'the endorsement key is ' +
+           tpm.weakness(ekPub));
+    if (weak) {
+      log.debug("Leaving TpmDevidAttestor.attest(). Weak key.");
+      throw this.refuse(call, 'STS-SPIFFE-0162', status.PERMISSION_DENIED,
+                        'the attestation is refused: ' + weak);
+    }
     // The AK certified the DevID key.
     const certified = this.bytesOf(data.CertifiedDevID);
     const signatureProblem = await tpm.checkSignature(akPub, certified,
