@@ -2024,8 +2024,8 @@
     "text": "Upplåst nyckel för certifikatutfärdaren behålls i (sekunder)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för det certifikat, den CRL eller det OCSP-svar som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
+    "en": "b7536ad04063932b",
+    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) och de som förvaras tillsammans med den (SSH-användarutfärdarnas, de fästa signerarnas och certifikatverkstadens) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för den signatur som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -6460,8 +6460,8 @@
     "text": "Uppgifter om avslutade token som hålls"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas eller dess post tas bort, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
+    "en": "c6e8543b5311dcfb",
+    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas, dess post tas bort eller ett av dess namn ges upp genom en redigering, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Uppgiften för ett klientnamn gäller för alla dess skiftlägen, så två klienter vars namn bara skiljer sig i skiftläge delar en. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386), och en skrivning som en klient eller en partner driver (en RFC 7592-uppdatering, en OpenID Federation-uppdatering) som skulle skriva en ny uppgift avvisas och ändrar ingenting (STS-REG-0392); en administratörs redigering tas emot över gränsen och granskas (STS-REG-0393). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11144,8 +11144,8 @@
     "text": "Registrera tillskrivbara misslyckanden"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Om varje avvisat lösenord — på inloggningsskärmen, en LDAP-bindning, lösenordsbeviljandet, WS-Trust, SCIM Basic, EST — registreras med den person det gällde (eller en nycklad sammanfattning av ett namn som inte matchade någon), nätverket det kom från och felkoden. Lagras i databasen bara där det kan förseglas, vilket produktläge säkerställer."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Om varje avvisat lösenord — på inloggningsskärmen, en LDAP-bindning, lösenordsbeviljandet, WS-Trust, SCIM Basic, EST, Kerberos — registreras med den person det gällde (eller en nycklad sammanfattning av ett namn som inte matchade någon), nätverket det kom från och felkoden. Lagras i databasen bara där det kan förseglas, vilket produktläge säkerställer."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Meddelanden om ändrade inloggningsuppgifter"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Meddela en person när en passkey eller säkerhetsnyckel, en autentiseringsapp, ett applösenord, en engångskods- eller YubiKey OTP-token, en uppsättning återställningskoder, ett certifikat, en certifikatkoppling för inloggning, ett S/MIME-certifikat eller en OpenPGP-nyckel som tillhör personen läggs till eller tas bort, av vem och när. Flera ändringar som görs av en handling blir ett meddelande. Av skickar inga av dessa; meddelandet om ändrat lösenord påverkas inte. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Meddela en person när en passkey eller säkerhetsnyckel, en autentiseringsapp, ett applösenord, en engångskods- eller YubiKey OTP-token, en uppsättning återställningskoder, ett certifikat, en certifikatkoppling för inloggning, ett S/MIME-certifikat, en OpenPGP-nyckel, en nyckel för självutfärdat ID, en HOBA-nyckel, en länk till en partner som loggar in personen eller, där inloggning med plånbok används, ett intyg i personens plånbok läggs till eller tas bort, av vem och när. Flera ändringar som görs av en handling blir ett meddelande. Av skickar inga av dessa; meddelandet om ändrat lösenord påverkas inte. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

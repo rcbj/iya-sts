@@ -2024,8 +2024,8 @@
     "text": "Entsiegelter Schlüssel der Zertifizierungsstelle aufbewahrt für (Sekunden)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Die privaten Schlüssel der Zertifizierungsstelle (die Root, jede Zwischen- und jede ausstellende CA) werden im Speicher jedes Prozesses versiegelt gehalten, unter einem für diesen Prozess zufällig erzeugten Schlüssel, und für das Zertifikat, die CRL oder die OCSP-Antwort entsiegelt, die einen benötigt. Ein entsiegelter Schlüssel wird so lange nach seiner letzten Verwendung aufbewahrt, sodass ein Responder, der viele Anfragen beantwortet, ihn nur einmal entsiegelt; danach wird er wieder versiegelt (seine Bytes werden genullt). Null entsiegelt den Schlüssel für jede Signatur. Ein Schlüssel in einem HSM ist nie im Speicher."
+    "en": "b7536ad04063932b",
+    "text": "Die privaten Schlüssel der Zertifizierungsstelle (die Root, jede Zwischen- und jede ausstellende CA) und die mit ihr aufbewahrten (die der SSH-Benutzer-Zertifizierungsstellen, der angehefteten Signierer und der Zertifikatswerkbank) werden im Speicher jedes Prozesses versiegelt gehalten, unter einem für diesen Prozess zufällig erzeugten Schlüssel, und für die Signatur entsiegelt, die einen benötigt. Ein entsiegelter Schlüssel wird so lange nach seiner letzten Verwendung aufbewahrt, sodass ein Responder, der viele Anfragen beantwortet, ihn nur einmal entsiegelt; danach wird er wieder versiegelt (seine Bytes werden genullt). Null entsiegelt den Schlüssel für jede Signatur. Ein Schlüssel in einem HSM ist nie im Speicher."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -6460,8 +6460,8 @@
     "text": "Gehaltene Einträge beendeter Token"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Wie viele Einträge beendeter Token ein Vertrauensbereich halten darf. Ein Eintrag wird geschrieben, wenn die Registrierung einer Anwendung zurückgezogen oder ihr Eintrag gelöscht wird, und gehalten, bis nichts zuvor Ausgestellte mehr gültig sein kann. Solange so viele gehalten werden, wird eine Registrierung, die ein Client für sich selbst vornimmt (RFC 7591 oder über eine OpenID Federation), mit temporarily_unavailable (STS-REG-0386) abgelehnt. Ein Zurückziehen oder Löschen wird nie abgelehnt, und kein Eintrag wird verworfen, um Platz zu schaffen. Bei offener RFC-7591-Registrierung kann ein Client, der sich immer wieder registriert und löscht, ihn füllen, und dann wird jede Registrierung, die ein Client für sich selbst vornimmt, die einer OpenID Federation eingeschlossen, abgelehnt, bis Einträge ablaufen; Abhilfe ist, diese Einstellung zu erhöhen."
+    "en": "c6e8543b5311dcfb",
+    "text": "Wie viele Einträge beendeter Token ein Vertrauensbereich halten darf. Ein Eintrag wird geschrieben, wenn die Registrierung einer Anwendung zurückgezogen, ihr Eintrag gelöscht oder einer ihrer Namen durch eine Bearbeitung aufgegeben wird, und gehalten, bis nichts zuvor Ausgestellte mehr gültig sein kann. Der Eintrag eines Client-Namens gilt für jede Schreibweise in Groß- und Kleinbuchstaben, sodass zwei Clients, deren Namen sich nur darin unterscheiden, einen teilen. Solange so viele gehalten werden, wird eine Registrierung, die ein Client für sich selbst vornimmt (RFC 7591 oder über eine OpenID Federation), mit temporarily_unavailable (STS-REG-0386) abgelehnt, und ein Schreibvorgang, den ein Client oder ein Partner auslöst (eine RFC-7592-Aktualisierung, eine OpenID-Federation-Aktualisierung) und der einen neuen Eintrag schreiben würde, wird abgelehnt und ändert nichts (STS-REG-0392); die Bearbeitung eines Administrators wird über die Grenze hinaus angenommen und protokolliert (STS-REG-0393). Ein Zurückziehen oder Löschen wird nie abgelehnt, und kein Eintrag wird verworfen, um Platz zu schaffen. Bei offener RFC-7591-Registrierung kann ein Client, der sich immer wieder registriert und löscht, ihn füllen, und dann wird jede Registrierung, die ein Client für sich selbst vornimmt, die einer OpenID Federation eingeschlossen, abgelehnt, bis Einträge ablaufen; Abhilfe ist, diese Einstellung zu erhöhen."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11144,8 +11144,8 @@
     "text": "Zurechenbare Fehlschläge aufzeichnen"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Ob jedes abgelehnte Passwort — am Anmeldebildschirm, bei einem LDAP-Bind, beim Password Grant, bei WS-Trust, bei SCIM Basic, bei EST — aufgezeichnet wird, mit der Person, um die es ging (oder einem geschlüsselten Digest eines Namens, der auf niemanden passte), dem Netz, aus dem es kam, und dem Fehlercode. In der Datenbank nur dort gehalten, wo es versiegelt werden kann, und das stellt der Produktmodus sicher."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Ob jedes abgelehnte Passwort — am Anmeldebildschirm, bei einem LDAP-Bind, beim Password Grant, bei WS-Trust, bei SCIM Basic, bei EST, bei Kerberos — aufgezeichnet wird, mit der Person, um die es ging (oder einem geschlüsselten Digest eines Namens, der auf niemanden passte), dem Netz, aus dem es kam, und dem Fehlercode. In der Datenbank nur dort gehalten, wo es versiegelt werden kann, und das stellt der Produktmodus sicher."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Hinweise zu geänderten Anmeldedaten"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Eine Person benachrichtigen, wenn ein Passkey oder Sicherheitsschlüssel, eine Authenticator-App, ein App-Passwort, ein Einmalcode- oder YubiKey-OTP-Token, ein Satz Wiederherstellungscodes, ein Zertifikat, eine Zertifikatsbindung für die Anmeldung, ein S/MIME-Zertifikat oder ein OpenPGP-Schlüssel von ihr hinzugefügt oder entfernt wird, von wem und wann. Mehrere Änderungen durch eine Handlung ergeben eine Nachricht. Aus sendet keine davon; der Hinweis zur Passwortänderung ist nicht betroffen. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Eine Person benachrichtigen, wenn ein Passkey oder Sicherheitsschlüssel, eine Authenticator-App, ein App-Passwort, ein Einmalcode- oder YubiKey-OTP-Token, ein Satz Wiederherstellungscodes, ein Zertifikat, eine Zertifikatsbindung für die Anmeldung, ein S/MIME-Zertifikat, ein OpenPGP-Schlüssel, ein Schlüssel einer selbst ausgestellten ID, ein HOBA-Schlüssel, eine Verknüpfung mit einem Partner, der sie anmeldet, oder, wo die Anmeldung mit einer Wallet möglich ist, ein Nachweis in ihrer Wallet hinzugefügt oder entfernt wird, von wem und wann. Mehrere Änderungen durch eine Handlung ergeben eine Nachricht. Aus sendet keine davon; der Hinweis zur Passwortänderung ist nicht betroffen. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

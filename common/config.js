@@ -5100,10 +5100,12 @@ const SETTINGS = [
     type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
     perProcess: true,
     description: 'The private keys of the certificate authority (the ' +
-                 'Root, each Intermediate and Issuing CA) are held sealed ' +
-                 'in each process\'s memory, under a key made at random ' +
-                 'for that process, and unsealed for the certificate, CRL ' +
-                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'Root, each Intermediate and Issuing CA), and those kept ' +
+                 'with it (the SSH user authorities\', pinned signers\' ' +
+                 'and the Certificate Workbench\'s), are held sealed in ' +
+                 'each process\'s memory, under a key made at random for ' +
+                 'that process, and unsealed for the signature that needs ' +
+                 'one. An unsealed key is kept ' +
                  'this long after its last use, so a responder answering ' +
                  'many requests unseals it once, and is then sealed again ' +
                  '(its bytes zeroed). Zero unseals the key for every ' +
@@ -13538,11 +13540,19 @@ const SETTINGS = [
     min: 1, max: 100000000, runtime: true,
     description: 'How many records of ended tokens a realm may hold. A ' +
                  'record is written when an application\'s registration is ' +
-                 'withdrawn or its entry deleted, and kept until nothing ' +
-                 'issued before can still be good. While this many are ' +
-                 'held, a registration a client makes for itself (RFC ' +
-                 '7591, or through an OpenID Federation) is refused with ' +
-                 'temporarily_unavailable (STS-REG-0386). A withdrawal or a ' +
+                 'withdrawn, its entry deleted or one of its names given up ' +
+                 'by an edit, and kept until nothing issued before can ' +
+                 'still be good. A client name\'s record holds for every ' +
+                 'case of it, so two clients whose names differ only in ' +
+                 'case share one. While this many are held, a registration ' +
+                 'a client makes for itself (RFC 7591, or through an ' +
+                 'OpenID Federation) is refused with ' +
+                 'temporarily_unavailable (STS-REG-0386), and a write a ' +
+                 'client or a partner drives (an RFC 7592 update, an ' +
+                 'OpenID Federation refresh) that would write a new record ' +
+                 'is refused and changes nothing (STS-REG-0392); an ' +
+                 'administrator\'s edit is taken over the bound and ' +
+                 'audited (STS-REG-0393). A withdrawal or a ' +
                  'deletion is never refused, and no record is dropped to ' +
                  'make room. With open RFC 7591 registration, a client that ' +
                  'registers and deletes itself over and over can fill it, ' +
@@ -21485,10 +21495,11 @@ const SETTINGS = [
     runtime: true,
     description: 'Whether every refused password — at the sign-in screen, ' +
                  'an LDAP bind, the password grant, WS-Trust, SCIM Basic, ' +
-                 'EST — is recorded with the person it was about (or a ' +
-                 'keyed digest of a name that matched nobody), the network ' +
-                 'it came from and the error code. Held in the database ' +
-                 'only where it can be sealed, which product mode ensures.' },
+                 'EST, Kerberos — is recorded with the person it was ' +
+                 'about (or a keyed digest of a name that matched ' +
+                 'nobody), the network it came from and the error code. ' +
+                 'Held in the database only where it can be sealed, which ' +
+                 'product mode ensures.' },
 
   { key: 'risk.failureRetentionDays', group: 'Risk',
     label: 'Keep failures (days)',
@@ -26249,8 +26260,11 @@ const SETTINGS = [
                  'authenticator app, an app password, a one-time code or ' +
                  'YubiKey OTP token, a set of recovery codes, a ' +
                  'certificate, a certificate sign-in binding, an S/MIME ' +
-                 'certificate or an OpenPGP key of theirs is added or ' +
-                 'removed, by whom and when. Several changes made by one ' +
+                 'certificate, an OpenPGP key, a self-issued ID key, a ' +
+                 'HOBA key, a link to a partner that signs them in or, ' +
+                 'where people sign in with a wallet, a credential in ' +
+                 'their wallet is added or removed, by whom and when. ' +
+                 'Several changes made by one ' +
                  'act are one message. Off sends none of these; the ' +
                  'password-changed notice is not affected. Nothing is sent ' +
                  'while security notices are off or no transport is ' +

@@ -2024,8 +2024,8 @@
     "text": "Na-unseal na susi ng awtoridad ng sertipiko na itinatago nang (segundo)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Ang mga pribadong susi ng awtoridad ng sertipiko (ang Root, bawat Intermediate at bawat Issuing CA) ay itinatagong naka-seal sa memorya ng bawat proseso, sa ilalim ng susing random na ginawa para sa prosesong iyon, at ina-unseal para sa sertipiko, CRL o sagot ng OCSP na nangangailangan nito. Ang na-unseal na susi ay itinatago nang ganito katagal matapos ang huling paggamit nito, kaya isang beses lang ito ina-unseal ng responder na sumasagot sa maraming kahilingan, at pagkatapos ay muling sine-seal (ginagawang zero ang mga byte nito). Ang zero ay nag-a-unseal ng susi sa bawat lagda. Ang susi sa isang HSM ay hindi kailanman nasa memorya."
+    "en": "b7536ad04063932b",
+    "text": "Ang mga pribadong susi ng awtoridad ng sertipiko (ang Root, bawat Intermediate at bawat Issuing CA) at ang mga itinatagong kasama nito (sa mga awtoridad ng SSH para sa mga user, sa mga naka-pin na tagalagda at sa Certificate Workbench) ay itinatagong naka-seal sa memorya ng bawat proseso, sa ilalim ng susing random na ginawa para sa prosesong iyon, at ina-unseal para sa lagdang nangangailangan nito. Ang na-unseal na susi ay itinatago nang ganito katagal matapos ang huling paggamit nito, kaya isang beses lang ito ina-unseal ng responder na sumasagot sa maraming kahilingan, at pagkatapos ay muling sine-seal (ginagawang zero ang mga byte nito). Ang zero ay nag-a-unseal ng susi sa bawat lagda. Ang susi sa isang HSM ay hindi kailanman nasa memorya."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -6460,8 +6460,8 @@
     "text": "Mga talaan ng natapos na token na hawak"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application o binura ang entry nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
+    "en": "c6e8543b5311dcfb",
+    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application, binura ang entry nito o binitawan ng isang edit ang isa sa mga pangalan nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Ang talaan ng pangalan ng isang client ay sumasaklaw sa bawat malaki at maliit na titik nito, kaya ang dalawang client na ang mga pangalan ay nagkakaiba lamang dito ay nagbabahagi ng isa. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386), at ang pagsulat na pinapatakbo ng isang client o partner (isang RFC 7592 update, isang OpenID Federation refresh) na magsusulat ng bagong talaan ay tinatanggihan at walang binabago (STS-REG-0392); ang edit ng isang administrator ay tinatanggap lampas sa hangganan at ina-audit (STS-REG-0393). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11144,8 +11144,8 @@
     "text": "I-record ang mga attributable na pagkabigo"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Kung nire-record ang bawat tinanggihang password — sa sign-in screen, LDAP bind, password grant, WS-Trust, SCIM Basic, EST — kasama ang taong tinutukoy nito (o keyed digest ng pangalang walang tinugmang sinuman), ang network na pinanggalingan nito at ang error code. Hawak sa database lang kung saan ito masi-seal, na tinitiyak ng product mode."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Kung nire-record ang bawat tinanggihang password — sa sign-in screen, LDAP bind, password grant, WS-Trust, SCIM Basic, EST, Kerberos — kasama ang taong tinutukoy nito (o keyed digest ng pangalang walang tinugmang sinuman), ang network na pinanggalingan nito at ang error code. Hawak sa database lang kung saan ito masi-seal, na tinitiyak ng product mode."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Mga abiso sa pagbabago ng kredensyal"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Abisuhan ang isang tao kapag idinagdag o inalis ang kanyang passkey o security key, authenticator app, app password, one-time code o YubiKey OTP token, isang hanay ng mga recovery code, sertipiko, pagbibigkis ng sertipiko sa pag-sign in, S/MIME na sertipiko o OpenPGP na key, kung sino ang gumawa at kailan. Ang ilang pagbabagong ginawa ng iisang kilos ay iisang mensahe. Kapag naka-off, wala sa mga ito ang ipinapadala; hindi apektado ang abiso sa pagbabago ng password. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Abisuhan ang isang tao kapag idinagdag o inalis ang kanyang passkey o security key, authenticator app, app password, one-time code o YubiKey OTP token, isang hanay ng mga recovery code, sertipiko, pagbibigkis ng sertipiko sa pag-sign in, S/MIME na sertipiko, OpenPGP na key, key ng self-issued ID, HOBA key, link sa partner na nagsa-sign in sa kanya o, kung saan nagsa-sign in gamit ang wallet, credential sa kanyang wallet, kung sino ang gumawa at kailan. Ang ilang pagbabagong ginawa ng iisang kilos ay iisang mensahe. Kapag naka-off, wala sa mga ito ang ipinapadala; hindi apektado ang abiso sa pagbabago ng password. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

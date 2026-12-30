@@ -79,6 +79,29 @@ function childMain() {
         got.scope === w.READ && !!got.act, '1. for that person, by the ' +
         'presenting client\'s agent, on their delegation, with no refresh ' +
         'token', JSON.stringify(got));
+      // The home cell of that person is asked before the grant is spent.
+      const cells = w.load('common/cell_sessions');
+      const confirm = cells.confirmSubject;
+      const waits = jag();
+      const homes = [];
+      for (const one of [['temporarily_unavailable', 503,
+        { ok: false, unanswered: true, why: 'silent' }],
+      ['access_denied', 400, { ok: false, why: 'disabled' }]]) {
+        cells.confirmSubject = async function (realm, who, force) {
+          homes.push(who + ' ' + force);
+          return one[2];
+        };
+        const said = await w.refusedFor('1. a grant whose person\'s home ' +
+          'cell says "' + one[2].why + '"', 'STS-CELL-0056', waits, mine);
+        note(said.error === one[0] && said.status === one[1],
+          '1. as ' + one[0], JSON.stringify(said));
+      }
+      cells.confirmSubject = confirm;
+      note(homes.join() === ['alice-' + w.stamp + ' true',
+        'alice-' + w.stamp + ' true'].join(), '1. asked about that person, ' +
+        'each time', homes.join());
+      await w.accepted('1. and the same grant is good once home confirms ' +
+        'them', waits, mine);
       // A binding only a workload platform may have, already in the directory.
       const restore = w.stored('AgentPlatform', login.id,
         'stsAgentPlatformBinding', ['none']);

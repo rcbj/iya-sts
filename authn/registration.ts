@@ -1383,7 +1383,7 @@ class Registration {
       log.debug("Leaving Registration.registrationRisk(). Threw.");
       return { assessed: false, passed: false };
     }
-    if (!assessment) {
+    if (!assessment || assessment.unread === true) {
       log.debug("Leaving Registration.registrationRisk(). Null.");
       return { assessed: false, passed: false };
     }
@@ -2348,7 +2348,8 @@ class Registration {
       try {
         linked = fed && typeof fed.writeFederationLink === 'function' ?
           fed.writeFederationLink(username, String(link.value), true,
-            {}) : null;
+            // Part of making the account, which nobody is told of.
+            { notice: false }) : null;
       } catch (e) {
         // The entry exists and is not linked. It is removed below.
         log.debug("Caught in Registration.createSocial(): " +

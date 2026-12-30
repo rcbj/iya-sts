@@ -88,7 +88,10 @@ device. `GET /admin-api/devices/new` answers the same fields, each with
    `application/json` for a device app holding the portal session. The
    answer names the challenge, the `aud` to sign for (this page's absolute
    address) and the `typ`. A challenge is bound to that session, lives
-   `devices.challengeTtlSeconds` and is answered once.
+   `devices.challengeTtlSeconds` and is answered once. In product, a sign-in
+   older than fifteen minutes is answered `200` with `"ok": false` and a
+   `stepUp` instead, here and at the proof below: an app reads `ok` before it
+   reads the challenge or the device, and sends the person to sign in again.
 2. The device answers with **one** of:
    * a compact JWS with header `{"typ":"device-key-proof+jwt","alg":…,
      "jwk":<the public key>}` over `{"nonce":<challenge>,"aud":<aud>,

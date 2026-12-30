@@ -1759,8 +1759,36 @@ function extraClaimsFrom(attributes) {
  *
  * @namespace
  */
+// WHOM AN ENCRYPTED ASSERTION SAYS IT IS ABOUT, opened and not verified, for
+// the one question that comes before it is: which cell serves the request
+// (`oauth2.ts`'s `placeBackChannel()`). '' where it does not open or read.
+/**
+ * Returns the subject an assertion states, decrypted where it is encrypted
+ * and believed by nobody.
+ *
+ * @param assertion - the assertion, as the request carries it
+ * @returns a promise of the subject, or ''
+ */
+async function subjectSaid(assertion) {
+  log.debug("Entering subjectSaid().");
+  let said = '';
+  try {
+    const decoded = decode(assertion);
+    const opened = decoded.ok ? await decryptIfNeededAsync(decoded.xml)
+      : decoded;
+    const parts = opened.ok ? await readAsync(opened.xml) : opened;
+    said = parts.ok === false ? '' : String(parts.subject || '');
+  } catch (e) {
+    log.debug("Caught in subjectSaid(): " + ((e && e.message) || e));
+    said = '';
+  }
+  log.debug("Leaving subjectSaid(). " + !!said);
+  return said;
+}
+
 module.exports = {
   GRANT_TYPE: GRANT_TYPE,
+  subjectSaid: subjectSaid,
   ASSERTION_TYPE: ASSERTION_TYPE,
   PROTOCOL_ATTRIBUTES: PROTOCOL_ATTRIBUTES,
   BEARER: BEARER,

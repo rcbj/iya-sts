@@ -250,6 +250,25 @@ class UmaGrant {
              acr: given.acr || '', groups: groups };
   }
 
+  // THE REQUESTING PARTY'S HOME CELL (#98 D6): somebody held here for another
+  // cell is issued nothing until it confirms them. Null where it does, or
+  // where they are homed here.
+  private async homeRefusal(subject: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering UmaGrant.homeRefusal().");
+    const said = await require('../common/cell_sessions').confirmSubject(
+      require('../common/realms').currentId(), subject, true);
+    log.debug("Leaving UmaGrant.homeRefusal(). " + said.ok);
+    return said.ok ? null : said.unanswered
+      ? UmaGrant.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-CELL-0056',
+                         'temporarily_unavailable',
+          'The requesting party could not be confirmed just now. Try again ' +
+          'shortly.')
+      : UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-CELL-0056',
+                         'invalid_grant',
+          'The requesting party may not be issued anything.');
+  }
+
   // The jti and exp of a token this realm minted, JWT or opaque handle.
   private claimsOf(token: string): Json {
     const { log, helpers } = this.deps;
@@ -406,6 +425,19 @@ class UmaGrant {
                               'invalid_grant',
         'That permission ticket was presented by another client.');
     }
+    // Asked before the ticket is spent, so that it is still good when home
+    // answers.
+    const kept = body.pct ? store.pct(String(body.pct)) : null;
+    const asks = kept && kept.client === clientId
+      ? String(kept.requestingParty)
+      // Or whom the claims page of this ticket already has.
+      : !body.pct && !body.claim_token
+        ? String(ticket.requestingParty || '') : '';
+    const away = asks ? await self.homeRefusal(asks) : null;
+    if (away) {
+      log.debug("Leaving UmaGrant.grant(). The party's home cell.");
+      return away;
+    }
     const ageS = Math.max(0, nowSec() - (Number(ticket.issuedAt) || 0));
     const spent = await store.spend('ticket', ticket.key,
       Math.max(1, (Number(ticket.expiresAt) || 0) - nowSec()),
@@ -491,6 +523,13 @@ class UmaGrant {
         return gathered.refusal;
       }
       party = gathered.party || party;
+    }
+    const unconfirmed = party && String(party.id) !== asks
+      ? await self.homeRefusal(String(party.id)) : null;
+    if (unconfirmed) {
+      store.saveTicket(Object.assign(presented, { state: 'denied' }));
+      log.debug("Leaving UmaGrant.grant(). The claimed party's home cell.");
+      return unconfirmed;
     }
     const claims = Object.assign({}, (pctRow && pctRow.claims) || {},
                                  gathered.claims || {});
