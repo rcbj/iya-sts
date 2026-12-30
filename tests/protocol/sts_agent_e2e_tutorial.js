@@ -608,8 +608,8 @@ async function assistantToken(s, ras) {
 // a secret it holds. Where it authenticates with a key (the companion's
 // gateway, `private_key_jwt`), only the companion holds the key, and a
 // product realm verifies it: what the gateway really got is then the token
-// that reached the service in step 5 (`served`), and nothing wider can be
-// asked for by hand.
+// that reached the service in step 5 (`served`), and the wider request is
+// the companion's gateway's own (`/_as-gateway`).
 async function standsIn(s, grant, ras, first) {
   log.debug('Entering standsIn().');
   const w = s.world;
@@ -653,21 +653,26 @@ async function standsIn(s, grant, ras, first) {
     assert.deepStrictEqual(audiencesOf(c), [svc.audience]);
     assert.deepStrictEqual(scopesOf(c), ['payroll.read']);
   });
-  if (bySecret) {
-    const wider = await asGateway(gw, read.concat(pay));
-    s.check('5. it gets nothing Alice did not delegate: paying', function () {
-      const c = wider.json.access_token ?
-        decoded(wider.json.access_token).claims : {};
-      assert.ok(wider.status !== HttpStatus.OK ||
-                scopesOf(c).every(function (one) {
-                  return one.indexOf('payroll.pay') < 0;
-                }), wider.text.slice(0, 400));
-    });
-  } else {
-    s.notCovered('5. it gets nothing Alice did not delegate: paying, asked ' +
-      'for by hand', 'the gateway\'s client authenticates with a key only ' +
-      'the companion holds; step 6 asks to pay through the gateway');
-  }
+  // Asked for more than Alice delegated, by hand: as this program where it
+  // holds the gateway's secret, else by the companion's gateway itself,
+  // with the key it alone holds (`/_as-gateway`, the lab's test door).
+  const wider = bySecret ? await asGateway(gw, read.concat(pay))
+    : await w.at('/_as-gateway', { subjectToken: own.json.access_token,
+      audience: svc.audience, scope: read.concat(pay).join(' ') });
+  s.check('5. it gets nothing Alice did not delegate: paying', function () {
+    const c = bySecret ? (wider.json.access_token ?
+      decoded(wider.json.access_token).claims : {}) : wider.json.claims || {};
+    const issued = bySecret ? wider.status === HttpStatus.OK
+      : wider.json.ok === true;
+    assert.ok(bySecret || wider.status === HttpStatus.OK, wider.text
+      .slice(0, 400));
+    // Refused for what was asked, not for who asked.
+    assert.notStrictEqual(wider.json.error,
+                          'invalid_client', wider.text.slice(0, 400));
+    assert.ok(!issued || scopesOf(c).every(function (one) {
+      return one.indexOf('payroll.pay') < 0;
+    }), wider.text.slice(0, 400));
+  });
   // A client nothing names. The world's own clients are named by the
   // application the assistant's token was issued to (its receivers), so
   // they would stand in by configuration.

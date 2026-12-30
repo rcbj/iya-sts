@@ -67,6 +67,11 @@
 //                                       `signature-only` is a gateway or a
 //                                       service that checks a token and never
 //                                       asks whether it still stands
+//   POST _as-gateway                    `{ subjectToken, audience, scope }`:
+//                                       one exchange as the lab's gateway,
+//                                       with its own key, answered with the
+//                                       token's claims (a test asks for more
+//                                       than a call needs)
 //
 // SEVERAL LABS AT ONCE. `_setup` may name one, whose paths are then
 // `/agent-lab/labs/{lab}/...`; the paths above are the lab called "default".
@@ -717,6 +722,45 @@ class Lab {
     log.debug("Leaving Lab.filmIdentity().");
     return { status: HttpStatus.OK, body: { ok: true } };
   }
+
+  /**
+   * One exchange as the lab's gateway, asked by the test with a token and
+   * a scope of its choosing: what a gateway would be issued if it asked
+   * for more than its calls need. The gateway's client authenticates as it
+   * always does (`private_key_jwt`, with the key only this companion
+   * holds), and at the server its calls exchange at (`exchangeFor()`). The
+   * answer is the token's claims, never the token.
+   *
+   * @param {object} asked - `subjectToken`, `audience`, `scope`
+   * @returns {Promise<object>} the answer: `{ ok, claims, error }`
+   */
+  async asGateway(asked) {
+    log.debug("Entering Lab.asGateway().");
+    const body = asked && typeof asked === "object" ? asked : {};
+    if (!body.subjectToken || !body.audience) {
+      log.debug("Leaving Lab.asGateway(). Incomplete.");
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: "incomplete" } };
+    }
+    const film = this.film;
+    const server = film && film.redeems
+      ? { server: { endpoint: film.redeem, issuer: film.audience } } : {};
+    const got = await this.service.exchange(this.config.gateway.client,
+      String(body.subjectToken), Object.assign({
+        audience: String(body.audience), scope: String(body.scope || "") },
+      server));
+    let claims = null;
+    try {
+      claims = got.token ? JSON.parse(Buffer.from(String(got.token)
+        .split(".")[1], "base64url").toString("utf8")) : null;
+    } catch (e) {
+      // An opaque token says nothing.
+      log.debug("Caught in Lab.asGateway(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving Lab.asGateway(). " + (got.error || "Issued."));
+    return { status: HttpStatus.OK, body: { ok: !!got.token,
+      claims: claims, error: String(got.error || "") } };
+  }
 }
 
 /**
@@ -780,7 +824,7 @@ class AgentLab {
         "ai/v1/chat/completions", "a2a/{peer}", "POST outbound/{route}",
         "POST signals", "POST _signals", "POST _peers", "POST _outbound",
         "POST _arrived",
-        "POST _fault"].map(function (one) {
+        "POST _fault", "POST _as-gateway"].map(function (one) {
         return "<li><code>" + util.esc(one) + "</code></li>";
       }).join("") + "</ul><h2>Scripts</h2><ul>" +
       Object.keys(AgentRunner.SCRIPTS).map(function (one) {
@@ -858,6 +902,8 @@ class AgentLab {
       out = await lab.subscribe(given);
     } else if (req.method === "POST" && under === "/film-identity") {
       out = lab.filmIdentity(given);
+    } else if (req.method === "POST" && under === "/_as-gateway") {
+      out = await lab.asGateway(given);
     } else if (about) {
       out = lab.services.metadata(
         (/^\/services\/([^/]+)\/mcp\/?$/.exec(under) || [])[1]);
