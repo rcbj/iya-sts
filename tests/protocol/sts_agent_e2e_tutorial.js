@@ -74,7 +74,7 @@ const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_tutorial',
 
 const NAME = 'Payroll assistant';
 const { admins, signInApplication, signsInAtOwnResource, resourceServer,
-  delegates } = payrollAs;
+  delegates, valuesOf } = payrollAs;
 const { WORLD, TASK, PAY, BILL, FOUND, AT_SERVER,
   MAILPIT } = tutorial;
 const SUPERVISORS = 'agent-supervisors';
@@ -601,10 +601,16 @@ async function assistantToken(s, ras) {
   return out;
 }
 
-// The gateway's own exchange of the assistant's token, done here: what it
-// gets, and that it gets no more than Alice delegated; and another client
-// with the same token, which the assistant's application does not name.
-async function standsIn(s, grant, ras) {
+// The gateway's own exchange of the assistant's token: what it gets, and
+// that it gets no more than Alice delegated; and another client with the
+// same token, which the assistant's application does not name. This
+// program asks as the gateway where the gateway's client authenticates with
+// a secret it holds. Where it authenticates with a key (the companion's
+// gateway, `private_key_jwt`), only the companion holds the key, and a
+// product realm verifies it: what the gateway really got is then the token
+// that reached the service in step 5 (`served`), and nothing wider can be
+// asked for by hand.
+async function standsIn(s, grant, ras, first) {
   log.debug('Entering standsIn().');
   const w = s.world;
   const svc = s.services.payroll;
@@ -624,14 +630,22 @@ async function standsIn(s, grant, ras) {
         subject_token_type: ACCESS_TOKEN, audience: svc.audience,
         scope: scope.join(' ') }));
   };
-  const got = await asGateway(gw, read);
+  const methods = valuesOf(await admins(s, '/applications?application=' +
+    encodeURIComponent(gw)), 'oauthTokenEndpointAuthMethod');
+  const bySecret = [].concat(methods || []).some(function (one) {
+    return /^client_secret_/.test(String(one));
+  });
+  const got = bySecret ? await asGateway(gw, read) : null;
   s.check('5. the gateway, ' + (w.gatewayForm === 'agent'
     ? 'an application also registered as an agent, exchanges the ' +
       'assistant\'s token on the delegation the assistant handed it'
     : 'an application, exchanges the assistant\'s token on Alice\'s ' +
       'delegation'), function () {
-    assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 400));
-    const c = decoded(got.json.access_token).claims;
+    let c = (first || {}).served || {};
+    if (got) {
+      assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 400));
+      c = decoded(got.json.access_token).claims;
+    }
     assert.strictEqual(c.sub, s.subject);
     assert.deepStrictEqual(chainOf(c).map(gatewayAs(s)),
                            ['gateway', s.agents.assistant.urn]);
@@ -639,15 +653,21 @@ async function standsIn(s, grant, ras) {
     assert.deepStrictEqual(audiencesOf(c), [svc.audience]);
     assert.deepStrictEqual(scopesOf(c), ['payroll.read']);
   });
-  const wider = await asGateway(gw, read.concat(pay));
-  s.check('5. it gets nothing Alice did not delegate: paying', function () {
-    const c = wider.json.access_token ?
-      decoded(wider.json.access_token).claims : {};
-    assert.ok(wider.status !== HttpStatus.OK ||
-              scopesOf(c).every(function (one) {
-                return one.indexOf('payroll.pay') < 0;
-              }), wider.text.slice(0, 400));
-  });
+  if (bySecret) {
+    const wider = await asGateway(gw, read.concat(pay));
+    s.check('5. it gets nothing Alice did not delegate: paying', function () {
+      const c = wider.json.access_token ?
+        decoded(wider.json.access_token).claims : {};
+      assert.ok(wider.status !== HttpStatus.OK ||
+                scopesOf(c).every(function (one) {
+                  return one.indexOf('payroll.pay') < 0;
+                }), wider.text.slice(0, 400));
+    });
+  } else {
+    s.notCovered('5. it gets nothing Alice did not delegate: paying, asked ' +
+      'for by hand', 'the gateway\'s client authenticates with a key only ' +
+      'the companion holds; step 6 asks to pay through the gateway');
+  }
   // A client nothing names. The world's own clients are named by the
   // application the assistant's token was issued to (its receivers), so
   // they would stand in by configuration.
@@ -658,9 +678,22 @@ async function standsIn(s, grant, ras) {
       oauthClientSecret: nobodySecret,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthGrantType: [EXCHANGE] } });
+  const since = Date.now();
   const other = await asGateway(nobody, read, nobodySecret);
+  // Refused, whichever rule refuses first: the realm's delegation rule
+  // where it is enforced (product), or the act chain's (STS-AGENT-0110).
+  // The refusal is what matters, so the check reads its error and the code
+  // the audit log recorded for it, not one rule's sentence.
+  const audit = other.json.access_token ? {} : (await kit.call('GET',
+    s.base + '/admin-api/audit?per=200')).json || {};
+  const coded = (audit.rows || audit.events || []).filter(function (row) {
+    return whenOf(row) >= since - 1000 && !!row.errorCode &&
+      JSON.stringify(row).indexOf(nobody) >= 0;
+  }).map(function (row) {
+    return row.errorCode;
+  });
   s.check('5. a client the assistant\'s application does not name cannot ' +
-    'exchange its token (STS-AGENT-0110)', function () {
+    'exchange its token', function () {
     assert.strictEqual(other.status, HttpStatus.BAD_REQUEST,
       other.json.access_token
         ? JSON.stringify((function (c) {
@@ -668,9 +701,12 @@ async function standsIn(s, grant, ras) {
             may_act: c.may_act, sid: c.sessionId, aud: c.aud };
         })(decoded(other.json.access_token).claims))
         : other.text.slice(0, 400));
-    assert.strictEqual(other.json.error_description,
-                       'The act chain is not the grant.', other.text);
     assert.ok(!other.json.access_token, 'it was issued a token');
+    assert.ok(['invalid_request', 'invalid_target', 'invalid_grant']
+      .indexOf(String(other.json.error)) >= 0, other.text.slice(0, 400));
+    assert.ok(coded.length, 'the audit log recorded no code for ' + nobody);
+    log.info('The client nothing names was refused: ' + other.json.error +
+             ', recorded as ' + coded.join(' '));
   });
   log.debug('Leaving standsIn().');
 }
@@ -1070,7 +1106,7 @@ async function scenario(s) {
   await s.connect('alice', 'assistant');
   await identityAssertion(s, ras, jwks);
   const first = await reads(s, grant, ras, jwks);
-  await standsIn(s, grant, ras);
+  await standsIn(s, grant, ras, first);
   await notPaid(s);
   const ask = await suspended(s, grant);
   await supervised(s, ask);
