@@ -4016,6 +4016,34 @@ an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
 
+**ONE PASSWORD, UNDER ITS OWN NAME, AND NEVER IN CLEAR (2026-12-30).** An entry
+keeps an attribute under the lower-cased text a client sent, and RFC 4512
+section 2.5 gives a client many texts for one attribute: any case, options, the
+OID. So a password is asked about under all of them, by
+`passwordAttributeOf()`:
+
+* `passwordNameRefusal()` refuses, in both modes and on any entry, a write that
+  GIVES `userPassword` under an option or its OID, and an add that gives more
+  than one value (`STS-LDAP-0010`); in product mode the same names of
+  `pwdHistory` and `pwdChangedTime` are `STS-LDAP-0009`. A delete is never
+  refused for its name, so an entry can be cleaned up. `passwordInRdn()` is the
+  same question of an entry's own name, and its audit row names the PARENT, or
+  the entry as it was, because the DN refused holds the value.
+* What `passwordWriteRefusal()` checked is what is stored: it reads every
+  spelling and writes the hash, the history and the time under one. It is asked
+  of every entry beneath `ou=users`, by an add as by a modify.
+* `clearPasswordRefusal()` stands where entries are stored, in `putEntry()`,
+  `writePersonAttribute()` and `writeStoredPassword()`, and in the three LDAP
+  handlers for a proper answer: in product mode a clear value is on no entry
+  (`STS-LDAP-0314`). A value the entry ALREADY holds under that name is let
+  through, or nobody could edit that entry, and it goes no further: a clear
+  stored value signs nobody in (`STS-AUTHN-0053`). `{SSHA}` and its kind are
+  not clear. **`applyEntry()` and `replaceRealm()` do not ask**: they load what
+  the store holds, and refusing a row there would lose a person.
+
+Development keeps a clear value on an entry that is not a person.
+`tests/ldap_one_password.js`.
+
 ## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
 
 **"Never the last one", with no door excepted.** `securityRosterRefusal()`

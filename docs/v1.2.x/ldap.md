@@ -449,6 +449,16 @@ product mode the policy is enforced on an LDAP write, and a refusal is
 `constraintViolation` (19). A password set over LDAP also gives the person
 [Kerberos](kerberos.md) keys.
 
+An entry has one password, written under its own name, `userPassword`, in any
+case. An add that gives two values, under any mix of spellings, and a write
+that names the attribute with an option (`userPassword;x-old`), by its OID
+(`2.5.4.35`) or in the entry's own name, are `constraintViolation` (19,
+`STS-LDAP-0010`) in both modes, and nothing is stored. Deleting a value held
+under such a name is allowed. In product mode a clear password is stored on no
+entry: over LDAP it is set on a person under `ou=users`, and one given to any
+other entry, or on an entry moved under `ou=users`, is refused (19,
+`STS-LDAP-0314`).
+
 ### Signing out closes the connection
 
 A bind sets the authorization state of a **connection** (RFC 4511 section 4.2),
@@ -467,7 +477,7 @@ closed. Each connection closed is a `directory.disconnect` row with the reason
 | Who reads what | Admin Read, Admin Write or Security Administrator reads everything in scope (the default realm's roster: every realm; a realm's own: that realm). Anybody else reads **their own entry**; of **other people**, only `ldap.directoryReadableAttributes` (**none by default**); a **group** only if they are in it, and then `cn`, `description` and `objectClass` (members too with `ldap.groupMembersReadable`); and the containers by name. Applications, federations, policies, roles, trust anchors and SPIFFE registrations are invisible. An entry they may not see answers `noSuchObject` (32), exactly as a missing one; an attribute they may not read is absent from the result and **cannot be matched by a filter**; a compare of one is 50 | Everything |
 | Credentials on the wire | A search never returns a secret attribute (`userPassword`, client secrets, reset tokens, private keys). A filter cannot match on one, and a compare against one is refused. Administrators are included | Returned like any attribute |
 | Write | Anonymous writes nothing. Admin Write in the default realm writes anything, and a realm's own administrator writes that realm. Anybody else may modify only the attributes in `ldap.selfWritableAttributes`, on their own entry. Refusals are 50 | Any connection may add, modify, rename or delete any entry in any realm, **except** a change to a [protected field](#protected-fields) of an existing entry, which needs a bind as Admin Write (50, `STS-LDAP-0309`) |
-| `userPassword` | Held to the password policy (19). A pre-hashed `$scrypt$` value is refused, and so is a change to `pwdHistory` or `pwdChangedTime` | Hashed. A pre-hashed value is kept as given, which is how a directory moves between two instances |
+| `userPassword` | Held to the password policy (19). A pre-hashed `$scrypt$` value is refused, and so is a change to `pwdHistory` or `pwdChangedTime`. On an entry that is not a person a clear value is refused (19) | A person's is hashed. A pre-hashed value is kept as given, which is how a directory moves between two instances |
 | Seed data | The containers only. The `roles.remotePepGroup` and `roles.xacmlUserGroup` groups are created **empty** | `cn=admin`, alice, bob and carol, `uid=sensitive` (never delegated, `stsNotDelegated`), `cn=developers`, `cn=directory-admins`, and the two privileged identities `cn=remote-pep-1` and `cn=xacml-user-1` |
 | Invented attributes | None | A persona for each auto-created person |
 
