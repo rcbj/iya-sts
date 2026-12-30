@@ -498,6 +498,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
