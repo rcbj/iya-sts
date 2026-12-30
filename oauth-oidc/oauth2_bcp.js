@@ -126,7 +126,7 @@
 const realms = require('../common/realms');
 // A leaf (it requires only config and error_codes), so it closes no cycle.
 const cacheRegistry = require('../common/cache_registry');
-const { log, isTransactionToken } = require('../common/helpers');
+const { log, oneDoorName } = require('../common/helpers');
 const config = require('../common/config');
 // applications.js registers no route and requires nothing from oauth-oidc/, so
 // this closes no cycle and moves nothing in the router. It is here for the
@@ -3027,13 +3027,15 @@ function declaredText(registered, method) {
 async function checkClientAuthentication(opts) {
   log.debug("Entering checkClientAuthentication().");
   // In every mode, for every client: development would go on without one that
-  // failed (draft-ietf-oauth-transaction-tokens-11 section 13.13, #3028).
-  if (isTransactionToken(String(opts.assertion || ''))) {
-    log.debug("Leaving checkClientAuthentication(). A Transaction Token.");
+  // failed (draft-ietf-oauth-transaction-tokens-11 section 13.13, #3028;
+  // #3625).
+  const oneDoor = oneDoorName(String(opts.assertion || ''));
+  if (oneDoor) {
+    log.debug("Leaving checkClientAuthentication(). A " + oneDoor + ".");
     return { ok: false, status: HttpStatus.UNAUTHORIZED,
              errorCode: 'STS-AGENT-0657', error: 'invalid_client',
              requirement: '',
-             description: 'A Transaction Token is not a client assertion.' };
+             description: 'A ' + oneDoor + ' is not a client assertion.' };
   }
   const registered = opts.registered;
   if (!enabled() || !registered || !registered.known) {

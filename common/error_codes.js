@@ -27714,9 +27714,10 @@ const CODES = [
       'that counts replacements could not be asked (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0657',
-    summary: 'A Transaction Token was refused where another credential ' +
-      'belongs: as the subject or the actor of an ordinary token exchange, ' +
-      'as a client assertion or as an authorization grant (#3028).',
+    summary: 'A Transaction Token (#3028) or a KAIF delegation grant ' +
+      '(#3625) was refused where another credential belongs: as an access ' +
+      'token, as the subject or the actor of an ordinary token exchange, as ' +
+      'a client assertion or as an authorization grant.',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0658',
     summary: 'A Transaction Token was refused because the self-signed ' +

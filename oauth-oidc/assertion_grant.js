@@ -164,7 +164,7 @@ const personAssertions = require('../common/person_assertions');
 // The names a leaf gives its holder, defined once (#1827).
 const SubjectUrn = require('../common/subject_urn');
 const config = require('../common/config');
-const { log, STS, isTransactionToken } = require('../common/helpers');
+const { log, STS, oneDoorName } = require('../common/helpers');
 
 // RFC 7523 section 2.1. One value, spelt once.
 /**
@@ -1191,12 +1191,14 @@ async function verify(opts) {
     return { ok: false, errorCode: 'STS-OAUTH-0039', error: GRANT_ERROR,
              description: 'the assertion is not a JWT: ' + e.message };
   }
-  // A Transaction Token names a person and this issuer, and is no
-  // authorization grant, whoever's key signed it (#3028).
-  if (isTransactionToken(jws)) {
-    log.debug('Leaving verify(). A Transaction Token.');
+  // A Transaction Token (#3028) or a KAIF delegation grant (#3625) names a
+  // person and this issuer, and is no authorization grant, whoever's key
+  // signed it.
+  const oneDoor = oneDoorName(jws);
+  if (oneDoor) {
+    log.debug('Leaving verify(). A ' + oneDoor + '.');
     return { ok: false, errorCode: 'STS-AGENT-0657', error: GRANT_ERROR,
-             description: 'a Transaction Token is not an authorization ' +
+             description: 'a ' + oneDoor + ' is not an authorization ' +
                           'grant.' };
   }
   const alg = String((header && header.alg) || '');

@@ -88,7 +88,7 @@
 
 // One signer and one verifier for the whole service since 2026-08-27.
 const stsCrypto = require('../common/crypto');
-const { log, isTransactionToken } = require('../common/helpers');
+const { log, oneDoorName } = require('../common/helpers');
 const config = require('../common/config');
 // THE MODE, for one question (2026-09-12): is a presented credential CHECKED
 // strictly — `exp` required on a client assertion and its lifetime capped? A
@@ -458,11 +458,12 @@ async function verifyAssertion(opts) {
   }
   const alg = String((header && header.alg) || '');
   // draft-ietf-oauth-transaction-tokens-11 section 13.13: never a client's
-  // credential, whoever's key signed it (#3028).
-  if (isTransactionToken(assertion)) {
-    log.debug("Leaving verifyAssertion(). A Transaction Token.");
+  // credential, whoever's key signed it (#3028); nor is a KAIF grant (#3625).
+  const oneDoor = oneDoorName(assertion);
+  if (oneDoor) {
+    log.debug("Leaving verifyAssertion(). A " + oneDoor + ".");
     return { ok: false, errorCode: 'STS-AGENT-0657',
-             description: 'a Transaction Token is not a client assertion.' };
+             description: 'a ' + oneDoor + ' is not a client assertion.' };
   }
 
   // Which key verifies it, and the two methods diverge only here.

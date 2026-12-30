@@ -4143,11 +4143,12 @@ class WsTrust {
     const { mode, log } = this.deps;
     log.debug("Entering WsTrust.readOwnJwt(). " + what);
     let claims: any = null;
-    // In every mode: development would read it for its name (#3028).
-    if (helpers.isTransactionToken(token)) {
-      log.debug("Leaving WsTrust.readOwnJwt(). A Transaction Token.");
+    // In every mode: development would read it for its name (#3028, #3625).
+    const oneDoor = helpers.oneDoorName(token);
+    if (oneDoor) {
+      log.debug("Leaving WsTrust.readOwnJwt(). A " + oneDoor + ".");
       return { ok: false, errorCode: 'STS-AGENT-0657',
-               reason: 'The ' + what + ' is a Transaction Token, which is ' +
+               reason: 'The ' + what + ' is a ' + oneDoor + ', which is ' +
                        'no credential.' };
     }
     if (mode.verifiesCredentials()) {

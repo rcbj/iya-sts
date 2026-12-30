@@ -123,7 +123,7 @@ class SelfSignedSubject {
     const spec = stsCrypto.JWS_ALGS[String(header.alg || '')];
     // A shared secret, no algorithm, or a JWT made for another purpose.
     if (!registered || !spec || spec.family === 'hmac' ||
-        helpers.isTransactionToken(token)) {
+        helpers.oneDoorName(token)) {
       log.debug("Leaving SelfSignedSubject.verify(). Not one.");
       return null;
     }
