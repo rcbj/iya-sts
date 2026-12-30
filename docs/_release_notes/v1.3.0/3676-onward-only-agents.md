@@ -2,6 +2,7 @@
 title: An agent can take delegations only from another agent
 kind: added
 issue: 3676
+pr: 3677
 ---
 A Security Administrator can mark an agent [onward
 only](agent-delegation.md#an-agent-that-takes-delegations-only-from-another-agent)
