@@ -30139,7 +30139,7 @@ class OAuth2Server {
   async registerFederatedClient(req: Req, clientId: string, metadata: Json,
                                 federation: Json,
                                 options?: Json): Promise<Json> {
-    const { log, randomId, config, applications } = this.deps;
+    const { log, randomId, config, applications, errorCodes } = this.deps;
     const self = this;
     const o = options || {};
     log.debug("Entering OAuth2Server.registerFederatedClient(). " + clientId);
@@ -30169,41 +30169,102 @@ class OAuth2Server {
       delete record.client_secret;
       delete record.client_secret_expires_at;
     }
-    // ONLY A REGISTRATION OF THE FEDERATION'S OWN IS REPLACED (12.2.2,
-    // #3426). Asked in the same turn as the write, after everything above
-    // that waited, so an entry made meanwhile is seen.
-    if (applications.federationStandingOf(clientId) === 'other') {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). It is " +
-                "registered some other way.");
-      return { ok: false, error: 'invalid_client_metadata', code:
-               'STS-OIDFED-0068', description: '"' + clientId + '" is ' +
-               'registered in this realm by other means than an OpenID ' +
-               'Federation, and a Trust Chain does not replace that ' +
-               'registration.' };
+    // THE CLIENT ID IS CLAIMED FIRST (#3586), where several processes write
+    // one store: it is the remote Entity Identifier, a name an administrator
+    // or an LDAP write could be giving another application on another node at
+    // the same moment, and the register's check that refuses the second
+    // (`applicationNameClash()`) sees only what has reached this node. The
+    // claim is the same `directory.application-name` one every other door
+    // takes, so of two writers only one goes on.
+    const held = await self.claimApplicationName(clientId);
+    if (!held.ok) {
+      log.info(errorCodes.tag('STS-AGENT-1033') + 'oauth2: an ' +
+               'OpenID Federation registration of "' + clientId + '" could ' +
+               'not claim its name (' + String(held.reason) + ').');
+      log.debug("Leaving OAuth2Server.registerFederatedClient(). Its name " +
+                "is claimed elsewhere.");
+      return held.reason === 'name'
+        ? { ok: false, error: 'invalid_client_metadata', code:
+            'STS-AGENT-1033', description: 'the client_id is longer than ' +
+            'this realm can register.' }
+        : { ok: false, error: 'temporarily_unavailable', code:
+            'STS-AGENT-1033', status: HttpStatus.SERVICE_UNAVAILABLE,
+            description: 'this realm could not register the client now; ' +
+            'try again later.' };
     }
-    // AT THE BOUND ON THE RECORD OF ENDS (#3426), as for RFC 7591: a
-    // registration this federation already holds is renewed, and a new one
-    // waits until the sweep has removed some.
-    if (applications.federationStandingOf(clientId) !== 'federated' &&
-        applications.tokenEndsFull()) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). The " +
-                "records of ends are full.");
-      return { ok: false, error: 'temporarily_unavailable', code:
-               'STS-REG-0386', status: HttpStatus.SERVICE_UNAVAILABLE,
-               description: 'this realm takes no new registration now; ' +
-               'try again later.' };
+    const write = function (): Json {
+      log.debug("Entering write().");
+      // ONLY A REGISTRATION OF THE FEDERATION'S OWN IS REPLACED (12.2.2,
+      // #3426). Asked in the same turn as the write, after everything above
+      // that waited, so an entry made meanwhile is seen.
+      if (applications.federationStandingOf(clientId) === 'other') {
+        log.debug("Leaving write(). It is registered some other way.");
+        return { ok: false, error: 'invalid_client_metadata', code:
+                 'STS-OIDFED-0068', description: '"' + clientId + '" is ' +
+                 'registered in this realm by other means than an OpenID ' +
+                 'Federation, and a Trust Chain does not replace that ' +
+                 'registration.' };
+      }
+      // AT THE BOUND ON THE RECORD OF ENDS (#3426), as for RFC 7591: a
+      // registration this federation already holds is renewed, and a new one
+      // waits until the sweep has removed some.
+      if (applications.federationStandingOf(clientId) !== 'federated' &&
+          applications.tokenEndsFull()) {
+        log.debug("Leaving write(). The records of ends are full.");
+        return { ok: false, error: 'temporarily_unavailable', code:
+                 'STS-REG-0386', status: HttpStatus.SERVICE_UNAVAILABLE,
+                 description: 'this realm takes no new registration now; ' +
+                 'try again later.' };
+      }
+      const stored = applications.register(clientId, record,
+                                           { federation: federation });
+      if (!stored) {
+        log.debug("Leaving write(). The register refused it.");
+        return { ok: false, error: 'invalid_client_metadata', code:
+                 'STS-OIDFED-0052', description: 'the registration could ' +
+                 'not be stored.' };
+      }
+      log.debug("Leaving write(). Registered.");
+      return { ok: true, record: record };
+    };
+    let out: Json = null;
+    try {
+      out = write();
+    } finally {
+      held.settle(!!(out && out.ok === true));
     }
-    const stored = applications.register(clientId, record,
-                                         { federation: federation });
-    if (!stored) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). The " +
-                "register refused it.");
-      return { ok: false, error: 'invalid_client_metadata', code:
-               'STS-OIDFED-0052', description: 'the registration could ' +
-               'not be stored.' };
+    log.debug("Leaving OAuth2Server.registerFederatedClient(). " +
+              (out.ok === true ? 'Registered.' : 'Refused.'));
+    return out;
+  }
+
+  /**
+   * Claims an application name across the processes that write one store
+   * (#3586), as `/admin-api` and the LDAP doors do, through the directory's
+   * `claimCreate()`. A process that holds no directory, or a store that is not
+   * written by several, claims nothing.
+   *
+   * @param name - the name the write gives an application
+   * @returns a promise of `{ ok, settle(succeeded) }`, or of a refusal
+   */
+  private claimApplicationName(name: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.claimApplicationName().");
+    let directory: Json = null;
+    try {
+      const cached = require.cache[require.resolve('../ldap/ldap_server')];
+      directory = cached && cached.loaded ? cached.exports : null;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.claimApplicationName(): " +
+                ((e && e.message) || e));
     }
-    log.debug("Leaving OAuth2Server.registerFederatedClient(). Registered.");
-    return { ok: true, record: record };
+    if (!directory || typeof directory.claimCreate !== 'function') {
+      log.debug("Leaving OAuth2Server.claimApplicationName(). No directory " +
+                "in this process.");
+      return Promise.resolve({ ok: true, settle: function () {} });
+    }
+    log.debug("Leaving OAuth2Server.claimApplicationName().");
+    return directory.claimCreate({ applicationNames: [name] });
   }
 
   // Every check an RFC 7591 registration's metadata is held to, asked of

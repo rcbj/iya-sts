@@ -29123,7 +29123,45 @@ const CODES = [
       'username or its sub; or the agent\'s own token with nobody present ' +
       'is on a delegation that does not let it run so (#3028).',
     spec: 'RFC 8693 section 2.2.2 (invalid_request)' },
-  // 1014-1019 and 1025-1034 are taken by work on other branches.
+  { code: 'STS-AGENT-1030',
+    summary: 'A write was refused because it gave an application an ' +
+      'identifier, a GNAP instance identifier or an OAuth client id that ' +
+      'is already a name of another application in the realm, so an ' +
+      'agent\'s credential would answer for both (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP constraintViolation ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1031',
+    summary: 'A write that gives an application a name was refused because ' +
+      'whether another application already answers to it could not be ' +
+      'read (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP unavailable ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1032',
+    summary: 'An LDAP write that changes the identifier, a GNAP instance ' +
+      'identifier or an OAuth client id of an application bound to an ' +
+      'agent host naming Agent Supervisors or operation classes of its ' +
+      'own (#3584) was refused while ' +
+      'two-person approval is on; the console and /admin-api refuse it too ' +
+      '(STS-AGENT-1047) (#3586). An add of an application such a host ' +
+      'already names, and a delete of one it names, are refused the same ' +
+      'way.',
+    spec: 'LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1033',
+    summary: 'An OpenID Federation registration could not claim its ' +
+      'client_id as an application name across the processes that write ' +
+      'one store: another writer held it past the wait, the coordination ' +
+      'store could not be asked, or the name is longer than it holds. ' +
+      'Nothing was registered (#3586).',
+    spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
+      'invalid_client_metadata for a name too long' },
+  { code: 'STS-AGENT-1034',
+    summary: 'An LDAP add, modify or rename would have put an ' +
+      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
+      'an entry below an application entry, not directly under ' +
+      'ou=applications, where every check of an application\'s names and ' +
+      'agent hosts is made; it was refused (#3586).',
+    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
+  // 1014-1019 and 1025-1029 are taken by work on other branches.
   { code: 'STS-AGENT-1035',
     summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
       'domain this realm holds a bundle for, expired, without an exp, or ' +
@@ -29185,6 +29223,16 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1047',
+    summary: 'Two-person approval is on, and an /admin-api act would have ' +
+      'changed the identifier, a GNAP instance identifier or an OAuth ' +
+      'client id of an application, or created, imported or deleted one, ' +
+      'that an agent host naming Agent Supervisors or operation classes of ' +
+      'its own names (#3584), moving agents onto or off it. It is refused, ' +
+      'not held: first change that host (take its supervisors and classes ' +
+      'away, or name another application on it), which a second ' +
+      'administrator approves, then make the change (#3586).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

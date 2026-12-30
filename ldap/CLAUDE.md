@@ -3431,6 +3431,78 @@ socket at all (`sts_global_logout`'s bind over 389, above, is another).
 
 ---
 
+## AN APPLICATION'S NAMES ARE ITS OWN (#3586, 2026-12-29)
+
+**An agent is found on its host by any name its application goes by**, its
+`appIdentifier`, a `gnapInstanceId` or an `oauthClientId`
+(`common/agent_hosts.ts`, `hostsOfClient()`). So a name that a second
+application also took would put that application's agents on the first one's
+host, under that host's holds and supervisors. It would also leave the name on
+two hosts, so `hostForClient()` answers `''`. **`writeApplication()`, the LDAP
+add, modify and modifyDN therefore refuse a name that another application in
+the realm answers to** (`applicationNameClash()`, STS-AGENT-1030; an
+unreadable register is STS-AGENT-1031). The check is two map lookups on the
+listing (`everyForName()`, `everyForClientId()`), never a walk. An
+application's client id may be its own identifier.
+
+**Two OAuth client ids of two applications are not compared** here. That is
+STS-REG-0026's warning, as it was. **In practice a shared client id is
+usually refused anyway**: the first application to hold one is usually named
+by it (an RFC 7591 or OpenID Federation registration, or a create from the
+console), so the second application meets that application's identifier. **A seed is not checked**: it runs while
+this module loads, before the register can answer (`byService`,
+`!moduleLoaded`). **Where several processes write one store, each door
+claims the names first** (`directory_create_claims.ts`'s scope
+`directory.application-name`, which `/admin-api/applications` takes too) and
+runs the write again inside the claim, the same way the roster's claim does.
+An OpenID Federation registration takes the same claim on its client_id
+(`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
+client_id is the remote Entity Identifier, a name another writer could be
+giving another application at the same moment. `writeApplication()` itself is
+synchronous and cannot wait for a claim, so its async callers take it.
+
+**On an application that a host with Agent Supervisors or operation classes
+of its own names, a change of those names is a Security Administrator's**
+(`ownRuleHostsOf()`; the classes since #3589 merged). **Under two-person
+approval it is REFUSED, at the console and `/admin-api` as on this socket,
+never held** (rcbj, 2026-12-30): holding it would add its operations to
+`DualControlRequest.operationId`, the published list of the acts an approval
+can carry, and that list does not grow. The console's four `repointRow`s are
+rows of `admin-core/dual_control.ts`'s `REFUSED` (STS-AGENT-1047), and this
+socket refuses the change while `admin.dualControl` is on
+(`repointLdapRefusal()`, STS-AGENT-1032); `securityNeedOf()` asks for the role
+where writes are authorized. **An add of an application that such a host
+already names, and a delete of one it names, are treated the same way**, as
+are the console's create, import and forget (`arrivalRow()`). A host keeps
+naming an application after the application is forgotten, so without this a
+forget followed by a create of the same identifier would be a re-point that
+no Security Administrator approved. **The way through is the host**: take its
+Agent Supervisors and operation classes away, or name another application on
+it (`updateAgentHost`, a held act a second administrator approves), make the
+change, and give the host its rules back. **The hosts are asked of the entry as it is
+and as it will be** (`repointLdapRefusal()`'s `afterDn`, `securityNeedOf()`'s
+`movedFrom`), so a rename that moves an entry INTO ou=applications counts too.
+**And by the identifier the registry finds it by** (`entryApplicationIdentifier()`):
+its appIdentifier, else the cn of its RDN, because `applicationDn()` files an
+application as cn=<identifier> and `applicationEntry()` finds it there first.
+An add with no appIdentifier is therefore treated as the application of its
+cn, not refused as nameless: it is that application to every reader of the registry, and
+refusing it here alone would leave the console and LDAP disagreeing about
+what the entry is. **The collision check reads the same identifier**
+(`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move
+in with no appIdentifier is refused (STS-AGENT-1030) when its cn is a name
+another application answers to. **And an application is a direct child of
+ou=applications** (`nestedUnderApplications()`): every one of these checks
+asks of those children, while the registry reads the whole subtree. So an
+LDAP add, modify or rename that would put an appIdentifier, a GNAP instance
+identifier or an OAuth client id on an entry below an application is
+refused, namingViolation (64, STS-AGENT-1034). An entry below one that
+carries none of them is still allowed. It answers to no name and finds no
+host, and `tests/ldap_application_registration.js` R4 adds one on purpose.
+No seed or code path writes one. Both checks
+run after the role-holder refusal, whose text says where the change is made.
+`tests/agent_application_names.js` holds every door.
+
 ## THREE ATTRIBUTES UNDER `ou=applications` NOW MEAN SOMETHING ONLY IN PAIRS (2026-09-01)
 
 Every other attribute on an application entry describes the application it is
