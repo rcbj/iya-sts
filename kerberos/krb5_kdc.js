@@ -3342,7 +3342,8 @@ async function checkEncTimestamp(client, etype, padata) {
     log.info('krb5: pre-authentication failed for ' + client.name.join('/') +
              ': ' + e.message);
     log.debug('Leaving checkEncTimestamp().');
-    return { code: 24, errorCode: 'STS-KRB-0016', eText: 'PREAUTH_FAILED' };
+    return { code: 24, errorCode: 'STS-KRB-0016', eText: 'PREAUTH_FAILED',
+             passwordRefused: true };
   }
   let stamp;
   try {
@@ -4049,6 +4050,8 @@ async function answerAsReq(request, fast) {
         if (failedOn(result)) {
           websecurity.doorFailed('krb5-preauth', null, preauthPrincipal);
         }
+        notePasswordRefused(result);
+        noteSecondFactorRefused(result);
       } else {
         websecurity.doorSucceeded('krb5-preauth', null, preauthPrincipal);
       }
@@ -4065,6 +4068,54 @@ async function answerAsReq(request, fast) {
     PREAUTH_TURNS.set(preauthPrincipal, done);
     log.debug("Leaving oneGuess().");
     return mine;
+  };
+  // A REFUSED PASSWORD GOES INTO THE FAILURE REGISTER (ASVS 5.0.0 6.3.5), as
+  // `credentials.verify()` records one at every other password door: risk
+  // scoring counts it, and the person is mailed about a run of them. Once per
+  // guess checked, and only for a person of this realm's directory
+  // (`secondFactor.person`): a service or a computer account has nobody to
+  // tell. `passwordRefused` is the check's own word for a key the password
+  // did not make, so malformed padata, a stale clock and a wrong one-time
+  // code are not one. Not awaited, and the reply is the same either way.
+  const notePasswordRefused = function (result) {
+    log.debug("Entering notePasswordRefused().");
+    if (!result.passwordRefused || !secondFactor.person) {
+      log.debug("Leaving notePasswordRefused(). Not a person's password.");
+      return;
+    }
+    try {
+      require('../risk/risk_failures').recordFailure(client.name.join('/'),
+        'a Kerberos AS-REQ', result.errorCode);
+    } catch (e) {
+      log.debug("Caught in notePasswordRefused(): " +
+                ((e && e.message) || e));
+      // The risk modules are not loaded in this process: nothing to record
+      // into, and the refusal stands.
+    }
+    log.debug("Leaving notePasswordRefused().");
+  };
+  // A CODE REFUSED AFTER THE RIGHT PASSWORD is told to the person, as the
+  // sign-in screen tells it (`noteSecondFactorRefused()` in authn.ts): in
+  // product, at most once in `mail.secondFactorAlertWindowS`. A code that
+  // could not be checked is not one that was refused.
+  const noteSecondFactorRefused = function (result) {
+    log.debug("Entering noteSecondFactorRefused().");
+    if (!result.secondFactorRefused || !secondFactor.person ||
+        !mode.verifiesCredentials()) {
+      log.debug("Leaving noteSecondFactorRefused(). Nothing to tell.");
+      return;
+    }
+    try {
+      require('../common/mail_uses').secondFactorRefused(
+        client.name.join('/'), { method: 'totp', firstFactor: 'password' });
+    } catch (e) {
+      log.debug("Caught in noteSecondFactorRefused(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'krb5: the refused second ' +
+               'factor notice for ' + client.name.join('/') + ' could not ' +
+               'be queued: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving noteSecondFactorRefused().");
   };
   const isPreauthFailed = function (result) {
     return result.code === 24;
@@ -4238,7 +4289,7 @@ async function answerAsReq(request, fast) {
                'on risk. KDC_ERR_POLICY.');
       log.debug("Leaving answerAsReq(). Refused on risk.");
       return errorReply(12, {
-        // error-code: none — the code is the policy's own (STS-RISK-0016 or 0017), chosen in krb5_person_keys.ts
+        // error-code: none — the code is the policy's own (STS-RISK-0016 or 0017, or STS-XACML-0363), chosen in krb5_person_keys.ts
         errorCode: riskRefusal.errorCode,
         crealm: body.realm, cname: body.cname, sname: body.sname,
         eText: riskRefusal.eText

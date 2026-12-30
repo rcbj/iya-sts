@@ -947,6 +947,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -4843,6 +4847,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -5440,6 +5448,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -5559,6 +5571,10 @@ Scope: `account:manage`.
 | `expires_at` | string or number, or null |  |  |
 | `ok` | boolean |  |  |
 | `proof_endpoint` | string |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 | `typ` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
@@ -5783,6 +5799,10 @@ Scope: `account:manage`.
 | `key.proof` | string |  |  |
 | `key.thumbprint` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **201**: The device is registered: `{ ok, device, key }`.
 
@@ -10697,6 +10717,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -13437,6 +13461,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 | `view` | object |  |  |
 | `view.alfa` | string |  |  |
 | `view.alfaEditing` | boolean |  |  |

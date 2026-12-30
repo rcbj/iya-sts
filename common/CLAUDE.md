@@ -8380,10 +8380,40 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   reader); and a row read from the store at start. `caKeyResidency()` and
   `pkiKeyHolding()` (`sealed`, `unsealed`) report it.
 
-**What is NOT converted**: the workbench's authored objects, a pinned
-signer's key and the SSH certificate authorities in the same `pki.js` row
-(not tiers of the hierarchy), and the PEM text the channels carry for their
-one message — still strings, named in `key-management.md`.
+* **And every other private key of the row is held the same way
+  (2026-12-29)**: `sshUserCa`, `sshUserCaPqc` (a raw seed as base64,
+  `privateSeedB64`, sealed as its bytes), a recorded certificate that carries
+  its key (`certs`, a pinned signer's) and the Workbench's `objects`.
+  `mapTiers()` is the ONE list of where a row keeps a private key: the seal,
+  the store's write, a channel's message, the wipe and `pkiKeyHolding()` all
+  walk it, so **a new member that holds a key goes there, and a new key
+  member's name in `PKI_TIER_KEYS`**. The stored row is unchanged, so an
+  existing store and a node on an earlier build read it. What a caller owes is
+  what it owed for a tier: ask `tierKeyPresent()` (`pki.issuerHoldsKey()` from
+  outside `pki.js`), sign with `leaseTierKey()` or `pki.issueSigned()`, and
+  copy a held record with `withTierKeys()` — a spread drops the key
+  (`retirePinnedSigners()`, `certify()`'s `pinnedFrom`).
+  **A row is attached before it is held**, so `pkiPlain()` and
+  `pkiJsonBytes()` are handed a renewed member that CARRIES a sealed key and
+  is not held yet; they write those out too (`tierCarriesSealed()`).
+  `tests/pki_row_key_memory.js`.
+  **Sealed in its place is not enough: nothing else may point at the text.**
+  The getters are made in `defineSealedKey()`, which is handed the record and
+  not the plain tier, because closures of one call share every variable any of
+  them uses; and a queued or failed write holds the held row, not the
+  caller's. `tests/pki_key_text_memory.js` reads the heap.
+  **Writing a row out is not a use of its keys** (`caKeyPemBytes()` opens no
+  idle window), and a row that arrives again keeps the sealed records whose
+  keyed digest it matches (`sealedKeysOf()`).
+  **An authority that arrives without its key keeps the one held here**
+  (`pki_merge.keepTierKeys()`, at the adoption and before a merge, only over
+  the same public key), and the row is written again; one nobody has the key
+  of is `STS-KEYS-0303`.
+
+**What is still text**: a key the Workbench hands out on purpose ("use key",
+an export, the form that made it), a pinned XML key's PEM where a library
+takes nothing else (`helpers.js`), a key set's PEMs in a channel's one
+message, and a merge with another node's row — named in `key-management.md`.
 
 **What is still resident, and is said on every surface**: the KEK (unless
 it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
@@ -16439,7 +16469,9 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   the `credential-changed` notice, `mail.credentialChangeNotices` (on). Two
   funnels feed `MailUses.credentialChanged()`, and between them every door:
   - `AccountSignals.credentialChanged()` (a passkey, an authenticator app,
-    an app password, an HOTP or YubiKey OTP token, a certificate), mapped by
+    an app password, an HOTP or YubiKey OTP token, a certificate, a
+    self-issued key, a HOBA key, and — while `oid4vp.signIn` is on, which is
+    what makes it a way in — a wallet credential), mapped by
     `credentialChangeOf()` from the CAEP type; and
     `recoveryInformationChanged()` with a `changeType` (a set generated or
     removed; a code SPENT names none and is not mailed).
@@ -16455,6 +16487,15 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
     portal and `set-pseudonyms` call), unlabelled. A `uid` only ADDED (a
     sign-in folding a name onto an entry) is not told.
     `tests/account_name_change_mail.js`.
+    **And `federationLink`**, kind `federation-link`, labelled with the
+    relationship's name and never the subject. `writeFederationLink()`'s
+    `{ notice: false }` is a writer that tells the person itself (the
+    portal's connect, `account-connected`), a link made with the account, or
+    a provider's own withdrawal, which no person here did. A link a sign-in
+    makes on an existing entry is told as the person's own
+    (`noticeActor`). `tests/federation_link_mail.js`.
+  - The second write of a SCIM create (`completesCreate`) is part of the
+    create, and tells nothing.
 
   A change with no `changeType`, or initiated by `system` or `policy`, is
   not mailed: no person did it. **One act, one mail**: `MailUses.batch()`

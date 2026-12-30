@@ -2016,8 +2016,8 @@
     "text": "Upplåst nyckel för certifikatutfärdaren behålls i (sekunder)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för det certifikat, den CRL eller det OCSP-svar som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
+    "en": "b7536ad04063932b",
+    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) och de som förvaras tillsammans med den (SSH-användarutfärdarnas, de fästa signerarnas och certifikatverkstadens) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för den signatur som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -10824,8 +10824,8 @@
     "text": "Registrera tillskrivbara misslyckanden"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Om varje avvisat lösenord — på inloggningsskärmen, en LDAP-bindning, lösenordsbeviljandet, WS-Trust, SCIM Basic, EST — registreras med den person det gällde (eller en nycklad sammanfattning av ett namn som inte matchade någon), nätverket det kom från och felkoden. Lagras i databasen bara där det kan förseglas, vilket produktläge säkerställer."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Om varje avvisat lösenord — på inloggningsskärmen, en LDAP-bindning, lösenordsbeviljandet, WS-Trust, SCIM Basic, EST, Kerberos — registreras med den person det gällde (eller en nycklad sammanfattning av ett namn som inte matchade någon), nätverket det kom från och felkoden. Lagras i databasen bara där det kan förseglas, vilket produktläge säkerställer."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -13964,8 +13964,8 @@
     "text": "Meddelanden om ändrade inloggningsuppgifter"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Meddela en person när en passkey eller säkerhetsnyckel, en autentiseringsapp, ett applösenord, en engångskods- eller YubiKey OTP-token, en uppsättning återställningskoder, ett certifikat, en certifikatkoppling för inloggning, ett S/MIME-certifikat eller en OpenPGP-nyckel som tillhör personen läggs till eller tas bort, av vem och när. Flera ändringar som görs av en handling blir ett meddelande. Av skickar inga av dessa; meddelandet om ändrat lösenord påverkas inte. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Meddela en person när en passkey eller säkerhetsnyckel, en autentiseringsapp, ett applösenord, en engångskods- eller YubiKey OTP-token, en uppsättning återställningskoder, ett certifikat, en certifikatkoppling för inloggning, ett S/MIME-certifikat, en OpenPGP-nyckel, en nyckel för självutfärdat ID, en HOBA-nyckel, en länk till en partner som loggar in personen eller, där inloggning med plånbok används, ett intyg i personens plånbok läggs till eller tas bort, av vem och när. Flera ändringar som görs av en handling blir ett meddelande. Av skickar inga av dessa; meddelandet om ändrat lösenord påverkas inte. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

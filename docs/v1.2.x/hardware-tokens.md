@@ -253,7 +253,9 @@ Tokens recorded before 1.2.0 are copied onto their holders' entries by the
 ## Reporting a token lost
 
 The person, from the portal, or an administrator, from the console or with
-`POST /admin-api/hardware-tokens/lost` and `{ "key": "<vendor>/<serial>" }`,
+`POST /admin-api/hardware-tokens/lost` and `{ "key": "<vendor>/<serial>",
+"evidence": "<how the report was verified>" }` (`evidence`, 8 to 500
+characters, is required in product mode and kept on the audit row),
 can report a token lost. The `key` may also be the one a
 [PSKC import](one-time-code-tokens.md) answered for an OATH token,
 `<vendor>/<serial>/<key id>`, once that token is assigned; it names the same

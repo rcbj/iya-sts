@@ -9336,11 +9336,20 @@ async function certify(scopeId, useCaseId, spec) {
   if (spec.pinnedSigner) {
     record.pinnedSigner = Object.assign({}, spec.pinnedSigner);
   }
-  if (spec.pinned && spec.privateKeyPem) {
+  // A RE-CERTIFICATION CARRIES THE KEY SEALED (`spec.pinnedFrom`, the record
+  // being replaced), as `withTierKeys()` does for a renewed tier: no PEM of an
+  // imported key is made to renew its certificate.
+  const carried = !!(spec.pinned && spec.pinnedFrom &&
+    keystore.carryTierKey(record, spec.pinnedFrom, 'privateKeyPem'));
+  const pinnedPem = !spec.pinned || carried ? ''
+    : (spec.privateKeyPem || (spec.pinnedFrom || {}).privateKeyPem || '');
+  if (carried) {
+    record.publicKeyPem = spec.publicKeyPem;
+  } else if (pinnedPem) {
     // THE ONE RECORD SHAPE WITH A PRIVATE KEY IN IT — see the header. An
     // operator pasted this pair in and this service has nowhere else to keep
     // it; `describeCertificate()` drops it on the way out.
-    record.privateKeyPem = spec.privateKeyPem;
+    record.privateKeyPem = pinnedPem;
     record.publicKeyPem = spec.publicKeyPem;
   }
   const fresh = rawRowFor(id) || {};
@@ -11192,15 +11201,17 @@ function authoritiesIn(realmId) {
     });
   }
   objects(realmId).forEach(function (one) {
-    if (!one.ca || !one.privateKeyPem) {
+    if (!one.ca || !keystore.tierKeyPresent(one, 'privateKeyPem')) {
       return;
     }
-    out.push({ id: one.id, label: (one.profileLabel || 'CA') + ' — ' +
-               one.subject, subject: one.subject, keyAlg: one.keyAlg,
-               notAfter: one.notAfter, certificatePem: one.certificatePem,
-               privateKeyPem: one.privateKeyPem,
-               altKeyAlg: one.altKeyAlg || null,
-               altPrivateKeyPem: one.altPrivateKeyPem || null });
+    // LENT LIKE A TIER'S: a stored object's keys are held sealed too.
+    out.push(lendTierKeys({ id: one.id,
+                            label: (one.profileLabel || 'CA') + ' — ' +
+                              one.subject,
+                            subject: one.subject, keyAlg: one.keyAlg,
+                            notAfter: one.notAfter,
+                            certificatePem: one.certificatePem,
+                            altKeyAlg: one.altKeyAlg || null }, one));
   });
   log.debug('Leaving authoritiesIn(). ' + out.length + ' of them.');
   return out;
@@ -11286,10 +11297,10 @@ function chainAuthorityFor(realmId, issuerId) {
 /**
  * Whether an issuer `issuers()` listed holds a key — its private key or its
  * alternative one — asked without unsealing it or making its PEM (#2361's
- * follow-up): a CA tier's lent view follows its tier to the sealed record,
- * a Workbench object answers from its own value.
+ * follow-up): a lent view follows its CA tier or Workbench object to the
+ * sealed record.
  *
- * @param issuer - one of `issuers()`
+ * @param issuer - one of `issuers()`, or one of `objects()`
  * @param name - `privateKeyPem` or `altPrivateKeyPem`
  * @returns true when there is one
  */
@@ -12947,7 +12958,7 @@ async function recertifyUseCase(scopeId, useCaseId, options) {
       publicKeyPem: publicPem,
       // A hybrid leaf stays hybrid across a renewal (#68).
       altPublicKeyPem: was.altPublicKeyPem || null,
-      pinned: was.pinned, privateKeyPem: was.privateKeyPem,
+      pinned: was.pinned, pinnedFrom: was,
       publicKeyPemStored: was.publicKeyPem,
       // A pinned signer (#263) is renewed IN ITS OWN SLOT, lifecycle and
       // all — the plain slot is the generated key's.
@@ -13064,7 +13075,7 @@ async function recertifyOrphanedSlots(scopeId, slots) {
       publicKeyPem: publicPem,
       altPublicKeyPem: was.altPublicKeyPem || null,
       keyUsage: usages && usages.length ? usages : undefined,
-      pinned: was.pinned, privateKeyPem: was.privateKeyPem,
+      pinned: was.pinned, pinnedFrom: was,
       publicKeyPemStored: was.publicKeyPem,
       pinnedSigner: was.pinnedSigner || undefined,
       // A named leaf keeps its names (#230): see `issuedAs` in certify().
@@ -14577,13 +14588,13 @@ function activePinnedSigner(scopeId, useCaseId, slot, nowMs) {
   return found;
 }
 
-// The SIGNING half of a pinned signer, read from the row each time it is
-// asked for rather than cached: a KeyObject for a classical key, and the
-// seed or raw secret `pq_jose.js` signs with for a post-quantum one. Parsed
-// per signature — an RSA parse is about half a millisecond, which a realm
-// that chose to pin pays, and a copy held here would be a second place a
-// decrypted key outlives the use it was read for (`keystore.js`, WHAT IS
-// RESIDENT). Null where the record has no key or it will not parse.
+// The SIGNING half of a pinned signer, leased from the row each time it is
+// asked for rather than cached here: a KeyObject for a classical key, and the
+// seed or raw secret `pq_jose.js` signs with for a post-quantum one. The row
+// holds the key sealed, and `keystore.leaseTierKey()` opens it for the
+// signature, keeping it `keys.caKeyIdleS` as it keeps a CA's; a copy held
+// here would outlive that. Null where the record has no key or it will not
+// parse.
 /**
  * Reads the signing half of a pinned signer from the row, each time.
  *
@@ -14597,25 +14608,37 @@ function activePinnedSigner(scopeId, useCaseId, slot, nowMs) {
 function pinnedSigningKey(scopeId, useCaseId, slot, kid) {
   log.debug("Entering pinnedSigningKey(). " + useCaseId + ':' + slot);
   const found = certificateFor(realmIdOf(scopeId), useCaseId, slot, kid);
-  if (!found || !found.pinned || !found.pinnedSigner || !found.privateKeyPem) {
+  if (!found || !found.pinned || !found.pinnedSigner ||
+      !keystore.tierKeyPresent(found, 'privateKeyPem')) {
     log.debug("Leaving pinnedSigningKey(). None.");
     return null;
   }
+  let lease = null;
   try {
+    lease = keystore.leaseTierKey(found, 'privateKeyPem');
     if (found.pinnedSigner.kind === 'pq') {
-      const parsed =
-        stsCrypto.pqcX509DecodePkcs8(pemToDer(found.privateKeyPem));
+      // `decodePkcs8()` answers a copy of the seed, so the leased DER can be
+      // zeroed below.
+      const parsed = stsCrypto.pqcX509DecodePkcs8(
+        lease.form === 'bytes' ? lease.key : pemToDer(lease.key));
       log.debug("Leaving pinnedSigningKey(). Post-quantum.");
       return parsed && parsed.priv ? parsed.priv : null;
     }
     log.debug("Leaving pinnedSigningKey(). Classical.");
-    return stsCrypto.privateKeyFrom(found.privateKeyPem);
+    // A KeyObject as it was leased. A classical key held as bytes (under a
+    // label `CA_DER_TYPES` does not name) is parsed from its PEM.
+    return stsCrypto.privateKeyFrom(lease.form === 'bytes'
+      ? found.privateKeyPem : lease.key);
   } catch (e) {
     log.error(errorCodes.tag('STS-PKI-0214') + 'pki: the pinned ' +
               useCaseId + ' key ' + kid + ' for "' + slot + '" could not be ' +
               'read: ' + e.message);
     log.debug("Leaving pinnedSigningKey(). Unreadable.");
     return null;
+  } finally {
+    if (lease) {
+      lease.release();
+    }
   }
 }
 
@@ -14832,8 +14855,10 @@ function retirePinnedSigners(scopeId, useCaseId, slot, now, graceMs, keepKid) {
     const signed = Number(meta.activatesAt) <= now;
     meta.retiredAt = now;
     meta.retiredUntil = now + (signed ? Math.max(0, graceMs) : 0);
-    fresh.certs[one.key] = Object.assign({}, one.record,
-                                         { pinnedSigner: meta });
+    // The key by name: a held record's is sealed and not enumerable, and a
+    // retired pin of the xml slot still decrypts through its grace.
+    fresh.certs[one.key] = Object.assign(withTierKeys({}, one.record),
+                                         one.record, { pinnedSigner: meta });
     kids.push(one.record.kid);
   });
   saveRow(id, fresh);
@@ -17615,7 +17640,8 @@ async function sshUserCaForAsync(scopeId) {
       });
       saveRow(id, row);
       log.debug("Leaving build(). sshUserCa");
-      return { ok: true, ca: row.sshUserCa };
+      // As it is held now, sealed, rather than the row built above.
+      return { ok: true, ca: (rawRowFor(id) || row).sshUserCa };
     };
     const answer = await oneBuildAtATime(SSH_USER_CA_USE_CASE + ':' + id,
       function () {
@@ -17814,17 +17840,26 @@ async function issueSshUserCertificateAsync(scopeId, spec) {
     signed = cas.map(function (one) {
       const serial = nextSshUserSerial();
       const serialHex = serial.toString(16);
-      const certificate = buildSshCertificate({
-        subjectBlob: subject.blob, serial: serial,
-        keyId: 'sts:' + serialHex, principals: principals,
-        validAfter: validAfter, validBefore: validBefore,
-        criticalOptions: {}, extensions: extensions,
-        caAlgorithm: one.ca.algorithm,
-        caPrivateKey: one.ca.privateSeedB64
-          ? Buffer.from(one.ca.privateSeedB64, 'base64')
-          : one.ca.privateKeyPem,
-        caPublicBlob: Buffer.from(one.ca.publicBlobB64, 'base64')
-      });
+      // THE AUTHORITY'S KEY IS LEASED FOR THIS SIGNATURE, as
+      // `issueSigned()` does for an X.509 one: a KeyObject, or the ML-DSA
+      // seed's bytes, zeroed once the certificate is signed.
+      const lease = keystore.leaseTierKey(one.ca,
+        keystore.tierKeyPresent(one.ca, 'privateSeedB64')
+          ? 'privateSeedB64' : 'privateKeyPem');
+      let certificate = null;
+      try {
+        certificate = buildSshCertificate({
+          subjectBlob: subject.blob, serial: serial,
+          keyId: 'sts:' + serialHex, principals: principals,
+          validAfter: validAfter, validBefore: validBefore,
+          criticalOptions: {}, extensions: extensions,
+          caAlgorithm: one.ca.algorithm,
+          caPrivateKey: lease.key,
+          caPublicBlob: Buffer.from(one.ca.publicBlobB64, 'base64')
+        });
+      } finally {
+        lease.release();
+      }
       return { line: certificate.line, serialHex: serialHex,
                member: one.member };
     });
@@ -18539,7 +18574,7 @@ async function ensureSshUserCaPqc(scopeId) {
       });
       saveRow(id, row);
       log.debug("Leaving build(). sshUserCaPqc");
-      return { ok: true, ca: row.sshUserCaPqc };
+      return { ok: true, ca: (rawRowFor(id) || row).sshUserCaPqc };
     };
     const answer = await oneBuildAtATime(SSH_USER_CA_USE_CASE + '-pqc:' + id,
       function () {
@@ -20025,6 +20060,9 @@ module.exports = {
   // Whether an issuer holds a key, asked without unsealing it (#2361's
   // follow-up).
   issuerHoldsKey: issuerHoldsKey,
+  // For the Certificate Workbench's own issue: an issuer's keys leased for
+  // the one certificate.
+  issueSigned: issueSigned,
   thumbprintOf: thumbprintOf,
   // THE CLUSTER'S BUILD AND READ (2026-09-14, #46), for a module that keeps
   // something in a scope's row which one node must make for all of them —

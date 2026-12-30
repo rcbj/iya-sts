@@ -9144,9 +9144,13 @@ function applyFederatedAttributes(stored, info, how) {
   // sign-in may land here — which is why it arrives on the payload rather
   // than being derived from the subject: the decision, not the directory,
   // says whether this person is the one the partner's subject names.
+  let linked = false;
   if (federated.link &&
       addValues(stored, 'federationLink',
-                [String(federated.link)])) changed = true;
+                [String(federated.link)])) {
+    linked = true;
+    changed = true;
+  }
 
   const attributes = updates ? (federated.attributes || {}) : {};
   if (!updates) {
@@ -9242,9 +9246,17 @@ function applyFederatedAttributes(stored, info, how) {
   // address told of a new one. Until #94 this write was the one silent door
   // onto a person's attributes. Only when a value describing the person
   // moved: `federationLastSeen` moves on every sign-in and is not news.
+  // A LINK THIS SIGN-IN MADE on a person who already existed is told to them
+  // either way, as made at sign-in: that partner signs them in from now on.
+  const atSignIn = { noticeActor: canonicalUsernameOfDn(stored.dn) };
   if (beforeAll && described) {
     noteAccountChange('updated', stored.dn, beforeAll,
-                      attributeSnapshot(stored));
+                      attributeSnapshot(stored), linked ? atSignIn : {});
+  } else if (beforeAll && linked) {
+    noteCredentialAttributes(stored.dn,
+      { federationlink: beforeAll.federationlink },
+      { federationlink: stored.attributes.federationlink,
+        entryuuid: stored.attributes.entryuuid }, atSignIn);
   }
   log.debug('Leaving applyFederatedAttributes(). The entry was updated.');
   return true;
@@ -29607,7 +29619,8 @@ function writeFederationLink(name, value, add, options) {
   stored.attributes.modifytimestamp = [generalizedTime()];
   touchDirectory(stored.dn);
   noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
-                    { linkKind: String((options && options.via) || '') });
+                    { linkKind: String((options && options.via) || ''),
+                      notice: !(options && options.notice === false) });
   log.debug('Leaving writeFederationLink(). Written.');
   return { ok: true, changed: true, dn: stored.dn,
            username: usernameOfEntry(stored), links: after };
@@ -31521,8 +31534,24 @@ const CREDENTIAL_ATTRIBUTES = [
   // the line goes to whatever address the entry holds.
   { kind: 'username', names: ['uid'], replaces: true, needsRemoval: true,
     labelled: true },
-  { kind: 'sign-in-names', names: ['stspseudonym'] }
+  { kind: 'sign-in-names', names: ['stspseudonym'] },
+  // A PARTNER'S SUBJECT LINKED OR UNLINKED (`federationLink`, #109): that
+  // partner signs this person in, so it is a way in like a key. Told by the
+  // relationship's name, never the subject. `options.notice` says a writer
+  // tells the person itself, or that no person here did it.
+  { kind: 'federation-link', names: ['federationlink'],
+    labelOf: federationLinkLabel }
 ];
+
+// The name a person knows a link by: its relationship's, or its id.
+function federationLinkLabel(value) {
+  log.debug('Entering federationLinkLabel().');
+  const parsed = require('../federation/federation_links').parse(value);
+  const id = parsed ? String(parsed.relationship) : '';
+  const record = id ? require('../federation/federation').get(id) : null;
+  log.debug('Leaving federationLinkLabel(). ' + id);
+  return String((record && record.fedName) || id);
+}
 
 /**
  * Tells the person of every credential attribute value an update added or
@@ -31531,7 +31560,9 @@ const CREDENTIAL_ATTRIBUTES = [
  * @param dn - the entry
  * @param before - its attributes before, lower-cased names
  * @param after - and after
- * @param options - the write's `{ actor }`, if it names one
+ * @param options - the write's `{ actor }`, if it names one;
+ *   `noticeActor`, who the notice says did it where the write names nobody;
+ *   `notice: false`, a federation link whose writer tells the person itself
  * @returns how many lines were told
  */
 function noteCredentialAttributes(dn, before, after, options) {
@@ -31560,6 +31591,10 @@ function noteCredentialAttributes(dn, before, after, options) {
     const removed = was.filter(function (v) {
       return now.indexOf(v) < 0;
     });
+    if (held.kind === 'federation-link' && options &&
+        options.notice === false) {
+      return;
+    }
     if (held.needsRemoval && !removed.length &&
         !(options && options.renamed && added.length)) {
       return;
@@ -31574,11 +31609,13 @@ function noteCredentialAttributes(dn, before, after, options) {
       lines.push({ kind: held.kind, change: 'changed', label: label });
       return;
     }
-    added.forEach(function () {
-      lines.push({ kind: held.kind, change: 'added', label: label });
+    added.forEach(function (value) {
+      lines.push({ kind: held.kind, change: 'added', label: label,
+                   value: value, labelOf: held.labelOf });
     });
-    removed.forEach(function () {
-      lines.push({ kind: held.kind, change: 'removed', label: label });
+    removed.forEach(function (value) {
+      lines.push({ kind: held.kind, change: 'removed', label: label,
+                   value: value, labelOf: held.labelOf });
     });
   });
   if (!lines.length) {
@@ -31586,7 +31623,8 @@ function noteCredentialAttributes(dn, before, after, options) {
     return 0;
   }
   const username = canonicalUsernameOfDn(dn);
-  let actor = String((options && options.actor) || '');
+  let actor = String((options && (options.actor || options.noticeActor)) ||
+                     '');
   try {
     if (!actor) {
       actor = String(require('../common/audit').currentActor() || '');
@@ -31623,7 +31661,9 @@ function noteCredentialAttributes(dn, before, after, options) {
         lines.forEach(function (line) {
           uses.credentialChanged({ username: username, kind: line.kind,
                                    change: line.change,
-                                   label: line.label || '',
+                                   label: line.labelOf
+                                     ? line.labelOf(line.value)
+                                     : line.label || '',
                                    by: self ? 'user' : 'admin' });
         });
       });
@@ -31795,9 +31835,12 @@ function noteAccountChange(kind, dn, before, after, options) {
   // THE CREDENTIALS HELD ONLY AS ATTRIBUTES, TOLD TO THE PERSON (#2163):
   // certificate sign-in bindings, an S/MIME certificate, an OpenPGP key.
   // Every door writes them here — the console, `/admin-api`, the portal,
-  // SCIM, an LDAP modify — so this is where they are told.
+  // SCIM, an LDAP modify — so this is where they are told. The second write
+  // of a create (`completesCreate`, SCIM's) is the create: nobody is told.
   if (String(kind) === 'updated') {
-    noteCredentialAttributes(dn, before, after, options);
+    if (!(options && options.completesCreate)) {
+      noteCredentialAttributes(dn, before, after, options);
+    }
     // AN ATTRIBUTE A POLICY READS (#2321): the person's live tokens are
     // decided again against the policies as they stand. The module asks
     // whether the realm revokes and which attributes its policies read.
@@ -32735,7 +32778,9 @@ function writePerson(dn, attributes, options) {
     stored.modifiedAt = existing.modifiedAt || stored.modifiedAt;
   }
   noteAccountChange(existing ? 'updated' : 'created', stored.dn, before,
-                    attributeSnapshot(stored));
+                    attributeSnapshot(stored),
+                    { completesCreate: !!(options &&
+                                          options.completesCreate) });
   log.debug('Leaving writePerson(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return { ok: true, created: !existing, dn: stored.dn,

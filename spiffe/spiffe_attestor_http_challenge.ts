@@ -50,6 +50,11 @@ import errorCodes = require('../common/error_codes');
 import spiffeId = require('./spiffe_id');
 import rpc = require('./spiffe_grpc');
 import outbound = require('../federation/federation_http');
+import PatternSafety = require('../common/pattern_safety');
+
+const patternStopped = PatternSafety.onceEach(function (line: string): void {
+  helpers.log.warn(errorCodes.tag('STS-CORE-0196') + 'spiffe: ' + line);
+});
 
 type NodeAttestationContext =
   import('../types/spiffe-attestation').NodeAttestationContext;
@@ -255,7 +260,11 @@ class HttpChallengeAttestor {
     }
     if (!host || host.indexOf('/') >= 0 || host.indexOf(':') >= 0 ||
         !(port > 0 && port < 65536) || !s.patterns.some(function (re) {
-          return re.test(host);
+          const answer = PatternSafety.matches(re, host);
+          if (answer === null) {
+            patternStopped(re.source);
+          }
+          return answer === true;
         })) {
       log.debug("Leaving HttpChallengeAttestor.attest(). Not allowed.");
       throw this.refuse(call, 'STS-SPIFFE-0104', status.PERMISSION_DENIED,

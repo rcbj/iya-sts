@@ -1533,6 +1533,18 @@ and does not hold it, because the right one is checked sooner than the wrong
 ones are. Counting before the check would lock out a client whose clock is
 wrong. The order is one process's; workers serving MS-KKDCP each keep their
 own, so the budget is at most one guess over for each of them.
+**A refused password is also recorded in the failure register** (ASVS 5.0.0
+6.3.5; `notePasswordRefused()`, `risk/risk_failures.ts`), once per guess
+checked, so risk scoring counts it and the person is mailed about a run of
+them as at any password door. Only for a person of the realm's directory, and
+only where the check says `passwordRefused`: PA-ENC-TIMESTAMP, an encrypted
+challenge, or an OTP request's PIN that the held key does not open. Malformed
+padata, clock skew, a wrong one-time code and a guess the limit refused
+unchecked are not recorded. Not awaited, and the KRB-ERROR says nothing of it.
+**A one-time code refused after the right PIN is told to the person**, in
+product, as the sign-in screen's is (`noteSecondFactorRefused()`,
+`mail.secondFactorAlertWindowS`); one that could not be checked is not.
+`tests/kerberos_refused_password.js`.
 
 ## THE TRUSTS IN THE CONSOLE AND `/admin-api` (#430 Phase 4, 2026-10-20)
 

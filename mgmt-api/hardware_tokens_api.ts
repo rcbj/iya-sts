@@ -51,6 +51,9 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import adminViews = require('../admin-core/admin_views');
 import HttpStatus = require('../common/http_status');
+import AdminCoreProperties = require('../admin-core/properties');
+// The shortest statement taken, `admin_actions.ts`'s own (#1504).
+const MIN_EVIDENCE_LENGTH = AdminCoreProperties.MIN_EVIDENCE_LENGTH;
 
 type Json = any;
 
@@ -948,8 +951,24 @@ class HardwareTokensApi {
                       "action. A PIV act.");
             return;
           }
+          // WHO THIS IS FOR WAS VERIFIED HOW (#1504's rule for every act that
+          // takes a factor off somebody). The holder's own report, on the
+          // portal, is not this act.
+          const evidence = String(body.evidence || '').trim().slice(0, 500);
+          if (require('../common/mode').requiresEvidenceToClearFactor() &&
+              evidence.length < MIN_EVIDENCE_LENGTH) {
+            codes.mark(res, 'STS-HWTOKEN-0035');
+            self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
+              'Say in `evidence` how the report was verified, in at least ' +
+              MIN_EVIDENCE_LENGTH + ' characters: who reported the device, ' +
+              'and how you know it was them. It is recorded in the audit ' +
+              'log.'] });
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. No evidence.");
+            return;
+          }
           Promise.resolve().then(function (): Json {
-            return self.deps.loadTokens().markLost({
+            return self.deps.loadTokens().markLost({ evidence: evidence,
               key: String(body.key || ''), actor: actor, via: 'api',
               initiatingEntity: 'admin' });
           }).then(function (result: Json): void {

@@ -378,9 +378,10 @@ header has the six rules; what they cost to get right:
 `credentials.verify()` and `verifyAsync()` call `noteRefusal()`, which requires
 `risk_failures.ts` LAZILY and records the refusal without anybody waiting. The
 sign-in screen and its password factor, the password grant, an LDAP bind,
-WS-Trust, SCIM and SSF Basic and EST all arrive there; **Kerberos does not**,
+WS-Trust, SCIM and SSF Basic and EST all arrive there. **Kerberos does not**,
 because pre-authentication is decided in `krb5_kdc.js`, which does not call
-`credentials.verify()`.
+`credentials.verify()`: the KDC calls `recordFailure()` itself
+(`notePasswordRefused()`; `kerberos/CLAUDE.md`), for a person only.
 Left out on purpose: `no-store` and `store-error` (the service failed) and
 `password-reset-required` (the password was right).
 
@@ -765,6 +766,13 @@ what a delegated WS-Trust hop reads from the store before it asks (the
 requester's and, since #499, the `OnBehalfOf` / `ActAs` subject's).
 **A standing held per process is a known gap**: a node that did not see the
 sign-in or read the store holds none, and decides that ticket on roles.
+**A standing that could not be READ is held as unread for thirty seconds**
+(`UNREAD_STANDING_MS`), which refuses in product: long enough for the decision
+the read was made for however slowly its door gets there, and renewed by
+every read that fails; short enough that a store that is back is asked again.
+A door that reads first (WS-Trust) is refused for as long as the store is
+down; a Kerberos service ticket reads nothing, so after those thirty seconds it
+is decided on roles, as on a node that never held the standing.
 
 **#666 (found 2026-10-17 on 8081, two request workers): A HELD STANDING WAS
 STALE, AND A PRE-AUTHORIZED CODE READ IT.** A sign-in refused on risk
@@ -1225,6 +1233,13 @@ happening on it. UNSCORED sets nothing; a compromised device's HIGH is held
 by `setRiskLevel()` itself; a live session's re-assessment sets nothing; a
 device that is somebody else's is not moved by this person. A register that
 will not store it is STS-DEVICE-0036, and the sign-in stands.
+
+**`assess()` HAS THREE ANSWERS (2026-12-29)**: the assessment; null, when
+nobody asked for one (no subject, `risk.assessSignIns` off); and
+`{ unread: true }`, when the store or a dataset could not be read, which the
+issuance gate takes as a policy fault (STS-XACML-0363 in product). One that
+was made and could not be RECORDED is answered with its score. `unread` is
+never kept on a session.
 
 Monitoring → Risk draws the device beside the browser on every assessment
 (the model row's `device`, which is a JSON value in both stores, so no

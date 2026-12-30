@@ -3447,8 +3447,11 @@ class FederationSp {
     let unlinked = 0;
     if (UNLINKING_NOTIFICATIONS.indexOf(String(type)) >= 0) {
       holders.forEach(function (one: any): void {
+        // The provider's act, which no person here did: not a notice line
+        // that says somebody did.
         const written = federation.writeFederationLink(
-          String(one.username || one.uid || ''), value, false, {});
+          String(one.username || one.uid || ''), value, false,
+          { notice: false });
         if (written && written.ok !== false) {
           unlinked += 1;
         }
@@ -4043,8 +4046,9 @@ class FederationSp {
     }
     const value = links.linkValue(record.fedId, stable.issuer,
                                   stable.subject);
+    // The person is told below, as `account-connected`.
     const written = federation.writeFederationLink(String(c.username), value,
-                                                   true, {});
+                                                   true, { notice: false });
     if (!written || written.ok === false) {
       errorCodes.mark(res, 'STS-FED-0182');
       audit.failure('STS-FED-0182', {

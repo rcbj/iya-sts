@@ -107,7 +107,10 @@ class HardwareTokensPage {
         (lost || !c.write ? '' : '<form method="post" action="' + PAGE +
           '" class="inline"><input type="hidden" name="action" ' +
           'value="lost"><input type="hidden" name="key" value="' +
-          esc(r.key) + '"><button class="danger" type="submit">' +
+          esc(r.key) + '"><label>' +
+          t.html('consoleUsers.mfaSection.evidenceLabel') + ' ' +
+          '<input type="text" name="evidence" required minlength="8" ' +
+          'maxlength="500"></label> <button class="danger" type="submit">' +
           t.html('consoleHardwareTokens.reportLost') + '</button></form>') +
         '</td></tr>';
     }).join('');
