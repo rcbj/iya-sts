@@ -4995,6 +4995,18 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   reader of the register asks `stats.holderOfRecord()` or `personNameOf()`
   whose a record is, never its `username` and `sub`. A new grant built on a
   presented token owes the same.
+* **An identity assertion asks the home cell in one place**,
+  `IdentityContinuation.issue()`, about the person the subject names NOW
+  (`nameNow()`) and not a name read off the token beside it: every kind of
+  subject token, and every way of naming a person, is covered. **Home is asked
+  FIRST and `prepare()` runs after it**, because the answer takes time and may
+  itself end what the person has here; a check made before the wait is not
+  made again. Home is asked by the `urn:uuid:` subject (`whoIs()`), because a
+  person's name can change there. A continuation and its retry keep the same
+  order. A `urn:uuid:` subject that is nobody's is refused (STS-AGENT-1013),
+  and one the directory could not look up is a 503 (STS-AGENT-0962): neither
+  goes on without a name, since every question about a person is skipped for
+  one.
 
 `tests/native_sso.js` and `tests/protocol/sts_native_sso.js` (local) hold it.
 

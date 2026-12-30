@@ -1134,25 +1134,33 @@ class CellSessions {
    * Asks home whether a projected person may still be issued anything.
    * A person homed here, or single-cell mode, is always confirmed.
    *
+   * A `urn:uuid:` subject finds them whatever they are called; a login name
+   * finds only who is held under it, and a person renamed at home may still
+   * be held under the old one.
+   *
    * @param realmId - the realm
-   * @param username - the person
+   * @param person - the person's subject, or login name
    * @param force - ask even inside `cells.subjectCheckS`
    * @returns a promise of `{ ok, why }`, with `unanswered` where home did
    *   not say
    */
-  async confirmSubject(realmId: string, username: string,
+  async confirmSubject(realmId: string, person: string,
                        force?: boolean): Promise<{ ok: boolean; why: string;
                                                    unanswered?: boolean }> {
     log.debug("Entering CellSessions.confirmSubject().");
-    if (!cells.isMulti() || !this.isProjected(realmId, 'name', username)) {
+    const wanted = String(person || '').trim().toLowerCase();
+    const uuid = /^urn:uuid:/.test(wanted)
+      ? wanted.replace(/^urn:uuid:/, '') : '';
+    if (!cells.isMulti() ||
+        !this.isProjected(realmId, uuid ? 'uuid' : 'name', wanted)) {
       log.debug("Leaving CellSessions.confirmSubject(). Not projected.");
       return { ok: true, why: '' };
     }
     let held: any = null;
     projections.realmMap(realmId || realms.DEFAULT_ID).forEach(
-      function (p: any) {
-        if (!held && String(p.name || '') ===
-            String(username || '').toLowerCase()) {
+      function (p: any, key: string) {
+        if (!held && (uuid ? key === uuid
+          : String(p.name || '') === wanted)) {
           held = p;
         }
       });
@@ -1341,8 +1349,8 @@ export = {
   isProjected: (realmId: string, kind: string, value: string): boolean =>
     sessions.isProjected(realmId, kind, value),
   projectionOf: (username: string) => sessions.projectionOf(username),
-  confirmSubject: (realmId: string, username: string, force?: boolean) =>
-    sessions.confirmSubject(realmId, username, force),
+  confirmSubject: (realmId: string, person: string, force?: boolean) =>
+    sessions.confirmSubject(realmId, person, force),
   revokeExports: (realmId: string, uuid: string, why: string): void =>
     sessions.revokeExports(realmId, uuid, why),
   subjectTerminated: (realmId: string, username: string): void =>

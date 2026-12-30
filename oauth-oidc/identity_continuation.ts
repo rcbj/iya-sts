@@ -155,30 +155,62 @@ class IdentityContinuation {
    * @param input - `IdentityAssertionIssue.issue()`'s, and `detailsText`,
    *   `authorization_details` as the request spelled it, `repeated`, a
    *   parameter sent more than once that may not be, and `actorToken`,
-   *   whether an actor was named
+   *   whether an actor was named; `home`, which asks the person's home cell
+   *   about a subject or a name; and `readActor`, a promise of `actor`
    * @returns a promise of the token response, or a refusal. A refusal of the
    *   issuance policy is thrown, as `issue()` throws it
    */
   static async issue(input: Json): Promise<Answer> {
     log.debug("Entering IdentityContinuation.issue().");
     let out: Answer;
-    // RFC 10092's grant begins no chain: a continuation is for servers that
-    // trust one identity provider.
-    if (!IdentityContinuation.enabled() || input.grantKind === 'jwt') {
-      out = IdentityAssertionIssue.issue(input);
-    } else if (String(input.subjectTokenType || '') === TYPE) {
+    if (IdentityContinuation.enabled() && input.grantKind !== 'jwt' &&
+        String(input.subjectTokenType || '') === TYPE) {
       out = await IdentityContinuation.next(input);
     } else {
-      const ready = IdentityAssertionIssue.prepare(input);
-      if (ready.ok === true) {
-        await IdentityContinuation.begin(input, ready);
-        out = IdentityAssertionIssue.sign(ready);
-      } else {
+      // A PERSON HOMED IN ANOTHER CELL IS CONFIRMED THERE FIRST (#98 D6), as
+      // for every refresh. First, because the answer takes time and may end
+      // what the person has here: everything else is read after it.
+      const named = IdentityAssertionIssue.namedBy(input);
+      const refused = await IdentityContinuation.homeRefusal(input, named);
+      if (!refused && typeof input.readActor === 'function') {
+        input.actor = await input.readActor();
+      }
+      const ready = refused || IdentityAssertionIssue.prepare(input);
+      if (ready.ok === false) {
         out = ready;
+      } else if (IdentityAssertionIssue.whoIs(ready.person) !== named) {
+        // Not whom home was asked about: only now readable.
+        out = IdentityContinuation.later();
+      } else {
+        // RFC 10092's grant begins no chain: a continuation is for servers
+        // that trust one identity provider.
+        if (IdentityContinuation.enabled() && input.grantKind !== 'jwt') {
+          await IdentityContinuation.begin(input, ready);
+        }
+        out = IdentityAssertionIssue.sign(ready);
       }
     }
     log.debug("Leaving IdentityContinuation.issue(). " + out.ok);
     return out;
+  }
+
+  // Why the person's home cell does not let anything be issued about them,
+  // or null: it does, they are homed here, or nobody is named.
+  private static async homeRefusal(input: Json, person: string):
+      Promise<Refused | null> {
+    log.debug("Entering IdentityContinuation.homeRefusal().");
+    const home = person && typeof input.home === 'function'
+      ? await input.home(person) : { ok: true };
+    log.debug("Leaving IdentityContinuation.homeRefusal(). " + home.ok);
+    if (home.ok) {
+      return null;
+    }
+    // No answer is not a refusal: the token is good for another try.
+    return home.unanswered
+      ? IdentityContinuation.refusal('STS-CELL-0056',
+        'temporarily_unavailable', home.why, HttpStatus.SERVICE_UNAVAILABLE)
+      : IdentityContinuation.refusal('STS-CELL-0056', 'invalid_grant',
+        home.why);
   }
 
   // What a chain may hang on: the person's live session, or the grant of the
@@ -550,9 +582,15 @@ class IdentityContinuation {
       why = 'revoked';
     }
     log.debug("Leaving IdentityContinuation.unusable(). " + why);
-    return why ? IdentityContinuation.refusal('STS-AGENT-0954',
+    return why ? IdentityContinuation.over() : null;
+  }
+
+  private static over(): Refused {
+    log.debug("Entering IdentityContinuation.over().");
+    log.debug("Leaving IdentityContinuation.over().");
+    return IdentityContinuation.refusal('STS-AGENT-0954',
       'invalid_continuation', 'The work can no longer be continued. Begin ' +
-      'again with the person\'s own identity assertion.') : null;
+      'again with the person\'s own identity assertion.');
   }
 
   // Rules 4, 6 and 7, and the issuance.
@@ -563,6 +601,27 @@ class IdentityContinuation {
     const chain = seen.found.chain;
     const reservation = said.iss + ' ' + said.jti;
     const print = IdentityContinuation.fingerprint(input, said);
+    // The person as they are called now, confirmed at home before anything
+    // is read, for a retry as for the first request (`issue()`).
+    const now = IdentityAssertionIssue.nameNow(String(chain.sub));
+    const username = now.username || chain.username;
+    const home = !now.missing && typeof input.home === 'function'
+      ? await input.home(IdentityAssertionIssue.whoIs({ username: username,
+        localSub: String(chain.sub) })) : { ok: true };
+    if (now.missing === 'unread' || home.unanswered) {
+      log.debug("Leaving IdentityContinuation.judged(). Not known.");
+      return IdentityContinuation.later();
+    }
+    if (!home.ok) {
+      log.debug("Leaving IdentityContinuation.judged(). Home.");
+      return IdentityContinuation.refusal('STS-AGENT-0961',
+        'unauthorized_client', 'The person\'s home does not let that work ' +
+        'go on.');
+    }
+    if (now.missing) {
+      log.debug("Leaving IdentityContinuation.judged(). The person is gone.");
+      return IdentityContinuation.over();
+    }
     const before = await IdentityContinuation.again(input, seen, reservation,
                                                     print);
     if (before) {
@@ -574,17 +633,6 @@ class IdentityContinuation {
       log.debug("Leaving IdentityContinuation.judged(). Ended.");
       return gone;
     }
-    // A person homed in another cell is confirmed there, as for a refresh
-    // token turned into an ID-JAG.
-    const home = typeof input.home === 'function'
-      ? await input.home(chain.username) : { ok: true };
-    if (!home.ok) {
-      log.debug("Leaving IdentityContinuation.judged(). Home.");
-      return home.unanswered ? IdentityContinuation.later()
-        : IdentityContinuation.refusal('STS-AGENT-0961',
-          'unauthorized_client', 'The person\'s home does not let that ' +
-          'work go on.');
-    }
     const lineage = IdentityContinuation.lineage(seen);
     if (lineage.length > Number(config.value('oauth2.actorChainDepth'))) {
       log.debug("Leaving IdentityContinuation.judged(). Too deep.");
@@ -595,7 +643,7 @@ class IdentityContinuation {
       return IdentityContinuation.unacceptable();
     }
     const ready = IdentityContinuation.permitted(input, seen, clientId,
-                                                 lineage);
+                                                 lineage, username);
     if (ready.ok === false) {
       log.debug("Leaving IdentityContinuation.judged(). Not permitted.");
       return ready;
@@ -663,7 +711,7 @@ class IdentityContinuation {
   // Rule 7: the chain's own limits and the record as it is now, and then
   // everything any ID-JAG is asked.
   private static permitted(input: Json, seen: Presented, clientId: string,
-      lineage: Json[]): Prepared | Refused {
+      lineage: Json[], username: string): Prepared | Refused {
     log.debug("Entering IdentityContinuation.permitted().");
     const chain = seen.found.chain;
     const now = Targets.of(chain.profileId, seen.found.path[0].audience)
@@ -705,9 +753,9 @@ class IdentityContinuation {
     // is bound to it. No actor is read but the one above.
     const asked = Object.assign({}, input, { x5t: '', actor: null,
       opened: { claims: Object.assign({ exp: Math.floor(
-        chain.expiresAt / 1000), sub: chain.sub, username: chain.username,
+        chain.expiresAt / 1000), sub: chain.sub, username: username,
         sts_origin_clients: origins }, chain.signIn),
-      person: { username: chain.username, localSub: chain.sub } } });
+      person: { username: username, localSub: chain.sub } } });
     const ready = IdentityAssertionIssue.prepare(asked);
     if (ready.ok === false) {
       log.debug("Leaving IdentityContinuation.permitted(). " + ready.code);
