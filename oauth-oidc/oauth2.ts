@@ -4199,8 +4199,14 @@ class OAuth2Server {
       return null;
     }
     const seen = authn.sessionView(held);
+    const user = held.user || {};
+    const now = this.calledNow(user);
+    if (now.missing) {
+      log.debug("Leaving OAuth2Server.samlSession(). " + now.missing);
+      return null;
+    }
     log.debug("Leaving OAuth2Server.samlSession().");
-    return { username: held.user && held.user.username,
+    return { username: now.username, sub: user.sub,
              authTime: seen.authTime, acr: seen.assuranceLevel,
              amr: seen.methods };
   }
@@ -7892,8 +7898,15 @@ class OAuth2Server {
       return { code: 'STS-OAUTH-1034', error: 'temporarily_unavailable',
                description: TOKEN_UNREAD };
     }
+    const holder = this.calledNow(claims);
+    if (holder.missing === 'unread') {
+      log.debug("Leaving OAuth2Server.refreshStandingRefusal(). The person " +
+                "is unread.");
+      return { code: 'STS-OAUTH-1130', error: 'temporarily_unavailable',
+               description: TOKEN_UNREAD };
+    }
     const withdrawn = consent.refreshRefusal({
-      username: String(claims.username || behind.username || ''),
+      username: String(holder.username || behind.username || ''),
       clientId: String(claims.client_id || ''),
       scope: String(claims.scope || ''),
       grantAt: claims.grant_at,
@@ -8431,6 +8444,100 @@ class OAuth2Server {
     return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
   }
 
+  // WHAT THE PERSON A TOKEN OF THIS REALM NAMES IS CALLED NOW, off its
+  // subject where that is an entry's. Any other subject (a client's, an
+  // agent's, a pairwise one) says nothing of a name, and the token's stands.
+  private calledNow(claims: Json): { username: string, missing?: string } {
+    const { log, hasSubjectResolver } = this.deps;
+    log.debug("Entering OAuth2Server.calledNow().");
+    const sub = String((claims && claims.sub) || '');
+    const said = String((claims && claims.username) || '');
+    let out: { username: string, missing?: string } = { username: said };
+    if (/^urn:uuid:/i.test(sub) && hasSubjectResolver() &&
+        claims.sts_agent !== sub && !this.clientNamedBy(sub)) {
+      try {
+        const now = String(helpers.nameForSubjectOrThrow(sub) || '');
+        out = now ? { username: now } : { username: '', missing: 'gone' };
+      } catch (e) {
+        log.debug("Caught in OAuth2Server.calledNow(): " +
+                  ((e && e.message) || e));
+        out = { username: '', missing: 'unread' };
+      }
+    }
+    log.debug("Leaving OAuth2Server.calledNow(). " + (out.missing || 'named'));
+    return out;
+  }
+
+  // Whose claims a UserInfo or a groups request is answered with. In
+  // development a deleted person's token is answered still, by the name in
+  // it, and only while nobody else has that name.
+  private namedForClaims(claims: Json): { username: string,
+                                          unread?: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.namedForClaims().");
+    const now = this.calledNow(claims);
+    const said = String((claims && claims.username) || '');
+    const username = now.missing === 'gone'
+      ? (said && !helpers.subjectForName(said) ? said : '') : now.username;
+    log.debug("Leaving OAuth2Server.namedForClaims(). " +
+              (now.missing || 'Named.'));
+    return { username: username, unread: now.missing === 'unread' };
+  }
+
+  // WHOM A GRANT WAITING TO BE REDEEMED IS ABOUT: an authorization code, a
+  // device code, a CIBA request, a credential offer. It was made a while ago
+  // and says who by subject, so the person is confirmed at their home cell
+  // now, and is who that subject is now. The name beside it may be somebody
+  // else's since. One made with no subject goes by its name.
+  /**
+   * Finds the person a stored grant is about, as they are now.
+   *
+   * @param user - the `sub` and `username` the grant was stored with
+   * @returns `user`, as they are called now, or `refused`: the code, the
+   *   status, the error and the description to answer with
+   */
+  private async grantedPerson(user: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.grantedPerson().");
+    const who = this.homedAs(user);
+    // With no subject to ask about, whoever has the name may be homed
+    // elsewhere and not held here, and is then not made an entry.
+    const refused = who && !/^urn:uuid:/i.test(who)
+      ? await this.assertedHomeRefusal(who) : null;
+    const home = refused ? { ok: false, why: refused.why,
+                             unanswered: refused.unanswered }
+      : who ? await cellSessions.confirmSubject(realms.currentId(), who, true)
+        : { ok: true, why: '' };
+    if (!home.ok) {
+      log.debug("Leaving OAuth2Server.grantedPerson(). Home refused.");
+      return { refused: { code: 'STS-CELL-0056', why: home.why,
+        status: home.unanswered ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.BAD_REQUEST,
+        error: home.unanswered ? 'temporarily_unavailable'
+          : 'invalid_grant' } };
+    }
+    const now = this.calledNow(user);
+    if (now.missing) {
+      const unread = now.missing === 'unread';
+      log.debug("Leaving OAuth2Server.grantedPerson(). " + now.missing);
+      return { refused: { code: unread ? 'STS-OAUTH-1130' : 'STS-OAUTH-1131',
+        status: unread ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.BAD_REQUEST,
+        error: unread ? 'temporarily_unavailable' : 'invalid_grant',
+        why: unread ? 'The person this grant is about could not be read just ' +
+                      'now. Try again shortly.'
+          : 'This grant is about nobody this authorization server holds ' +
+            'now.' } };
+    }
+    const renamed = !!user && !!now.username &&
+      now.username !== String(user.username || '');
+    log.debug("Leaving OAuth2Server.grantedPerson(). " +
+              (renamed ? 'Renamed.' : 'As they were.'));
+    return { user: renamed ? Object.assign({}, user,
+      this.provisionedPerson(now.username), user.sub ? { sub: user.sub } : {},
+      { username: now.username }) : user };
+  }
+
   // WHO A TOKEN IS ABOUT WHEN IT DOES NOT SAY SO. A client registered for
   // pairwise or ephemeral subjects is told a `sub` of its own (OIDC Core
   // section 8), so its ID Token, and what is exchanged from it, names nobody
@@ -8451,8 +8558,8 @@ class OAuth2Server {
    * @param rests - what the register says of it (`restsOn()`), read
    * @returns `person`, the public subject, and `username`, each '' where
    *   nobody is found; `gone`, whether it is about a person the directory no
-   *   longer holds; and `personal`, whether it is about a person at all,
-   *   found or not
+   *   longer holds; `sought`, the subject looked up; and `personal`, whether
+   *   it is about a person at all, found or not
    */
   private personBehind(claims: Json, kind: string, rests: Json): Json {
     const { log, authn, nameForSubject, pairwiseSubjects } = this.deps;
@@ -8470,8 +8577,30 @@ class OAuth2Server {
       (kind === 'access_token' || kind === 'refresh_token'));
     log.debug("Leaving OAuth2Server.personBehind(). " + !!username);
     return { person: username ? person : '', username: username,
-             gone: !!person && !username,
+             gone: !!person && !username, sought: person,
              personal: !!person || kind === 'id_token' || exchanged };
+  }
+
+  /**
+   * Whom an ID Token of this realm's with a client's own subject is about.
+   *
+   * @param claims - the ID Token's claims, verified
+   * @returns `username`, '' where nobody is found; `gone` for a person the
+   *   directory no longer holds; `unread` where the register or the
+   *   directory could not say
+   */
+  personOfIdToken(claims: Json): { username: string, gone?: boolean,
+                                   unread?: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.personOfIdToken().");
+    const rests = this.restsOn(claims);
+    const behind = rests ? this.personBehind(claims, 'id_token', rests) : null;
+    const now = behind && behind.gone
+      ? this.calledNow({ sub: behind.sought }) : null;
+    log.debug("Leaving OAuth2Server.personOfIdToken().");
+    return !behind || (now && now.missing === 'unread')
+      ? { username: '', unread: true }
+      : { username: behind.username, gone: behind.gone };
   }
 
   // `personBehind()` for a refresh token, by the grant it says it began with;
@@ -12474,7 +12603,8 @@ class OAuth2Server {
     return named.slice(0, 256);
   }
 
-  // The same for an RFC 7522 assertion: the first NameID's text.
+  // The same for an RFC 7522 assertion: the first NameID's text, or a SAML
+  // 1.1 assertion's NameIdentifier's.
   /**
    * Returns the NameID an unverified SAML 2.0 assertion claims.
    *
@@ -12494,7 +12624,8 @@ class OAuth2Server {
       // Unreadable: it names nobody.
       xml = '';
     }
-    const m = /<(?:[A-Za-z0-9_-]+:)?NameID\b[^>]*>([^<]{1,256})</.exec(xml);
+    const m = new RegExp('<(?:[A-Za-z0-9_-]+:)?(?:NameID|NameIdentifier)' +
+                         '\\b[^>]*>([^<]{1,256})<').exec(xml);
     log.debug("Leaving OAuth2Server.claimedSubjectOfSaml().");
     return m ? m[1].trim() : '';
   }
@@ -18652,8 +18783,8 @@ class OAuth2Server {
   // groups and is refused.
   // -------------------------------------------------------------------------
   private groupsResponse(req: Req, res: Res): void {
-    const { log, baseUrlOf, nameForSubject, dpop, stats, applications,
-            errorCodes, signJwtAsAsync } = this.deps;
+    const { log, baseUrlOf, dpop, stats, applications, errorCodes,
+            signJwtAsAsync } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.groupsResponse().");
     const base = baseUrlOf(req);
@@ -18706,8 +18837,15 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.groupsResponse(). Subject gone.");
       return;
     }
-    const username = claims.username
-      ? String(nameForSubject(claims.sub) || claims.username) : '';
+    const called = self.namedForClaims(claims);
+    if (called.unread) {
+      errorCodes.mark(res, 'STS-OAUTH-1130');
+      log.debug("Leaving OAuth2Server.groupsResponse(). Unread.");
+      self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                      'temporarily_unavailable', TOKEN_UNREAD);
+      return;
+    }
+    const username = claims.username ? called.username : '';
     if (!username) {
       refuse('STS-OAUTH-1019', 'This access token has no person behind it, ' +
              'so there are no groups to answer.');
@@ -18798,8 +18936,8 @@ class OAuth2Server {
   }
 
   private userinfoResponse(req: Req, res: Res): Json {
-    const { log, logArtifact, baseUrlOf, userFor, hasScope, nameForSubject,
-            dpop, stats, applications, errorCodes } = this.deps;
+    const { log, logArtifact, baseUrlOf, userFor, hasScope, dpop, stats,
+            applications, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.userinfoResponse(). method=" + req.method);
     const base = baseUrlOf(req);
@@ -18940,8 +19078,14 @@ class OAuth2Server {
     }
     // A TOKEN ABOUT A CLIENT, OR ABOUT NOBODY THIS SERVICE CAN NAME, is
     // answered with its subject and no person's claims (`exchangedUser()`).
-    const named = String(nameForSubject(claims.sub) ||
-      (self.clientNamedBy(claims.sub) ? '' : claims.username) || '');
+    const called = self.namedForClaims(claims);
+    if (called.unread) {
+      errorCodes.mark(res, 'STS-OAUTH-1130');
+      log.debug("Leaving OAuth2Server.userinfoResponse(). Unread.");
+      return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                             'temporarily_unavailable', TOKEN_UNREAD);
+    }
+    const named = self.clientNamedBy(claims.sub) ? '' : called.username;
     const user: Json = named ? self.personFromDirectory(userFor(named))
       : { sub: claims.sub };
     const username = String(user.username || '');
@@ -19687,6 +19831,106 @@ class OAuth2Server {
   // it; a JWT's `jti` is read off its payload. Resolves true when the request
   // was relayed and must not be served here.
   // ---------------------------------------------------------------------------
+  // Whom the assertion of a bearer grant is about, read without trusting it:
+  // it chooses only which cell serves the request. An assertion of an agent's
+  // platform names nobody by a name of this realm, and is not placed.
+  private async assertedPerson(req: Req, body: Json, grant: string):
+      Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.assertedPerson().");
+    const assertion = String(body.assertion || '');
+    let about = '';
+    if (!require('../common/cells').isMulti() || !assertion) {
+      log.debug("Leaving OAuth2Server.assertedPerson(). Nothing to place.");
+      return '';
+    }
+    if (grant === samlAssertionGrant.GRANT_TYPE) {
+      about = this.claimedSubjectOfSaml(assertion) ||
+        await samlAssertionGrant.subjectSaid(assertion);
+    } else if (grant === assertionGrant.GRANT_TYPE ||
+               grant === DpopAssertionGrant.GRANT_TYPE) {
+      const clientId = this.presentedClientIdsOf(req)[0] || '';
+      const opened: Json = await assertionGrant.unwrapAssertion(assertion, {
+        clientId: clientId, secret: clientId
+          ? (applications.clientConfigOf(clientId) || {}).client_secret
+          : '' });
+      const jws = opened.ok ? String(opened.jws) : '';
+      about = !jws || AgentAssertion.declares(jws) ? ''
+        : this.claimedSubjectOfJwt(jws);
+    }
+    log.debug("Leaving OAuth2Server.assertedPerson(). " + !!about);
+    return about;
+  }
+
+  // Whom another issuer's assertion, presented to a token exchange, names:
+  // read unverified, to choose the cell that serves the request, as
+  // `assertedPerson()` does. A token of this realm's own goes by the cell
+  // that minted it.
+  private async exchangedOutside(req: Req, body: Json): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.exchangedOutside().");
+    const type = String(body.subject_token_type || '');
+    const token = String(body.subject_token || '');
+    if (!require('../common/cells').isMulti() || !token ||
+        String(body.grant_type || '') !==
+          'urn:ietf:params:oauth:grant-type:token-exchange' ||
+        !exchangeAssertions.isAssertionType(type)) {
+      log.debug("Leaving OAuth2Server.exchangedOutside(). None.");
+      return '';
+    }
+    const jwt = type === exchangeAssertions.TYPES.jwt;
+    let own = false;
+    try {
+      own = jwt && !!helpers.verifyOwnJws(token);
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.exchangedOutside(): " +
+                ((e && e.message) || e));
+    }
+    const about = own ? '' : await this.assertedPerson(req,
+      { assertion: token }, jwt ? assertionGrant.GRANT_TYPE
+        : samlAssertionGrant.GRANT_TYPE);
+    log.debug("Leaving OAuth2Server.exchangedOutside(). " + !!about);
+    return about;
+  }
+
+  // THE PERSON OF A VERIFIED ASSERTION, ASKED OF THEIR HOME CELL (#98 D6),
+  // before their entry is read or made here. Somebody held here for another
+  // cell is confirmed there; somebody homed elsewhere and not held here is
+  // not made a second entry, and is served at home.
+  private async assertedHomeRefusal(subject: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.assertedHomeRefusal().");
+    if (!require('../common/cells').isMulti()) {
+      log.debug("Leaving OAuth2Server.assertedHomeRefusal(). One cell.");
+      return null;
+    }
+    const said = await cellSessions.confirmSubject(realms.currentId(),
+                                                   subject, true);
+    const known = /^urn:uuid:/i.test(subject);
+    let out: Json = said.ok ? null : said;
+    // Somebody held here was confirmed by their home just now.
+    if (!out && !cellSessions.isProjected(realms.currentId(),
+                                          known ? 'uuid' : 'name',
+                                          subject.toLowerCase())) {
+      try {
+        const home = await require('../common/cell_routing').homeOf(
+          realms.currentId(), known ? 'uuid' : 'name', known
+            ? subject.replace(/^urn:uuid:/i, '').toLowerCase() : subject,
+          true);
+        out = home && home !== require('../common/cells').id()
+          ? { ok: false, why: 'The person is served by another cell of ' +
+              'this service.' } : null;
+      } catch (e) {
+        log.debug("Caught in OAuth2Server.assertedHomeRefusal(): " +
+                  ((e && e.message) || e));
+        out = { ok: false, unanswered: true,
+                why: 'the person could not be looked up' };
+      }
+    }
+    log.debug("Leaving OAuth2Server.assertedHomeRefusal(). " + !!out);
+    return out;
+  }
+
   /**
    * Relays a token, introspection, revocation or CIBA request to the cell
    * that holds what it names.
@@ -19763,6 +20007,18 @@ class OAuth2Server {
         return cellPlacement.relayToHome(req, res, realms.currentId(), 'name',
                                          String(body.username), reason);
       }
+      // AN ASSERTION'S PERSON IS SERVED AT HOME, as a password's is, and
+      // before the assertion is spent.
+      const about = artifact ? ''
+        : await this.assertedPerson(req, body, grant);
+      if (about) {
+        const known = /^urn:uuid:/i.test(about);
+        log.debug("Leaving OAuth2Server.placeBackChannel(). An assertion.");
+        return cellPlacement.relayToHome(req, res, realms.currentId(),
+          known ? 'uuid' : 'name',
+          known ? about.replace(/^urn:uuid:/i, '').toLowerCase() : about,
+          reason);
+      }
     } else if (/\/(introspect|revoke)$/.test(path)) {
       reason = path.slice(path.lastIndexOf('/') + 1);
       artifact = jtiOf(String(body.token || ''));
@@ -19775,6 +20031,15 @@ class OAuth2Server {
     }
     const relayed = artifact
       ? cellPlacement.relayIfElsewhere(req, res, artifact, reason) : false;
+    const outside = relayed ? '' : await this.exchangedOutside(req, body);
+    if (outside) {
+      const known = /^urn:uuid:/i.test(outside);
+      log.debug("Leaving OAuth2Server.placeBackChannel(). An exchange.");
+      return cellPlacement.relayToHome(req, res, realms.currentId(),
+        known ? 'uuid' : 'name',
+        known ? outside.replace(/^urn:uuid:/i, '').toLowerCase() : outside,
+        reason);
+    }
     log.debug("Leaving OAuth2Server.placeBackChannel(). " +
               (relayed ? 'Relayed.' : 'Here.'));
     return relayed;
@@ -21740,6 +22005,15 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_authorization_details',
                           detailsProblem);
       }
+      // Asked before the last checks, which then see what came meanwhile.
+      const codeOwner = await self.grantedPerson(record.user);
+      if (codeOwner.refused) {
+        errorCodes.mark(res, codeOwner.refused.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The person.");
+        // error-code: none — marked above: `grantedPerson()`'s own.
+        return self.oauthError(res, codeOwner.refused.status,
+                               codeOwner.refused.error, codeOwner.refused.why);
+      }
       // A CODE ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): its
       // registration withdrawn or its entry deleted since, whether or not
       // the client registered again.
@@ -21769,7 +22043,7 @@ class OAuth2Server {
       // code, says what it may have.
       const agentCode = self.agentPersonGrant({ base: base, grant: grant,
         clientId: String(record.client_id || ''),
-        username: String((record.user && record.user.username) || ''),
+        username: String((codeOwner.user && codeOwner.user.username) || ''),
         scope: record.scope, resources: forResources, jkt: dpopJkt,
         agentSession: body.agent_session,
         details: requestedDetails || record.authorization_details });
@@ -21832,7 +22106,8 @@ class OAuth2Server {
         // the request named resources: a grant whose audience a scope
         // derived keeps `tokenSet()`'s own reading.
         ...(granted.length ? { grantResources: granted } : {}),
-        user: record.user, client_id: record.client_id, scope: record.scope,
+        user: codeOwner.user, client_id: record.client_id,
+        scope: record.scope,
         nonce: record.nonce, auth_time: record.auth_time, amr: record.amr,
         acr: record.acr,
         // Off the code, which carried it from the authorization endpoint. This
@@ -21855,10 +22130,10 @@ class OAuth2Server {
         authorization_details: grantIdentifiers(requestedDetails
           ? richAuthorization.narrow(requestedDetails,
                                      record.authorization_details)
-          : record.authorization_details, record.user),
+          : record.authorization_details, codeOwner.user),
         // The whole grant onto the refresh token, where the request narrowed.
         grantAuthorizationDetails:
-          grantIdentifiers(record.authorization_details, record.user),
+          grantIdentifiers(record.authorization_details, codeOwner.user),
         // Off the code as well. What the client asked for at the authorization
         // endpoint is what the UserInfo endpoint honours, and the access token
         // is the only thing that reaches it.
@@ -21961,6 +22236,14 @@ class OAuth2Server {
                                       'pre-authorized code is spent.'
             : ''));
       }
+      const offeredTo = await self.grantedPerson(record.user);
+      if (offeredTo.refused) {
+        errorCodes.mark(res, offeredTo.refused.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The offer.");
+        // error-code: none — marked above: `grantedPerson()`'s own.
+        return self.oauthError(res, offeredTo.refused.status,
+                               offeredTo.refused.error, offeredTo.refused.why);
+      }
       // Single use, like an authorization code — and across the cluster since
       // 2026-09-14 (#46): the delete is this process's, the claim is every
       // node's. `vc_offers.spendPreAuthorizedCode()` argues it.
@@ -21988,7 +22271,9 @@ class OAuth2Server {
       // sign-on session — and the users page has to be able to say that
       // difference rather than report a missing session as an unknown one.
       stats.recordAuthentication({
-        presented: (record.user && record.user.username) || '',
+        // By the name they have now: this is what makes an entry of somebody
+        // who has none, and the offer's name may be nobody's since.
+        presented: (offeredTo.user && offeredTo.user.username) || '',
         protocol: 'OpenID4VCI',
         method: 'pre-authorized code' + (record.txCode ? ' ' +
             'with a Transaction Code' : ''),
@@ -22008,7 +22293,7 @@ class OAuth2Server {
       // the session's subject already, and that is the one kept: it named the
       // entry when the person signed in, and a rename since must not move it.
       const preAuthUser = record.user && record.user.sub
-        ? record.user
+        ? offeredTo.user
         : self.provisionedPerson((record.user && record.user.username) || '');
       if (!preAuthUser) {
         errorCodes.mark(res, 'STS-OAUTH-0938');
@@ -22292,8 +22577,15 @@ class OAuth2Server {
       // the token, every member of its family and the access tokens minted
       // beside them, and the family by id for a member minted elsewhere.
       // -------------------------------------------------------------------
+      const holder = self.calledNow(claims);
+      if (holder.missing === 'unread') {
+        errorCodes.mark(res, 'STS-OAUTH-1130');
+        log.debug("Leaving OAuth2Server.tokenGrant(). The person is unread.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', TOKEN_UNREAD);
+      }
       const consentProblem = consent.refreshRefusal({
-        username: String(claims.username || behind.username || ''),
+        username: String(holder.username || behind.username || ''),
         clientId: String(claims.client_id || ''),
         scope: String(claims.scope || ''),
         grantAt: claims.grant_at,
@@ -22729,8 +23021,8 @@ class OAuth2Server {
       // the dormant account list counts it as activity, at most a write a
       // person a day (`common/account_review.ts`). A client's own grant
       // names no person and is not counted.
-      if (claims.username) {
-        stats.noteActivityForReview(String(claims.username),
+      if (holder.username) {
+        stats.noteActivityForReview(String(holder.username),
                                     String(claims.sub || ''));
       }
       log.debug("Leaving OAuth2Server.tokenGrant().");
@@ -22996,6 +23288,16 @@ class OAuth2Server {
         }
         await websecurity.succeededShared('sign-in', req, username);
       }
+      // Nor is somebody homed elsewhere served here without their home.
+      const passwordHome = await self.assertedHomeRefusal(username);
+      if (passwordHome) {
+        errorCodes.mark(res, 'STS-CELL-0056');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+        return passwordHome.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', passwordHome.why)
+          : self.oauthError(res, 400, 'invalid_grant', passwordHome.why);
+      }
       // A password grant is an authentication: the credential was presented
       // here, to this endpoint, and this is where it succeeded. No session is
       // created — the grant exists for clients that cannot open a browser — so
@@ -23153,6 +23455,17 @@ class OAuth2Server {
                   "undeclared.");
         // error-code: none — marked above: 0601 or 0602.
         return self.oauthError(res, 400, 'invalid_grant', barred.sentence);
+      }
+      // THEIR HOME CELL IS ASKED FIRST (`assertedHomeRefusal()`).
+      const homeRefuses = await self.assertedHomeRefusal(
+        String(checked.subject || ''));
+      if (homeRefuses) {
+        errorCodes.mark(res, 'STS-CELL-0056');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+        return homeRefuses.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', homeRefuses.why)
+          : self.oauthError(res, 400, 'invalid_grant', homeRefuses.why);
       }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of before — recording the
@@ -23358,6 +23671,17 @@ class OAuth2Server {
         // error-code: none — marked above: 0601 or 0602.
         return self.oauthError(res, 400, 'invalid_grant', barred.sentence);
       }
+      // THEIR HOME CELL IS ASKED FIRST (`assertedHomeRefusal()`).
+      const homeRefuses = await self.assertedHomeRefusal(
+        String(checked.subject || ''));
+      if (homeRefuses) {
+        errorCodes.mark(res, 'STS-CELL-0056');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+        return homeRefuses.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', homeRefuses.why)
+          : self.oauthError(res, 400, 'invalid_grant', homeRefuses.why);
+      }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of — exactly as for the JWT profile.
       stats.recordAuthentication({
@@ -23560,6 +23884,15 @@ class OAuth2Server {
         return cibaRefuse(answer[0], answer[1], answer[2]);
       }
       const record = polled.record;
+      const asked = await self.grantedPerson({
+        sub: record.sub, username: record.username });
+      if (asked.refused) {
+        errorCodes.mark(res, asked.refused.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: the person.");
+        // error-code: none — marked above: `grantedPerson()`'s own.
+        return self.oauthError(res, asked.refused.status,
+                               asked.refused.error, asked.refused.why);
+      }
       // A REQUEST MADE BEFORE ITS CLIENT'S TOKENS ENDED (#3426), judged by
       // when it was made, whoever answered it since and whether or not the
       // client registered again.
@@ -23572,7 +23905,7 @@ class OAuth2Server {
                           'was withdrawn or its entry deleted, and that ' +
                           'ended it.');
       }
-      const person = self.provisionedPerson(record.username);
+      const person = self.provisionedPerson(asked.user.username);
       const cibaGrantGone = self.deps.grantManagement.redemptionRefusal(
         record.grantManagement || null);
       if (cibaGrantGone) {
@@ -23602,7 +23935,7 @@ class OAuth2Server {
       const agentCiba = approvalAsked && person
         ? await self.agentApprovalGrant({ base: base,
           clientId: String(client.client_id || ''),
-          username: record.username, scope: record.scope,
+          username: asked.user.username, scope: record.scope,
           resources: approvalAsked.resources, jkt: dpopJkt,
           transaction: approvalAsked.transaction,
           agentSession: approvalAsked.agentSession,
@@ -23612,7 +23945,7 @@ class OAuth2Server {
           } })
         : self.agentPersonGrant({ base: base, grant: grant,
           clientId: String(client.client_id || ''),
-          username: record.username,
+          username: asked.user.username,
           scope: cibaPlan ? cibaPlan.scope : record.scope,
           resources: [], jkt: dpopJkt, agentSession: body.agent_session });
       if (agentCiba.refused) {
@@ -23672,6 +24005,16 @@ class OAuth2Server {
         return deviceRefuse(answer[0], answer[1], answer[2]);
       }
       const record = polled.record;
+      const answeredBy = await self.grantedPerson({
+        sub: record.sub, username: record.username });
+      if (answeredBy.refused) {
+        errorCodes.mark(res, answeredBy.refused.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). Device: the person.");
+        // error-code: none — marked above: `grantedPerson()`'s own.
+        return self.oauthError(res, answeredBy.refused.status,
+                               answeredBy.refused.error,
+                               answeredBy.refused.why);
+      }
       // A DEVICE CODE ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426), judged
       // by when it was issued, whoever approved it since.
       if (applications.tokensEnded(String(client.client_id || ''),
@@ -23721,10 +24064,10 @@ class OAuth2Server {
       }
       const deviceResources = narrowedResources.length
         ? narrowedResources : grantedResources;
-      const person = self.provisionedPerson(record.username);
+      const person = self.provisionedPerson(answeredBy.user.username);
       const agentDevice = self.agentPersonGrant({ base: base, grant: grant,
         clientId: String(client.client_id || ''),
-        username: record.username, scope: record.scope,
+        username: answeredBy.user.username, scope: record.scope,
         resources: deviceResources, jkt: dpopJkt,
         agentSession: body.agent_session });
       if (agentDevice.refused) {
@@ -23778,7 +24121,8 @@ class OAuth2Server {
           homeRefusal: async (claims: Json) => {
             const home = await cellSessions.confirmSubject(
               realms.currentId(), self.homedAs(claims), true);
-            return home.ok ? '' : String(home.why);
+            return home.ok ? null
+              : { why: String(home.why), unanswered: !!home.unanswered };
           }
         });
         if (made.refused) {
@@ -23937,7 +24281,8 @@ class OAuth2Server {
                                  'ended.');
         }
         const set = await issue({ jkt: dpopJkt,
-          user: helpers.userFor(String(held.username || '')),
+          user: Object.assign(helpers.userFor(String(held.username || '')),
+                              held.sub ? { sub: held.sub } : {}),
           client_id: client.client_id,
           scope: String(body.scope || 'openid offline_access'),
           session_id: signedIn.sid, sessionAuthenticated: true,
@@ -24249,6 +24594,18 @@ class OAuth2Server {
           return self.oauthError(res, 400, 'invalid_request',
                                  barred.sentence);
         }
+        // Before anything is recorded of them, or an entry made.
+        const homeRefuses = checked.ok
+          ? await self.assertedHomeRefusal(String(checked.subject || ''))
+          : null;
+        if (homeRefuses) {
+          errorCodes.mark(res, 'STS-CELL-0056');
+          log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+          return homeRefuses.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', homeRefuses.why)
+            : self.oauthError(res, 400, 'invalid_grant', homeRefuses.why);
+        }
         if (checked.ok) {
           const fromAssertion = self.assertionSubject(checked, client,
                                                       'subject_token');
@@ -24362,6 +24719,38 @@ class OAuth2Server {
                   "not its declared type.");
         return self.oauthError(res, 400, 'invalid_request', subjectMismatch);
       }
+      // Key Binding section 7 (#150), whether or not it verified: a token
+      // that names a key is held to it.
+      const subjectBound = self.boundIdTokenRefusal(subject, dpopJkt);
+      if (subjectBound) {
+        errorCodes.mark(res, subjectBound.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). Key Binding.");
+        // error-code: none — marked above: subjectBound.code, 0707.
+        return self.oauthError(res, 400, subjectBound.error,
+                               subjectBound.description);
+      }
+      // THE SUBJECT IS THE PERSON, and the name beside it is what they were
+      // called when it was issued. They may have been renamed since, and
+      // somebody else given that name.
+      if (subjectVerified && !subjectAssertion && !subjectKerberos) {
+        const named = self.calledNow(subject);
+        if (named.missing) {
+          const unread = named.missing === 'unread';
+          errorCodes.mark(res, unread ? 'STS-OAUTH-1130' : 'STS-OAUTH-1131');
+          log.debug("Leaving OAuth2Server.tokenGrant(). " + named.missing);
+          // error-code: none — marked above: 1130 or 1131.
+          return self.oauthError(res, unread
+            ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
+            unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+            ? 'Whom the subject_token is about could not be read just now. ' +
+              'The same request may be sent again.'
+            : 'The subject_token is about nobody this authorization ' +
+              'server holds now.');
+        }
+        if (named.username) {
+          subject = Object.assign({}, subject, { username: named.username });
+        }
+      }
       // A SUBJECT ONLY ITS CLIENT KNOWS THE PERSON BY (`personBehind()`):
       // everything below that decides about the person asks about them.
       let behind: Json = { person: '', username: '', gone: false,
@@ -24403,16 +24792,6 @@ class OAuth2Server {
                               'temporarily_unavailable', homeSays.why)
             : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
         }
-      }
-      // Key Binding section 7 (#150), whether or not it verified: a token
-      // that names a key is held to it.
-      const subjectBound = self.boundIdTokenRefusal(subject, dpopJkt);
-      if (subjectBound) {
-        errorCodes.mark(res, subjectBound.code);
-        log.debug("Leaving OAuth2Server.tokenGrant(). Key Binding.");
-        // error-code: none — marked above: subjectBound.code, 0707.
-        return self.oauthError(res, 400, subjectBound.error,
-                               subjectBound.description);
       }
       if (subjectVerified && subject.jti && stats.isRevoked(subject.jti)) {
         log.info('oauth2: a token exchange by "' + client.client_id +
@@ -24555,6 +24934,18 @@ class OAuth2Server {
             // error-code: none — marked above: 0601 or 0602.
             return self.oauthError(res, 400, 'invalid_request',
                                    barred.sentence);
+          }
+          // Before anything is recorded of them, or an entry made.
+          const actorRefused = checkedActor.ok
+            ? await self.assertedHomeRefusal(String(checkedActor.subject || ''))
+            : null;
+          if (actorRefused) {
+            errorCodes.mark(res, 'STS-CELL-0056');
+            log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
+            return actorRefused.unanswered
+              ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                                'temporarily_unavailable', actorRefused.why)
+              : self.oauthError(res, 400, 'invalid_grant', actorRefused.why);
           }
           const actorFrom = checkedActor.ok
             ? self.assertionSubject(checkedActor, client, 'actor_token')
@@ -24732,6 +25123,42 @@ class OAuth2Server {
                                                          'could not be ' +
                                                          'read: ' + e.message);
             actorClaims = null;
+          }
+        }
+        // The person who acts, by what they are called now, for the reason
+        // the subject is.
+        if (actorClaims && actorOwnClaims) {
+          const actorNamed = self.calledNow(actorClaims);
+          if (actorNamed.missing) {
+            const unread = actorNamed.missing === 'unread';
+            errorCodes.mark(res, unread ? 'STS-OAUTH-1130' : 'STS-OAUTH-1131');
+            log.debug("Leaving OAuth2Server.tokenGrant(). The actor, " +
+                      actorNamed.missing);
+            // error-code: none — marked above: 1130 or 1131.
+            return self.oauthError(res, unread
+              ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
+              unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+              ? 'Whom the actor_token is about could not be read just now. ' +
+                'The same request may be sent again.'
+              : 'The actor_token is about nobody this authorization ' +
+                'server holds now.');
+          }
+          if (actorNamed.username) {
+            actorClaims = Object.assign({}, actorClaims,
+                                        { username: actorNamed.username });
+            // Who acts is confirmed at home as who is acted for is.
+            const actorHome = await cellSessions.confirmSubject(
+              realms.currentId(), self.homedAs(actorClaims), true);
+            if (!actorHome.ok) {
+              errorCodes.mark(res, 'STS-CELL-0056');
+              log.debug("Leaving OAuth2Server.tokenGrant(). The actor's home " +
+                        "refused.");
+              return actorHome.unanswered
+                ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                                  'temporarily_unavailable', actorHome.why)
+                // error-code: none — marked above: STS-CELL-0056.
+                : self.oauthError(res, 400, 'invalid_grant', actorHome.why);
+            }
           }
         }
         if (actorClaims) {
@@ -26805,6 +27232,12 @@ class OAuth2Server {
     const self = this;
     log.debug("Entering the introspection endpoint.");
     self.introspectRequest(req, res).catch(function (e) {
+      if (errorCodes.codeOf(e) === 'STS-OAUTH-1130' && !res.headersSent) {
+        errorCodes.mark(res, 'STS-OAUTH-1130');
+        self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                        'temporarily_unavailable', TOKEN_UNREAD);
+        return;
+      }
       log.error(errorCodes.tag('STS-OAUTH-0294') +
                 'the introspection endpoint ' +
                 'failed: ' + (e && e.stack ? e.stack : e));
@@ -26821,13 +27254,19 @@ class OAuth2Server {
   // the JWT path and the opaque path (#501), so the two answers cannot
   // drift. JSON drops the members that are undefined.
   private introspectionAnswer(claims: Json): Json {
-    const { log, dpop } = this.deps;
+    const { log, dpop, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.introspectionAnswer().");
+    const named = this.calledNow(claims);
+    if (named.missing === 'unread') {
+      log.debug("Leaving OAuth2Server.introspectionAnswer(). Unread.");
+      throw errorCodes.mark(new Error('whom the token is about could not be ' +
+        'read just now'), 'STS-OAUTH-1130');
+    }
     const answer = JSON.parse(JSON.stringify({
       active: true,
       scope: claims.scope || '',
       client_id: claims.client_id,
-      username: claims.username,
+      username: named.username || undefined,
       // A bound token is not a Bearer token, and an introspection response
       // that says otherwise invites the caller to accept it as one.
       token_type: claims.typ === 'Refresh' ? 'refresh_token'
@@ -27021,7 +27460,8 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
           return inactive;
         }
-        const left = self.asDelegatedNow(found.claims);
+        const left = self.calledNow(found.claims).missing === 'gone' ? null
+          : self.asDelegatedNow(found.claims);
         log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, " + !!left);
         return left ? answerOf(left) : inactive;
       }
@@ -27079,7 +27519,9 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
       return inactive;
     }
-    const left = self.asDelegatedNow(claims);
+    // Nor is one about somebody the directory no longer holds.
+    const left = self.calledNow(claims).missing === 'gone' ? null
+      : self.asDelegatedNow(claims);
     log.debug("Leaving OAuth2Server.introspectionOf(). " + !!left);
     return left ? answerOf(left) : inactive;
   }
@@ -28510,7 +28952,13 @@ class OAuth2Server {
     // The request this runs in is the person's, and not the client's (#3259).
     await require('../common/cell_people').prepare({
       clients: [record.clientId] });
-    const user = this.provisionedPerson(record.username);
+    const about = await this.grantedPerson({ sub: record.sub,
+                                             username: record.username });
+    if (about.refused) {
+      log.debug("Leaving OAuth2Server.cibaPushTokens(). The person.");
+      throw errorCodes.mark(new Error(about.refused.why), about.refused.code);
+    }
+    const user = this.provisionedPerson(about.user.username);
     if (!user) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). Nobody.");
       throw new Error('the person approving is no longer in the directory');
@@ -28532,12 +28980,12 @@ class OAuth2Server {
     const asked = record.agentApproval || null;
     const agentPush = asked ? await this.agentApprovalGrant({
       base: record.base, clientId: record.clientId,
-      username: record.username, scope: record.scope,
+      username: about.user.username, scope: record.scope,
       resources: asked.resources, jkt: '', transaction: asked.transaction,
       agentSession: asked.agentSession, settled: asked.settled })
       : this.agentPersonGrant({ base: record.base,
         grant: 'urn:openid:params:grant-type:ciba',
-        clientId: record.clientId, username: record.username,
+        clientId: record.clientId, username: about.user.username,
         scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
     if (agentPush.refused) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). No delegation.");
@@ -30770,6 +31218,7 @@ export = {
   sendRedirectInterstitial: slot.forward('sendRedirectInterstitial'),
   keyBindingOn: slot.forward('keyBindingOn'),
   boundIdTokenRefusal: slot.forward('boundIdTokenRefusal'),
+  personOfIdToken: slot.forward('personOfIdToken'),
   exchangeTypeProblem: slot.forward('exchangeTypeProblem'),
   requestedClaimNames: slot.forward('requestedClaimNames'),
   CLAIMS_REQUEST_MEMBERS: CLAIMS_REQUEST_MEMBERS,

@@ -4922,7 +4922,7 @@ class Saml2Sso {
       return answer('STS-AUTHN-0338', STATUS_RESPONDER, '',
                     'the sessions could not be read', '');
     }
-    const session = live[0];
+    let session = live[0];
     if (!session) {
       log.info('saml2: an AttributeQuery from "' + spEntityId + '" named "' +
                nameId + '", which no live session here gave it; ' +
@@ -4935,6 +4935,16 @@ class Saml2Sso {
                     'about a subject the asking service provider was signed ' +
                     'in for by this identity provider.', '');
     }
+    const now = await samlCells.subjectNow(session.user);
+    if (!now.username) {
+      log.debug("Leaving Saml2Sso.answerAttributeQuery(). The person.");
+      return answer('STS-CELL-0056', now.unread ? STATUS_RESPONDER
+        : STATUS_REQUESTER, now.unread ? '' : STATUS_UNKNOWN_PRINCIPAL,
+                    now.why, '');
+    }
+    session = Object.assign({}, session, { user: Object.assign({},
+      session.user, this.deps.helpers.userFor(now.username),
+      { sub: (session.user || {}).sub }) });
     const roleAnswer = gate.check({
       application: spEntityId,
       presentsClientId: false,
