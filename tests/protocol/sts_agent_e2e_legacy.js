@@ -174,11 +174,17 @@ async function through(s, name) {
   audit: { action: 'agent.session.opened',
            session: called.claims.sessionId } });
   const at2 = 'backend:' + kind.backend;
+  // A SAML assertion's delegates are agents. A gateway that is only an
+  // application is named in a token's `act` by its client, and is no
+  // delegate (rcbj, 2026-12-28); registered as an agent too, it is one.
+  const delegates = acting.filter(function (one) {
+    return !s.agents[one].standsIn;
+  });
   const out = await s.step({ number: '2 and 3, ' + name, say: 'The bridge ' +
     'asked Iya-STS for ' + kind.what + '. What it got names Alice as the ' +
     'person' + (kind.kind === 'saml' ? ' and every agent as a delegate.' : '.'),
   facts: Object.assign({ audience: kind.backend }, facts,
-    kind.kind === 'saml' ? { agents: [kind.bridge].concat(acting) } : {}),
+    kind.kind === 'saml' ? { agents: [kind.bridge].concat(delegates) } : {}),
   token: { none: 'It is no token. Step 5 shows what the ' +
     'back end read in it.' },
   received: { at: at2 },
