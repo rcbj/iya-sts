@@ -5980,6 +5980,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1005` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token issued for one transaction, which is for that operation at its own service alone. | HTTP 400 invalid_request |
 | `STS-AGENT-1006` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 | `STS-AGENT-1007` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1010` | An agent host was created or changed with operation classes of its own that are not a list of operation=class, each class read, reversible or consequential, at most 64 (#3584). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
+| `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
 
 ## STS-HWTOKEN
 

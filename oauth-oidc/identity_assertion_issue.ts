@@ -776,7 +776,8 @@ class IdentityAssertionIssue {
         'policy, does not allow what was asked for.');
     }
     const kept = transaction ? IdentityAssertionIssue.forTransaction(
-      left.scopes, left.targets, transaction, agent) : left.scopes;
+      left.scopes, left.targets, transaction, agent, String(who.clientId ||
+        '')) : left.scopes;
     if (left.scopes.length && !kept.length) {
       // An assertion that names no scope limits none where it is redeemed.
       log.debug("Leaving IdentityAssertionIssue.allowed(). No scope left.");
@@ -791,10 +792,12 @@ class IdentityAssertionIssue {
   // The scopes an assertion for one transaction carries, which are those the
   // token of an approved one has (`OAuth2Server.transactionScopes()`): of the
   // scopes that name an operation, the transaction's own at its service, and
-  // those the realm classes only `read`. The server that redeems it may not
-  // narrow it, so no other operation is put in front of it.
+  // those the chain's classes make only `read` (#3584): the hosts of the
+  // delegation's agents over the realm's, and the asking client's host,
+  // which only adds (#3589). The server that redeems it may not narrow it,
+  // so no other operation is put in front of it.
   private static forTransaction(scopes: string[], targets: string[],
-      transaction: Json, agent: Json): string[] {
+      transaction: Json, agent: Json, clientId: string): string[] {
     log.debug("Entering IdentityAssertionIssue.forTransaction().");
     const { OAuth2Server } = require('./oauth2');
     const held = require('../common/agent_delegations').liveById(
@@ -802,7 +805,8 @@ class IdentityAssertionIssue {
     const { operation, resource } = transaction;
     const out: string[] = String(OAuth2Server.transactionScopes(scopes,
       operation, resource, held.ok === true ? held.relationship : null,
-      OAuth2Server.transactionAudiences(targets, resource, operation)))
+      OAuth2Server.transactionAudiences(targets, resource, operation),
+      clientId ? { clientIds: [clientId] } : undefined))
       .split(' ').filter(Boolean);
     log.debug("Leaving IdentityAssertionIssue.forTransaction(). " +
               out.length + " of " + scopes.length);

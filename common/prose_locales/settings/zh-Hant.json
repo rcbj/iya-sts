@@ -15132,8 +15132,8 @@
     "text": "操作類別"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。只有安全管理員可以變更。"
+    "en": "83a95900be15fae0",
+    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。代理程式主機可以指定自己的類別（主機頁面上的 Operation classes，或 /admin-api/agent-hosts 中的 operationClasses，#3584）：每一項為該主機上的代理程式取代此處該操作的類別，主機未指定的操作保留此處的類別。委派鏈中的代理程式在多個主機上執行或不在任何主機上時，以其主機和此設定中最嚴格的類別為準。只有安全管理員可以變更此設定或主機的類別。"
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

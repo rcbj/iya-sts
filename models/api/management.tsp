@@ -56172,6 +56172,8 @@ op `checkAgentHold`(
   `roles`: string[];
   @js(#{`description`:"The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's."})
   `supervisors`: string[];
+  @js(#{`description`:"The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts."})
+  `operationClasses`: string[];
   @js(#{`description`:"The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one."})
   `application`: string;
   `clientId`: string;
@@ -56267,6 +56269,8 @@ op `checkAgentHold`(
   `operators`?: StringOrString;
   @js(#{`description`:"The host's own Agent Supervisors (#3523): usernames, group names or distinguished names in this realm's directory, at most 64. A string is one name. Omitted is none, and the realm's supervise its agents. Where it names any they do so in place of the realm's. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a host created with any is held."})
   `supervisors`?: StringOrString;
+  @js(#{`description`:"The host's own operation classes (#3584): `operation=class`, the class `read`, `reversible` or `consequential`, at most 64, as `agents.operationClasses` takes them. A string is one entry. Omitted or empty is none, and the realm's classes hold for its agents. Each replaces the realm's class of that operation for the agents on the host; where agents of several hosts are in one chain, the strictest counts. Anything else is refused (STS-AGENT-1010). Only a Security Administrator names them, and under two-person approval a host created with any is held."})
+  `operationClasses`?: StringOrString;
   @js(#{`description`:"Role names. A list. Omitted is none."})
   `roles`?: string[];
   @js(#{`description`:"SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent."})
@@ -56290,6 +56294,8 @@ op `checkAgentHold`(
   `operators`?: StringOrString;
   @js(#{`description`:"Replacement Agent Supervisors of the host (#3523): usernames, group names or distinguished names, at most 64. A string is one name. Omitted keeps the stored ones; empty gives the host back to the realm's supervisors. An owner or an operator who names themselves, or a group they are in, is refused (STS-AGENT-0927). Under two-person approval a change to them is held."})
   `supervisors`?: StringOrString;
+  @js(#{`description`:"Replacement operation classes of the host (#3584): `operation=class`, the class `read`, `reversible` or `consequential`, at most 64. A string is one entry. Omitted keeps the stored ones; empty gives the host back to the realm's classes. Each replaces the realm's class of that operation for the agents on the host, and an operation it does not name keeps the realm's; where agents of several hosts are in one chain, the strictest counts. Anything else is refused (STS-AGENT-1010). Only a Security Administrator changes them, and an operator never does (STS-AGENT-1012); under two-person approval a change is held."})
+  `operationClasses`?: StringOrString;
   @js(#{`description`:"Replacement role names. A list. Omitted keeps the stored list. Empty clears it."})
   `roles`?: string[];
   @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
