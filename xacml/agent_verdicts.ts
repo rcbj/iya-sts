@@ -28,7 +28,9 @@
 // code an operator already knows, which for some words is the action's or
 // the door's own. A word the table does not have is the policy's denial.
 //
-// A LIBRARY: it registers no route, reads no register and changes nothing.
+// A LIBRARY: it registers no route and changes nothing. The one register it
+// reads is the applications' declared permissions, for the operation a scope
+// is where the never list is compared (`wanted()`).
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -303,17 +305,70 @@ class AgentVerdicts {
   // What some questions want, as the never list is compared. An action of a
   // GNAP right is a scope here, so a scope is an operation as well; every
   // kind of address is a resource.
+  //
+  // AN OPERATION IS COMPARED BY ITS NAME HOWEVER ITS SCOPE IS WRITTEN. The
+  // never list names an operation (`shred`), and a scope or an operation
+  // that is an application's declared permission is that permission's
+  // operation, whether it is written by its bare name or by its whole
+  // identifier (`https://api.example/shred`). So three things are compared:
+  // the text as it was written, the operation a door said it is (`acts`),
+  // and the operation the text names as a permission (`operationsOf()`).
+  // The last is asked here, and not by each door, because the doors that ask
+  // about a token's use, a renewal or an approval set no `acts` (the class
+  // of an operation is not asked there), and the never list holds at every
+  // one of them.
+  //
+  // Once for each question at each pass of `within()`, so no Entering/Leaving
+  // pair: `operationsOf()` logs its own.
   private static wanted(questions: Question[]): string[] {
     const out: string[] = [];
+    const add = function (kind: string, value: string): void {
+      operations.spellings(value).forEach(function (text) {
+        out.push(kind + ' ' + text + END);
+      });
+    };
     questions.forEach(function (question) {
       AgentVerdicts.values(question).forEach(function (one) {
-        const kind = one[0] === 'operation' || one[0] === 'scope'
-          ? 'operation' : 'resource';
-        operations.spellings(one[1]).forEach(function (text) {
-          out.push(kind + ' ' + text + END);
-        });
+        const operation = one[0] === 'operation' || one[0] === 'scope';
+        add(operation ? 'operation' : 'resource', one[1]);
+        if (operation) {
+          AgentVerdicts.operationsOf(one[1]).forEach((named) =>
+            add('operation', named));
+        }
       });
+      if (question.acts !== undefined) {
+        add('operation', String(question.acts));
+      }
     });
+    return out.filter((one, i) => out.indexOf(one) === i);
+  }
+
+  // The operations a scope or an operation names as an application's
+  // declared permission, the way every door names one
+  // (`AgentOperations.scopeOperation()`, with no classes and no delegation,
+  // so that only a permission counts). It is asked in every spelling the
+  // never list is compared in, so an identifier in another case, or with a
+  // trailing `/`, names what the identifier does: the comparison may refuse
+  // more than one spelling, never less. A lookup that throws names none; the
+  // text is still compared as it was written.
+  private static operationsOf(value: string): string[] {
+    helpers.log.debug("Entering AgentVerdicts.operationsOf().");
+    const out: string[] = [];
+    [value.trim()].concat(operations.spellings(value))
+      .forEach(function (text) {
+        try {
+          const named = String(operations.scopeOperation(text,
+            { classes: [] }) || '');
+          if (named && out.indexOf(named) < 0) {
+            out.push(named);
+          }
+        } catch (e) {
+          helpers.log.debug("Caught in AgentVerdicts.operationsOf(): " +
+            ((e && (e as Error).message) || e));
+        }
+      });
+    helpers.log.debug("Leaving AgentVerdicts.operationsOf(). " +
+                      out.join());
     return out;
   }
 

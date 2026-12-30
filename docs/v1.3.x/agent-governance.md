@@ -289,8 +289,14 @@ add to them, for that agent and for every agent below it in a chain. **No
 delegation, no approval and no standing approval changes the answer**, and
 nobody is asked to approve such an action.
 
-An operation is compared without its case. A resource is refused when it is
-one on the list or begins with one. An entry with a comma cannot be written in
+An operation is compared without its case. A scope that is an application's
+permission is that permission's operation, however it is written: an entry
+`shred` refuses the scope `shred` and the permission's whole identifier, such
+as `https://api.example/shred`, at every door that issues, renews or approves
+it and at every use of a token that carries it. An identifier is compared as
+an address is, so one with its scheme or host in another case, or with a
+trailing `/`, is refused too. A resource is refused when it is one on the list
+or begins with one. An entry with a comma cannot be written in
 the realm's setting; put it on the agent.
 
 A token names where it is good, which can be broader than one resource.
