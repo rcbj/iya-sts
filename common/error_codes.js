@@ -1538,6 +1538,14 @@ const CODES = [
       'it was deleted while the request ran ' +
       '(common/caller_identity.ts, #539).',
     spec: 'HTTP 403, error forbidden' },
+  { code: 'STS-CORE-0196',
+    summary: 'Matching a value against a regular expression somebody wrote ' +
+      '(a federation relationship\'s subject pattern, an access type\'s or ' +
+      'an agent\'s schema, a SPIFFE identity or host name) took too long, ' +
+      'or others in the same decision had, and was stopped, so the value ' +
+      'was taken as not matching. Logged once for each pattern. A policy\'s ' +
+      'is STS-XACML-0339.',
+    spec: '' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -3087,7 +3095,9 @@ const CODES = [
   { code: 'STS-CELL-0056',
     summary: 'The home cell of a projected person could not be reached to ' +
       'confirm the account; refused fail-closed, or allowed within ' +
-      'cells.failOpenGraceS when cells.homeUnreachable is fail-open.',
+      'cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a ' +
+      'SAML query about a person who is no longer held here, or who could ' +
+      'not be looked up, in a deployment of any number of cells.',
     spec: '' },
   { code: 'STS-CELL-0060',
     summary: 'An inter-cell delivery was not sent: the outbound kill switch ' +
@@ -4710,10 +4720,12 @@ const CODES = [
       '(ASVS 5.0.0 11.7.2).',
     spec: 'a warning log line at start' },
   { code: 'STS-KEYS-0253',
-    summary: 'A certificate authority key held sealed in this process\'s ' +
-      'memory did not open when a certificate, CRL or OCSP answer needed it ' +
-      '(ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that ' +
-      'needed it fails as a signing failure.',
+    summary: 'A certificate authority key, or another private key kept ' +
+      'with the hierarchy (an SSH user authority\'s, a pinned signer\'s, a ' +
+      'Certificate Workbench key), held sealed in this process\'s memory ' +
+      'did not open when it was needed (ASVS 5.0.0 11.7.2). Nothing was ' +
+      'signed with it; the request that needed it fails as a signing ' +
+      'failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
   { code: 'STS-KEYS-0254',
@@ -4999,6 +5011,14 @@ const CODES = [
       'What was to be written is kept, and is tried again after the key ' +
       'row, so nothing is stored that a restart could not open (#3344).',
     spec: 'HTTP 503 where a response waited for the write' },
+  { code: 'STS-KEYS-0303',
+    summary: 'A certificate authority in a stored hierarchy has its ' +
+      'certificate and not its private key. At error, nobody here has the ' +
+      'key: nothing is issued under it, its revocation list cannot be ' +
+      'signed and its renewal passes it by, until it is reissued with a ' +
+      'new key. At warning, this process held the key and wrote the row ' +
+      'again with it.',
+    spec: 'none — an issue under it fails as one with no issuer key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -13928,17 +13948,20 @@ const CODES = [
       'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
       'grant' },
   { code: 'STS-OAUTH-1130',
-    summary: 'A token exchange was refused for now because the token ' +
-      'register, which says whom a subject_token with a pairwise or an ' +
-      'ephemeral subject is about, could not be read. Nothing was issued, ' +
-      'and the same request works once the store answers.',
+    summary: 'A token request or an introspection was refused for now ' +
+      'because whom it is about could not be read: the person a token or a ' +
+      'stored grant names by subject, or the token register\'s row for a ' +
+      'subject_token with a pairwise or an ephemeral subject. Nothing was ' +
+      'issued, and the same request works once the store answers. An ' +
+      'authorization code is spent all the same.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1131',
-    summary: 'A token exchange was refused because its subject_token, with ' +
-      'a pairwise or an ephemeral subject, is about nobody the directory ' +
-      'holds: the person was deleted, or, in product, the token register ' +
-      'does not say whom the token is about and its sign-on session has ' +
-      'ended.',
+    summary: 'A token request was refused because its subject_token, its ' +
+      'actor_token or the code, device code, CIBA request or offer it ' +
+      'redeems is about nobody the directory holds: the person was ' +
+      'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
+      'token register does not say whom the token is about and its sign-on ' +
+      'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
@@ -20087,6 +20110,21 @@ const CODES = [
       'changed; the role is given on the console, where a second ' +
       'administrator approves it (#3279).',
     spec: 'HTTP 403 with a SCIM Error' },
+  { code: 'STS-SCIM-0098',
+    summary: 'A SCIM write carried a credential a browser sends by itself ' +
+      '(a sign-on session, a client certificate, HTTP Basic or Digest) and ' +
+      'was made by a page on another site, so it was not taken.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0099',
+    summary: 'A HOBA key registration was refused: it carried a sign-on ' +
+      'session and was made by a page on another site.',
+    spec: 'HTTP 403 JSON on /.well-known/hoba/register' },
+  { code: 'STS-SCIM-0100',
+    summary: 'A HOBA key registration was refused because the sign-in of ' +
+      'the session it was made on is older than account.recentAuthMinutes. ' +
+      'The person signs in again and registers the key.',
+    spec: '' },
+
 
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
@@ -23323,6 +23361,12 @@ const CODES = [
       'registration of its client was withdrawn or its entry deleted, or by ' +
       'being rotated.',
     spec: 'HTTP 401 invalid_token' },
+  { code: 'STS-SSF-0179',
+    summary: 'A verified TLS client certificate or an HTTP Basic ' +
+      'credential was not taken as a Shared Signals receiver\'s on a write, ' +
+      'because a page on another site made the request in a browser. With a ' +
+      'certificate the request is judged as one without it.',
+    spec: 'HTTP 401 with a WWW-Authenticate challenge, for Basic' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23384,8 +23428,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-RISK-0013',
     summary: 'A sign-in could not be assessed for risk (the store or a ' +
-      'dataset lookup failed part-way). The sign-in stands; only its ' +
-      'assessment is missing.',
+      'dataset lookup failed part-way). The sign-in stands; in product mode ' +
+      'what it would be issued is refused until its risk can be read ' +
+      '(STS-XACML-0363).',
     spec: '' },
   { code: 'STS-RISK-0014',
     summary: 'A dataset import was refused because nobody has accepted its ' +
@@ -25856,6 +25901,11 @@ const CODES = [
       'of scopes that names none of the rights its access token was approved ' +
       'for; the token was left out of the response.',
     spec: '' },
+  { code: 'STS-GNAP-0914',
+    summary: 'A GNAP grant or token was not continued, rotated or derived ' +
+      'from, because its resource owner is nobody the directory holds now, ' +
+      'or could not be read.',
+    spec: 'HTTP 401, or 503 where they could not be read' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -26261,6 +26311,11 @@ const CODES = [
       'taken off, and audited with the writer: a serial is recorded only ' +
       'from attestation and a token assigned only by its inventory (#2051).',
     spec: 'none — audited' },
+  { code: 'STS-HWTOKEN-0035',
+    summary: 'An administrator reported a hardware token lost or stolen in ' +
+      'product mode without saying in `evidence` how the report was ' +
+      'verified. Nothing was changed.',
+    spec: 'HTTP 400' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -28620,8 +28675,10 @@ const CODES = [
     summary: 'A regexp-match was Indeterminate at evaluation: its pattern ' +
       'uses a backreference or a nested quantifier (one stored before ' +
       'STS-XACML-0338, written by ldapmodify, or fetched from an ' +
-      'attribute), or the value was longer than 4096 characters (#2220). ' +
-      'Logged once per pattern; the remote PEP decides alike.',
+      'attribute), the value was longer than 4096 characters (#2220), or ' +
+      'the match took too long and was stopped, which a remote PEP, whose ' +
+      'matching takes linear time, never has to do. ' +
+      'Logged once per pattern; the remote PEP decides the rest alike.',
     spec: 'XACML 3.0 section B.8 processing-error (Indeterminate)' },
   { code: 'STS-XACML-0340',
     summary: 'A remote PEP registered (or sent a heartbeat) as kind ' +

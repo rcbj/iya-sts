@@ -1812,18 +1812,28 @@ class Krb5PersonKeys {
     let assessment: Json = null;
     let engine: Json = null;
     let gate: Json = null;
+    let authn: Json = null;
     try {
-      assessment = await require('../authn/authn').assessSignIn(null, name,
-        'Kerberos AS-REQ', { credential: { kind: d.pkinit ? 'certificate'
-                                                          : 'kerberos-key' } });
-      engine = assessment ? require('../risk/risk_engine') : null;
-      gate = engine ? require('../common/issuance_gate') : null;
+      authn = require('../authn/authn');
+      engine = require('../risk/risk_engine');
+      gate = require('../common/issuance_gate');
     } catch (e) {
       log.debug('Caught in Krb5PersonKeys.decideSignIn(): ' +
                 ((e && e.message) || e));
       // No authn or risk modules in this process: nothing to decide on, and
       // the ticket is issued as before #499.
-      assessment = null;
+      authn = null;
+    }
+    try {
+      assessment = authn && gate
+        ? await authn.assessSignIn(null, name, 'Kerberos AS-REQ',
+          { credential: { kind: d.pkinit ? 'certificate' : 'kerberos-key' } })
+        : null;
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.decideSignIn(): ' +
+                ((e && e.message) || e));
+      // The risk could not be read, which the gate judges by the mode.
+      assessment = { unread: true };
     }
     if (!assessment || !engine || !gate) {
       log.debug('Leaving Krb5PersonKeys.decideSignIn(). Not assessed.');
@@ -1836,6 +1846,18 @@ class Krb5PersonKeys {
       claims: null,
       risk: engine.factsOf(engine.riskOf(assessment), amr, acr)
     });
+    // RISK THAT COULD NOT BE READ: no assessment to settle and no policy's
+    // word to pass on. The gate refuses it in product and lets it by in
+    // development, as at every other door.
+    if (assessment.unread === true) {
+      if (answer && answer.allowed) {
+        log.debug('Leaving Krb5PersonKeys.decideSignIn(). Not read, allowed.');
+        return null;
+      }
+      log.debug('Leaving Krb5PersonKeys.decideSignIn(). Not read, refused.');
+      return { refused: true, errorCode: 'STS-XACML-0363',
+               eText: 'authentication failed' };
+    }
     const risk = answer && answer.risk ? answer.risk : null;
     const refused = !!(answer && !answer.allowed && risk && !risk.observed);
     const code = risk && risk.action === 'step-up' ? 'STS-RISK-0017'

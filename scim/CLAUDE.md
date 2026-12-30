@@ -79,6 +79,14 @@ into the LDAP directory, entry for entry, with **no store of its own**.
    `tls_server.js` made deliberately and which counting per request here would
    undo from the other end.
 
+   **The session cookie and a client certificate authenticate a WRITE only
+   from this service's own pages or a program** (2026-12-29,
+   `fromAnotherSite()`, STS-SCIM-0098): a browser attaches both by itself, so
+   the request's origin is asked, with `cors.js`'s one answer to that. A read
+   is not asked, because no other origin can read the answer. The content type
+   is NOT held to JSON for it: programs send others, and the origin decides.
+   `registerHobaKey` asks the same and refuses in product (STS-SCIM-0099).
+
    **WHAT DID NOT CHANGE IS THAT BEING PROVISIONED IS NOT AUTHENTICATING.** The
    person a SCIM client CREATES has signed in to nothing, so they still have a
    directory entry with `origin: scim` and no row on `/admin/users` until they

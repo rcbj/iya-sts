@@ -362,6 +362,11 @@ class PortalShared {
                                              input.query.page || 1));
         } },
       { method: 'POST', path: ctx.BASE + '/shared', operationId: 'actShared',
+        // Letting somebody in is asked; a refusal or a removal is not.
+        recentAuthFor: function (body): boolean {
+          return ['share', 'approve', 'alfa'].indexOf(
+            String((body || {}).action || '')) >= 0;
+        },
         access: 'person',
         body: SHARE_FORM,
         handler: function (req, res, caller: AccountCaller,

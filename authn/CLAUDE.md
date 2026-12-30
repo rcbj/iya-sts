@@ -799,6 +799,17 @@ expired, because an observer that quietly ended sessions while reporting on them
 would be changing the thing it describes — the same rule `audit.js`'s actor
 resolver follows.
 
+**A SESSION IS A PERSON'S, AND `user.username` IS WHAT THEY ARE CALLED NOW**
+(2026-12-29). Every protocol decides and asserts by the name on the session,
+and a name can be given to somebody else. `namedAsNow()` puts the name its
+`urn:uuid:` subject has now on it, with what `userFor()` makes of a name, and
+stores it where it changed: in `honouredSession()` and in `sessionById()`, so
+no reader has to ask. Unread, `honouredSession()` honours nothing and keeps
+the session, except for a sign-out; `sessionById()` answers the session as it
+is, because "not read" may not look like "over", so a caller that sends the
+name out asks `nameForSubjectOrThrow()` itself (`xacml_pep_proxy.ts`).
+`tests/renamed_person_sessions.js`.
+
 ## SEVERAL SIGNED-IN ACCOUNTS IN ONE BROWSER (#561, 2026-10-19)
 
 **`authn.multipleAccounts`, ON BY DEFAULT in both modes SINCE 2026-10-20**

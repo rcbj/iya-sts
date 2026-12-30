@@ -424,13 +424,22 @@ class CellSessions {
       // home whenever the last answer is older than cells.subjectCheckS
       // (D6); one home refuses is ended here, and the request goes on as a
       // request with no session — which, for a sign-in, restarts at home.
-      if (!req.stsCellRelay && projections.size) {
+      // One home did not answer about is kept and not honoured on this
+      // request (`awaitsHome()`).
+      // A REQUEST ANOTHER CELL RELAYED HERE IS NO DIFFERENT: the browser is
+      // pinned to the cell that holds the session, not to the person's home.
+      if (!req.stsHomeAsked && (projections.size ||
+          (req.headers && req.headers.cookie))) {
+        req.stsHomeAsked = true;
         self.recheckProjected(req).then(function () {
-          next();
+          cellSessionExport(req, res, next);
         }, function (err: any) {
-          log.debug("Caught in cellSessionExport(): " +
-                    ((err && err.message) || err));
-          next();
+          log.warn(errorCodes.tag('STS-CELL-0056') + 'cells: the sessions ' +
+                   'of a request could not be confirmed with home (' +
+                   ((err && err.message) || err) + '); those of a person ' +
+                   'homed elsewhere are not honoured on it.');
+          req.stsAwaitsHome = 'all';
+          cellSessionExport(req, res, next);
         });
         return;
       }
@@ -453,20 +462,115 @@ class CellSessions {
     };
   }
 
-  // The periodic confirmation of a projected session in use.
+  // The periodic confirmation of the projected sessions a request presents:
+  // every account the browser is signed in to, because which of them it acts
+  // as may be chosen later, by a hint the protocol reads. One home does not
+  // confirm is not honoured on this request; one it refuses was ended.
   private async recheckProjected(req: any): Promise<void> {
     log.debug("Entering CellSessions.recheckProjected().");
     const authn = require('../authn/authn');
-    const session = authn.sessionOf(req);
-    // By the subject: the name in the session is the one they signed in with.
+    const held = new Map<string, any>();
+    [authn.sessionOf(req)].concat(authn.accountSessionsOf(req)).forEach(
+      function (session: any) {
+        if (session && session.id) {
+          held.set(String(session.id), session);
+        }
+      });
+    const waiting = new Set<string>();
+    const subjects = Array.from(held.values()).map(function (session: any) {
+      return String((session.user && session.user.sub) || '');
+    }).filter(function (sub) {
+      return /^urn:uuid:/i.test(sub);
+    });
+    if (subjects.length) {
+      // Read off the event loop, for `projectedPersonOf()`.
+      await this.deps.directory().warmSubjectsAsync(subjects);
+    }
+    await Promise.all(Array.from(held.values()).map(async (session: any) => {
+      const person = this.projectedPersonOf(session);
+      if (person && !(await this.confirmSubject(realms.currentId(), person,
+                                                false)).ok) {
+        waiting.add(String(session.id));
+      }
+    }));
+    if (waiting.size) {
+      req.stsAwaitsHome = waiting;
+    }
+    log.debug("Leaving CellSessions.recheckProjected(). " + waiting.size);
+  }
+
+  // Whom a session is of, as home is asked about them, or '' for somebody
+  // homed here. By the subject: the name in the session is the one they
+  // signed in with.
+  private projectedPersonOf(session: any): string {
+    log.debug("Entering CellSessions.projectedPersonOf().");
     const user = (session && session.user) || {};
     const known = /^urn:uuid:/i.test(String(user.sub || ''));
     const person = String((known ? user.sub : user.username) || '');
-    if (person && this.isProjected(realms.currentId(),
-                                   known ? 'uuid' : 'name', person)) {
-      await this.confirmSubject(realms.currentId(), person, false);
+    const held = !!person && (this.isProjected(realms.currentId(),
+      known ? 'uuid' : 'name', person) || (known && this.isCopied(person)));
+    log.debug("Leaving CellSessions.projectedPersonOf(). " + held);
+    return held ? person : '';
+  }
+
+  // An entry copied from another cell, whether or not it is still recorded
+  // as one held here: `confirmSubject()` refuses it where it is not.
+  private isCopied(sub: string): boolean {
+    log.debug("Entering CellSessions.isCopied().");
+    let copied = false;
+    try {
+      const entry = this.deps.directory().entryByUuid(sub);
+      copied = !!entry &&
+        String(entry.origin || '').indexOf(PROJECTION_ORIGIN) === 0;
+    } catch (e) {
+      log.debug("Caught in CellSessions.isCopied(): " +
+                ((e && e.message) || e));
     }
-    log.debug("Leaving CellSessions.recheckProjected().");
+    log.debug("Leaving CellSessions.isCopied(). " + copied);
+    return copied;
+  }
+
+  /**
+   * Where a person held here for another cell is homed, as their session
+   * came with it: for when the routing index cannot be read.
+   *
+   * @param realmId - the realm
+   * @param kind - 'name' or 'uuid'
+   * @param value - the login name or the entryUUID
+   * @returns the cell id, or '' for somebody not held here
+   */
+  homeHeldFor(realmId: string, kind: string, value: string): string {
+    log.debug("Entering CellSessions.homeHeldFor().");
+    const wanted = String(value || '').trim().toLowerCase()
+      .replace(/^urn:uuid:/, '');
+    let home = '';
+    projections.realmMap(realmId || realms.DEFAULT_ID).forEach(
+      function (p: any, uuid: string) {
+        if (!home && (kind === 'uuid' ? uuid : String(p.name || '')) ===
+              wanted) {
+          home = String(p.home || '');
+        }
+      });
+    log.debug("Leaving CellSessions.homeHeldFor(). " + !!home);
+    return home;
+  }
+
+  /**
+   * Whether a request may not act as a session, because the home of its
+   * person did not confirm them (D6). The session is kept: home is asked
+   * again on the next request.
+   *
+   * @param req - the request
+   * @param session - the session it presents
+   * @returns true when it may not
+   */
+  awaitsHome(req: any, session: any): boolean {
+    log.debug("Entering CellSessions.awaitsHome().");
+    const waiting = req && req.stsAwaitsHome;
+    const out = waiting === 'all' ? !!this.projectedPersonOf(session)
+      : !!waiting && !!session && waiting.has(String(session.id));
+    log.debug("Leaving CellSessions.awaitsHome(). " + out);
+    return out;
   }
 
   private async maybeExport(req: any, res: any): Promise<void> {
@@ -1350,8 +1454,11 @@ class CellSessions {
             }
           });
         log.debug("Leaving CellSessions.confirmSubject(). " + state);
-        return { ok: false, why: 'the person\'s home cell says the account ' +
-                                 'is ' + state };
+        // What home said is for the log: the answer goes to whoever asks.
+        log.info('cells: the home cell of a person held here says the ' +
+                 'account is ' + state + '; refused.');
+        return { ok: false, why: 'the person\'s home cell did not confirm ' +
+                                 'the account' };
       }
       log.debug("Leaving CellSessions.confirmSubject(). Confirmed.");
       return { ok: true, why: '' };
@@ -1530,8 +1637,12 @@ export = {
   middleware: () => sessions.middleware(),
   isProjected: (realmId: string, kind: string, value: string): boolean =>
     sessions.isProjected(realmId, kind, value),
+  awaitsHome: (req: any, session: any): boolean =>
+    sessions.awaitsHome(req, session),
   projectionOf: (username: string) => sessions.projectionOf(username),
   refreshNow: (body: any): any => sessions.refreshNow(body),
+  homeHeldFor: (realmId: string, kind: string, value: string): string =>
+    sessions.homeHeldFor(realmId, kind, value),
   confirmSubject: (realmId: string, person: string, force?: boolean) =>
     sessions.confirmSubject(realmId, person, force),
   revokeExports: (realmId: string, uuid: string, why: string): void =>

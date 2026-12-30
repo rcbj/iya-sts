@@ -2497,6 +2497,14 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.createGrant(). User refused.");
       return resolved;
     }
+    // Somebody an assertion names may be released to with nobody asked.
+    const unconfirmed = resolved.verified && resolved.username
+      ? await this.ownerStands({ ro: { username: resolved.username } })
+      : null;
+    if (unconfirmed) {
+      log.debug("Leaving GnapGrants.createGrant(). The asserted person.");
+      return Object.assign(unconfirmed, { gnapError: 'request_denied' });
+    }
     const grant = store.newGrant({
       as: asId || authorizationServers.DEFAULT_ID,
       grantEndpoint: this.grantEndpointOf(req, asId),
@@ -2647,7 +2655,9 @@ class GnapGrants {
         }
       }
       grant.ro = forPerson ?
-                 { username: resolved.username, sessionId: null,
+                 { username: resolved.username,
+                   sub: String(helpers.subjectForName(resolved.username) ||
+                               ''), sessionId: null,
                                        authTime: nowSec(),
                                        amr: ['assertion'], acr: null } : null;
       grant.approval = 'skipped';
@@ -2882,6 +2892,12 @@ class GnapGrants {
     }
     // Nor one whose resource owner is disabled or whose client is gone
     // (#432): a derived token would carry the person on past the end.
+    const gone = await this.ownerStands(store.getGrant(existing.grantId),
+                                        existing);
+    if (gone) {
+      log.debug("Leaving GnapGrants.deriveToken(). The owner.");
+      return Object.assign(gone, { gnapError: 'invalid_request' });
+    }
     const ended = this.deps.revocation.tokenProblem(existing);
     if (ended) {
       log.debug("Leaving GnapGrants.deriveToken(). " + ended.why);
@@ -3044,7 +3060,8 @@ class GnapGrants {
     grant.sts_origin_clients = TokenOrigins.plain(derivedOrigins);
     // The original's acr carried over (#432 phase 6), so the issue stage
     // holds each right to the session the original was approved on.
-    grant.ro = existing.username ? { username: existing.username, sessionId:
+    grant.ro = existing.username ? { username: existing.username,
+                                     sub: String(existing.sub || ''), sessionId:
                                      null, authTime: existing.iat, amr:
                                      ['derived'],
                                      acr: originalRo.acr || null } : null;
@@ -3086,9 +3103,74 @@ class GnapGrants {
     log.debug("Entering GnapGrants.resourceOwnerOf().");
     const view = DomainClasses.Session.fromRecord(session);
     log.debug("Leaving GnapGrants.resourceOwnerOf().");
-    return { username: username, sessionId: view.id,
+    // The person is the subject; the name is what they were called then.
+    return { username: username,
+             sub: String((session.user && session.user.sub) || ''),
+             sessionId: view.id,
              authTime: view.authTime,
              amr: view.methods, acr: view.assuranceLevel };
+  }
+
+  /**
+   * Whether the resource owner of a grant may still be issued for, asked
+   * before a grant or a token goes on: their home cell confirms them (#98
+   * D6), and they are found by their subject and written down by the name
+   * they have now, because the one they approved under may be somebody
+   * else's since.
+   *
+   * @param grant - the grant, or null
+   * @param record - a token of it, where one goes on
+   * @returns a promise of the refusal, or null
+   */
+  private async ownerStands(grant, record?) {
+    const { log, store } = this.deps;
+    log.debug("Entering GnapGrants.ownerStands().");
+    const ro = (grant && grant.ro) || {};
+    const named = String((record && record.username) || ro.username || '');
+    const first = !ro.sub && grant && (grant.tokens || []).length
+      ? store.tokenByJti(grant.tokens[0]) : null;
+    const said = [record && record.sub, ro.sub, first && first.sub].filter(
+      function (sub) {
+        return /^urn:uuid:/i.test(String(sub || ''));
+      })[0];
+    if (!named) {
+      log.debug("Leaving GnapGrants.ownerStands(). No owner.");
+      return null;
+    }
+    const home = await require('../common/cell_sessions').confirmSubject(
+      require('../common/realms').currentId(), String(said || named), true);
+    if (!home.ok) {
+      log.debug("Leaving GnapGrants.ownerStands(). Home.");
+      return this.refusal('STS-CELL-0056', home.why, 'invalid_continuation',
+        home.unanswered ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.UNAUTHORIZED);
+    }
+    let now = named;
+    let unread = false;
+    try {
+      now = said ? String(helpers.nameForSubjectOrThrow(said) || '') : named;
+    } catch (e) {
+      log.debug("Caught in GnapGrants.ownerStands(): " +
+                ((e && e.message) || e));
+      unread = true;
+    }
+    if (unread || !now) {
+      log.debug("Leaving GnapGrants.ownerStands(). " +
+                (unread ? 'Unread.' : 'Nobody.'));
+      return this.refusal('STS-GNAP-0914', unread
+        ? 'the resource owner could not be read just now; try again shortly.'
+        : 'the resource owner is nobody this authorization server holds now.',
+        'invalid_continuation', unread ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.UNAUTHORIZED);
+    }
+    if (grant && grant.ro && grant.ro.username) {
+      grant.ro.username = now;
+    }
+    if (record && record.username) {
+      record.username = now;
+    }
+    log.debug("Leaving GnapGrants.ownerStands(). They do.");
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -3754,6 +3836,12 @@ class GnapGrants {
                                         'too_fast'), { extra: keepGoing });
     }
     if (req.method === 'PATCH') {
+      const refused = await this.ownerStands(grant) ||
+        this.endedMeanwhile(grant);
+      if (refused) {
+        log.debug("Leaving GnapGrants.continueAccepted(). The owner.");
+        return refused;
+      }
       log.debug("Leaving GnapGrants.continueAccepted().");
       return this.modifyGrant(req, grant, caller.body);
     }
@@ -3763,6 +3851,17 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.continueAccepted(). Continuation body " +
                 "refused.");
       return parsed;
+    }
+    const owner = await this.ownerStands(grant);
+    if (owner) {
+      log.debug("Leaving GnapGrants.continueAccepted(). The owner.");
+      return owner;
+    }
+    const overNow = this.endedMeanwhile(grant);
+    if (overNow) {
+      log.debug("Leaving GnapGrants.continueAccepted(). Ended as home was " +
+                "asked.");
+      return overNow;
     }
     if (parsed.interactRef) {
       const interaction = grant.interaction;
@@ -4375,15 +4474,7 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.manageVerified(). Revoked.");
       return { ok: true, status: HttpStatus.NO_CONTENT, body: null };
     }
-    // POST: rotation, optionally with a new key. A token whose resource owner
-    // is disabled, or whose client's entry is gone or no longer names its
-    // key, is not rotated (#432) — revoking it, above, is still allowed.
-    const ended = this.deps.revocation.tokenProblem(record);
-    if (ended) {
-      log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
-                          'rotated: ' + ended.why + '.', 'invalid_rotation');
-    }
+    // POST: rotation, optionally with a new key.
     const parsed = request.parseRotation(body.json, body.hadContent);
     if (!parsed.ok) {
       log.debug("Leaving GnapGrants.manageVerified(). Rotation body refused.");
@@ -4429,6 +4520,21 @@ class GnapGrants {
                 HttpStatus.UNAUTHORIZED,
         gnapError: newDescriptor ? verified.gnapError : 'invalid_client'
       });
+    }
+    // A token whose resource owner is disabled, or whose client's entry is
+    // gone or no longer names its key, is not rotated (#432) — revoking it,
+    // above, is still allowed. After the proof: how the owner stands is
+    // nothing for somebody who holds the management token and no key.
+    const gone = await this.ownerStands(grant, record);
+    if (gone) {
+      log.debug("Leaving GnapGrants.manageVerified(). The owner.");
+      return Object.assign(gone, { gnapError: 'invalid_rotation' });
+    }
+    const ended = this.deps.revocation.tokenProblem(record);
+    if (ended) {
+      log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
+      return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
+                          'rotated: ' + ended.why + '.', 'invalid_rotation');
     }
     const rotateOnce = await this.spendManagement(req, presented, spentBox);
     if (!rotateOnce.ok) {

@@ -187,18 +187,28 @@ function childMain() {
     // --- F ----------------------------------------------------------------
     const helpers = require(ROOT + '/common/helpers');
     const gnapSubject = require(ROOT + '/gnap/gnap_subject');
-    const idToken = helpers.signJwt({ iss: 'https://sts.example',
-      sub: 'urn:uuid:00000000-0000-4000-8000-000000000001', aud: 'client-f',
-      azp: 'client-f', jti: 'f-id-token',
-      iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
-      preferred_username: 'alice' }, {});
+    require(ROOT + '/ldap/ldap_server').createUser('alice',
+                                                   { invent: false });
+    const idTokenFor = function (sub) {
+      return helpers.signJwt({ iss: 'https://sts.example',
+        sub: sub, aud: 'client-f',
+        azp: 'client-f', jti: 'f-id-token',
+        iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
+        preferred_username: 'alice' }, {});
+    };
+    const idToken = idTokenFor(helpers.subjectForName('alice'));
+    const nobodys = gnapSubject.resolveUser({ assertions: [
+      { format: 'id_token', value: idTokenFor('urn:uuid:00000000-0000-4000-' +
+        '8000-000000000001') }] }, {});
+    note(!nobodys.ok, 'F. one about a subject nobody has names nobody, ' +
+         'whatever name it carries', JSON.stringify(nobodys));
     const asId = gnapSubject.resolveUser({ assertions: [
       { format: 'id_token', value: idToken }] }, {});
     note(asId.ok && asId.username === 'alice',
          'F. an ID Token as issued since #118 is a GNAP subject assertion',
          JSON.stringify(asId));
     const accessToken = helpers.signJwt({ iss: 'https://sts.example',
-      sub: 'urn:uuid:00000000-0000-4000-8000-000000000001', aud: 'client-f',
+      sub: helpers.subjectForName('alice'), aud: 'client-f',
       typ: 'Bearer', iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
       preferred_username: 'alice' }, {});
     const asAccess = gnapSubject.resolveUser({ assertions: [
@@ -212,7 +222,7 @@ function childMain() {
     ['logout+jwt', 'command+jwt', 'software-statement+jwt']
       .forEach(function (typ) {
         const other = helpers.signJwt({ iss: 'https://sts.example',
-          sub: 'urn:uuid:00000000-0000-4000-8000-000000000001',
+          sub: helpers.subjectForName('alice'),
           aud: 'client-f', azp: 'client-f', jti: 'f-' + typ,
           iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
           preferred_username: 'alice' }, {}, { header: { typ: typ } });
@@ -222,7 +232,7 @@ function childMain() {
              JSON.stringify(asOther));
       });
     const bare = helpers.signJwt({ iss: 'https://sts.example',
-      sub: 'urn:uuid:00000000-0000-4000-8000-000000000001', aud: 'client-f',
+      sub: helpers.subjectForName('alice'), aud: 'client-f',
       iat: helpers.nowSec(), exp: helpers.nowSec() + 60,
       preferred_username: 'alice' }, {});
     note(!gnapSubject.resolveUser({ assertions: [
