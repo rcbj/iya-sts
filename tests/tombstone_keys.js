@@ -69,6 +69,7 @@ const KEYS = {
   'oauth2.authzCodes': 'the digest of a random code',
   'oauth2.backchannelDeliveries': 'a random id per delivery',
   'oauth2.cibaDeliveries': 'a random id per delivery',
+  'oauth2.clientIdService': 'a random id per document published',
   'oauth2.commandDeliveries': 'a random id per delivery',
   'oauth2.grantIssued': 'a token\'s jti',
   'oauth2.opaqueAccessTokens': 'the digest of a random token',

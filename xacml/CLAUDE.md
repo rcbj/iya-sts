@@ -2190,6 +2190,12 @@ the two actions.
 
 `tests/xacml_pep_proxy.js` holds all of it in a child process.
 
+**The evidence is about a subject and never a name** (2026-12-29).
+`assertedSubject()` says whose a SAML assertion is, and `standingOf()` has
+the person's home cell confirm them and gives them the name they have now,
+before anything is issued. What cannot be read is a 503. `session()` asks the
+same, and says a person who is gone is not live.
+
 ## A remote PEP's decision records (#1827, 2026-11-16)
 
 **A remote PEP decides in its own process, so until #1827 the only record of

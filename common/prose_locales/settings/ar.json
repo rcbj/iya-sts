@@ -2024,8 +2024,8 @@
     "text": "مدة الاحتفاظ بمفتاح سلطة الشهادات بعد فك ختمه (بالثواني)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "تُحفظ المفاتيح الخاصة لسلطة الشهادات (الجذر وكل سلطة وسيطة وكل سلطة مُصدِرة) مختومةً في ذاكرة كل عملية، تحت مفتاح يُنشأ عشوائيًا لتلك العملية، ويُفك ختمها للشهادة أو قائمة الإبطال CRL أو استجابة OCSP التي تحتاج إليها. يُحتفظ بالمفتاح المفكوك ختمه هذه المدة بعد آخر استخدام له، فلا يفك المستجيب الذي يجيب عن طلبات كثيرة ختمه إلا مرة واحدة، ثم يُختم مجددًا (وتُصفَّر بايتاته). القيمة صفر تفك ختم المفتاح لكل توقيع. المفتاح الموجود في وحدة HSM لا يكون في الذاكرة أبدًا."
+    "en": "b7536ad04063932b",
+    "text": "تُحفظ المفاتيح الخاصة لسلطة الشهادات (الجذر وكل سلطة وسيطة وكل سلطة مُصدِرة) والمفاتيح المحفوظة معها (مفاتيح سلطات SSH للمستخدمين والموقّعين المثبَّتين وورشة الشهادات) مختومةً في ذاكرة كل عملية، تحت مفتاح يُنشأ عشوائيًا لتلك العملية، ويُفك ختمها للتوقيع الذي يحتاج إليها. يُحتفظ بالمفتاح المفكوك ختمه هذه المدة بعد آخر استخدام له، فلا يفك المستجيب الذي يجيب عن طلبات كثيرة ختمه إلا مرة واحدة، ثم يُختم مجددًا (وتُصفَّر بايتاته). القيمة صفر تفك ختم المفتاح لكل توقيع. المفتاح الموجود في وحدة HSM لا يكون في الذاكرة أبدًا."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -5826,6 +5826,110 @@
   "oauth2.clientJwksRefetchS|description": {
     "en": "e50612cd379bbda6",
     "text": "أقل مدة بين جلبين لـ jwks_uri واحد قد يفرضهما kid مجهول، فيُلتقط بسرعة عميل دوّر مفاتيحه ولا يستطيع تيار من قيم kid المخترعة أن يجعل هذه الخدمة تجلب عند كل طلب. تحسب كل عملية من عمليات هذه الخدمة هذه المدة على حدة."
+  },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "قبول مستندات Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "هل يجوز أن يكون client_id عنوان URL من نوع https لمستند يصف العميل (OAuth Client ID Metadata Document، draft-ietf-oauth-client-id-metadata-document-03). عند الإيقاف، وهو الوضع الافتراضي، يُعامل client_id كهذا مثل أي client_id آخر. عند التفعيل لا تُقبل إلا العناوين التي يذكرها oauth2.clientIdMetadataAllowed، وتتضمن بيانات خادم التفويض الوصفية client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "مستندات Client ID Metadata Document المقبولة"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "المستندات التي يقبلها هذا النطاق، مفصولة بفواصل: عنوان client_id محدد (https://apps.example.com/client.json) أو أصل (https://apps.example.com) يقبل كل مستند يقدمه. تجري المقارنة كما هو مكتوب. القيمة الفارغة، وهي الافتراضية، لا تقبل أي مستند. إزالة إدخال من القائمة ترفض عملاءه فورًا."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "أقل مدة تخزين مؤقت لمستند Client ID Metadata Document (ثانية)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "أقل مدة يُستخدم فيها المستند المجلوب قبل جلبه مجددًا، أيًا كان ما يقوله Cache-Control، والمدة المستخدمة عندما لا يقول شيئًا. لا يُحتفظ أبدًا بخطأ أو بمستند غير صالح."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "أقصى مدة تخزين مؤقت لمستند Client ID Metadata Document (ثانية)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "أقصى مدة يُستخدم فيها المستند المجلوب قبل جلبه مجددًا، أيًا كان ما يقوله Cache-Control. وهي أيضًا المدة التي قد يستمر فيها قبول مفتاح أو عنوان URI لإعادة التوجيه أزاله العميل. إذا كانت أقل من oauth2.clientIdMetadataMinCacheS فتُستخدم هذه القيمة."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "أكبر حجم لمستند Client ID Metadata Document (بايت)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "يُرفض المستند الأكبر من ذلك. توصي المسودة بـ 5 كيلوبايت. العميل الذي يستخدم مفاتيح ما بعد الكم ينشرها عند jwks_uri، أو يحتاج إلى رفع هذه القيمة."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "أقصى عدد من العملاء المسجلين من المستندات"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "عدد العملاء القادمين من مستندات Client ID Metadata Document الذين يحتفظ بهم هذا النطاق. يُرفض أي عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستنده منذ 90 يومًا، أو يفعل ذلك مسؤول."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "جلب مستندات Client ID Metadata Document من عناوين داخلية"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "هل يجوز جلب المستند أو jwks_uri الخاص به أو شعاره من عنوان استرجاع أو خاص أو محلي للارتباط أو محجوز. متوقف افتراضيًا. لا تسمح المسودة بذلك إلا للتطوير والاختبار. عند التفعيل يبقى القرار لـ security.outboundAllowedHosts."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "قصر عناوين إعادة التوجيه لعميل المستند على أصله"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "عند التفعيل يُرفض مستند Client ID Metadata Document إذا لم يكن أحد redirect_uris الخاصة به على أصل client_id الخاص به. يُستثنى المستند الذي تنشره هذه الخدمة نفسها (oauth2.clientIdMetadataService)، حتى يتمكن المطور من استخدام localhost."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "إبطال الرموز عند رفض مستند العميل"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "عند التفعيل يفقد العميل الذي جُلب مستنده مجددًا ورُفض لأي سبب دائم رموز الوصول والتحديث الخاصة به. عند الإيقاف، وهو الوضع الافتراضي، لا يحدث ذلك إلا إذا ذكر المستند client_id آخر أو استُبدل مفتاحه؛ وإلا يُرفض العميل حتى يصبح مستنده صالحًا مجددًا. المضيف الذي يتعذر الوصول إليه لا يؤدي أبدًا إلى إبطال."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "ناشرو مستندات Client ID Metadata Document الذين تمت مراجعتهم"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "من يُعرض عملاؤهم دون تحذير، مفصولين بفواصل: عنوان client_id محدد، أو أصل، أو كل مضيف ضمن نطاق DNS (https://*.example.com). يُعرض أي عميل آخر مع اسم مضيفه وتحذير بأن اسمه لم يُتحقق منه ودون شعار. هذه القائمة لا تقبل شيئًا؛ القبول من شأن oauth2.clientIdMetadataAllowed."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "عرض شعار عميل مستند تمت مراجعته"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "عند التفعيل تجلب هذه الخدمة logo_uri لعميل مدرج في oauth2.clientIdMetadataReviewed، وتتحقق من أنه صورة PNG أو JPEG أو WebP، وتقدم نسختها الخاصة. لا يُرسل المتصفح أبدًا إلى عنوان العميل. عند الإيقاف، وهو الوضع الافتراضي، لا شعار لأي عميل مستند."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "نشر مستندات Client ID Metadata Document للمطورين"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "عند التفعيل يمكن للمسؤول أن ينشر هنا مستندًا لعميل ما زال قيد التطوير، وأن يعطي المطور عنوان client_id الخاص به. يقبله هذا النطاق ما دام oauth2.clientIdMetadataDocuments مفعّلًا، وتوضح صفحتا تسجيل الدخول والموافقة أنه قيد التطوير. عند الإيقاف، وهو الوضع الافتراضي، لا يُقدَّم أي مستند ولا يُقبل."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "مدة بقاء مستند التطوير المنشور (أيام)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "متى ينتهي مستند نُشر باستخدام oauth2.clientIdMetadataService. بعد ذلك يرد عنوان URL الخاص به بـ 404 ويُرفض عميله."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -11040,8 +11144,8 @@
     "text": "تسجيل الإخفاقات القابلة للنسبة"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "ما إذا كان كل رفض لكلمة المرور — في شاشة تسجيل الدخول، أو ربط LDAP، أو منحة كلمة المرور، أو WS-Trust، أو SCIM Basic، أو EST — يُسجَّل مع الشخص الذي كان عنه (أو بصمة مُفتاحة لاسم لم يطابق أحدًا)، والشبكة التي جاء منها ورمز الخطأ. يُحفظ في قاعدة البيانات فقط حيث يمكن ختمه، وهو ما يضمنه وضع المنتج."
+    "en": "1f4c4f55f79dad9a",
+    "text": "ما إذا كان كل رفض لكلمة المرور — في شاشة تسجيل الدخول، أو ربط LDAP، أو منحة كلمة المرور، أو WS-Trust، أو SCIM Basic، أو EST، أو Kerberos — يُسجَّل مع الشخص الذي كان عنه (أو بصمة مُفتاحة لاسم لم يطابق أحدًا)، والشبكة التي جاء منها ورمز الخطأ. يُحفظ في قاعدة البيانات فقط حيث يمكن ختمه، وهو ما يضمنه وضع المنتج."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14196,8 +14300,8 @@
     "text": "إشعارات تغيير بيانات الاعتماد"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "إبلاغ الشخص عند إضافة أو إزالة مفتاح مرور أو مفتاح أمان، أو تطبيق مصادقة، أو كلمة مرور تطبيق، أو رمز مميز لرموز تُستخدم مرة واحدة أو YubiKey OTP، أو مجموعة من رموز الاسترداد، أو شهادة، أو ربط شهادة لتسجيل الدخول، أو شهادة S/MIME، أو مفتاح OpenPGP خاص به، ومن قام بذلك ومتى. التغييرات المتعددة التي يُجريها إجراء واحد تكون رسالة واحدة. عند الإيقاف لا يُرسل أي منها؛ ولا يتأثر إشعار تغيير كلمة المرور. لا يُرسل شيء ما دامت إشعارات الأمان متوقفة أو لم يُهيأ أي ناقل."
+    "en": "b020a9f7a8a87c7d",
+    "text": "إبلاغ الشخص عند إضافة أو إزالة مفتاح مرور أو مفتاح أمان، أو تطبيق مصادقة، أو كلمة مرور تطبيق، أو رمز مميز لرموز تُستخدم مرة واحدة أو YubiKey OTP، أو مجموعة من رموز الاسترداد، أو شهادة، أو ربط شهادة لتسجيل الدخول، أو شهادة S/MIME، أو مفتاح OpenPGP، أو مفتاح معرّف صادر ذاتيًا، أو مفتاح HOBA، أو ربط بشريك يُسجّل دخوله، أو — حيث يسجّل الأشخاص الدخول بمحفظة — بيانات اعتماد في محفظته، ومن قام بذلك ومتى. التغييرات المتعددة التي يُجريها إجراء واحد تكون رسالة واحدة. عند الإيقاف لا يُرسل أي منها؛ ولا يتأثر إشعار تغيير كلمة المرور. لا يُرسل شيء ما دامت إشعارات الأمان متوقفة أو لم يُهيأ أي ناقل."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",
@@ -15238,6 +15342,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "أقصى مدة يعيشها رمز وصول أُصدر لمعاملة ووفق عليها. ولا يُصدَر معه رمز تحديث."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "تسري الموافقة أيضًا على وكيل البوابة"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "مفعّل، وهو الافتراضي: تسري موافقة شخص على معاملة لوكيل أيضًا على بوابة مسجلة كوكيل تحته مباشرة، عندما يسمّي تطبيق الوكيل تلك البوابة في oauthAgentGateway، ويكون الاستدعاء للمعاملة نفسها والجمهور نفسه، ويكون الشخص الذي وافق هو من يبدأ به التفويض. وتظل الموافقة تُستهلك مرة واحدة، من قِبل أيٍّ من الاثنين يستخدمها، ولا يزال أي تعليق أو إيقاف في أي موضع من السلسلة يرفض. معطّل: يحتاج وكيل البوابة إلى موافقة خاصة به."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

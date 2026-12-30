@@ -3389,9 +3389,8 @@ function personShaped(nameComponents, realm) {
 // is what the TGS-REQs after it are decided on — and asks the issuance policy.
 // Answers `{ refused: true, errorCode, eText }` when the policy refused it on
 // risk, and null otherwise. One component, this KDC's own realm; a source
-// without the function (the parent project's in-process jobs have none), or
-// one that threw, refuses nobody — an assessment that could not be made is
-// "no facts", which never denies.
+// without the function (the parent project's in-process jobs have none)
+// refuses nobody; one that threw refuses in product.
 // ---------------------------------------------------------------------------
 /**
  * Asks the key source to assess an AS-REQ's sign-in for risk and decide on it,
@@ -3418,8 +3417,11 @@ async function decideSignIn(nameComponents, realm, detail) {
                                           detail || {});
   } catch (e) {
     log.debug('Caught in decideSignIn(): ' + ((e && e.message) || e));
-    // Unknown never denies: the ticket is decided as it was before #499.
-    answer = null;
+    // The decision could not be made, which the mode judges, as the issuance
+    // gate does: refused in product, issued in development.
+    answer = require('../common/mode').failsOpenOnPolicyFault() ? null
+      : { refused: true, errorCode: 'STS-XACML-0363',
+          eText: 'authentication failed' };
   }
   log.debug('Leaving decideSignIn(). ' +
             (answer && answer.refused ? 'Refused.' : 'Not refused.'));

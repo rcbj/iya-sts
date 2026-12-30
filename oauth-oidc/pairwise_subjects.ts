@@ -518,7 +518,8 @@ class PairwiseSubjects {
    * @returns a promise of null, or `{ errorCode, error, description }`; it
    *   never rejects
    */
-  sectorIdentifierProblem(metadata: Json): Promise<Json> {
+  sectorIdentifierProblem(metadata: Json, publicOnly?: boolean):
+      Promise<Json> {
     const { log, fedHttp } = this.deps;
     log.debug("Entering PairwiseSubjects.sectorIdentifierProblem().");
     const meta = metadata || {};
@@ -536,7 +537,8 @@ class PairwiseSubjects {
     };
     log.debug("Leaving PairwiseSubjects.sectorIdentifierProblem(). " +
               "Fetching.");
-    return fedHttp.fetchPublished(uri, { accept: 'application/json' })
+    return fedHttp.fetchPublished(uri, { accept: 'application/json',
+                                         publicOnly: publicOnly === true })
       .then(function (fetched: Json) {
         if (!fetched.ok) {
           return refusal('"' + uri + '" could not be fetched: ' +

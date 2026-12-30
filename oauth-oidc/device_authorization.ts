@@ -346,6 +346,8 @@ class DeviceAuthorization {
     }
     record.state = approve ? 'approved' : 'denied';
     record.username = String(username);
+    // Who that is, whatever they are called when the device collects.
+    record.sub = helpers.subjectForName(String(username));
     record.approval = approve ? approval : null;
     record.finishedAt = now();
     this.save(record);

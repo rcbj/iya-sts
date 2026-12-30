@@ -61,6 +61,10 @@ const EXEMPT = {
     'editable box; it names the account the bootstrap makes if absent',
   'keys.vaultCertRole': 'a role of the secret store\'s certificate login, ' +
     'not of this directory',
+  'oauth2.clientIdMetadataAllowed': 'client_id URLs and origins accepted ' +
+    'before any client is registered from them, so no entry has them yet',
+  'oauth2.clientIdMetadataReviewed': 'client_id URLs, origins and domains ' +
+    'of publishers, not entries',
   'oauth2.registeredClientIdPrefix': 'the start of client ids not yet ' +
     'minted',
   'oid4vp.clientId': 'this service\'s own Verifier client_id, which no ' +

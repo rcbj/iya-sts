@@ -5551,7 +5551,7 @@ class AdminViews {
     const isPerson = !!entry;
     const isApplication = !!application;
     // The agent register's answer (#3028): an agent acts through a client.
-    const agent = this.delegationAgentOf(node, application);
+    const agent = this.delegationAgentOf(node);
     const shape = agent ? 'agent'
                 : isPerson && isApplication ? 'both'
                 : isApplication ? 'application'
@@ -5630,7 +5630,10 @@ class AdminViews {
     // it is the same fact drawn twice. Where a family DOES claim it, the word
     // alone is drawn — `client_id` under `acme-web` says what kind of name that
     // is, which the box could not otherwise say.
-    const identifierLine = chosen
+    // An agent INSIDE its application's box (#3622) draws no client_id: the
+    // box around it says it, and the agent's own line is its lifecycle.
+    const identifierLine = agent && node.parent ? ''
+      : chosen
       ? chosen.names.join(' / ') +
         (chosen.value === label ? '' : ': ' + chosen.value)
       : (presented && presented !== label ? presented : '');
@@ -5730,41 +5733,32 @@ class AdminViews {
              dashed: !isPerson && !isApplication && !agent };
   }
 
-  // THE AGENT A BOX IS (#3028), asked of the agent register by the client the
-  // box is, or by the agent's own name where it has no client. Where two
-  // agents hold one client the box says neither, and a register that cannot be
-  // read leaves the box what the other two stores say it is: the picture
-  // decides nothing. `agents` is required here, not at the top, because it
-  // seeds policy when it is loaded and its place is the composition root's.
+  // THE AGENT A BOX IS (#3028), asked of the agent register by the box's own
+  // `urn:uuid:`. Until #3622 it was also asked by the client the box is, and
+  // an application an agent held was drawn AS the agent; now the graph gives
+  // the agent a box of its own inside that application's
+  // (`delegation.js`, `agentApplicationOf()`), so an application box is
+  // always an application. A register that cannot be read leaves the box
+  // what the other two stores say it is: the picture decides nothing.
+  // `agents` is required here, not at the top, because it seeds policy when
+  // it is loaded and its place is the composition root's.
   /**
    * Finds the agent a node of the delegation picture is.
    *
    * @param node - the node
-   * @param application - its entry in the application registry, or null
    * @returns the agent as the register holds it, or null
    */
-  private delegationAgentOf(node: any, application: any): any {
-    const { log, applications } = this.deps;
+  private delegationAgentOf(node: any): any {
+    const { log } = this.deps;
     log.debug("Entering AdminViews.delegationAgentOf().");
     let found = null;
     try {
       const register = require('../common/agents');
-      let id = '';
-      (application ? applications.identifiersOf(application) : [])
-        .filter(function (row) {
-          return row.name === 'client_id';
-        }).forEach(function (row) {
-          row.values.forEach(function (value) {
-            id = id || register.holderOfClient(value);
-          });
-        });
-      if (!id) {
-        const own = [node.presented].concat(node.aliases || [])
-          .map(function (name) {
-            return /^urn:uuid:([0-9a-f-]{36})$/i.exec(String(name || ''));
-          }).filter(Boolean)[0];
-        id = own ? own[1].toLowerCase() : '';
-      }
+      const own = [node.presented, node.key].concat(node.aliases || [])
+        .map(function (name) {
+          return /^urn:uuid:([0-9a-f-]{36})$/i.exec(String(name || ''));
+        }).filter(Boolean)[0];
+      const id = own ? own[1].toLowerCase() : '';
       found = id ? register.one(id) : null;
     } catch (e) {
       log.debug("Caught in AdminViews.delegationAgentOf(): " +
@@ -9297,6 +9291,10 @@ class AdminViews {
           dialsInternalAddresses: mode.dialsInternalAddresses() ||
             mode.listsInternalAddresses()
         },
+        // OAuth Client ID Metadata Documents (#3516): whether a client can be
+        // registered from one, and the ones this realm publishes itself.
+        clientDocuments:
+          require('../oauth-oidc/client_id_metadata').publishedView(),
         editable: applications.editableAttributes().map(function (row) {
           // `families` where the attribute has one, and ABSENT where it does
           // not, so that a caller reading this document to learn what it may
@@ -12382,6 +12380,10 @@ class AdminViews {
     // (#2028): the page warns.
     (out as any).pepEventsExcluded = self.pepEventsExcludedOf(row.identifier,
       (out as any).embeddedPeps);
+    // WHERE ITS METADATA CAME FROM (#3516): the state of a client registered
+    // from its Client ID Metadata Document, null for every other.
+    (out as any).clientDocument =
+      require('../oauth-oidc/client_id_metadata').describe(row.identifier);
     // Closed to its owners, and why (#607).
     (out as any).ownership = self.ownershipOf('application', row.identifier);
     (out.config as any).fieldWarnings = scopeWarnings.length

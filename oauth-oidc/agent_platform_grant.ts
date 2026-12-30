@@ -360,11 +360,30 @@ class AgentPlatformGrant {
     const who = platform.profile === 'wag'
       ? AgentPlatformGrant.workload(input, platform, claims)
       : AgentPlatformGrant.identity(input, platform, claims);
+    await AgentPlatformGrant.confirmedAtHome(who);
     const asked = AgentPlatformGrant.asked(input, platform, claims);
     await AgentPlatformGrant.spend(input, platform, claims);
     log.debug("Leaving AgentPlatformGrant.validated().");
     return { platform: platform, claims: claims, who: who, asked: asked,
              own: own };
+  }
+
+  // The home cell of the person an identity assertion is about is asked
+  // whether they may be issued anything (#98 D6), before it is spent.
+  private static async confirmedAtHome(who: Json): Promise<void> {
+    log.debug("Entering AgentPlatformGrant.confirmedAtHome().");
+    const said = who.username
+      ? await require('../common/cell_sessions').confirmSubject(
+        require('../common/realms').currentId(), String(who.username), true)
+      : { ok: true };
+    if (!said.ok) {
+      log.debug("Leaving AgentPlatformGrant.confirmedAtHome(). Refused.");
+      throw new PlatformRefusal('STS-CELL-0056', said.unanswered
+        ? 'temporarily_unavailable' : 'access_denied', said.why,
+        said.unanswered ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.BAD_REQUEST);
+    }
+    log.debug("Leaving AgentPlatformGrant.confirmedAtHome().");
   }
 
   /**

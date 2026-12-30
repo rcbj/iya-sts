@@ -125,7 +125,10 @@ limit, and a passkey is not subject to it, so the owner keeps a way in. A browse
 the service has not seen before has to wait until the flood stops.
 
 The doors programs use (WS-Trust UsernameToken, SCIM and SSF Basic, and Kerberos
-pre-authentication) count failed attempts only, under the same limits.
+pre-authentication) count failed attempts only, under the same limits. Each of
+them records a refused password for [risk scoring](risk-scoring.md), and a
+person is told by mail of a run of them
+([Mail](mail.md#the-uses)).
 
 A password made by `reset-password`, by `set-password` with `generate: true`,
 or, in product mode, when a person is created, must be changed at the next

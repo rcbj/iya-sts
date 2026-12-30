@@ -2024,8 +2024,8 @@
     "text": "Clé d'autorité de certification descellée conservée pendant (secondes)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour le certificat, la CRL ou la réponse OCSP qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
+    "en": "b7536ad04063932b",
+    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) et celles conservées avec elle (celles des autorités SSH d'utilisateurs, des signataires épinglés et de l'atelier de certificats) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour la signature qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -5826,6 +5826,110 @@
   "oauth2.clientJwksRefetchS|description": {
     "en": "e50612cd379bbda6",
     "text": "Le délai minimal entre deux récupérations d’un même jwks_uri qu’un kid inconnu peut imposer, afin qu’un client qui a renouvelé ses clés soit pris en compte rapidement et qu’un flot de kid inventés ne puisse pas faire récupérer à ce service le jeu à chaque requête. Chaque processus de ce service compte ce délai de son côté."
+  },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Accepter les Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "Indique si un client_id peut être l’URL https d’un document qui décrit le client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Désactivé, la valeur par défaut, un tel client_id est traité comme les autres. Activé, seules les URL que nomme oauth2.clientIdMetadataAllowed sont acceptées, et les métadonnées du serveur d’autorisation contiennent client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "Client ID Metadata Document acceptés"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "Les documents que ce domaine accepte, séparés par des virgules : une URL de client_id exacte (https://apps.example.com/client.json) ou une origine (https://apps.example.com), qui accepte tous les documents qu’elle sert. La comparaison se fait telle quelle. Vide, la valeur par défaut, n’en accepte aucun. Retirer une entrée de la liste refuse aussitôt ses clients."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Mise en cache minimale d’un Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "La durée minimale d’utilisation d’un document récupéré avant de le récupérer à nouveau, quoi que dise son Cache-Control, et la durée utilisée quand il ne dit rien. Une erreur ou un document non valide n’est jamais conservé."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Mise en cache maximale d’un Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "La durée maximale d’utilisation d’un document récupéré avant de le récupérer à nouveau, quoi que dise son Cache-Control. C’est aussi la durée pendant laquelle une clé ou une URI de redirection retirée par le client peut encore être acceptée. Si elle est inférieure à oauth2.clientIdMetadataMinCacheS, c’est celle-ci qui s’applique."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Taille maximale d’un Client ID Metadata Document (octets)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "Un document plus grand est refusé. Le projet recommande 5 Ko. Un client doté de clés post-quantiques les publie à une jwks_uri, ou a besoin d’une valeur plus élevée."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "Nombre maximal de clients enregistrés depuis des documents"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "Le nombre de clients issus de Client ID Metadata Document que ce domaine conserve. Un de plus est refusé jusqu’à ce que la tâche de nettoyage supprime ceux dont le document n’a pas été récupéré pendant 90 jours, ou qu’un administrateur le fasse."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "Récupérer les Client ID Metadata Document depuis des adresses internes"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "Indique si un document, sa jwks_uri ou son logo peut être récupéré depuis une adresse de bouclage, privée, de lien local ou réservée. Désactivé par défaut. Le projet ne l’autorise que pour le développement et les tests. Activé, security.outboundAllowedHosts décide toujours."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "Limiter les URI de redirection d’un client à document à sa propre origine"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "Activé, un Client ID Metadata Document est refusé quand l’une de ses redirect_uris n’est pas sur l’origine de son client_id. Un document que ce service publie lui-même (oauth2.clientIdMetadataService) en est exempté, afin qu’un développeur puisse toujours utiliser localhost."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "Révoquer les jetons quand le document d’un client est refusé"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "Activé, un client dont le document est récupéré à nouveau et refusé pour une raison durable perd ses jetons d’accès et d’actualisation. Désactivé, la valeur par défaut, cela n’arrive que si le document nomme un autre client_id ou si sa clé a été remplacée ; sinon le client est refusé jusqu’à ce que son document soit de nouveau valide. Un hôte injoignable n’entraîne jamais de révocation."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Éditeurs vérifiés de Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "Ceux dont les clients sont affichés sans avertissement, séparés par des virgules : une URL de client_id exacte, une origine ou tous les hôtes d’un domaine DNS (https://*.example.com). Tout autre client est affiché avec son nom d’hôte, un avertissement indiquant que son nom n’a pas été vérifié, et sans logo. Cette liste n’accepte rien ; c’est le rôle de oauth2.clientIdMetadataAllowed."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "Afficher le logo d’un client à document vérifié"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "Activé, ce service récupère la logo_uri d’un client de oauth2.clientIdMetadataReviewed, vérifie qu’il s’agit d’une image PNG, JPEG ou WebP et sert sa propre copie. Un navigateur n’est jamais envoyé à l’adresse du client. Désactivé, la valeur par défaut, aucun client à document n’a de logo."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "Publier des Client ID Metadata Document pour les développeurs"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "Activé, un administrateur peut publier ici un document pour un client encore en développement et donner au développeur son URL de client_id. Ce domaine l’accepte tant que oauth2.clientIdMetadataDocuments est activé, et les pages de connexion et de consentement indiquent qu’il est en développement. Désactivé, la valeur par défaut, aucun n’est servi ni accepté."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "Durée d’un document de développement publié (jours)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "La fin d’un document publié avec oauth2.clientIdMetadataService. Ensuite son URL répond 404 et son client est refusé."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -11040,8 +11144,8 @@
     "text": "Enregistrer les échecs attribuables"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST, Kerberos — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14196,8 +14300,8 @@
     "text": "Avis de modification des identifiants"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME ou une clé OpenPGP lui appartenant est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME, une clé OpenPGP, une clé d’identifiant auto-émis, une clé HOBA, un lien avec un partenaire qui la connecte ou, là où l’on se connecte avec un portefeuille, un justificatif dans son portefeuille est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",
@@ -15238,6 +15342,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Durée de vie maximale d’un jeton d’accès émis pour une transaction approuvée. Aucun jeton de rafraîchissement ne l’accompagne."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Une approbation vaut aussi pour l'agent de la passerelle"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour une passerelle enregistrée comme agent directement sous lui, lorsque l'application de l'agent nomme cette passerelle dans oauthAgentGateway, que l'appel porte sur la même transaction et la même audience, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours consommée qu'une fois, par celui des deux qui l'utilise, et une suspension ou une mise en attente n'importe où dans la chaîne refuse toujours. Désactivé, l'agent de la passerelle a besoin de sa propre approbation."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

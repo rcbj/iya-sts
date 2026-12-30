@@ -114,6 +114,9 @@ class HardwareTokensPage {
     return ['lost', 'stolen'].map(function (reason: string): string {
       return open + '<input type="hidden" name="action" value="lost">' +
         '<input type="hidden" name="reason" value="' + reason + '">' +
+        '<label>' + t.html('consoleUsers.mfaSection.evidenceLabel') + ' ' +
+        '<input type="text" name="evidence" required minlength="8" ' +
+        'maxlength="500"></label> ' +
         '<button class="danger" type="submit">' +
         t.html('consoleHardwareTokens.' + (reason === 'stolen'
           ? 'reportStolen' : 'reportLost')) + '</button></form>';

@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "El logotipo de inicio de sesión de un dominio"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "El logotipo copiado de un cliente que se describe a sí mismo"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "La foto de perfil de una persona"
@@ -2139,6 +2143,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "Metadatos de cliente de una relación de Bluesky (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "El documento de metadatos de cliente de una relación (#3516)"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "La clave de cifrado de una relación OpenID Connect (#168)"
@@ -2174,6 +2182,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID Provider Configuration (emisor con una ruta)"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "El documento de metadatos de un cliente en desarrollo (#3516)"
   },
   "endpoints.route./oauth2/identity-assertion-issuer.name": {
     "en": "2b7b3fac86923c6f",

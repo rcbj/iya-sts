@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "Das Anmeldelogo eines Vertrauensbereichs"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "Das kopierte Logo eines Clients, der sich selbst beschreibt"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "Das Profilfoto einer Person"
@@ -2139,6 +2143,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "Die Client-Metadaten einer Bluesky-Beziehung (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "Das Client-Metadatendokument einer Beziehung (#3516)"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "Der Verschlüsselungsschlüssel einer OpenID-Connect-Beziehung (#168)"
@@ -2174,6 +2182,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID-Provider-Konfiguration (Issuer mit einem Pfad)"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "Das Metadatendokument eines Clients in Entwicklung (#3516)"
   },
   "endpoints.route./oauth2/identity-assertion-issuer.name": {
     "en": "2b7b3fac86923c6f",

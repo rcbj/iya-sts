@@ -2024,8 +2024,8 @@
     "text": "Clave de la autoridad de certificación desellada conservada durante (segundos)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para el certificado, la CRL o la respuesta OCSP que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
+    "en": "b7536ad04063932b",
+    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) y las que se guardan con ella (las de las autoridades SSH de usuarios, los firmantes fijados y el taller de certificados) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para la firma que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -5826,6 +5826,110 @@
   "oauth2.clientJwksRefetchS|description": {
     "en": "e50612cd379bbda6",
     "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud. Cada proceso de este servicio cuenta este tiempo por su cuenta."
+  },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Aceptar Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "Si un client_id puede ser la URL https de un documento que describe el cliente (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Desactivado, el valor predeterminado, ese client_id se trata como cualquier otro. Activado, solo se aceptan las URL que nombra oauth2.clientIdMetadataAllowed, y los metadatos del servidor de autorización incluyen client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "Client ID Metadata Document aceptados"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "Qué documentos acepta este dominio, separados por comas: una URL de client_id exacta (https://apps.example.com/client.json) o un origen (https://apps.example.com), que acepta todos los documentos que sirve. Se comparan tal como están escritos. Vacío, el valor predeterminado, no acepta ninguno. Quitar una entrada de la lista rechaza a sus clientes de inmediato."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Caché mínima de un Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "El tiempo mínimo que se usa un documento obtenido antes de volver a obtenerlo, diga lo que diga su Cache-Control, y el tiempo que se usa cuando no dice nada. Nunca se guarda un error ni un documento no válido."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Caché máxima de un Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "El tiempo máximo que se usa un documento obtenido antes de volver a obtenerlo, diga lo que diga su Cache-Control. También es el tiempo que puede seguir aceptándose una clave o una URI de redirección que el cliente haya quitado. Si es menor que oauth2.clientIdMetadataMinCacheS, se usa este."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Tamaño máximo de un Client ID Metadata Document (bytes)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "Un documento mayor se rechaza. El borrador recomienda 5 KB. Un cliente con claves poscuánticas las publica en una jwks_uri o necesita un valor mayor."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "Máximo de clientes registrados desde documentos"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "Cuántos clientes procedentes de Client ID Metadata Document mantiene este dominio. Uno más se rechaza hasta que la tarea de limpieza elimine aquellos cuyo documento no se haya obtenido en 90 días, o lo haga un administrador."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "Obtener Client ID Metadata Document de direcciones internas"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "Si un documento, su jwks_uri o su logotipo pueden obtenerse de una dirección de bucle invertido, privada, de enlace local o reservada. Desactivado es el valor predeterminado. El borrador lo permite solo para desarrollo y pruebas. Activado, sigue decidiendo security.outboundAllowedHosts."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "Limitar las URI de redirección de un cliente de documento a su propio origen"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "Activado, se rechaza un Client ID Metadata Document cuando alguna de sus redirect_uris no está en el origen de su client_id. Un documento que publica este mismo servicio (oauth2.clientIdMetadataService) queda exento, para que un desarrollador pueda seguir usando localhost."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "Revocar los tokens cuando se rechaza el documento de un cliente"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "Activado, un cliente cuyo documento se vuelve a obtener y se rechaza por un motivo duradero pierde sus tokens de acceso y de actualización. Desactivado, el valor predeterminado, eso solo ocurre cuando el documento nombra otro client_id o se reemplazó su clave; en otro caso el cliente se rechaza hasta que su documento vuelva a ser válido. Un host inaccesible nunca causa una revocación."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Editores revisados de Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "Los clientes de quién se muestran sin advertencia, separados por comas: una URL de client_id exacta, un origen o todos los hosts de un dominio DNS (https://*.example.com). Cualquier otro cliente se muestra con su nombre de host, una advertencia de que su nombre no se comprobó y sin logotipo. Esta lista no acepta nada; eso lo hace oauth2.clientIdMetadataAllowed."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "Mostrar el logotipo de un cliente de documento revisado"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "Activado, este servicio obtiene la logo_uri de un cliente de oauth2.clientIdMetadataReviewed, comprueba que es una imagen PNG, JPEG o WebP y sirve su propia copia. Nunca se envía un navegador a la dirección del cliente. Desactivado, el valor predeterminado, ningún cliente de documento tiene logotipo."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "Publicar Client ID Metadata Document para desarrolladores"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "Activado, un administrador puede publicar aquí un documento para un cliente que aún se está desarrollando y dar al desarrollador su URL de client_id. Este dominio lo acepta mientras oauth2.clientIdMetadataDocuments esté activado, y las páginas de inicio de sesión y de consentimiento dicen que está en desarrollo. Desactivado, el valor predeterminado, no se sirve ni se acepta ninguno."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "Duración de un documento de desarrollo publicado (días)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "Cuándo termina un documento publicado con oauth2.clientIdMetadataService. Después su URL responde 404 y su cliente se rechaza."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -11040,8 +11144,8 @@
     "text": "Registrar fallos atribuibles"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Si cada contraseña rechazada — en la pantalla de inicio de sesión, un bind LDAP, la concesión de contraseña, WS-Trust, SCIM Basic, EST — se registra con la persona a la que se refería (o un resumen con clave de un nombre que no coincidió con nadie), la red de la que vino y el código de error. Se guarda en la base de datos solo donde puede sellarse, lo que garantiza el modo producto."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Si cada contraseña rechazada — en la pantalla de inicio de sesión, un bind LDAP, la concesión de contraseña, WS-Trust, SCIM Basic, EST, Kerberos — se registra con la persona a la que se refería (o un resumen con clave de un nombre que no coincidió con nadie), la red de la que vino y el código de error. Se guarda en la base de datos solo donde puede sellarse, lo que garantiza el modo producto."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14196,8 +14300,8 @@
     "text": "Avisos de cambio de credenciales"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Avisar a una persona cuando se agrega o se elimina una clave de acceso o llave de seguridad, una aplicación de autenticación, una contraseña de aplicación, un token de código de un solo uso o YubiKey OTP, un conjunto de códigos de recuperación, un certificado, un vínculo de certificado para iniciar sesión, un certificado S/MIME o una clave OpenPGP suya, quién lo hizo y cuándo. Varios cambios hechos por un mismo acto son un solo mensaje. Desactivado, no se envía ninguno de estos; el aviso de cambio de contraseña no se ve afectado. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Avisar a una persona cuando se agrega o se elimina una clave de acceso o llave de seguridad, una aplicación de autenticación, una contraseña de aplicación, un token de código de un solo uso o YubiKey OTP, un conjunto de códigos de recuperación, un certificado, un vínculo de certificado para iniciar sesión, un certificado S/MIME, una clave OpenPGP, una clave de ID autoemitido, una clave HOBA, un vínculo con un socio que inicia su sesión o, donde se inicia sesión con una billetera, una credencial en su billetera, quién lo hizo y cuándo. Varios cambios hechos por un mismo acto son un solo mensaje. Desactivado, no se envía ninguno de estos; el aviso de cambio de contraseña no se ve afectado. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",
@@ -15238,6 +15342,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Lo máximo que vive un token de acceso emitido para una transacción aprobada. No se emite ningún token de actualización junto a él."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Una aprobación también vale para el agente de la pasarela"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Activado, el valor predeterminado: la aprobación de una persona de una transacción para un agente también vale para una pasarela registrada como agente directamente debajo de él, cuando la aplicación del agente nombra esa pasarela en oauthAgentGateway, la llamada es para la misma transacción y audiencia, y la persona que aprobó es aquella con la que comienza la delegación. La aprobación se sigue gastando una sola vez, por cualquiera de los dos que la use, y una retención o una suspensión en cualquier punto de la cadena sigue denegando. Desactivado, el agente de la pasarela necesita una aprobación propia."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

@@ -396,7 +396,7 @@ in front of them. Approving is a separate click. See
 | **Risk scoring** of every sign-in (new device, new country, anonymising networks, refused passwords), and the issuance policy's risk decisions | `risk.assessSignIns` on | [Risk scoring](risk-scoring.md) |
 | **A cloned security key** (its signature counter went backwards) is reported as RISC `credential-compromise`, and the person's risk standing goes to HIGH | `risc.autoEmit` on | [Shared Signals](shared-signals.md) |
 | **Sign-in alert mail**: an unusual successful sign-in, and a run of refused passwords, with a link to **Recent sign-ins** and **This wasn't me** | `mail.signInAlerts` on, with a mail transport and `mail.securityNotices` on | [Risk scoring → The person is told of an unusual sign-in](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in) |
-| **Credential-change mail**: a passkey, authenticator app, app password, one-time code token or recovery codes added or removed | `mail.credentialChangeNotices` on | [Mail](mail.md) |
+| **Credential-change mail**: a passkey, authenticator app, app password, one-time code token, recovery codes, self-issued ID key, HOBA key or link to a sign-in provider added or removed | `mail.credentialChangeNotices` on | [Mail](mail.md) |
 | **CAEP and RISC events** to receivers: `credential-change` when a credential is added, changed or removed, `session-revoked` when a session ends, RISC account events | `ssf.enabled` on | [CAEP events](caep-events.md), [Shared Signals](shared-signals.md) |
 
 ## I want to …

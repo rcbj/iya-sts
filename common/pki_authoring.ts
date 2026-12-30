@@ -1781,7 +1781,7 @@ class PkiAuthoring {
                           'self-signed ' +
                           'profile.'] }, 'STS-PKI-0088');
       }
-      if (!issuer.privateKeyPem) {
+      if (!pki.issuerHoldsKey(issuer, 'privateKeyPem')) {
         log.debug('Leaving PkiAuthoring.issue(). The issuer cannot sign.');
         return errorCodes.mark({ ok: false,
                  errors: ['"' + issuer.subject + '" has no private key in ' +
@@ -1897,8 +1897,8 @@ class PkiAuthoring {
       subject: subject,
       subjectPublicKey: publicPem,
       issuer: issuer
-        ? { certificatePem: issuer.certificatePem,
-            privateKeyPem: issuer.privateKeyPem, keyAlg: issuer.keyAlg }
+        // Its key is added by `pki.issueSigned()`, leased for the signature.
+        ? { certificatePem: issuer.certificatePem, keyAlg: issuer.keyAlg }
         : null,
       issuerPrivateKey: issuer ? null : privatePem,
       signatureAlg: sigAlgId,
@@ -1918,6 +1918,7 @@ class PkiAuthoring {
     // explicitly) rather than a failure, and the reply says which one was made.
     let alt = null;
     let altNote = '';
+    let altSigned = false;
     if (self.textOf(draft, 'pki_pq_mode') === 'hybrid') {
       const made = await self.alternativePairFor(draft);
       if (!made.ok) {
@@ -1926,12 +1927,15 @@ class PkiAuthoring {
       }
       alt = made.pair;
       spec.subjectAltPublicKey = alt.publicPem;
-      const altSignerPem = issuer ? issuer.altPrivateKeyPem : alt.privatePem;
       const altSignerAlg = issuer ? issuer.altKeyAlg : alt.algId;
-      if (altSignerPem && altSignerAlg) {
-        spec.altSignature = { signatureAlg: altSignerAlg,
-                              privateKeyPem: altSignerPem,
-                              keyAlg: altSignerAlg };
+      altSigned = !!altSignerAlg && (!issuer ||
+        pki.issuerHoldsKey(issuer, 'altPrivateKeyPem'));
+      if (altSigned) {
+        if (!issuer) {
+          spec.altSignature = { signatureAlg: altSignerAlg,
+                                privateKeyPem: alt.privatePem,
+                                keyAlg: altSignerAlg };
+        }
         altNote = ' It also carries an alternative ' +
                   (stsCrypto.KEY_MATERIAL_KEY_ALGS[alt.algId] || {}).label +
                   ' key and a SECOND signature by ' +
@@ -1947,7 +1951,10 @@ class PkiAuthoring {
 
     let result;
     try {
-      result = await stsCrypto.x509IssueCertificate(spec);
+      // An issuer's keys are held sealed: both are leased for this one
+      // certificate, and no PEM of them is made.
+      result = await pki.issueSigned(issuer, issuer && altSigned
+        ? issuer : null, spec);
     } catch (e) {
       log.error(errorCodes.tag('STS-PKI-0092') + 'pki_authoring: a ' +
                 'certificate for "' +
@@ -2026,7 +2033,7 @@ class PkiAuthoring {
       altKeyAlg: alt ? alt.algId : null,
       altPrivateKeyPem: alt ? alt.privatePem : null,
       altPublicKeyPem: alt ? alt.publicPem : null,
-      altSigned: !!spec.altSignature,
+      altSigned: altSigned,
       notBefore: result.notBefore,
       notAfter: result.notAfter,
       thumbprint: pki.thumbprintOf(result.pem),
@@ -2497,7 +2504,7 @@ class PkiAuthoring {
    * @returns the description
    */
   describeObject(one: any) {
-    const { log } = this.deps;
+    const { log, pki } = this.deps;
     log.debug("Entering PkiAuthoring.describeObject().");
     log.debug("Leaving PkiAuthoring.describeObject().");
     return {
@@ -2522,7 +2529,8 @@ class PkiAuthoring {
       expired: new Date(one.notAfter).getTime() < Date.now(),
       thumbprint: one.thumbprint,
       createdAt: one.createdAt,
-      hasPrivateKey: !!one.privateKeyPem,
+      // Asked without unsealing it.
+      hasPrivateKey: pki.issuerHoldsKey(one, 'privateKeyPem'),
       hasCsr: !!one.csrPem,
       certificatePem: one.certificatePem,
       csrPem: one.csrPem || ''

@@ -143,6 +143,20 @@ async function sections(t, realm) {
           after1.issuing[USE] === before.issuing[USE],
           '1. and the tiers are the ones it had');
 
+  // 1b. The same on a row this process did not save itself: one another
+  // process sent, whose first change here is the operation's.
+  keystore.adoptPki(realm, Object.assign({}, pki.rawRowFor(realm)));
+  const objectId = 'p3-object-' + nodeCrypto.randomBytes(4).toString('hex');
+  let stored = null;
+  const oneB = await failing(scope, '1b a stored object', function () {
+    stored = pki.putObject(realm, { id: objectId, label: 'p3' });
+    return Promise.resolve();
+  });
+  t.check(oneB === 'rolledBack' && stored && stored.ok &&
+          !pki.objectFor(realm, objectId),
+          '1b. an object put on a row just adopted is gone when its ' +
+          'operation is rolled back', oneB);
+
   // 2. A revocation inside a unit that aborts.
   const kept = await issueIn(pki, realm, 'p3-bob');
   const two = await failing(scope, '2 a revocation', function () {
@@ -241,17 +255,24 @@ async function sections(t, realm) {
     return 'rolledBack';
   });
   let second = null;
+  let hasIssued = null;
+  const issuedOnTop = new Promise(function (resolve) {
+    hasIssued = resolve;
+  });
   const secondDone = scope.unit('6 an issuer', async function () {
-    second = await issueIn(pki, realm, 'p3-carol');
+    try {
+      second = await issueIn(pki, realm, 'p3-carol');
+    } finally {
+      hasIssued();
+    }
   }).then(function () {
     return 'committed';
   }, function (e) {
     return e && e.status === HttpStatus.SERVICE_UNAVAILABLE ? 'refused' :
       'rolledBack';
   });
-  await new Promise(function (resolve) {
-    setTimeout(resolve, 50);
-  });
+  // Issued on the open change, however long the signature takes.
+  await issuedOnTop;
   releaseFirst();
   const outcomes = [await firstDone, await secondDone];
   const after6 = pki.rawRowFor(realm);

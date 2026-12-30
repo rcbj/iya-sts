@@ -1066,6 +1066,7 @@ Scope: `admin:read`.
 | `allowed.graph.nodes[].kinds` | list |  |  |
 | `allowed.graph.nodes[].kinds[]` | string |  |  |
 | `allowed.graph.nodes[].lastAt` | number, or null |  |  |
+| `allowed.graph.nodes[].parent` | string |  |  |
 | `allowed.graph.nodes[].presented` | string |  |  |
 | `allowed.graph.nodes[].protocols` | list |  |  |
 | `allowed.graph.nodes[].protocols[]` | string |  |  |
@@ -1584,6 +1585,7 @@ Scope: `admin:read`.
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number, or null |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -2141,6 +2143,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number, or null |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -2591,6 +2594,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number, or null |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -2887,6 +2891,7 @@ Scope: `admin:read`.
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number, or null |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -3411,6 +3416,7 @@ Scope: `admin:read`.
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number, or null |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |

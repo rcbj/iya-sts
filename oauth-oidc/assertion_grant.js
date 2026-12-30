@@ -204,6 +204,7 @@ const GRANT_ERROR = 'invalid_grant';
 const usedAssertions = require('../common/used_assertions');
 // A leaf: the fetched `jwks_uri` key sets (#120).
 const clientJwks = require('./client_jwks');
+const ClientIdUrl = require('./client_id_url');
 const AgentAssertion = require('./agent_assertion');
 
 function skewSeconds() {
@@ -743,7 +744,8 @@ function keysForParty(fields, kind, clientId) {
     String(fields.oauthJwksUri) : '';
   let fetched = false;
   if (uri) {
-    const held = clientJwks.cachedKeys(uri);
+    const held = clientJwks.cachedKeys(uri,
+                                       ClientIdUrl.isDocumentClient(fields));
     const read = held ? keysFrom(JSON.stringify(held)) : null;
     if (read && read.error) {
       problems.push('oauthJwksUri: ' + read.error);
@@ -863,7 +865,8 @@ async function ensurePartyKeys(fields, kind, kid, clientId) {
     return boundAnswer;
   }
   const answer = await clientJwks.ensure(String(fields.oauthJwksUri),
-                                         kid ? String(kid) : '');
+                                         kid ? String(kid) : '',
+                                         ClientIdUrl.isDocumentClient(fields));
   log.debug('Leaving ensurePartyKeys(). ok=' + answer.ok);
   return answer;
 }

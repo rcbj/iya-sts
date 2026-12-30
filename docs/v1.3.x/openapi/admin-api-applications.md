@@ -350,6 +350,16 @@ Scope: `admin:read`.
 | `claimSelections.sets[].report[].source` | string |  |  |
 | `claimSelections.sets[].report[].value` | list, or string, or number, or boolean, or null |  |  |
 | `claimSelections.sets[].report[].value[]` | string, or number, or boolean |  |  |
+| `clientDocument` | object, or null |  |  |
+| `clientDocument.accepted` | boolean |  |  |
+| `clientDocument.changedAt` | string |  |  |
+| `clientDocument.development` | boolean |  |  |
+| `clientDocument.fetchedAt` | string |  |  |
+| `clientDocument.freshUntil` | string |  |  |
+| `clientDocument.host` | string |  |  |
+| `clientDocument.refusedAt` | string |  |  |
+| `clientDocument.reviewed` | boolean |  |  |
+| `clientDocument.url` | string |  |  |
 | `container` | string, or null |  |  |
 | `createdAt` | string, or null |  |  |
 | `credentials` | object |  |  |
@@ -852,6 +862,16 @@ Scope: `admin:read`.
 | `page.claims[].realm[].type` | string |  |  |
 | `page.claims[].realm[].value` | list, or string, or number, or boolean, or null |  |  |
 | `page.claims[].realm[].value[]` | object |  | Nested deeper than this page draws. |
+| `page.clientDocument` | object, or null |  |  |
+| `page.clientDocument.accepted` | boolean |  |  |
+| `page.clientDocument.changedAt` | string |  |  |
+| `page.clientDocument.development` | boolean |  |  |
+| `page.clientDocument.fetchedAt` | string |  |  |
+| `page.clientDocument.freshUntil` | string |  |  |
+| `page.clientDocument.host` | string |  |  |
+| `page.clientDocument.refusedAt` | string |  |  |
+| `page.clientDocument.reviewed` | boolean |  |  |
+| `page.clientDocument.url` | string |  |  |
 | `page.config` | object |  |  |
 | `page.config.derived` | object |  |  |
 | `page.config.derived.oauthAllowedScope` | list |  |  |
@@ -6052,6 +6072,15 @@ Scope: `admin:read`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `applicationCount` | integer |  |  |
+| `clientDocuments` | object |  |  |
+| `clientDocuments.accepts` | boolean |  |  |
+| `clientDocuments.published` | list |  |  |
+| `clientDocuments.published[].clientId` | string |  |  |
+| `clientDocuments.published[].createdAt` | string |  |  |
+| `clientDocuments.published[].createdBy` | string |  |  |
+| `clientDocuments.published[].expiresAt` | string |  |  |
+| `clientDocuments.published[].name` | string |  |  |
+| `clientDocuments.publishes` | boolean |  |  |
 | `container` | string, or null |  |  |
 | `createFields` | list |  |  |
 | `createFields[]` | object |  | One field of a directory object's create (#1132): the name the create takes it under and whether the create refuses without it. A field is required exactly when the create refuses an empty or absent value; every other field is optional. |
@@ -6210,6 +6239,108 @@ Scope: `admin:read`.
 | `resourceMetadataImport.acceptsNonconforming` | boolean |  |  |
 | `resourceMetadataImport.dialsInternalAddresses` | boolean |  |  |
 | `resourceMetadataImport.wellKnown` | string |  |  |
+
+## POST /admin-api/applications/publish-client-document
+
+`publishClientDocument`
+
+**Publish a metadata document for a client under development**
+
+For a developer whose client has no public https address yet (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03) section 10.13. `document` is the client metadata without `client_id`: the answer's `clientId` is the URL this service serves it at, and is the client_id. It ends at `expiresAt` (`oauth2.clientIdMetadataServiceDays`). `oauth2.clientIdMetadataService` must be on. People are told that the client is under development.
+
+**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `document` | any JSON | yes | A member of a policy export, inspection or import answer (#1713): a signed document, a certificate described, a verdict, a list of profiles. Its shape is the module's, `admin-core/policy_transfer.ts`. |
+
+**200**: The client_id, and when the document ends.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/applications/refresh-client-document
+
+`refreshApplicationClientDocument`
+
+**Have a client's metadata document fetched again**
+
+For a client registered from its Client ID Metadata Document (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). The document is fetched and checked at the client's next request, however long it was still good for. Nothing is fetched by this call.
+
+**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string | yes |  |
+
+**200**: The document will be fetched at the next request.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/applications/refresh-metadata
 
@@ -6527,6 +6658,57 @@ Scope: `admin:write`.
 | `overlapUntil` | number |  |  |
 | `replaced` | boolean |  |  |
 | `secretId` | string |  |  |
+
+## POST /admin-api/applications/register-client-document
+
+`registerApplicationFromClientDocument`
+
+**Register a client from its metadata document, for good**
+
+Fetches the document at the client_id URL in `application` now, checks it as it would be checked at a request, and registers an ordinary application from it (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). The document is NOT fetched again, and `oauth2.clientIdMetadataAllowed` need not list it: this act accepts it. `oauth2.clientIdMetadataDocuments` must be on.
+
+**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string | yes |  |
+
+**200**: The application is registered.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/applications/remove
 
@@ -9698,6 +9880,57 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `origin` | string |  |  |
 | `why` | string |  |  |
+
+## POST /admin-api/applications/unpublish-client-document
+
+`unpublishClientDocument`
+
+**Withdraw a published metadata document**
+
+Takes away a document `publish-client-document` published. Its URL answers 404 and its client is refused from then on.
+
+**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string | yes |  |
+
+**200**: The document is no longer published.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `expiresAt` | string |  |  |
+| `found` | boolean |  |  |
+| `identifier` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/applications/update-fields
 

@@ -79,5 +79,11 @@ class AuthnProperties {
   static readonly SAFETYNET_WINDOW_MS = 60 * 1000;
   // authn/webauthn_ceremonies.ts
   static readonly MAX_DURATION_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * How long before a moved session whose risk could not be read is
+   * assessed again.
+   */
+  static readonly DRIFT_RETRY_MS = 30000;
 }
 export = AuthnProperties;
