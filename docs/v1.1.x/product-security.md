@@ -184,8 +184,18 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   app passwords, exporting or importing a person, or deleting one, through the
   console or `/admin-api` must have signed in within
   the same time: the console asks them to sign in again and carries on, and the
-  API answers RFC 9470's `insufficient_user_authentication`. A program using the
-  API with its own credentials is not asked.
+  API answers RFC 9470's `insufficient_user_authentication`. **The same holds
+  for** roles, trust realms, the PKI, the signing, data and key-encryption keys,
+  the TLS client truststore, the secret push destinations, every setting, the
+  access policies, applications, federation relationships, SAML service
+  providers, the authorization servers, SPIFFE registrations, the named
+  policies, delegated permission grants, owners, groups, devices, token
+  lifetimes, the claims and attributes a token or assertion carries, outbound
+  SCIM clients, the risk datasets, UMA, OpenID Federation, the ACME, EST and SCEP
+  enrollment services, attribute sources, claim providers, reinstating a
+  credential, cross-realm Kerberos trusts, Shared Signals streams, the listeners, the audit export, a mail template, running a
+  scheduled job, and restoring a revoked token. A program using the API with
+  its own credentials is not asked.
 * **Clearing a lost factor needs a reason.** An administrator removing a
   person's authenticator app, passkeys, recovery codes or emailed factor must say
   how the person's identity was verified. It is kept on the audit row.

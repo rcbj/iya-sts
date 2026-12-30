@@ -12,9 +12,11 @@ set -euo pipefail
 BASE="${STS_BASE:-https://localhost:8081}"
 NAME="${WALLET_USER:-walletuser1}"
 
-OT="$(docker logs sts-openbao-seed 2>/dev/null | grep 'OPERATOR TOKEN' | tail -1 |
-  jq -r .msg | sed -E 's/.*: //')"
-[ -n "$OT" ] || { echo "no operator token in sts-openbao-seed's log" >&2; exit 1; }
+OT="$(cd "$(dirname "$0")/../.." &&
+  docker compose run --rm -T -e STS_BAO_PRINT_CREDENTIALS=true openbao-seed \
+    2>/dev/null | grep 'OPERATOR TOKEN' | tail -1 |
+  jq -r .msg | sed -E 's/.*: //')" || true
+[ -n "$OT" ] || { echo "the seeder gave no operator token" >&2; exit 1; }
 SECRET="$(docker exec -e BAO_TOKEN="$OT" sts-openbao bao kv get \
   -address=https://127.0.0.1:8200 -ca-cert=/openbao/file/tls/server.crt \
   -field=adminApiClientSecret secret/sts-admin)"

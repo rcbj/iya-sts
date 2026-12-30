@@ -2030,13 +2030,15 @@ const SETTINGS = [
                  'file\'s sts_app, or a password equal to the user name. On, ' +
                  'it starts anyway. Use it only for a test stack.' },
 
+  // An ACT recorded as a setting, read through `laterOfRealmAndProcess()`.
   { key: 'authn.sessionsEndedBefore', group: 'Web security',
     label: 'Sessions started before this instant have ended (ms)',
     env: 'STS_AUTHN_SESSIONS_ENDED_BEFORE', type: 'int', dflt: 0, min: 0, max: 9007199254740991,
     runtime: true,
     description: 'Set by End every session on the Sessions page. A sign-on ' +
                  'session started before this instant, in milliseconds since ' +
-                 '1970, has ended. 0 means none has.' },
+                 '1970, has ended. 0 means none has. The default realm\'s ' +
+                 'value counts in every realm.' },
 
   { key: 'oauth2.consentAlwaysForPublicClients', group: 'OAuth 2.0 / OIDC per-client',
     label: 'Always ask consent for a public client',
@@ -22825,15 +22827,23 @@ const SETTINGS = [
                  'development mode still allows loopback so a test ' +
                  'listener works. Cloud metadata addresses are refused ' +
                  'even when this is on.' },
+  // ASVS 5.0.0 13.2.4: a list in product, where it was empty (any path). A
+  // destination stored before the list is kept (`checkPath()`).
   { key: 'auditExport.fileRoots', group: 'Audit export',
     label: 'Allowed filesystem roots',
-    env: 'AUDIT_EXPORT_FILE_ROOTS', type: 'string', dflt: '',
+    env: 'AUDIT_EXPORT_FILE_ROOTS', type: 'string',
+    dflt: strongerInProduct('/usr/src/sts/data/audit-export,/var/log', ''),
+    derived: true,
     runtime: true,
     description: 'Absolute directories a filesystem destination may ' +
                  'write under, separated by commas. Empty allows any ' +
-                 'absolute path an administrator names. A relative path, ' +
-                 'a path that climbs out of its directory, and a path ' +
-                 'outside these roots are refused.' },
+                 'absolute path an administrator names, which is the ' +
+                 'development default. Product mode defaults to ' +
+                 '/usr/src/sts/data/audit-export and /var/log; a ' +
+                 'destination saved with another path before that default ' +
+                 'keeps working. A relative path, a path that climbs out ' +
+                 'of its directory, and a path outside these roots are ' +
+                 'refused.' },
   { key: 'auditExport.redactKeys', group: 'Audit export',
     label: 'Attributes never exported',
     env: 'AUDIT_EXPORT_REDACT_KEYS', type: 'string',
@@ -23366,6 +23376,20 @@ const SETTINGS = [
     description: 'SPIRE\'s verify_client_ip: the host certificate must carry ' +
                  'a source-address critical option and the agent\'s address ' +
                  'must be in it.' },
+
+  // ASVS 5.0.0 11.4.3. SPIRE's agent signs sshpop with an RSA host key over
+  // SHA-1, so the setting is how such an agent is still admitted in product.
+  { key: 'spiffe.allowWeakAttestation', group: 'SPIFFE',
+    label: 'Accept SHA-1 and short RSA keys in node attestation',
+    env: 'STS_SPIFFE_ALLOW_WEAK_ATTESTATION', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true,
+    runtime: true,
+    description: 'Whether the sshpop and tpm_devid node attestors accept a ' +
+                 'signature over SHA-1 and an RSA key under 2048 bits. A ' +
+                 'SPIRE agent whose SSH host key is RSA signs over SHA-1, ' +
+                 'so turn this on for it, or give the host an ECDSA or ' +
+                 'Ed25519 host key and certificate. The default is off in ' +
+                 'product mode and on in development.' },
 
   { key: 'spiffe.tpmDevidCaBundle', group: 'SPIFFE',
     label: 'tpm_devid DevID trust anchors (PEM)',
@@ -28675,6 +28699,20 @@ function processValue(key) {
   }
 }
 
+/**
+ * The later of a realm's own value of an instant and the service's. An
+ * administrator of the default realm ends every session in every realm, and
+ * a realm that once ended its own must not keep its older instant above that
+ * one, which is what `value()` would answer. No Entering/Leaving pair, for
+ * `processValue()`'s reason.
+ *
+ * @param {string} key - a setting holding milliseconds since 1970, or 0
+ * @returns {number} the later instant, or 0
+ */
+function laterOfRealmAndProcess(key) {
+  return Math.max(Number(value(key)) || 0, Number(processValue(key)) || 0);
+}
+
 // ---------------------------------------------------------------------------
 // THE BASE URL OF THE MANAGEMENT API, AS THE PROCESS KNOWS IT WITHOUT A
 // REQUEST. `adminApi.audience`'s derived default, and what
@@ -30868,6 +30906,7 @@ module.exports = {
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:
   // a custom listener's port is checked against the process's own listeners).
   processValue: processValue,
+  laterOfRealmAndProcess: laterOfRealmAndProcess,
   clearAllOverrides: clearAllOverrides,
   setOverrideStore: setOverrideStore,
   persistableOverrides: persistableOverrides,

@@ -344,8 +344,8 @@
     "text": "Vor diesem Zeitpunkt begonnene Sitzungen sind beendet (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde."
+    "en": "38470416be07d650",
+    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde. Der Wert des Standard-Vertrauensbereichs gilt in jedem Vertrauensbereich."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -11912,8 +11912,8 @@
     "text": "Erlaubte Wurzeln im Dateisystem"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absolute Verzeichnisse, unter denen ein Dateisystemziel schreiben darf, durch Kommas getrennt. Leer erlaubt jeden absoluten Pfad, den ein Administrator nennt. Ein relativer Pfad, ein Pfad, der aus seinem Verzeichnis herausklettert, und ein Pfad außerhalb dieser Wurzeln werden abgelehnt."
+    "en": "f9c6123240fb5c57",
+    "text": "Absolute Verzeichnisse, unter denen ein Dateisystemziel schreiben darf, durch Kommas getrennt. Leer erlaubt jeden absoluten Pfad, den ein Administrator nennt; das ist die Vorgabe im Entwicklungsmodus. Im Produktmodus sind /usr/src/sts/data/audit-export und /var/log vorgegeben; ein Ziel, das vor dieser Vorgabe mit einem anderen Pfad gespeichert wurde, funktioniert weiter. Ein relativer Pfad, ein Pfad, der aus seinem Verzeichnis herausklettert, und ein Pfad außerhalb dieser Wurzeln werden abgelehnt."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "SPIRIEs verify_client_ip: das Hostzertifikat muss eine kritische Option source-address tragen, und die Adresse des Agenten muss darin liegen."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "SHA-1 und kurze RSA-Schlüssel bei der Knotenattestierung akzeptieren"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Ob die Knotenattestoren sshpop und tpm_devid eine Signatur über SHA-1 und einen RSA-Schlüssel unter 2048 Bit akzeptieren. Ein SPIRE-Agent, dessen SSH-Hostschlüssel RSA ist, signiert über SHA-1; schalten Sie dies für ihn ein, oder geben Sie dem Host einen Hostschlüssel und ein Zertifikat mit ECDSA oder Ed25519. Die Vorgabe ist aus im Produktmodus und ein im Entwicklungsmodus."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

@@ -866,6 +866,7 @@ assigned to `spiffe-sshpop`; by default they are
 | `spiffe.sshpopCanonicalDomain` | `STS_SPIFFE_SSHPOP_CANONICAL_DOMAIN` | (empty) | yes | The domain the host certificate's first principal must end in. |
 | `spiffe.sshpopAgentPathTemplate` | `STS_SPIFFE_SSHPOP_AGENT_PATH_TEMPLATE` | (empty) | yes | SPIRE's `agent_path_template` for sshpop. |
 | `spiffe.sshpopVerifyClientIp` | `STS_SPIFFE_SSHPOP_VERIFY_CLIENT_IP` | `false` | yes | Require a `source-address` option naming the agent's address. |
+| `spiffe.allowWeakAttestation` | `STS_SPIFFE_ALLOW_WEAK_ATTESTATION` | *(on; off in product)* | yes | Whether the sshpop and tpm_devid node attestors accept a signature over SHA-1 and an RSA key under 2048 bits. A SPIRE agent whose SSH host key is RSA signs over SHA-1, so turn this on for it, or give the host an ECDSA or Ed25519 host key and certificate. |
 | `spiffe.tpmDevidCaBundle` | `STS_SPIFFE_TPM_DEVID_CA_BUNDLE` | (empty) | yes | PEM anchors for DevID certificates; empty refuses every tpm_devid agent. |
 | `spiffe.tpmEndorsementCaBundle` | `STS_SPIFFE_TPM_ENDORSEMENT_CA_BUNDLE` | (empty) | yes | PEM certificates of trusted TPM manufacturers; empty refuses every tpm_devid agent. |
 

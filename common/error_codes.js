@@ -14243,6 +14243,20 @@ const CODES = [
       'token register does not say whom the token is about and its sign-on ' +
       'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-OAUTH-1132',
+    summary: 'A request that authenticates or is granted with an assertion ' +
+      '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
+      'assertion) arrived with a Host, or a trusted proxy\'s ' +
+      'X-Forwarded-Host, that is not a bare host[:port] (or a scheme that ' +
+      'is not http or https), so nothing built ' +
+      'from it can name this service as the assertion\'s audience.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1135',
+    summary: 'An authorization code, a device code, a CIBA request or ' +
+      'a credential offer was granted on a sign-on session that ended when ' +
+      'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
+      'it was not redeemed.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16954,6 +16968,18 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0276',
+    summary: 'A partner\'s answer at an assertion consumer service, or ' +
+      'its SAML sign-out message, was refused because the request did not ' +
+      'arrive under one of this service\'s own names: its Host (or a ' +
+      'trusted proxy\'s X-Forwarded-Host) is not a bare host[:port], or, in ' +
+      'product with no public base URL pinned, its host is not one of ' +
+      'tls.hostnames or tls.ips. A SAML or WS-Federation response to a ' +
+      'relationship with a fedLocalEntityId is checked against that ' +
+      'instead; a sign-out message and an OAuth 2.0, OpenID Connect, ' +
+      'OpenID 2.0, Discourse or AT Protocol answer are not.',
+    spec: 'HTTP 401 page at an assertion consumer service; HTTP 403 at ' +
+      'the single logout service' },
   { code: 'STS-FED-0300',
     summary: 'No client metadata document is published at this address ' +
       '(#3516). One is served only for a usable OpenID Connect ' +
@@ -21202,6 +21228,13 @@ const CODES = [
       'tries again at its next run; once the old one expires every caller ' +
       'refuses the listener.',
     spec: 'an error log line' },
+  { code: 'STS-SPIFFE-0162',
+    summary: 'An sshpop or tpm_devid attestation was refused because a key ' +
+      'or signature in it is too weak to rely on: SHA-1 (an ssh-rsa ' +
+      'signature, or an attestation key that signs over SHA-1) or an RSA ' +
+      'key under 2048 bits (ASVS 5.0.0 11.4.3). ' +
+      'spiffe.allowWeakAttestation admits it.',
+    spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -26242,6 +26275,11 @@ const CODES = [
       'from, because its resource owner is nobody the directory holds now, ' +
       'or could not be read.',
     spec: 'HTTP 401, or 503 where they could not be read' },
+  { code: 'STS-GNAP-0915',
+    summary: 'A GNAP grant or token was not used, because the sign-on ' +
+      'session it was approved on ended when every session in the realm was ' +
+      'ended (authn.sessionsEndedBefore).',
+    spec: 'HTTP 400 invalid_continuation; at introspection, inactive' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -36143,6 +36181,16 @@ const CODES = [
       'administrator role is made rather than refused, for the same ' +
       'reason. Recorded, not refused.',
     spec: 'none (an audit row; the act\'s own answer)' },
+  { code: 'STS-ADMIN-1162',
+    summary: 'A token was not restored: it ended when every session in the ' +
+      'realm was ended (authn.sessionsEndedBefore), and stays refused.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1163',
+    summary: 'Every session was ended and this service refuses the tokens ' +
+      'that ended with them, but not every one could be read to be put on ' +
+      'the status list, which another cell and a resource server read. ' +
+      'Revoke every token on the Tokens page as well.',
+    spec: 'an error log line, and the act\'s message' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -38645,6 +38693,13 @@ const CODES = [
       'which bounds only the writes a remote party drives. Raise the ' +
       'setting if this recurs.',
     spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0394',
+    summary: 'A write of an application\'s true-or-false attribute was ' +
+      'refused: the value is neither, or an LDAP add would have given it a ' +
+      'second one. Such a value used to be stored and read as not set. ' +
+      'Write TRUE or FALSE, replacing the value held, or clear the ' +
+      'attribute (#3619).',
+    spec: 'LDAP constraintViolation (19); HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

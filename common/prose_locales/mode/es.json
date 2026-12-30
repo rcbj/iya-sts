@@ -1655,6 +1655,18 @@
     "en": "6e14c8e883ae6dd0",
     "text": "Con admin.dualControl activado, el acto se retiene hasta que un segundo administrador, distinto, lo aprueba. Sigue ejecutándose con la palabra de uno solo cuando nadie más podría decidirlo, como en una configuración nueva con un solo administrador (STS-ADMIN-0976)."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "Una aserción firmada por otra parte solo se acepta cuando nombra a este servicio"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "Sin una URL base pública fijada, la base con la que llegó una solicitud cuenta como propia de este servicio, sea cual sea su host, de modo que un proceso responde bajo cada nombre con el que se le alcanza. Cuando no hay base fijada, un Host que no es un host[:port] simple se rechaza en estas puertas (STS-OAUTH-1132, STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "327d8b4ee46703e5",
+    "text": "Una base fijada (global.publicBaseUrl, la publicBaseUrl de un listener, global.mtlsBaseUrl) y un oauth2.issuer fijado son nombres propios de este servicio. Sin ninguna fijada, la base de la solicitud solo cuenta cuando su host es uno que cubren tls.hostnames (una entrada *. cubre un nivel) o tls.ips, o el host de una base fijada, en uno de los puertos de este servicio. Esa es la audiencia de una concesión RFC 7523 o RFC 7522 (y el Recipient), de una aserción o un token de actor RFC 8693, de una aserción de cliente, de un PoP de Client Attestation, de un registro de OpenID Federation y de un JWT-SVID; la Audience, el Recipient y la Destination de la respuesta SAML o WS-Federation de un socio a una relación sin fedLocalEntityId, y, contenga lo que contenga la relación, la Destination de su mensaje de cierre de sesión y la dirección a la que vuelve una respuesta de OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse o AT Protocol (STS-FED-0276); y los nombres a los que WS-Trust responde como audiencia."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "La revocación se CONSULTA para un certificado presentado (vea el requisito anterior) y para uno REGISTRADO cuando verifica algo — el registro, el respondedor OCSP (incluido el estado propio de un respondedor delegado) y la CRL que nombra un certificado ajeno, por http, https y ldaps, con las CRL delta fusionadas y las CRL indirectas leídas por emisor, obteniendo su firmante de la dirección caIssuers de la lista cuando aquí nada lo tiene. Lo que queda son límites más que trabajo: una clave SIMPLE registrada sin certificado (un JWK sin x5c) no nombra emisor ni lista, así que solo quitarla de la entrada impide que verifique; a ldap: simple solo se conecta cuando pki.revocationLdap lo permite; un punto de distribución nombrado de forma relativa a su emisor de CRL solo se usa con pki.revocationLdapDirectory definido y cada RDN de un solo valor; y LDAPS 636 no pide certificado de cliente, así que allí no se consulta nada."

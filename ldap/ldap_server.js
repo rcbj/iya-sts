@@ -5660,6 +5660,19 @@ function pastedKeyRefusal(dn, attributes, held) {
   return problem;
 }
 
+// AN APPLICATION'S TRUE-OR-FALSE ATTRIBUTE WRITTEN OVER THE SOCKET (#3619):
+// the console's own question (`applications.flagWriteProblem()`), for a value
+// that is neither was stored here and read as not set. Asked by the add and
+// modify handlers and NOT by putEntry(), so a seed, a registration, a
+// restore and a replicated row are never refused by it.
+function flagRefusal(dn, attributes, held) {
+  log.debug('Entering flagRefusal().');
+  const problem = isUnder(dn, applicationsDn())
+    ? applications.flagWriteProblem(attributes, held) : '';
+  log.debug('Leaving flagRefusal(). ' + (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 // ---------------------------------------------------------------------------
 // `stsCertificateBinding` ON EVERY WRITE (#2012), for `stsPivCardUuid`'s
 // reason and at the same three doors (`putEntry()`, `writePersonAttribute()`
@@ -25793,6 +25806,13 @@ function ldapAddNow(req, res, next) {
       ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
       dn));
   }
+  const addedFlag = flagRefusal(dn, attributes, null);
+  if (addedFlag) {
+    log.debug('Leaving the LDAP add handler. Not TRUE or FALSE.');
+    return next(ldapRefusal(req, 'STS-REG-0394', 'an add of ' + dn +
+      ' was refused: ' + addedFlag,
+      new ldap.ConstraintViolationError(addedFlag), dn));
+  }
   // AN ADMINISTRATOR ROLE GIVEN (#3279): see roleHolderAdded().
   const addGives = roleHolderLdapRefusal(req, 'add', null,
     { dn: dn, attributes: addedLowered });
@@ -26734,6 +26754,13 @@ function ldapModifyNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-REG-0382', 'a modify of ' + dn +
       ' was refused: ' + modifiedKey,
       new ldap.ConstraintViolationError(modifiedKey), dn));
+  }
+  const modifiedFlag = flagRefusal(stored.dn, working, stored.attributes);
+  if (modifiedFlag) {
+    log.debug('Leaving the LDAP modify handler. Not TRUE or FALSE.');
+    return next(ldapRefusal(req, 'STS-REG-0394', 'a modify of ' + dn +
+      ' was refused: ' + modifiedFlag,
+      new ldap.ConstraintViolationError(modifiedFlag), dn));
   }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
@@ -31607,7 +31634,8 @@ function writeFederationLink(name, value, add, options) {
   touchDirectory(stored.dn);
   noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
                     { linkKind: String((options && options.via) || ''),
-                      notice: !(options && options.notice === false) });
+                      notice: !(options && options.notice === false),
+                      noticeBy: String((options && options.noticeBy) || '') });
   log.debug('Leaving writeFederationLink(). Written.');
   return { ok: true, changed: true, dn: stored.dn,
            username: usernameOfEntry(stored), links: after };
@@ -33587,6 +33615,7 @@ function federationLinkLabel(value) {
  * @param after - and after
  * @param options - the write's `{ actor }`, if it names one;
  *   `noticeActor`, who the notice says did it where the write names nobody;
+ *   `noticeBy: 'provider'`, where the partner itself withdrew the link;
  *   `notice: false`, a federation link whose writer tells the person itself
  * @returns how many lines were told
  */
@@ -33654,7 +33683,8 @@ function noteCredentialAttributes(dn, before, after, options) {
     if (!actor) {
       actor = String(require('../common/audit').currentActor() || '');
     }
-    if (/^system\b/i.test(actor)) {
+    const byProvider = !!options && options.noticeBy === 'provider';
+    if (!byProvider && /^system\b/i.test(actor)) {
       log.debug('Leaving noteCredentialAttributes(). The service\'s own.');
       return 0;
     }
@@ -33689,7 +33719,8 @@ function noteCredentialAttributes(dn, before, after, options) {
                                    label: line.labelOf
                                      ? line.labelOf(line.value)
                                      : line.label || '',
-                                   by: self ? 'user' : 'admin' });
+                                   by: byProvider ? 'provider'
+                                     : (self ? 'user' : 'admin') });
         });
       });
     });

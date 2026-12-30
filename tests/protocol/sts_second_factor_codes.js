@@ -626,9 +626,9 @@ async function test() {
   const made = await ok(PROD.api + "/users/create-app-password",
     { user: APPU, name: "mail client", doors: ["ldap", "scim"] },
     "made an app password");
-  check("D. an app password is answered once, printed in groups of four, " +
+  check("D. an app password is answered once, printed in groups of five, " +
         "scoped to the doors asked", function () {
-    assert.ok(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(made.appPassword),
+    assert.ok(/^[A-Z2-7]{5}(-[A-Z2-7]{5}){5}$/.test(made.appPassword),
               JSON.stringify(made));
     assert.deepStrictEqual(made.doors, ["ldap", "scim"]);
   });

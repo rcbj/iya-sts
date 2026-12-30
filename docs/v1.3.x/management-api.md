@@ -136,13 +136,14 @@ The service's own OpenBao identity cannot read `secret/sts-admin`. Instead,
 each `up` gives the service a single-use token that reads the secret once, at
 start, and the value reaches the service as a file that it reads and deletes.
 
-To read the secret yourself, use the **operator token** that the seeder prints
-each time it runs. That token can read `secret/sts-admin` and nothing else,
-and it lasts 24 hours (`STS_BAO_OPERATOR_TTL`). Find it in the seeder's log,
-then read the secret with it:
+To read the secret yourself, ask the seeder for an **operator token**. That
+token can read `secret/sts-admin` and nothing else, and it lasts 24 hours
+(`STS_BAO_OPERATOR_TTL`). The seeder makes one only when it is asked, and the
+container of this run is removed, so the token stays in no container log. Then
+read the secret with it:
 
 ```bash
-docker compose logs --no-log-prefix openbao-seed \
+docker compose run --rm -T -e STS_BAO_PRINT_CREDENTIALS=true openbao-seed \
   | grep 'OPERATOR TOKEN' | tail -1 | jq -r .msg
 #   an OPERATOR TOKEN for the first /admin-api token on this stack — read
 #   on secret/sts-admin and nothing else, for 24h (docs/management-api.md): <token>
@@ -159,21 +160,22 @@ ADMIN_API_CLIENT_SECRET=$(docker compose exec -T \
 Then mint the token as `sts-api-client`, as the example at the top of
 this section does.
 
-* **If no operator token is printed,** `STS_BAO_PRINT_CREDENTIALS=false` is
-  set. Run `docker compose up` again without that setting, and the seeder
-  prints a new token.
-* **If the operator token has expired,** run `docker compose up` again. Every
-  seeder run prints a new one.
+* **If the operator token has expired,** run the first command again.
+* **`docker compose up` prints no operator token** unless
+  `STS_BAO_PRINT_CREDENTIALS=true` is in its environment. Then the token is in
+  the seeder's container log for as long as that container exists.
 * **`docker compose restart sts` does not run the seeder again**, so the
   service starts without its single-use token and **without the pinned
   secret**. It then mints a secret of its own that nobody can read. Run
   `docker compose up` to start it with the secret again.
-* **On the run that initialises the store,** the seeder also prints OpenBao's
-  **recovery key**, once, and nothing keeps a copy of it. The seeder revokes
-  the root token when it finishes, so nothing on disk holds root. The recovery
-  key is what `bao operator generate-root` needs to make a root token again,
-  for example to change a policy. Store it somewhere safe the first time you
-  see it.
+* **On the run that initialises the store,** the same setting also has the
+  seeder print OpenBao's **recovery key**, once, and nothing keeps a copy of
+  it. So make that first run the command above, before the first `docker compose
+  up`. The seeder revokes the root token when it finishes, so nothing on disk
+  holds root. The recovery key is what `bao operator generate-root` needs to
+  make a root token again, for example to change a policy. Store it somewhere
+  safe. With `STS_BAO_RECOVERY_PGP_KEY` set to an OpenPGP public key, the key is
+  printed encrypted to it instead.
 
 ### An application of your own, for every token after that
 
@@ -851,7 +853,7 @@ session and roles when the switch was off; a console session is no longer a
 credential here in either mode. The recovery path in product is the seeded
 client `sts-api-client`: set `adminApi.clientSecret` before the service
 starts, so a token can always be minted. In the compose stack that secret is
-in OpenBao, and the seeder's operator token reads it
+in OpenBao, and an operator token from the seeder reads it
 ([The first token](#the-first-token-on-a-stack-you-run)). An application of
 your own that holds `ADMIN_READ` and `ADMIN_WRITE` is a second way in, and it
 does not depend on the secret store.

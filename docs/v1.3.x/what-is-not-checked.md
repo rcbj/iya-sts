@@ -348,9 +348,9 @@ they opted into, or of whom a second factor is required (`stsMfaRequired`, or th
 * **An app password is accepted instead.** A person makes one on
   `/portal/app-passwords` after signing in, or an administrator makes one for
   them on their `/admin/users` page or with `POST
-  /admin-api/users/create-app-password`. It is generated here (twenty-four
+  /admin-api/users/create-app-password`. It is generated here (thirty
   characters), shown once, stored as a scrypt hash, named, and scoped to one or
-  more of `ldap`, `wstrust`, `scim`, `ssf` and `est`. It is accepted only at
+  more of `ldap`, `wstrust`, `scim`, `ssf`, `est` and `xacml-pep`. It is accepted only at
   those doors and **never at `/authn/login`** or any other browser sign-in. It
   is one factor, and the door records that an app password was used.
 * **Each one can be revoked**, on the same pages or with `POST

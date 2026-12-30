@@ -481,6 +481,7 @@ interface OAuth2ServerDeps {
   logArtifact: typeof helpers.logArtifact;
   STS: typeof helpers.STS;
   baseUrlOf: typeof helpers.baseUrlOf;
+  ownAudiences: typeof helpers.ownAudiences;
   b64u: typeof helpers.b64u;
   jsonFromB64u: typeof helpers.jsonFromB64u;
   nowSec: typeof helpers.nowSec;
@@ -1618,6 +1619,7 @@ class OAuth2Server {
       logArtifact: helpers.logArtifact,
       STS: helpers.STS,
       baseUrlOf: helpers.baseUrlOf,
+      ownAudiences: helpers.ownAudiences,
       b64u: helpers.b64u,
       jsonFromB64u: helpers.jsonFromB64u,
       nowSec: helpers.nowSec,
@@ -13455,9 +13457,12 @@ class OAuth2Server {
    * @param claims - the actor_token's claims
    * @param client - the authenticated client
    * @param base - the authorization server's base URL
+   * @param req - the token request, whose base is kept only where it is
+   *   one of this service's own names (`helpers.ownAudiences()`)
    * @returns `{ code, description }` to refuse, or null
    */
-  actorTokenProblem(claims: Json, client: Json, base: Json): Json {
+  actorTokenProblem(claims: Json, client: Json, base: Json,
+      req?: Req): Json {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.actorTokenProblem().");
@@ -13492,8 +13497,10 @@ class OAuth2Server {
         'client is "' + clientId + '".' };
     }
     const issuer = self.issuerOf(base);
-    const server = [issuer, issuer + '/oauth2/token',
-                    String(base || '') + '/oauth2/token'];
+    // THIS SERVER is one of its own names, as at every other door.
+    const own = self.deps.ownAudiences(req || null, [issuer,
+      issuer + '/oauth2/token', String(base || '') + '/oauth2/token']);
+    const server: string[] = own.ok ? own.audiences : [];
     const addressed = aud.some(function (one: string) {
       return server.indexOf(one) >= 0;
     }) || namesClient;
@@ -20994,8 +21001,25 @@ class OAuth2Server {
     // the world being refused. OAuth 2.1 mode then requires the issuer as the
     // SOLE value (draft-ietf-oauth-rfc7523bis-11), which `client_auth.js`
     // checks after the signature so that the refusal names the audience.
-    const assertionAudiences = [base + '/oauth2/token', self.issuerOf(base),
-                                base];
+    //
+    // EACH OF THEM IS ONE OF THIS SERVICE'S OWN NAMES, or it is not on the
+    // list: `helpers.ownAudiences()` keeps an entry built from the request's
+    // base only where that base is this service's (a pinned base always; in
+    // product, with none pinned, a host it names itself by). The same answer
+    // is the list the RFC 7523 and RFC 7522 grants below accept, and a
+    // request whose host is not a bare host[:port] is refused at whichever
+    // of those doors it reaches (STS-OAUTH-1132).
+    const ownAsServer = self.deps.ownAudiences(req,
+      [base + '/oauth2/token', self.issuerOf(base), base]);
+    const assertionAudiences = ownAsServer.ok ? ownAsServer.audiences : [];
+    if (client.assertion && !ownAsServer.ok) {
+      log.debug("Leaving the token endpoint. The host is not bare.");
+      errorCodes.mark(res, ownAsServer.errorCode);
+      log.debug("Leaving OAuth2Server.tokenGrant().");
+      // error-code: none — STS-OAUTH-1132, marked above.
+      return self.oauthError(res, 400, 'invalid_request',
+                             ownAsServer.description);
+    }
     const strictAudience = (oauth21.strictClientAssertionAudience() ||
                             self.deps.fapi.strictAssertionAudience()) ?
                            self.issuerOf(base) : '';
@@ -22178,6 +22202,15 @@ class OAuth2Server {
           'its client was withdrawn or its entry deleted, and that ended ' +
           'it.');
       }
+      // A CODE GRANTED BEFORE EVERY SESSION WAS ENDED ended with its own.
+      if (authn.grantEndedWithEverySession(record.session_id,
+                                           record.granted_at)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This authorization code was issued on a sign-on session that has ' +
+          'ended.');
+      }
       // GRANT MANAGEMENT (#142): a merge or replace whose grant was revoked
       // since the code was issued has nothing left to change.
       const grantGone = self.deps.grantManagement.redemptionRefusal(
@@ -22418,6 +22451,13 @@ class OAuth2Server {
       // be a client nobody registered being judged as one.
       const tokenClientId = String(client.client_id || '') ||
         ANONYMOUS_WALLET_CLIENT_ID;
+      if (authn.grantEndedWithEverySession(record.sessionId, record.madeAt)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This Credential Offer was made on a sign-on session that has ' +
+          'ended.');
+      }
       // The End-User was identified out of band, so there is a subject and no
       // sign-on session — and the users page has to be able to say that
       // difference rather than report a missing session as an unknown one.
@@ -23515,6 +23555,15 @@ class OAuth2Server {
     // knowledge that stays where there is a response object.
     // -------------------------------------------------------------------------
     if (assertionPresented) {
+      // THE HOST IS A BARE host[:port], or nothing built from it names this
+      // service (`ownAsServer`, above).
+      if (!ownAsServer.ok) {
+        errorCodes.mark(res, ownAsServer.errorCode);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The host is not bare.");
+        // error-code: none — STS-OAUTH-1132, marked above.
+        return self.oauthError(res, 400, 'invalid_request',
+                               ownAsServer.description);
+      }
       // THE GRANT TYPE AND THE ASSERTION'S KEY AGREE (#3513), before anything
       // is verified or spent.
       const wrongGrant = DpopAssertionGrant.refusal(grant,
@@ -23532,6 +23581,9 @@ class OAuth2Server {
         const redeemed = await AgentPlatformGrant.redeem({
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),
+          // Whether that issuer is one of this service's own names, which
+          // the assertion's audience has to be.
+          ownIssuer: assertionAudiences.indexOf(self.issuerOf(base)) >= 0,
           clientId: String(client.client_id || ''),
           clientAuthenticated: clientObservation.authenticated === true,
           scope: String(body.scope || ''), resources: requestedResources,
@@ -23580,8 +23632,9 @@ class OAuth2Server {
         // client assertion, for the same reason: RFC 7523 section 3 names the
         // token endpoint and OpenID Connect Core section 9 names the ISSUER,
         // and deployments differ — so both are accepted rather than half the
-        // client libraries in the world being refused.
-        audiences: [base + '/oauth2/token', self.issuerOf(base), base],
+        // client libraries in the world being refused. Only those that are
+        // this service's own names (`ownAsServer`, above).
+        audiences: assertionAudiences,
         // THE RESPONSE THIS GRANT IS ANSWERED ON, so that the assertion is
         // spent in the used-assertion history only if tokens are issued — a
         // refusal further down this branch releases it. And the client asking,
@@ -23790,6 +23843,13 @@ class OAuth2Server {
     // that register exists not to do.
     // -------------------------------------------------------------------------
     if (grant === samlAssertionGrant.GRANT_TYPE) {
+      if (!ownAsServer.ok) {
+        errorCodes.mark(res, ownAsServer.errorCode);
+        log.debug("Leaving OAuth2Server.tokenGrant(). The host is not bare.");
+        // error-code: none — STS-OAUTH-1132, marked above.
+        return self.oauthError(res, 400, 'invalid_request',
+                               ownAsServer.description);
+      }
       const checked = await samlAssertionGrant.verify({
         assertion: String(body.assertion || ''),
         scope: String(body.scope || ''),
@@ -23798,7 +23858,9 @@ class OAuth2Server {
         // THREE the JWT profile accepts, because the question — which
         // authorization server was this minted for — has the same three answers
         // here and a deployment that spells it as the issuer is not wrong.
-        audiences: [base + '/oauth2/token', self.issuerOf(base), base],
+        // Only those that are this service's own names (`ownAsServer`,
+        // above), which is the Recipient's list too.
+        audiences: assertionAudiences,
         // As for the JWT profile above: spent only if tokens are issued. NOT
         // `clientId`, which would put this call in RFC 7522 section 2.2.
         request: req,
@@ -24062,6 +24124,13 @@ class OAuth2Server {
                           'was withdrawn or its entry deleted, and that ' +
                           'ended it.');
       }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: every session " +
+                  "ended.");
+        return cibaRefuse('STS-OAUTH-1135', 'invalid_grant', 'This request ' +
+                          'was approved on a sign-on session that has ended.');
+      }
       const person = self.provisionedPerson(asked.user.username);
       const cibaGrantGone = self.deps.grantManagement.redemptionRefusal(
         record.grantManagement || null);
@@ -24182,6 +24251,14 @@ class OAuth2Server {
                             'code was issued before the registration of its ' +
                             'client was withdrawn or its entry deleted, and ' +
                             'that ended it.');
+      }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Device: every session " +
+                  "ended.");
+        return deviceRefuse('STS-OAUTH-1135', 'invalid_grant', 'This device ' +
+                            'code was approved on a sign-on session that ' +
+                            'has ended.');
       }
       // A device code bound to a DPoP key at the device authorization
       // request is redeemed only by that key (Key Binding section 3).
@@ -24373,7 +24450,10 @@ class OAuth2Server {
           ownToken: function (token: string): Json {
             return self.ownAccessToken(token);
           },
-          svidAudiences: [base + '/oauth2/token', self.issuerOf(base)],
+          // Only this service's own names (`ownAsServer`, above).
+          svidAudiences: assertionAudiences.filter(function (one: string) {
+            return one !== base;
+          }),
           agentSession: String(body.agent_session || ''),
           delegation: String(body.agent_delegation || ''),
           jkt: dpopJkt || '', x5t: mtls.presentedThumbprint(req) || '',
@@ -24503,7 +24583,7 @@ class OAuth2Server {
               return seen.authenticated === true;
             },
             tokenProblem: function (claims: Json): Json {
-              return self.actorTokenProblem(claims, client, base);
+              return self.actorTokenProblem(claims, client, base, req);
             },
             dpopJkt: dpopJkt || '', x5t: mtls.presentedThumbprint(req) || ''
           }) : null;
@@ -25047,7 +25127,10 @@ class OAuth2Server {
           const { refused, workload } = await workloadActor.check({
             token: String(body.actor_token), agentId: calling.agentId,
             clientId: client.client_id,
-            audiences: [base + '/oauth2/token', self.issuerOf(base)]
+            // Only this service's own names (`ownAsServer`, above).
+            audiences: assertionAudiences.filter(function (one: string) {
+              return one !== base;
+            })
           });
           if (refused) {
             errorCodes.mark(res, refused.code);
@@ -25324,7 +25407,7 @@ class OAuth2Server {
         // #550: who the actor IS, in every mode — the token must be the
         // exchanging client's own and addressed to it or to this server.
         const actorProblem = !actorClaims ? null
-          : (self.actorTokenProblem(actorClaims, client, base) ||
+          : (self.actorTokenProblem(actorClaims, client, base, req) ||
              (self.asDelegatedNow(actorClaims) ? null
                : { code: 'STS-AGENT-0395', description: 'The actor_token is ' +
                                                       'no longer good.' }));
@@ -26935,8 +27018,17 @@ class OAuth2Server {
     // token endpoint URL, or pushed authorization request endpoint URL" as a
     // client assertion's audience. OAuth 2.1 mode's sole-issuer rule still wins
     // where that mode is on, as at the token endpoint.
-    const assertionAudiences = [self.issuerOf(base), base + '/oauth2/token',
-                                base + '/oauth2/par', base];
+    // Each only where it is one of this service's own names
+    // (`helpers.ownAudiences()`); a host that is not a bare host[:port] is
+    // refused when the client authenticates with an assertion.
+    const ownAsServer = self.deps.ownAudiences(req, [self.issuerOf(base),
+      base + '/oauth2/token', base + '/oauth2/par', base]);
+    const assertionAudiences = ownAsServer.ok ? ownAsServer.audiences : [];
+    if (client.assertion && !ownAsServer.ok) {
+      log.debug("Leaving OAuth2Server.parRequest(). The host is not bare.");
+      return refuse(400, 'invalid_request', ownAsServer.description,
+                    ownAsServer.errorCode);
+    }
     const strictAudience = (oauth21.strictClientAssertionAudience() ||
                             self.deps.fapi.strictAssertionAudience()) ?
                            self.issuerOf(base) : '';
@@ -28074,14 +28166,25 @@ class OAuth2Server {
     // what the token endpoint accepts — the token endpoint URL, the issuer and
     // the base — because RFC 7523 section 3 says "the authorization server"
     // and a client library signs one assertion shape for every endpoint.
+    // Each only where it is one of this service's own names
+    // (`helpers.ownAudiences()`).
+    const ownAsServer = self.deps.ownAudiences(req, [base + opts.path,
+      base + '/oauth2/token', self.issuerOf(base), base]);
+    if (client.assertion && !ownAsServer.ok) {
+      log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). The " +
+                "host is not bare.");
+      errorCodes.mark(res, ownAsServer.errorCode);
+      // error-code: none — STS-OAUTH-1132, marked above.
+      self.oauthError(res, 400, 'invalid_request', ownAsServer.description);
+      return { ok: false };
+    }
     const observed = await bcp.observeClientAuthentication({
       clientId: clientId,
       clientSecret: client.client_secret,
       assertion: client.assertion,
       assertionType: client.assertionType,
       request: req,
-      audiences: [base + opts.path, base + '/oauth2/token',
-                  self.issuerOf(base), base],
+      audiences: ownAsServer.ok ? ownAsServer.audiences : [],
       strictAudience: (oauth21.strictClientAssertionAudience() ||
                        self.deps.fapi.strictAssertionAudience()) ?
                       self.issuerOf(base) : '',
