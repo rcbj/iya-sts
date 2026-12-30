@@ -139,9 +139,7 @@ function s256(value) {
  *   asked for at that endpoint). A service whose tools name one as their
  *   `backend` is a bridge to it, and an agent too: name it in `agents`. A
  *   tool's `under` puts its resource below that path of the service, where
- *   one word covers several. `gatewayApi: true` registers the gateway's
- *   second application, an API of its own (below), for a scenario that
- *   needs a client of the realm beside the gateway's. `signsInAs` names
+ *   one word covers several. `signsInAs` names
  *   the one agent whose client IS the sign-in application (`w.web`): one
  *   client a person signs in to and the agent exchanges as, with no client
  *   of the agent's own
@@ -267,25 +265,24 @@ async function make(root, spec, gateway, state) {
   const site = placeOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
-  // THE GATEWAY'S SECOND APPLICATION, ONLY WHERE A SCENARIO ASKS FOR IT
-  // (`spec.gatewayApi`). It was the gateway's API while a token for the
-  // gateway named it; since the gateway is addressed as itself (#3028) it
-  // has an audience nobody asks for, and on the realm's delegation map it
-  // was a second gateway box whose every line was never used. A world
-  // without it has the gateway's own client in each of its places: what
-  // the lab's gateway asks the realm as (the companion falls back to
-  // `client`), and the API every agent's token may be exchanged from, which
-  // `ACTS` already lets the gateway's client delegate to every receiver.
-  w.gatewayApi = spec.gatewayApi ? clientOf('gateway-api') : '';
+  // ONE APPLICATION REPRESENTS THE GATEWAY, in both forms (rcbj,
+  // 2026-12-30): "There must be only one application object that
+  // represents the gateway. It has all the configuration settings combined
+  // that the two individual objects had." The second one, `gateway-api`,
+  // an API of its own while a token for the gateway named it, is gone: its
+  // client credentials grant, its place among the receivers an agent's
+  // token may be exchanged for, and its delegating to every receiver are
+  // the gateway's own client's (`ACTS`), the lab's gateway asks the realm
+  // as that client (the companion falls back to `client`), and its own
+  // audience, which nobody asks for, is the gateway's second (`party()`
+  // below). `make()` checks the realm holds no other
+  // (`oneGatewayApplication()`).
   // The application a token for the gateway is addressed to, which an
   // authorization check about the gateway's requests is asked about: its own
   // client's. THE GATEWAY IS AN APPLICATION, NEVER AN AGENT (rcbj,
   // 2026-12-28): no agent, no host and no delegation of its own, in every
   // world.
   w.gatewayApp = own;
-  if (w.gatewayApi) {
-    secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
-  }
   const landing = w.front.at(lab + '/landed');
   Object.assign(w, { web: web, site: site, landing: landing });
 
@@ -549,9 +546,8 @@ async function make(root, spec, gateway, state) {
           pep: pep,
           urn: w.agents.gateway && w.agents.gateway.id &&
             !w.agents.gateway.standsIn ? w.agents.gateway.urn : '',
-          // Left out, the lab's gateway asks as its own client.
-          api: w.gatewayApi ? { client: w.gatewayApi,
-            secret: secrets[w.gatewayApi] } : undefined },
+          // No `api`: the lab's gateway asks as its own client.
+        },
         gatewayMore),
         agents: (spec.agents || []).map(function (name) {
           return { name: name, client: clientOf(name) };
@@ -604,7 +600,7 @@ async function make(root, spec, gateway, state) {
   // service with a keytab. Each is one more place a token can be for.
   // The gateway's own client is none of them: it is the one that
   // delegates to them (`ACTS`), and a door to itself would be a loop.
-  const receivers = w.gatewayApi ? [w.gatewayApi] : [];
+  const receivers = [];
   for (const one of spec.backends || []) {
     const audience = placeOf(one.name);
     // The services that have something done there act for the person too.
@@ -689,12 +685,7 @@ async function make(root, spec, gateway, state) {
   });
   // The gateway is addressed as ITSELF (#3028): the agent's token for it
   // names its own client's audience, so the gateway's audience and
-  // permissions are on its client's application, and the API application
-  // keeps an audience of its own where a scenario has one.
-  if (w.gatewayApi) {
-    await api(w.gatewayApi, null, placeOf('gateway-api'),
-              { oauthPermission: [] });
-  }
+  // permissions are on its client's application, its one.
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
@@ -722,10 +713,9 @@ async function make(root, spec, gateway, state) {
   // what is behind that is asked for with it.
   // The gateway's own client is a door too, and its lines are the `ACTS`
   // it is made with below.
-  const doors = (w.gatewayApi ? [w.gatewayApi] : []).concat(
-    Object.keys(w.peers).map(function (name) {
-      return clientOf(name + '-api');
-    }));
+  const doors = Object.keys(w.peers).map(function (name) {
+    return clientOf(name + '-api');
+  });
   for (const door of doors) {
     for (const one of receivers) {
       if (one !== door) {
@@ -864,7 +854,10 @@ async function make(root, spec, gateway, state) {
   await party('gateway', gateway.inCompanion ? set.keys[own]
     : w.strict ? w.keyFor(own).jwk : null,
               Object.assign({
-                oauthAudience: [w.audience],
+                // Its own address, and the one the second application had
+                // (`gateway-api`), carried over with the rest of that one's
+                // settings: nobody asks for a token to it.
+                oauthAudience: [w.audience, placeOf('gateway-api')],
                 oauthPermissionBaseUri: w.audience,
                 oauthPermission: declared[w.audience],
                 appAllowedToActOnBehalfOf: callers.filter(function (one) {
@@ -1569,8 +1562,35 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving close().');
   };
 
+  await oneGatewayApplication(base, own, stamp);
   log.debug('Leaving make(). ' + id);
   return w;
+}
+
+/**
+ * That the realm holds ONE application for the gateway, in either form
+ * (rcbj, 2026-12-30): its own client's, and no other of this world's
+ * naming it (`e2e-gateway-api-<stamp>` was one). A host, an agent and a
+ * delegation name that one application; none makes another.
+ *
+ * @param {string} base - the realm's base URL
+ * @param {string} own - the gateway's client id
+ * @param {string} stamp - the world's stamp, the end of each of its names
+ */
+async function oneGatewayApplication(base, own, stamp) {
+  log.debug('Entering oneGatewayApplication().');
+  const listed = await kit.call('GET', base + '/admin-api/applications?' +
+    new URLSearchParams({ q: 'e2e-gateway', per: '200' }).toString());
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
+  const found = (listed.json.applications || []).map(function (one) {
+    return String(one.identifier || '');
+  }).filter(function (identifier) {
+    return identifier.indexOf('e2e-gateway') === 0 &&
+      identifier.slice(-(stamp.length + 1)) === '-' + stamp;
+  });
+  assert.deepStrictEqual(found, [own], 'the gateway is not one ' +
+    'application: ' + JSON.stringify(found));
+  log.debug('Leaving oneGatewayApplication().');
 }
 
 module.exports = { make: make, trying: trying, GATEWAY_FORMS: GATEWAY_FORMS,

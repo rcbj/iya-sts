@@ -80,9 +80,6 @@ function bridging(kind, more) {
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'].concat(each('bridge')),
-  // `refusals()` takes a token of the realm's as a client that is no party
-  // to the scenario: the gateway's second application.
-  gatewayApi: true,
   classes: ['work.read=read', 'pay=reversible'],
   backends: ALL.map(function (kind) {
     return { name: kind.backend, kind: kind.kind, over: kind.over,
@@ -234,10 +231,10 @@ function message(operation, security) {
 
 async function refusals(s) {
   log.debug('Entering refusals().');
-  // A good token of the realm's, and nobody's secret.
-  await kit.admin(s.base, '/applications/add', { application: s.gatewayApi,
-    attribute: 'oauthGrantType', value: 'client_credentials' });
-  const got = await s.token(s.gatewayApi, { scope: '',
+  // A good token of the realm's, and nobody's secret: the gateway's own,
+  // for itself, with client credentials, a grant its one application has
+  // in every world. Neither back end takes it.
+  const got = await s.token(s.gatewayClient, { scope: '',
     grant_type: 'client_credentials' });
   const token = got.json.access_token;
   assert.ok(token, got.text.slice(0, 300));
