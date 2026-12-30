@@ -6326,6 +6326,153 @@ function securityRosterClosingRefusal(username) {
              'was changed.'] });
 }
 
+// ---------------------------------------------------------------------------
+// THE NAMES OF A PASSWORD (2026-12-30). An attribute description is a type
+// and its options, in any case, and the type may be its OID (RFC 4512 section
+// 2.5), while an entry here keeps an attribute under the lower-cased text a
+// client sent. So a client has many ways to name `userPassword`, and every
+// question about a password is asked of all of them:
+//
+//   * `passwordAttributeOf()` says which of the three attributes a name is;
+//   * `passwordNameRefusal()` refuses a write that names one with an option,
+//     by its OID or in an entry's own name, and an add that gives more than
+//     one value under any mix of names, before anything is stored;
+//   * `clearPasswordRefusal()` stands where entries are stored: where
+//     passwords are verified, a clear one that was not there already is not
+//     kept, on any entry, whichever door brought it.
+//
+// What a write only TAKES AWAY is never refused by its name, so whatever an
+// entry holds can be cleaned up. No message here holds a value.
+// ---------------------------------------------------------------------------
+const PASSWORD_ATTRIBUTES = Object.assign(Object.create(null), {
+  userpassword: 'userpassword',
+  '2.5.4.35': 'userpassword',
+  pwdhistory: 'pwdhistory',
+  '1.3.6.1.4.1.42.2.27.8.1.20': 'pwdhistory',
+  pwdchangedtime: 'pwdchangedtime',
+  '1.3.6.1.4.1.42.2.27.8.1.16': 'pwdchangedtime'
+});
+
+// No Entering/Leaving pair: asked of every attribute of every entry stored,
+// where it would drown the log.
+function passwordAttributeOf(type) {
+  const name = String(type || '').split(';')[0].trim().toLowerCase()
+    .replace(/^oid\./, '');
+  return PASSWORD_ATTRIBUTES[name] || '';
+}
+
+// Whether a DN's own RDN names a password: the value would be in the entry's
+// name, which is shown and recorded wherever the entry is.
+function passwordInRdn(dn) {
+  log.debug('Entering passwordInRdn().');
+  const named = rdnPairs(splitRdns(dn)[0] || '').some(function (pair) {
+    return passwordAttributeOf(pair.attribute) === 'userpassword';
+  });
+  log.debug('Leaving passwordInRdn(). ' + named);
+  return named;
+}
+
+function passwordRdnRefusal() {
+  log.debug('Entering passwordRdnRefusal().');
+  log.debug('Leaving passwordRdnRefusal().');
+  return coded('STS-LDAP-0010', new ldap.ConstraintViolationError(
+    'userPassword is not used in the name of an entry'));
+}
+
+// `rows` are the attributes a write GIVES, `{ type, values }`, and `whole`
+// says they are all an entry will have (an add). Null or the coded error.
+function passwordNameRefusal(rows, whole) {
+  log.debug('Entering passwordNameRefusal().');
+  let given = 0;
+  let password = false;
+  let maintained = false;
+  (rows || []).forEach(function (row) {
+    const attribute = passwordAttributeOf(row.type);
+    const plain = String(row.type || '').toLowerCase() === attribute;
+    if (attribute === 'userpassword') {
+      given += (row.values || []).length;
+      password = password || !plain;
+    } else if (attribute) {
+      maintained = maintained || !plain;
+    }
+  });
+  if (maintained && mode.verifiesCredentials()) {
+    log.debug('Leaving passwordNameRefusal(). An operational attribute.');
+    return coded('STS-LDAP-0009', new ldap.ConstraintViolationError(
+      'pwdHistory and pwdChangedTime are maintained by this service\'s ' +
+      'password policy and cannot be written'));
+  }
+  if (password) {
+    log.debug('Leaving passwordNameRefusal(). Another name.');
+    return coded('STS-LDAP-0010', new ldap.ConstraintViolationError(
+      'a password is written as userPassword, without an option and not by ' +
+      'its OID'));
+  }
+  if (whole && given > 1) {
+    log.debug('Leaving passwordNameRefusal(). ' + given + ' values.');
+    return coded('STS-LDAP-0010', new ldap.ConstraintViolationError(
+      'an entry holds one userPassword, and this add gives ' + given));
+  }
+  log.debug('Leaving passwordNameRefusal(). None.');
+  return null;
+}
+
+// Whether a value is a password in clear: neither a hash of this service's
+// nor one another directory wrote with its scheme in front (`{SSHA}…`).
+function isClearPassword(value) {
+  log.debug('Entering isClearPassword().');
+  const text = String(value);
+  log.debug('Leaving isClearPassword().');
+  return text !== '' && !stsCrypto.isHashedSecret(text) &&
+    !/^\{(?!clear|plain)[a-z0-9-]+\}/i.test(text);
+}
+
+// `held` is what the entry has now: a value already there under the same name
+// is not this write's, and refusing it would leave an entry nobody can edit.
+// Null or the sentence.
+function clearPasswordRefusal(attributes, held) {
+  log.debug('Entering clearPasswordRefusal().');
+  if (!mode.verifiesCredentials()) {
+    log.debug('Leaving clearPasswordRefusal(). Development.');
+    return null;
+  }
+  const clear = Object.keys(attributes || {}).some(function (name) {
+    if (passwordAttributeOf(name) !== 'userpassword') {
+      return false;
+    }
+    const before = ((held || {})[name] || []).map(String);
+    return valuesOf(attributes[name]).some(function (value) {
+      return before.indexOf(String(value)) < 0 && isClearPassword(value);
+    });
+  });
+  log.debug('Leaving clearPasswordRefusal(). ' + clear);
+  return clear ? 'a password is stored only as a hash; over LDAP it is set ' +
+    'on a person, who is under ou=users' : null;
+}
+
+// The entry's attributes under any spelling of `lower`, one after another.
+function spellingsOf(attributes, lower) {
+  log.debug('Entering spellingsOf(). ' + lower);
+  const keys = Object.keys(attributes).filter(function (key) {
+    return key.toLowerCase() === lower;
+  });
+  log.debug('Leaving spellingsOf(). ' + keys.length);
+  return keys;
+}
+
+// `values` under one spelling and no other; none takes the attribute away.
+function putUnderOneName(attributes, lower, values) {
+  log.debug('Entering putUnderOneName(). ' + lower);
+  const keys = spellingsOf(attributes, lower);
+  keys.forEach(function (key) {
+    delete attributes[key];
+  });
+  if (values.length) {
+    attributes[keys[0] || lower] = values;
+  }
+  log.debug('Leaving putUnderOneName().');
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -6396,6 +6543,17 @@ function putEntry(dn, attributes, options) {
   // afterwards the old attributes are gone. Empty for a create.
   const previous = entries.get(normalizeDn(dn));
   const hadNames = previous ? usernameKeysOf(previous) : [];
+  // A PASSWORD IN CLEAR IS NOT STORED, whoever writes: clearPasswordRefusal().
+  const clearRefusal = clearPasswordRefusal(stored.attributes,
+    previous ? previous.attributes : null);
+  if (clearRefusal) {
+    log.warn(errorCodes.tag('STS-LDAP-0314') + 'ldap: refused to store ' +
+             dn + ': its password is not hashed.');
+    log.debug('Leaving putEntry(). Refused a password that is not hashed.');
+    return coded('STS-LDAP-0314', { ok: false, reason: 'clear-password',
+                                    dn: String(dn), attributes: {},
+                                    errors: [clearRefusal] });
+  }
   // THE ENTRY'S OWN, CARRIED, NEVER THE CALLER'S — see `entryUUID` above. A
   // writer that rebuilt the attribute set from a copy of the entry may well be
   // handing one back, and one that did not is handing none; neither decides.
@@ -13851,13 +14009,6 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
                               prehashed) {
   log.debug('Entering passwordWriteRefusal(). dn=' + dn);
   const before = previous || {};
-  const keyOf = function (lower) {
-    log.debug("Entering keyOf().");
-    log.debug("Leaving keyOf().");
-    return Object.keys(attributes).filter(function (key) {
-      return key.toLowerCase() === lower;
-    })[0];
-  };
   if (mode.verifiesCredentials() &&
       (touched.indexOf('pwdhistory') >= 0 ||
        touched.indexOf('pwdchangedtime') >= 0)) {
@@ -13870,8 +14021,12 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
     log.debug('Leaving passwordWriteRefusal(). No password in this change.');
     return null;
   }
-  const key = keyOf('userpassword');
-  const values = key ? (attributes[key] || []).map(String) : [];
+  // Every value under every spelling, so what is checked below is what
+  // `putEntry()`, which folds the spellings, will store.
+  const values = spellingsOf(attributes, 'userpassword')
+    .reduce(function (all, key) {
+      return all.concat((attributes[key] || []).map(String));
+    }, []);
   if (!values.length) {
     // Taking a password away is not setting one. The history stays: removing
     // somebody's password and giving them the old one back must still meet it.
@@ -13886,7 +14041,9 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
   }
   const value = values[0];
   const had = (before.userpassword || [])[0];
-  if (had !== undefined && String(had) === value) {
+  // A clear value sent again is not "unchanged": it is hashed, or refused.
+  if (had !== undefined && String(had) === value &&
+      stsCrypto.isHashedSecret(value)) {
     log.debug('Leaving passwordWriteRefusal(). Unchanged.');
     return null;
   }
@@ -13916,7 +14073,7 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
     return coded(errorCodes.codeOf(prepared) || 'STS-LDAP-0012',
       new ldap.ConstraintViolationError((prepared.errors || []).join(' ')));
   }
-  attributes[key] = [prepared.hash];
+  putUnderOneName(attributes, 'userpassword', [prepared.hash]);
   // What was accepted, for the caller to announce once it has COMMITTED — the
   // Kerberos key register derives from it. Not announced here, because this
   // is the working copy and the modify may yet be refused.
@@ -13924,13 +14081,8 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
     written.name = usernameOfEntry({ dn: dn });
     written.password = value;
   }
-  const historyKey = keyOf('pwdhistory') || 'pwdhistory';
-  if (prepared.history.length) {
-    attributes[historyKey] = prepared.history;
-  } else {
-    delete attributes[historyKey];
-  }
-  attributes[keyOf('pwdchangedtime') || 'pwdchangedtime'] = [generalizedTime()];
+  putUnderOneName(attributes, 'pwdhistory', prepared.history);
+  putUnderOneName(attributes, 'pwdchangedtime', [generalizedTime()]);
   log.debug('Leaving passwordWriteRefusal(). Hashed.');
   return null;
 }
@@ -15035,6 +15187,12 @@ function writeStoredPassword(key, hashed, options) {
              'credential was written. In product mode every referenced ' +
              'object must be created ahead of time.');
     log.debug('Leaving writeStoredPassword(). No entry.');
+    return false;
+  }
+  if (clearPasswordRefusal({ userpassword: [String(hashed)] }, null)) {
+    log.error(errorCodes.tag('STS-LDAP-0314') + 'ldap: a password for ' +
+              stored.dn + ' was not hashed, so it was not written.');
+    log.debug('Leaving writeStoredPassword(). Not hashed.');
     return false;
   }
   // REPLACED and not added: an entry with two `userPassword` values is an entry
@@ -21180,6 +21338,16 @@ function writePersonAttribute(dn, name, values) {
   const before = attributeSnapshot(stored);
   const key = String(name).toLowerCase();
   const kept = (values || []).map(String);
+  const clearRefusal = clearPasswordRefusal({ [key]: kept },
+                                            stored.attributes);
+  if (clearRefusal) {
+    log.warn(errorCodes.tag('STS-LDAP-0314') + 'ldap: refused to write a ' +
+             'password that is not hashed on ' + dn + '.');
+    log.debug('Leaving writePersonAttribute(). A password not hashed.');
+    return coded('STS-LDAP-0314', { ok: false, reason: 'clear-password',
+                                    dn: String(dn), attributes: {},
+                                    errors: [clearRefusal] });
+  }
   // This writer does not go through putEntry(), so the description refusal
   // has to be made here or a person-attribute edit stores the code and the
   // answer quotes it (#1416). An empty list removes the attribute.
@@ -25502,6 +25670,13 @@ function ldapValuesByType(rows) {
 function ldapAddNow(req, res, next) {
   log.debug('Entering the LDAP add handler.');
   const dn = req.dn.toString();
+  if (passwordInRdn(dn)) {
+    // First, and recorded against the parent: the DN holds the value.
+    log.debug('Leaving the LDAP add handler. A password in the name.');
+    return next(ldapRefusal(req, '', 'an add of an entry under ' +
+      parentDn(dn) + ' named userPassword in the entry\'s name',
+      passwordRdnRefusal(), parentDn(dn)));
+  }
   // At debug (2026-09-21): one line per entry, and a bulk load is thousands.
   log.debug('ldap: ADD ' + dn);
   const addTypes = (req.attributes || []).map(function (attr) {
@@ -25677,17 +25852,28 @@ function ldapAddNow(req, res, next) {
       coded('STS-LDAP-0211', new ldap.ConstraintViolationError(
         DESCRIPTION_OPERATOR_CODE)), dn));
   }
+  // ONE PASSWORD, UNDER ITS OWN NAME, on any entry: see passwordNameRefusal().
+  const addedPasswords = passwordNameRefusal(req.attributes, true);
+  if (addedPasswords) {
+    log.debug('Leaving the LDAP add handler. The names of a password.');
+    return next(ldapRefusal(req, '', 'an add of ' + dn + ' was refused by ' +
+      'the password rules', addedPasswords, dn));
+  }
+  // The one value there is, whichever attribute of the request had it.
+  putUnderOneName(attributes, 'userpassword',
+    ldapValuesByType(req.attributes).userpassword || []);
   // A PERSON ADDED WITH A PASSWORD meets the password policy and is stored as
   // a hash, like a password set at any other door. Placement decides it is a
   // person, for the reason the username check above states; also BEFORE
   // putEntry(), for the NUL refusal's reason.
   const addedPassword = {};
-  if (normalizeDn(parentDn(dn)) === normalizeDn(usersDn())) {
+  const addedInUsers = normalizeDn(parentDn(dn)) === normalizeDn(usersDn());
+  const lowered = {};
+  Object.keys(attributes).forEach(function (key) {
+    lowered[key.toLowerCase()] = attributes[key];
+  });
+  if (addedInUsers) {
     // A SERVICE ACCOUNT ADDED WHOLE (#221) meets the rules a modify does.
-    const lowered = {};
-    Object.keys(attributes).forEach(function (key) {
-      lowered[key.toLowerCase()] = attributes[key];
-    });
     const accountRefusal = serviceAccountWriteRefusal(lowered,
                                                       Object.keys(lowered));
     if (accountRefusal) {
@@ -25696,6 +25882,9 @@ function ldapAddNow(req, res, next) {
       return next(ldapRefusal(req, '', 'an add of ' + dn +
         ' was refused by the service-account rules', accountRefusal, dn));
     }
+  }
+  // A person is anybody BENEATH ou=users, as the modify handler reads it.
+  if (isPersonEntry({ dn: dn })) {
     const policyRefusal = passwordWriteRefusal(dn, attributes, {},
       Object.keys(attributes).map(function (key) { return key.toLowerCase(); }),
       addedPassword, req.stsPrehashed);
@@ -25705,6 +25894,15 @@ function ldapAddNow(req, res, next) {
         ' carried a userPassword the password policy refused',
         policyRefusal, dn));
     }
+  }
+  const addedClear = clearPasswordRefusal(attributes, null);
+  if (addedClear) {
+    log.debug('Leaving the LDAP add handler. A password not hashed.');
+    return next(ldapRefusal(req, 'STS-LDAP-0314', 'an add of ' + dn +
+      ' gave a password to an entry that is not a person',
+      new ldap.ConstraintViolationError(addedClear), dn));
+  }
+  if (addedInUsers) {
     // AND WHAT THE REALM'S ATTRIBUTE POLICY REQUIRES (#396), in product
     // mode: objectClassViolation (65), the result a directory that checks
     // its schema gives an entry missing a MUST attribute (RFC 4511 appendix
@@ -26501,6 +26699,20 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. A pseudonym attribute.');
     return next(modifyPseudonymRefusal);
   }
+  // A PASSWORD UNDER ITS OWN NAME, of what the changes give: see
+  // passwordNameRefusal(). How many is asked of the entry as it would be.
+  const modifiedNames = passwordNameRefusal(req.changes.filter(
+    function (change) {
+      return String(change.operation || '').toLowerCase() !== 'delete' &&
+        change.modification.values.length > 0;
+    }).map(function (change) {
+    return change.modification;
+  }), false);
+  if (modifiedNames) {
+    log.debug('Leaving the LDAP modify handler. The names of a password.');
+    return next(ldapRefusal(req, '', 'a modify of ' + dn +
+      ' was refused by the password rules', modifiedNames, dn));
+  }
   const stored = getEntry(dn);
   if (!stored) {
     log.debug('Leaving the LDAP modify handler. There is no such entry.');
@@ -26779,6 +26991,13 @@ function ldapModifyNow(req, res, next) {
     }
     keepServiceAccountClass(working);
   }
+  const modifiedClear = clearPasswordRefusal(working, stored.attributes);
+  if (modifiedClear) {
+    log.debug('Leaving the LDAP modify handler. A password not hashed.');
+    return next(ldapRefusal(req, 'STS-LDAP-0314', 'a modify of ' + dn +
+      ' gave a password to an entry that is not a person',
+      new ldap.ConstraintViolationError(modifiedClear), dn));
+  }
   // A ROW WITH NO createTimestamp (one imported, or written by hand into a
   // store) used to be given `undefined` here, and the next reader of the
   // entry that copies each value — `entryObject()`, behind every SCIM list —
@@ -27023,6 +27242,12 @@ function ldapModifyDnNow(req, res, next) {
   const newSuperior = req.newSuperior ? req.newSuperior.toString() :
                       parentDn(dn);
   const target = newRdn + (newSuperior ? ',' + newSuperior : '');
+  if (passwordInRdn(newRdn)) {
+    // Before the line below, which would hold the value.
+    log.debug('Leaving the LDAP modifyDN handler. A password in the name.');
+    return next(ldapRefusal(req, '', 'a rename of ' + dn + ' named ' +
+      'userPassword in the entry\'s name', passwordRdnRefusal(), dn));
+  }
   log.info('ldap: MODIFYDN ' + dn + ' -> ' + target);
   const renameRefusal = directoryWriteRefusal(req, 'rename', dn, [],
     { cn: SecurityOperations.rdnNames(newRdn, 'cn') }, target);
@@ -27128,6 +27353,17 @@ function ldapModifyDnNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0018', 'a rename of ' + dn +
       ' would have moved it into another trust realm',
       new ldap.AffectsMultipleDsasError(target), dn));
+  }
+  // AN ENTRY THAT BECOMES A PERSON brings its password with it, so one held
+  // in clear is new to `ou=users`; anywhere else it is as it was.
+  const renamedClear = clearPasswordRefusal(stored.attributes,
+    isPersonEntry({ dn: target }) && !isPersonEntry(stored)
+      ? null : stored.attributes);
+  if (renamedClear) {
+    log.debug('Leaving the LDAP modifyDN handler. A password not hashed.');
+    return next(ldapRefusal(req, 'STS-LDAP-0314', 'a rename of ' + dn +
+      ' would have made a person of an entry whose password is not hashed',
+      new ldap.ConstraintViolationError(renamedClear), dn));
   }
   // A name is one person's: see nameHeldByAnother(). An entry moved into
   // `ou=users` brings every name it carries.

@@ -3831,7 +3831,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0007` | The directory holds its maximum number of entries (ldap.maxEntries), so an entry was not created. | LDAP adminLimitExceeded (11) on an add; a console/SCIM refusal, or nothing, elsewhere |
 | `STS-LDAP-0008` | An LDAP add or modify carried an attribute value containing a NUL byte. | LDAP invalidAttributeSyntax (21) |
 | `STS-LDAP-0009` | An LDAP write tried to set pwdHistory or pwdChangedTime, which the password policy maintains (product mode). | LDAP constraintViolation (19) |
-| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value. | LDAP constraintViolation (19) |
+| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value, or named the attribute with an option, by its OID or in the entry's own name. | LDAP constraintViolation (19) |
 | `STS-LDAP-0011` | An LDAP write supplied a pre-hashed userPassword in product mode, which cannot be checked against the password policy. | LDAP constraintViolation (19) |
 | `STS-LDAP-0012` | A userPassword written over LDAP was refused by the password policy. The policy's own STS-AUTHN code is recorded instead where it gave one. | LDAP constraintViolation (19) |
 | `STS-LDAP-0013` | An operation named an entry that does not exist (LDAP delete, modify, rename, compare or search base; or a SCIM/console delete). | LDAP noSuchObject (32); a SCIM 404 elsewhere |
@@ -4019,6 +4019,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0310` | An LDAP add, modify or modifyDN would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | RFC 4511 resultCode unwillingToPerform (53) |
 | `STS-LDAP-0311` | A person or an application was not written because an administrator role already names it, and two-person approval (admin.dualControl) is on in the realm: it would have held the role with nobody's approval. Any door that makes one can meet it: the console, a first sign-in, a registration. Take the name off the role's group or entry first (#3279). | the door's own refusal (HTTP 400, or 403 for a federated sign-in) |
 | `STS-LDAP-0312` | A new username was refused because, as a Kerberos principal of this realm, it would be written like an existing person's: "alice" beside "alice@example.com" in the realm EXAMPLE.COM, or the reverse (#3349). Asked only where the realm has a KDC. Choose another username. | LDAP entryAlreadyExists (68); a console or API refusal, or SCIM 409 uniqueness, elsewhere |
+| `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
 
 ## STS-ATTR
 

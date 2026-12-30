@@ -18695,7 +18695,8 @@ const CODES = [
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0010',
     summary: 'An LDAP write would have left an entry holding more than one ' +
-      'userPassword value.',
+      'userPassword value, or named the attribute with an option, by its ' +
+      'OID or in the entry\'s own name.',
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0011',
     summary: 'An LDAP write supplied a pre-hashed userPassword in product ' +
@@ -19727,6 +19728,13 @@ const CODES = [
       'another username.',
     spec: 'LDAP entryAlreadyExists (68); a console or API refusal, or SCIM ' +
       '409 uniqueness, elsewhere' },
+  { code: 'STS-LDAP-0314',
+    summary: 'An entry was not written because its userPassword is not ' +
+      'hashed, where passwords are verified (product mode). Over LDAP, a ' +
+      'password was given to an entry that is not a person under ou=users, ' +
+      'or an entry holding one unhashed was moved there. At any other door ' +
+      'it is a fault in this service, which hashes every password first.',
+    spec: 'LDAP constraintViolation (19); the door\'s own refusal elsewhere' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
