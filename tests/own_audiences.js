@@ -70,6 +70,7 @@ const ROOT = path.join(__dirname, '..');
 function childMain() {
   /* eslint-disable no-console */
   const ROOT_DIR = process.env.OA_ROOT;
+  const HttpStatus = require(ROOT_DIR + '/common/http_status');
   const OUT = process.env.OA_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
@@ -222,13 +223,13 @@ function childMain() {
       }).length;
     };
     const issued = function (r) {
-      return r.status === 200 && !!(r.json && r.json.access_token);
+      return r.status === HttpStatus.OK && !!(r.json && r.json.access_token);
     };
     // A request as the helper sees one.
     const fakeRequest = function (host, extra) {
       const headers = Object.assign({ host: host }, extra || {});
       const res = new EventEmitter();
-      res.statusCode = 200;
+      res.statusCode = HttpStatus.OK;
       return { protocol: 'http', headers: headers, res: res,
                socket: { localPort: port, remoteAddress: '127.0.0.1' },
                connection: { remoteAddress: '127.0.0.1' },
@@ -330,7 +331,7 @@ function childMain() {
     try {
       let r = await grant(JWT_BEARER, jwtFor(tokenAt(OTHER)),
                           { Host: OTHER });
-      note(!issued(r) && r.status === 400,
+      note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
            'B1. PRODUCT, RFC 7523: an assertion addressed to another host\'s ' +
            'token endpoint, sent with that Host, is refused', said(r));
       r = await grant(JWT_BEARER, jwtFor(tokenAt(OWN)), { Host: OWN });
@@ -340,7 +341,7 @@ function childMain() {
       note(issued(r), 'B3. PRODUCT, RFC 7523: addressed to localhost ' +
            '(tls.hostnames) it is issued a token', said(r));
       r = await grant(SAML_BEARER, samlFor(tokenAt(OTHER)), { Host: OTHER });
-      note(!issued(r) && r.status === 400,
+      note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
            'B4. PRODUCT, RFC 7522: an assertion addressed to another host\'s ' +
            'token endpoint, sent with that Host, is refused', said(r));
       r = await grant(SAML_BEARER, samlFor(tokenAt(OWN)), { Host: OWN });
@@ -348,19 +349,21 @@ function childMain() {
            'is issued a token', said(r));
       r = await grant(SAML_BEARER, samlFor(tokenAt(OWN), tokenAt(OTHER)),
                       { Host: OWN });
-      note(!issued(r) && r.status === 400,
+      note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
            'B6. PRODUCT, RFC 7522: a Recipient that is another host\'s token ' +
            'endpoint is refused', said(r));
 
       const before = coded('STS-OAUTH-1132');
       r = await grant(JWT_BEARER, jwtFor(tokenAt(OWN)),
                       { Host: OWN + '/elsewhere' });
-      note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
+           r.json.error === 'invalid_request',
            'C1. PRODUCT, RFC 7523: a Host carrying a path is refused ' +
            'invalid_request', said(r));
       r = await grant(SAML_BEARER, samlFor(tokenAt(OWN)),
                       { Host: OWN + '/elsewhere' });
-      note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
+           r.json.error === 'invalid_request',
            'C2. PRODUCT, RFC 7522: a Host carrying a path is refused ' +
            'invalid_request', said(r));
       config.setOverride('global.trustProxy', true);
@@ -368,7 +371,7 @@ function childMain() {
       try {
         r = await grant(JWT_BEARER, jwtFor(tokenAt(OWN)),
                         { Host: OWN, 'X-Forwarded-Host': OWN + '/x' });
-        note(r.status === 400 && r.json &&
+        note(r.status === HttpStatus.BAD_REQUEST && r.json &&
              r.json.error === 'invalid_request',
              'C3. PRODUCT: a trusted proxy\'s X-Forwarded-Host carrying a ' +
              'path is refused invalid_request', said(r));
@@ -388,11 +391,11 @@ function childMain() {
         note(issued(r), 'D1. PRODUCT, pinned: an assertion addressed to ' +
              'the pinned base is issued a token whatever the Host', said(r));
         r = await grant(JWT_BEARER, jwtFor(tokenAt(OTHER)), { Host: OTHER });
-        note(!issued(r) && r.status === 400,
+        note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
              'D2. PRODUCT, pinned: one addressed to the request\'s other ' +
              'host is refused', said(r));
         r = await grant(JWT_BEARER, jwtFor(tokenAt(OWN)), { Host: OWN });
-        note(!issued(r) && r.status === 400,
+        note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
              'D3. PRODUCT, pinned: the pin wins over an own name the request ' +
              'arrived under', said(r));
       } finally {
@@ -409,7 +412,8 @@ function childMain() {
                 : { grant_type: 'client_credentials' }), { Host: host });
       };
       r = await credentials(tokenAt(OTHER), OTHER);
-      note(r.status === 401 || r.status === 400,
+      note(r.status === HttpStatus.UNAUTHORIZED ||
+           r.status === HttpStatus.BAD_REQUEST,
            'E1. PRODUCT: a client assertion addressed to another host\'s ' +
            'token endpoint, sent with that Host, is refused at the token ' +
            'endpoint', said(r));
@@ -417,18 +421,22 @@ function childMain() {
       note(issued(r), 'E2. PRODUCT: addressed to an own name, the client ' +
            'is authenticated at the token endpoint', said(r));
       r = await credentials(tokenAt(OTHER), OTHER, '/oauth2/introspect');
-      note(r.status === 401, 'E3. PRODUCT: at introspection, a client ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           'E3. PRODUCT: at introspection, a client ' +
            'assertion addressed to another host is refused', said(r));
       r = await credentials(tokenAt(OWN), OWN, '/oauth2/introspect');
-      note(r.status === 200, 'E4. PRODUCT: at introspection, addressed to ' +
+      note(r.status === HttpStatus.OK,
+           'E4. PRODUCT: at introspection, addressed to ' +
            'an own name, the client is authenticated', said(r));
       r = await credentials(tokenAt(OWN), OWN + '/x', '/oauth2/introspect');
-      note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
+           r.json.error === 'invalid_request',
            'E5. PRODUCT: at introspection, a Host carrying a path is ' +
            'refused invalid_request', said(r));
       // E6 is I1 and I2: PAR, with a client that may use it.
       r = await credentials(tokenAt(OWN), OWN + '/x', '/oauth2/par');
-      note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
+           r.json.error === 'invalid_request',
            'E7. PRODUCT: at PAR, a Host carrying a path is refused ' +
            'invalid_request', said(r));
 
@@ -573,29 +581,36 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     try {
       let r = await as('/oauth2/par', PAR_CLIENT, tokenAt(OWN), OWN, parBody);
-      note(r.status === 201, 'I1. PRODUCT: at PAR, a client assertion ' +
+      note(r.status === HttpStatus.CREATED,
+           'I1. PRODUCT: at PAR, a client assertion ' +
            'addressed to an own name is accepted (201)', said(r));
       r = await as('/oauth2/par', PAR_CLIENT, tokenAt(OTHER), OTHER, parBody);
-      note(r.status === 401, 'I2. PRODUCT: at PAR, one addressed to ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           'I2. PRODUCT: at PAR, one addressed to ' +
            'another host, sent with that Host, is refused (401)', said(r));
       r = await as('/oauth2/revoke', CLIENT, tokenAt(OWN), OWN,
                    { token: 'oa-x' });
-      note(r.status === 200, 'I3. PRODUCT: at revocation, addressed to an ' +
+      note(r.status === HttpStatus.OK,
+           'I3. PRODUCT: at revocation, addressed to an ' +
            'own name, the client is authenticated', said(r));
       r = await as('/oauth2/revoke', CLIENT, tokenAt(OTHER), OTHER,
                    { token: 'oa-x' });
-      note(r.status === 401, 'I4. PRODUCT: at revocation, addressed to ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           'I4. PRODUCT: at revocation, addressed to ' +
            'another host, it is refused', said(r));
       config.setOverride('oauth2.deviceAuthorization', true);
       try {
         r = await as('/oauth2/device_authorization', PAR_CLIENT,
                      tokenAt(OWN), OWN, { scope: 'openid' });
-        note(r.status !== 401 && r.status < 500, 'I5. PRODUCT: at device ' +
+        note(r.status !== HttpStatus.UNAUTHORIZED &&
+             r.status < HttpStatus.INTERNAL_SERVER_ERROR,
+               'I5. PRODUCT: at device ' +
              'authorization, addressed to an own name, the client is ' +
              'authenticated', said(r));
         r = await as('/oauth2/device_authorization', PAR_CLIENT,
                      tokenAt(OTHER), OTHER, { scope: 'openid' });
-        note(r.status === 401, 'I6. PRODUCT: at device authorization, ' +
+        note(r.status === HttpStatus.UNAUTHORIZED,
+             'I6. PRODUCT: at device authorization, ' +
              'addressed to another host, it is refused', said(r));
       } finally {
         config.clearOverride('oauth2.deviceAuthorization');
@@ -604,12 +619,14 @@ function childMain() {
       try {
         r = await as('/oauth2/bc-authorize', PAR_CLIENT, tokenAt(OWN), OWN,
                      { scope: 'openid', login_hint: KNOWN });
-        note(r.status !== 401 && r.status < 500, 'I7. PRODUCT: at ' +
+        note(r.status !== HttpStatus.UNAUTHORIZED &&
+             r.status < HttpStatus.INTERNAL_SERVER_ERROR, 'I7. PRODUCT: at ' +
              'backchannel authentication, addressed to an own name, the ' +
              'client is authenticated', said(r));
         r = await as('/oauth2/bc-authorize', PAR_CLIENT, tokenAt(OTHER),
                      OTHER, { scope: 'openid', login_hint: KNOWN });
-        note(r.status === 401, 'I8. PRODUCT: at backchannel ' +
+        note(r.status === HttpStatus.UNAUTHORIZED,
+             'I8. PRODUCT: at backchannel ' +
              'authentication, addressed to another host, it is refused',
              said(r));
       } finally {
@@ -625,7 +642,8 @@ function childMain() {
       note(issued(r), 'I9. PRODUCT, RFC 7522 client authentication: ' +
            'addressed to an own name, the client is issued a token', said(r));
       r = await samlClient(tokenAt(OTHER), OTHER);
-      note(r.status === 401, 'I10. PRODUCT, RFC 7522 client ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           'I10. PRODUCT, RFC 7522 client ' +
            'authentication: addressed to another host, it is refused',
            said(r));
       r = await exchangeAt(tokenAt(OWN), OWN);
@@ -633,7 +651,8 @@ function childMain() {
            'subject assertion addressed to an own name is exchanged',
            said(r));
       r = await exchangeAt(tokenAt(OTHER), OTHER);
-      note(!issued(r) && r.status === 400, 'I12. PRODUCT, RFC 8693 at the ' +
+      note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
+           'I12. PRODUCT, RFC 8693 at the ' +
            'token endpoint: one addressed to another host is refused',
            said(r));
       const strict = config.setOverride('oauth2.oauth21', true);
@@ -645,7 +664,8 @@ function childMain() {
              JSON.stringify(strict));
         r = await as('/oauth2/token', CLIENT, 'http://' + OTHER, OTHER,
                      { grant_type: 'client_credentials' });
-        note(r.status === 401, 'I15. PRODUCT, OAuth 2.1: one naming another ' +
+        note(r.status === HttpStatus.UNAUTHORIZED,
+             'I15. PRODUCT, OAuth 2.1: one naming another ' +
              'host as the issuer alone is refused', said(r));
       } finally {
         config.clearOverride('oauth2.oauth21');
@@ -658,7 +678,8 @@ function childMain() {
       r = await grant(JWT_BEARER,
                       jwtFor('http://[::2]:' + port + '/oauth2/token'),
                       { Host: '[::2]:' + port });
-      note(!issued(r) && r.status === 400, 'I17. PRODUCT, IPv6: one ' +
+      note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
+           'I17. PRODUCT, IPv6: one ' +
            'addressed to another address is refused', said(r));
       // The RFC 7522 Recipient by itself: the audience is the pinned issuer,
       // which is this service's whatever the Host, and the Recipient is the
@@ -672,7 +693,8 @@ function childMain() {
              'issued a token whatever the Host', said(r));
         r = await grant(SAML_BEARER, samlFor(ISSUER_PIN, tokenAt(OTHER)),
                         { Host: OTHER });
-        note(!issued(r) && r.status === 400, 'I19. PRODUCT, oauth2.issuer ' +
+        note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
+             'I19. PRODUCT, oauth2.issuer ' +
              'pinned: a Recipient that is the other host\'s token endpoint ' +
              'is refused', said(r));
         const actorAt = function (aud) {
@@ -683,7 +705,8 @@ function childMain() {
         note(issued(r), 'I13. PRODUCT, oauth2.issuer pinned, RFC 8693: an ' +
              'actor assertion addressed to the issuer is accepted', said(r));
         r = await actorAt(tokenAt(OTHER));
-        note(!issued(r) && r.status === 400, 'I20. PRODUCT, oauth2.issuer ' +
+        note(!issued(r) && r.status === HttpStatus.BAD_REQUEST,
+             'I20. PRODUCT, oauth2.issuer ' +
              'pinned, RFC 8693: an actor assertion addressed to the other ' +
              'host\'s token endpoint is refused', said(r));
       } finally {
@@ -773,11 +796,13 @@ function childMain() {
       for (let i = 0; i < doors.length; i++) {
         const door = doors[i];
         let c = await consumed(door[0], door[1], OWN);
-        note(!c.own && !c.elsewhere && c.r.status < 500, 'J' + (2 * i + 1) +
+        note(!c.own && !c.elsewhere &&
+             c.r.status < HttpStatus.INTERNAL_SERVER_ERROR, 'J' + (2 * i + 1) +
              '. PRODUCT, ' + door[2] + ': a response addressed to an own ' +
              'name passes the audience check', said(c.r));
         c = await consumed(door[0], door[1], OTHER);
-        note(c.r.status === 401 && c.own, 'J' + (2 * i + 2) + '. PRODUCT, ' +
+        note(c.r.status === HttpStatus.UNAUTHORIZED && c.own, 'J' + (2 * i +
+             2) + '. PRODUCT, ' +
              door[2] + ': one addressed to another host, sent with that ' +
              'Host, is refused STS-FED-0276', said(c.r) + ' marked=' + c.own);
       }
@@ -814,13 +839,14 @@ function childMain() {
       let from = marks.length;
       let r = await logoutAt(OWN);
       note(marks.slice(from).indexOf('STS-FED-0276') < 0 &&
-           marks.slice(from).indexOf('STS-FED-0118') < 0 && r.status < 500,
+           marks.slice(from).indexOf('STS-FED-0118') < 0 &&
+             r.status < HttpStatus.INTERNAL_SERVER_ERROR,
            'J7. PRODUCT: a signed LogoutRequest whose Destination is an own ' +
            'name passes the Destination check', said(r) + ' ' +
            marks.slice(from).join(','));
       from = marks.length;
       r = await logoutAt(OTHER);
-      note(r.status === 403 &&
+      note(r.status === HttpStatus.FORBIDDEN &&
            marks.slice(from).indexOf('STS-FED-0276') >= 0,
            'J8. PRODUCT: one whose Destination is another host, sent with ' +
            'that Host, is refused STS-FED-0276', said(r) + ' ' +
@@ -900,7 +926,8 @@ function childMain() {
       const saved = { redeem: Platform.redeem, declares: Declared.declares,
         issue: Workload.issue, claimed: Actor.claimed, check: Actor.check,
         issues: servers.issuesIdentityAssertion };
-      const stop = { ok: false, code: 'STS-AGENT-0615', status: 400,
+      const stop = { ok: false, code: 'STS-AGENT-0615',
+        status: HttpStatus.BAD_REQUEST,
                      error: 'invalid_grant', sentence: 'stopped here' };
       Platform.redeem = async function (input) {
         seen.ownIssuer = input.ownIssuer;
@@ -1068,21 +1095,25 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     try {
       let a = await answered(NS, OWN, steamAnswer(OWN));
-      note(a.marked.indexOf('STS-FED-0276') < 0 && a.r.status < 500,
+      note(a.marked.indexOf('STS-FED-0276') < 0 &&
+           a.r.status < HttpStatus.INTERNAL_SERVER_ERROR,
            'N1. PRODUCT, OpenID 2.0 (Steam): an answer at an own name ' +
            'passes the return address check', said(a.r) + ' ' +
            a.marked.join(','));
       a = await answered(NS, OTHER, steamAnswer(OTHER));
-      note(a.r.status === 401 && a.marked.indexOf('STS-FED-0276') >= 0,
+      note(a.r.status === HttpStatus.UNAUTHORIZED &&
+           a.marked.indexOf('STS-FED-0276') >= 0,
            'N2. PRODUCT, OpenID 2.0 (Steam): one whose openid.return_to is ' +
            'another host, sent with that Host, is refused STS-FED-0276, ' +
            'fedLocalEntityId or not', said(a.r) + ' ' + a.marked.join(','));
       a = await answered(NO, OWN, { code: 'oa-code', state: 'oa-none' });
-      note(a.marked.indexOf('STS-FED-0276') < 0 && a.r.status === 401,
+      note(a.marked.indexOf('STS-FED-0276') < 0 &&
+           a.r.status === HttpStatus.UNAUTHORIZED,
            'N3. PRODUCT, OpenID Connect: an answer at an own name passes ' +
            'to the state check', said(a.r) + ' ' + a.marked.join(','));
       a = await answered(NO, OTHER, { code: 'oa-code', state: 'oa-none' });
-      note(a.r.status === 401 && a.marked.indexOf('STS-FED-0276') >= 0,
+      note(a.r.status === HttpStatus.UNAUTHORIZED &&
+           a.marked.indexOf('STS-FED-0276') >= 0,
            'N4. PRODUCT, OpenID Connect: one sent with another Host is ' +
            'refused STS-FED-0276 before its code is redeemed, ' +
            'fedLocalEntityId or not', said(a.r) + ' ' + a.marked.join(','));

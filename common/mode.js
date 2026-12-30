@@ -5196,7 +5196,7 @@ const REQUIREMENTS = [
              'pinned base, on one of this service\'s ports. That is the ' +
              'audience of an RFC 7523 or RFC 7522 grant (and the ' +
              'Recipient), of an RFC 8693 assertion or actor token, of a ' +
-             'client assertion, of a Client Attestation PoP, of an ' +
+             'client assertion, of a Client Attestation PoP and of an ' +
              'OpenID Federation registration; the Audience, ' +
              'Recipient and Destination of a partner\'s SAML or ' +
              'WS-Federation response to a relationship with no ' +
