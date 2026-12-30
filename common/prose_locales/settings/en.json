@@ -3809,6 +3809,8 @@
   "agents.approvalAuthenticationAgeS|description": "A person whose sign-in is older than this signs in again before they approve an agent's transaction.",
   "agents.approvedTokenLifetimeS|label": "Approved transaction token lifetime (seconds)",
   "agents.approvedTokenLifetimeS|description": "The longest an access token issued on an approved transaction lives. No refresh token is issued beside it.",
+  "agents.approvalCarriesToGateway|label": "An approval carries over to the gateway's agent",
+  "agents.approvalCarriesToGateway|description": "On, the default, a person's approval of a transaction for an agent also counts for a gateway registered as an agent directly below it, when the agent's application names that gateway in oauthAgentGateway, the call is for the same transaction and audience, and the person who approved is the one the delegation begins with. The approval is still spent once, by whichever of the two uses it, and a hold or a suspension anywhere in the chain still refuses. Off, the gateway's agent needs an approval of its own.",
   "agents.transactionTokenLifetimeS|label": "Transaction Token lifetime (seconds)",
   "agents.transactionTokenLifetimeS|description": "The longest a Transaction Token lives. A replacement never outlives the token it replaces.",
   "listenerMain.minVersion|label": "Main port: minimum TLS version",

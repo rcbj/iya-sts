@@ -20653,6 +20653,31 @@ of the subject token, and nobody was ever asked. Three rules follow:
   answer, and withdrawing an approval takes the SPEND's, so a payment is
   withdrawn or spent and never both.
 
+**`agent_carry_over.ts` IS THE ONE PLACE THAT SAYS WHETHER ANOTHER AGENT'S
+APPROVAL COUNTS (#3585, rcbj 2026-12-29: "Make this configurable. Default to
+'yes'.")**: a gateway also registered as an agent, directly below the
+approved agent in the stored chain and named in `oauthAgentGateway` on that
+agent's application, for the same transaction and audience, where the person
+who answered is the chain's principal (`AgentApprovers.principalOf()`). Every
+door asks it: `settle()` (and so every `settleIssuance()` door),
+`authzen/agent_decision.ts` (AuthZEN and external authorization) and
+`oauth2.ts`'s `approvedSubject()`. It decides WHO may use the approval and
+never WHEN it is spent: a use by the gateway's agent spends the approved
+agent's own row, under its own key and claim, so it is once whichever of the
+two gets there. At AuthZEN a spent carried row is #3560's `spends` with the
+row's id, found only with an asker and only where `carries()` says, so the
+service's yes claims it in `heldOnce()` exactly as it would for the approved
+agent, and external authorization, with no asker, finds nothing to spend.
+**An approved row that is not yet spent carries only at a token exchange**
+(`settle()`, which spends it); a decision door answers that an approval is
+required until then, or every question about the gateway's agent would be a
+yes nobody claims (the #3595 review). Holds and the rest are the asking
+agent's chain's, which holds the approved link. The gateway is read at each
+use, so changing `oauthAgentGateway` moves the carry-over.
+`agents.approvalCarriesToGateway` off is exactly the behaviour before it, for
+every use from then on; a token already issued on a carried approval lives
+out `agents.approvedTokenLifetimeS`. `tests/agent_approval_carry_over.js`.
+
 **`agent_held_calls.ts` IS FOR A CALL THAT NAMES NO TRANSACTION (#3328)**: an
 agent's tool call, held by asking the agent to send it again. It makes the
 transaction, asks `settle()`, and finds the request again by a digest of the

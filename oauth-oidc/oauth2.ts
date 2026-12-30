@@ -10616,8 +10616,19 @@ class OAuth2Server {
     // operation, only that one and those classed `read` are asked about
     // (`transactionScopes()`), as the token carries no other; another
     // subject token is decided as before.
-    const carriedEarly = relationship
-      ? this.approvedSubject(input, relationship) : null;
+    const fromSubject = relationship
+      ? this.approvedSubject(input, relationship, agentId) : null;
+    if (fromSubject && fromSubject.refused) {
+      // The approval of the agent above would carry over to this one, its
+      // gateway, but is another transaction or another person's (#3585).
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). The " +
+                "carry-over was refused.");
+      return { skip: false, refused: true,
+               code: String(fromSubject.refused.code),
+               error: String(fromSubject.refused.error),
+               sentence: String(fromSubject.refused.why) };
+    }
+    const carriedEarly = fromSubject;
     const scopeWords = carriedEarly
       ? OAuth2Server.transactionScopes(asAsked,
         String(carriedEarly.transaction.actions[0]),
@@ -10785,29 +10796,60 @@ class OAuth2Server {
    * names none of its own: a token this server issued on the delegation
    * being exchanged on, for exactly one `agent_transaction`, whose
    * operations are that transaction's action, and which the delegation
-   * still covers.
+   * still covers. A token issued on the delegation directly above, to the
+   * agent whose gateway is the agent exchanging it, carries it too where
+   * the approval carries over to the gateway (`agent_carry_over.ts`,
+   * #3585): `carried` then names both agents, and `approvedRelationshipId`
+   * the delegation the transaction was approved on, which is what the one
+   * exchange for the transaction is claimed under.
    *
    * @param input - `projectTokenExchange()`'s input
    * @param relationship - the live relationship, or null
-   * @returns `{ entry, transaction }`, or null
+   * @param agentId - the agent exchanging, or ''
+   * @returns `{ entry, transaction, approvedRelationshipId, carried }`, a
+   *   refusal (`refused`) of a carry-over, or null
    */
-  private approvedSubject(input: Json, relationship: Json): Json {
+  private approvedSubject(input: Json, relationship: Json,
+      agentId: string = ''): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.approvedSubject().");
     const subject = input.subject || {};
     const details = subject.authorization_details;
     const asked = Array.isArray(input.details) ? input.details : [];
+    const own = !!relationship &&
+      String(subject.relationshipId || '') === String(relationship.id);
     if (input.ownToken !== true || !relationship || asked.length ||
         (input.tokenType && input.tokenType !==
           'urn:ietf:params:oauth:token-type:access_token') ||
         !Array.isArray(details) || details.length !== 1 ||
-        String(subject.relationshipId || '') !== String(relationship.id)) {
+        (!own && !subject.relationshipId)) {
       log.debug("Leaving OAuth2Server.approvedSubject(). None.");
       return null;
     }
     const approvals = require('../common/agent_approvals');
     const read = approvals.readTransaction(details[0]);
     const t = read && read.transaction;
+    const carried = !own && t ? require('../common/agent_carry_over')
+      .carried({ agentId: agentId, relationshipId: String(relationship.id),
+        transaction: t, audiences: this.audienceList(subject.aud).map(String),
+        approvedRelationshipId: String(subject.relationshipId) }) : null;
+    if (!own && (!carried || carried.ok !== true)) {
+      // An approved transaction for this audience that the agent exchanging
+      // gets none of: it is neither the agent it was approved for nor that
+      // agent's gateway, or the setting is off. The token is still issued,
+      // narrowed, so nothing else would say that it was left out.
+      if (!carried && t) {
+        this.leftBehind(input, subject, t, relationship, agentId);
+      }
+      log.debug("Leaving OAuth2Server.approvedSubject(). Not carried.");
+      return carried ? { refused: carried } : null;
+    }
+    // The approval the token was issued on still stands: it was not
+    // withdrawn, and its token's life has not run out.
+    if (!own && !approvals.stands(carried.row)) {
+      log.debug("Leaving OAuth2Server.approvedSubject(). It ended.");
+      return null;
+    }
     const operations = Array.isArray(subject.operations)
       ? subject.operations.map(String) : [];
     let covered = false;
@@ -10823,7 +10865,11 @@ class OAuth2Server {
       covered = false;
     }
     log.debug("Leaving OAuth2Server.approvedSubject(). " + covered);
-    return covered ? { entry: details[0], transaction: t } : null;
+    return covered ? { entry: details[0], transaction: t,
+      approvedRelationshipId: carried ? carried.approvedRelationshipId
+        : String(relationship.id),
+      carried: carried ? { from: carried.from, to: carried.to,
+        approvalId: String(carried.row.id) } : null } : null;
   }
 
   /**
@@ -10970,7 +11016,11 @@ class OAuth2Server {
     const issuedAs: Json = { jti: issuedJti, iat: iat, exp: Math.min(exp,
       iat + Number(config.value('agents.approvedTokenLifetimeS'))), idx: -1 };
     const usedAssertions = require('../common/used_assertions');
-    const issuer = 'agent-approval ' + String(relationship.id);
+    // The delegation the transaction was approved on: a gateway's agent the
+    // approval carried over to (#3585) claims the one exchange the approved
+    // agent would, so it is once whichever of the two exchanges.
+    const issuer = 'agent-approval ' +
+      String(carried.approvedRelationshipId || relationship.id);
     // A LOOK FIRST, so a repeat takes no status-list index and claims
     // nothing. The claim below is still what decides two first exchanges
     // at once.
@@ -11004,6 +11054,9 @@ class OAuth2Server {
       subject: String(subject.sub || ''),
       expiresAt: exp * 1000, request: input.request || undefined });
     if (claimed && claimed.ok === true) {
+      if (carried.carried) {
+        OAuth2Server.recordCarried(carried, relationship, clientId);
+      }
       log.debug("Leaving OAuth2Server.carriedApproval(). Issued.");
       return Object.assign(out, { issuedAs: issuedAs, repeat: false,
         statusRef: statusRef || undefined });
@@ -11015,6 +11068,80 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.carriedApproval(). Claimed meanwhile.");
     return this.approvedAgain(out, claimed.existing, binding, clientId,
                               listUri, usedAssertions);
+  }
+
+  /**
+   * The audit row of an exchange whose subject token carries an approved
+   * transaction for the audience asked for, which is not carried to the
+   * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
+   * one it was approved for nor its gateway directly below, or
+   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
+   * before, as if the token carried no transaction. An audit row and no log
+   * line, as one is written for each such exchange.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @param subject - the subject token's claims
+   * @param t - the transaction it carries
+   * @param relationship - the delegation exchanged on
+   * @param agentId - the agent exchanging
+   */
+  private leftBehind(input: Json, subject: Json, t: Json, relationship: Json,
+      agentId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.leftBehind().");
+    const had = this.audienceList(subject.aud).map(String);
+    const resource = String(t.identifier);
+    const asked = (Array.isArray(input.audiences) ? input.audiences : [])
+      .map(String).filter(Boolean);
+    const forIt = asked.every(function (one: string): boolean {
+      return had.indexOf(one) >= 0 ||
+        OAuth2Server.resourceUnder(resource, one);
+    });
+    if (forIt) {
+      audit.record({ category: 'protocol', action: 'protocol.call',
+        actor: String(input.clientId || ''), target: agentId,
+        protocol: 'OAuth 2.0 Token Exchange', outcome: 'refused',
+        errorCode: 'STS-AGENT-1023',
+        summary: 'The approved transaction the subject token carries was ' +
+          'not carried to ' + (agentId || 'the client') + ': it is not ' +
+          'the agent the transaction was approved for nor its gateway, or ' +
+          'the carry-over is off. The exchange was decided without it.',
+        detail: { relationshipId: String(relationship.id),
+          approvedRelationshipId: String(subject.relationshipId || ''),
+          transactionId: String(t.transaction_id),
+          operation: String(t.actions[0]), resource: resource,
+          carryOver: config.value(
+            'agents.approvalCarriesToGateway') === true } });
+    }
+    log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
+  }
+
+  /**
+   * The audit row of a token issued on an approval that carried over from
+   * the agent it was given for to its gateway's agent (#3585), naming both.
+   *
+   * @param carried - `approvedSubject()`'s answer, with `carried`
+   * @param relationship - the gateway's agent's delegation
+   * @param clientId - the client exchanging
+   */
+  static recordCarried(carried: Json, relationship: Json,
+      clientId: string): void {
+    helpers.log.debug("Entering OAuth2Server.recordCarried().");
+    const t = carried.transaction;
+    audit.record({ category: 'protocol', action: 'protocol.call',
+      actor: clientId, target: String(carried.carried.to),
+      protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
+      summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
+        'on the approval given for ' + String(carried.carried.from) +
+        ', carried over to its gateway.',
+      detail: { approvalId: String(carried.carried.approvalId),
+        carriedFrom: String(carried.carried.from),
+        carriedTo: String(carried.carried.to),
+        relationshipId: String(relationship.id),
+        approvedRelationshipId: String(carried.approvedRelationshipId),
+        transactionId: String(t.transaction_id),
+        operation: String(t.actions[0]), resource: String(t.identifier) } });
+    helpers.log.debug("Leaving OAuth2Server.recordCarried().");
   }
 
   /**

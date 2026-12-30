@@ -15239,6 +15239,14 @@
     "en": "c9990b957c40f5a4",
     "text": "Den längsta tid en åtkomsttoken som utfärdas för en godkänd transaktion lever. Ingen uppdateringstoken utfärdas tillsammans med den."
   },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Ett godkännande gäller också för gatewayens agent"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "På, standardvärdet: en persons godkännande av en transaktion för en agent gäller också för en gateway som är registrerad som agent direkt under den, när agentens program anger den gatewayen i oauthAgentGateway, anropet gäller samma transaktion och målgrupp, och personen som godkände är den som delegeringen börjar med. Godkännandet förbrukas fortfarande en gång, av den av de två som använder det, och ett spärr eller en avstängning någonstans i kedjan nekar fortfarande. Av: gatewayens agent behöver ett eget godkännande."
+  },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
     "text": "Livslängd för Transaction Token (sekunder)"
