@@ -428,6 +428,21 @@ front of a model provider or of another agent.
 
 ### ContextForge
 
+[Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo)
+(25 min 54 s) follows one run with ContextForge as an application of the
+realm. Alice asks her assistant to list her unpaid invoices, then to pay one.
+Each call that makes that happen is a step on one large sequence diagram,
+with every token decoded beside it: her sign-in, the identity assertion and
+its redemption, the token exchanges, the AuthZEN decisions, her approval of
+the payment, and her taking the delegation back. Iya-STS runs in product
+mode.
+
+{% include video.html file="contextforge-diagram-film.mp4" length="25 min 54 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=G62RRMs6FIo)
+
+How it was made is on
+[How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
+
 - Add the realm as an SSO provider with `trusted_for_api_auth` and the
   gateway's audience as `api_audience`, and set
   `SSO_API_TOKEN_AUTH_ENABLED=true` and `MCP_REQUIRE_AUTH=true`. It knows a
