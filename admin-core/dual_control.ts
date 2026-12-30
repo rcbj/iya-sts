@@ -257,8 +257,11 @@ interface HeldRow {
   operationId: string;
   // What it does, for the console, the API's list and the audit row.
   what: string;
-  // For a row of REFUSED: what to do instead.
+  // For a row of REFUSED: what to do instead, why it is refused (after
+  // "Two-person approval is on, and "), and the code it is refused under.
   instead?: string;
+  because?: string;
+  code?: string;
   // Held only when this answers true; absent, always.
   when?: (body: Json, ctx: RowContext) => boolean;
   // WHAT THE ACT WOULD DO THAT ITS BODY DOES NOT SAY (#3279), as one text:
@@ -325,23 +328,97 @@ function unitsOf(params: Json): Json {
     : {};
 }
 
+// Whether a value of one of the settings the control holds would be refused
+// by the write itself (`config.checkOverride()`): such a write is refused at
+// once, by its own handler, rather than after somebody approved it. Loaded
+// when used: the settings module is far up a chain this library must not
+// load early.
+function refusedValue(key: string, value: unknown): boolean {
+  log.debug("Entering refusedValue(). " + key);
+  const raw = value === undefined || value === null ? '' : String(value);
+  const out = !!require('../common/config').checkOverride(key, raw);
+  log.debug("Leaving refusedValue(). " + out);
+  return out;
+}
+
+// Whether a value of `global.mode` leaves product mode.
+function leavesProduct(value: unknown): boolean {
+  log.debug("Entering leavesProduct().");
+  log.debug("Leaving leavesProduct().");
+  return String(value === undefined || value === null ? '' : value)
+    .trim() !== 'product';
+}
+
 // A setting write that would leave the control off or change its lifetime.
 // So is one that would leave the realm out of product mode (#3670), since
 // development asks no second administrator: otherwise one administrator's
-// unheld switch of `global.mode` would be the way round every held act.
+// unheld switch of `global.mode` would be the way round every held act. A
+// value the write refuses anyway is not held (`refusedValue()`).
 function settingWrite(body: Json): boolean {
   log.debug("Entering settingWrite().");
   const b = body || {};
   const key = String(b.key || '').trim();
   const off = key === LIFETIME_SETTING ? true
-    : (key === MODE_SETTING
-      ? String(b.value === undefined || b.value === null ? '' : b.value)
-        .trim().toLowerCase() !== 'product'
-      : !readsOn(b.value));
+    : (key === MODE_SETTING ? leavesProduct(b.value) : !readsOn(b.value));
   // `reset` puts a setting back whatever the action says (#3175).
-  const held = touchesControl(b.reset) || (touchesControl(key) && off);
+  const held = touchesControl(b.reset) ||
+    (touchesControl(key) && off && !refusedValue(key, b.value));
   log.debug("Leaving settingWrite(). " + held);
   return held;
+}
+
+// The value a settings body gives `global.mode`, or undefined where it
+// gives none: `{ key, value }` or `{ "global.mode": value }`.
+function modeValueIn(body: Json): unknown {
+  log.debug("Entering modeValueIn().");
+  const b = body || {};
+  const out = String(b.key || '').trim() === MODE_SETTING ? b.value
+    : (Object.prototype.hasOwnProperty.call(b, MODE_SETTING)
+      ? b[MODE_SETTING] : undefined);
+  log.debug("Leaving modeValueIn().");
+  return out;
+}
+
+// WHAT THE APPROVER IS TOLD OF A WRITE THAT LEAVES PRODUCT MODE (#3670):
+// after it, two-person approval asks no second administrator there, so an
+// approver must know that is what they are agreeing to. '' for any other.
+function leavesProductText(body: Json): string {
+  log.debug("Entering leavesProductText().");
+  const b = body || {};
+  const given = modeValueIn(b);
+  // `reset` names it, or a reset's or an unset's `key` does.
+  const reset = String(b.reset || '').trim() === MODE_SETTING ||
+    (String(b.key || '').trim() === MODE_SETTING && given === undefined);
+  const out = given !== undefined && leavesProduct(given)
+    ? '; it takes the realm out of product mode (global.mode=' +
+      String(given).trim() + '), after which two-person approval there ' +
+      'asks no second administrator'
+    : (reset
+      ? '; it puts global.mode back to its default, which may take the ' +
+        'realm out of product mode, after which two-person approval there ' +
+        'asks no second administrator'
+      : '');
+  log.debug("Leaving leavesProductText(). " + out.length);
+  return out;
+}
+
+// WHETHER A NEW REALM WOULD BE BORN OUTSIDE PRODUCT MODE (#3670, rcbj
+// 2026-12-30): its `overrides` give `global.mode` a value that is not
+// `product`. A realm given none reads the process's, which is the default
+// realm's, and the control asks anything only while that is product
+// (`asksSecondAdministrator()`). A value the create refuses anyway is left
+// to it (`refusedValue()`).
+function createsOutsideProduct(body: Json): boolean {
+  log.debug("Entering createsOutsideProduct().");
+  const given = (body || {}).overrides;
+  const overrides = given && typeof given === 'object' ? given : {};
+  const key = Object.keys(overrides).filter(function (one: string) {
+    return one.trim() === MODE_SETTING;
+  })[0];
+  const out = key !== undefined && leavesProduct(overrides[key]) &&
+    !refusedValue(MODE_SETTING, overrides[key]);
+  log.debug("Leaving createsOutsideProduct(). " + out);
+  return out;
 }
 
 // Whether a settings operation's body turns the control off or changes its
@@ -546,11 +623,11 @@ function hostSupervisorsChanged(body: Json): boolean {
 
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
-  'administrator role or supervises agents, or switch off the protection ' +
-  'of administrators from SCIM';
+  'administrator role or supervises agents, take the service out of ' +
+  'product mode, or switch off the protection of administrators from SCIM';
 const REALM_SETTING_WHAT = 'Turn a realm\'s two-person approval off, change ' +
-  'its lifetime, change its Agent Supervisors, or switch off the ' +
-  'protection of its administrators from SCIM';
+  'its lifetime, change its Agent Supervisors, take it out of product ' +
+  'mode, or switch off the protection of its administrators from SCIM';
 
 // ---------------------------------------------------------------------------
 // THE TABLE. One row per `/admin-api` operation; see the header.
@@ -729,6 +806,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   // carries one and `setRealmSetting` refuses them
   // (`tests/dual_control_doors.js`).
   { operationId: 'setSetting', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSetting', body) ||
         ctx.groupSettingsChanged(body).length > 0 ||
@@ -738,6 +819,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return ctx.groupSettingsBasis(body, false);
     } },
   { operationId: 'setSettings', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSettings', body) ||
         ctx.groupSettingsChanged(body).length > 0 ||
@@ -747,6 +832,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return ctx.groupSettingsBasis(body, false);
     } },
   { operationId: 'resetSetting', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('resetSetting', body) ||
         ctx.groupSettingsChanged(asReset(body)).length > 0 ||
@@ -762,6 +851,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } },
   { operationId: 'setRealmSetting',
     what: REALM_SETTING_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return settingWrite(body) ||
         ctx.endsScimProtection(body, String((body || {}).id || '')) ||
@@ -775,6 +868,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } },
   { operationId: 'unsetRealmSetting',
     what: REALM_SETTING_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return touchesControl((body || {}).key) ||
         ctx.endsScimProtection({ reset: (body || {}).key },
@@ -798,11 +895,28 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
 const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'createGroup',
     what: 'Create an administrator role\'s group with members',
+    because: 'this would give somebody a role that it holds.',
+    code: 'STS-ADMIN-1142',
     instead: 'Create the group with nobody in it, then add each member, ' +
       'which a second administrator approves.',
     when: function (body: Json, ctx: RowContext): boolean {
       return membersIn(body).length > 0 &&
         ctx.isRoleGroup(newGroupIn(body));
+    } },
+  // A REALM BORN OUTSIDE PRODUCT MODE (#3670, rcbj 2026-12-30): what taking
+  // an existing realm out of product is held for (`settingWrite()`), done
+  // at its creation. Refused rather than held, for the reason above: made
+  // in product and then switched, the switch is held.
+  { operationId: 'createRealm',
+    what: 'Create a trust realm outside product mode',
+    because: 'this would bring a realm into being outside product mode, ' +
+      'where two-person approval asks no second administrator.',
+    code: 'STS-ADMIN-1164',
+    instead: 'Create the realm in product mode, then take it out of product ' +
+      'mode by setting its global.mode (setRealmSetting), which a second ' +
+      'administrator approves.',
+    when: function (body: Json): boolean {
+      return createsOutsideProduct(body);
     } }
 ]);
 
@@ -1646,14 +1760,15 @@ class DualControl {
     }
     // Another administrator could decide it, so it does not run (REFUSED).
     if (spec.row && spec.row.instead) {
+      const code = String(spec.row.code || 'STS-ADMIN-1142');
       audit.audit({ action: 'admin.dual-control.held', category: 'admin',
-                    actor: caller.name, errorCode: 'STS-ADMIN-1142',
+                    actor: caller.name, errorCode: code,
                     target: spec.operationId, outcome: 'refused',
                     detail: { operation: spec.operationId } });
       log.debug("Leaving DualControl.hold(). Refused for another act.");
-      return { held: false, refused: true, code: 'STS-ADMIN-1142',
-               errors: ['Two-person approval is on, and this would give ' +
-                        'somebody a role that it holds. ' +
+      return { held: false, refused: true, code: code,
+               errors: ['Two-person approval is on, and ' +
+                        String(spec.row.because || '') + ' ' +
                         spec.row.instead] };
     }
     const pending = self.pendingCount();
@@ -1904,8 +2019,12 @@ class DualControl {
     const self = this;
     log.debug("Entering DualControl.state().");
     const on = self.on('');
-    // Development mode asks no second administrator (#3670).
+    // Development mode asks no second administrator (#3670). The default
+    // realm's own may still be product: an act that reaches the service is
+    // held there, and the wording says so.
     const asks = self.asksSecondAdministrator({});
+    const serviceAsks = !asks && self.on(self.deps.realms.DEFAULT_ID) &&
+      self.asksSecondAdministrator({ also: self.deps.realms.DEFAULT_ID });
     const authorities = Object.keys(AUTHORITY_ROSTER).map(function (a) {
       const holders = self.decidersOf(a, null, '');
       return { authority: a, holders: holders.length,
@@ -1928,7 +2047,11 @@ class DualControl {
         ? 'On, but not in force: this realm is in development mode, ' +
           'which asks no second administrator, so every act runs when ' +
           'its administrator asks, with an audit row saying nobody else ' +
-          'approved it.'
+          'approved it.' + (serviceAsks
+            ? ' The default realm is in product mode, so an act that ' +
+              'reaches past this realm to the service still waits there ' +
+              'for a second administrator.'
+            : '')
         : (!tokenRequired
           ? 'On, but not in force: adminApi.authRequired is off, so the ' +
             'management API names no administrator and every act runs, ' +

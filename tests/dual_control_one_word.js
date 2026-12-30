@@ -25,7 +25,10 @@
 //      SCIM is refused in product and made in development, recorded
 //      STS-ADMIN-1161
 //   G. A WRITE THAT TAKES A REALM OUT OF PRODUCT is held, since it would
-//      otherwise be the way round every held act
+//      otherwise be the way round every held act, and says so to the
+//      approver; a value the write refuses anyway is not held
+//   H. A REALM CREATED OUTSIDE PRODUCT MODE is refused while the default
+//      realm is in product (STS-ADMIN-1164), and goes on in development
 //
 // Each half fails on its own when the half of the change it covers is
 // reverted: A, D's second half, E's first and F's second on the mode check;
@@ -72,13 +75,13 @@ function callerOf(name, realm) {
            scopes: ['admin:write'], roles: ['ADMIN_WRITE'] };
 }
 
-function requestOf(action, payload) {
+function requestOf(action, payload, base) {
   log.debug("Entering requestOf(). " + action);
   log.debug("Leaving requestOf().");
   return { method: 'POST', params: { action: action }, query: {},
            headers: { 'content-type': 'application/json' },
            body: JSON.stringify(payload), path: '',
-           originalUrl: '/admin-api/rbac/' + action };
+           originalUrl: (base || '/admin-api/rbac/') + action };
 }
 
 function responseFor(req, caller) {
@@ -124,6 +127,19 @@ function tryGrant(caller, username) {
   log.debug("Leaving tryGrant(). " + answered);
   return { answered: answered, status: built.captured.status,
            text: built.captured.text.slice(0, 400) };
+}
+
+// The same step for any route's action: whether the gate answered, how,
+// and what it said.
+function tryAct(caller, route, action, payload) {
+  log.debug("Entering tryAct(). " + route + ' ' + action);
+  const req = requestOf(action, payload, route.replace(/:action$/, ''));
+  const built = responseFor(req, caller);
+  const answered = adminApi.holdForSecondAdministrator(
+    entryFor(route), route, req, built.res);
+  log.debug("Leaving tryAct(). " + answered);
+  return { answered: answered, status: built.captured.status,
+           text: built.captured.text.slice(0, 600) };
 }
 
 function lastSeq() {
@@ -376,6 +392,77 @@ async function run(t) {
             'G. with the control on, a write that takes the realm out of ' +
             'product mode is held, one that leaves it in product is not',
             JSON.stringify(writes));
+    // A value the write itself refuses is refused at once by its handler,
+    // never held for an approval that could only end in that refusal.
+    const badValues = {
+      capital: modeWrite({ key: 'global.mode', value: 'Development' }),
+      nonsense: modeWrite({ 'global.mode': 'staging' }, 'setSettings')
+    };
+    t.check(!badValues.capital && !badValues.nonsense,
+            'G2. a value global.mode does not take ("Development", ' +
+            '"staging") is not held', JSON.stringify(badValues));
+    // The approver is told what they would be agreeing to.
+    dualControl.resetForTests();
+    const told = tryAct(callerOf(ann), '/admin-api/config/:action', 'set',
+                        { key: 'global.mode', value: 'development' });
+    const toldRow = dualControl.list()[0] || {};
+    t.check(told.answered === true && told.status === HttpStatus.ACCEPTED &&
+            /out of product mode/.test(String(toldRow.what)) &&
+            /no second administrator/.test(String(toldRow.what)),
+            'G3. the held switch says it takes the realm out of product ' +
+            'mode, after which nobody else is asked',
+            JSON.stringify({ told: told, what: toldRow.what }).slice(0, 600));
+    dualControl.resetForTests();
+
+    // H. A REALM BORN OUTSIDE PRODUCT MODE (rcbj 2026-12-30): with the
+    // default realm in product it is refused, and made in product it is
+    // not; a value the create refuses anyway is left to it; with the
+    // default realm in development it runs on one word.
+    const REALMS_ROUTE = '/admin-api/realms/:action';
+    const born = 'dc3670n' + stamp;
+    const create = function (overrides) {
+      return tryAct(callerOf(ann), REALMS_ROUTE, 'create',
+                    overrides ? { id: born, overrides: overrides }
+                      : { id: born });
+    };
+    inMode('product');
+    const seqH = lastSeq();
+    const births = {
+      development: create({ 'global.mode': 'development' }),
+      spaced: create({ ' global.mode ': 'development' }),
+      product: create({ 'global.mode': 'product' }),
+      inherited: create(null),
+      invalid: create({ 'global.mode': 'Development' })
+    };
+    const refusedRows = audit.list().filter(function (row) {
+      return (Number(row.seq) || 0) > seqH &&
+        row.errorCode === 'STS-ADMIN-1164';
+    });
+    t.check(births.development.answered === true &&
+            births.development.status === HttpStatus.BAD_REQUEST &&
+            /outside product mode/.test(births.development.text) &&
+            /setRealmSetting/.test(births.development.text) &&
+            births.spaced.answered === true &&
+            refusedRows.length === 2 && refusedRows[0].actor === ann &&
+            dualControl.list().length === 0 && !realms.get(born),
+            'H1. in product, with ben able to decide, a realm created in ' +
+            'development is refused (STS-ADMIN-1164), says how to do it ' +
+            'with a second administrator, and is not made',
+            JSON.stringify({ births: births, rows: refusedRows.length })
+              .slice(0, 900));
+    t.check(births.product.answered === false &&
+            births.inherited.answered === false &&
+            births.invalid.answered === false,
+            'H2. one created in product, or reading the product default ' +
+            'realm\'s mode, goes on; so does a value the create refuses ' +
+            'itself', JSON.stringify(births).slice(0, 600));
+    inMode('development');
+    const seqH3 = lastSeq();
+    const devBirth = create({ 'global.mode': 'development' });
+    t.check(devBirth.answered === false &&
+            proceededSince(seqH3, 'STS-ADMIN-1161').length === 1,
+            'H3. with the default realm in development, it goes on, ' +
+            'recorded STS-ADMIN-1161', JSON.stringify(devBirth));
 
     // F. THE DIRECTORY'S DOORS: SCIM adding a member to Admin Write's group.
     const groupDn = ldap.groupDnFor(String(config.value('admin.writeGroup')));
@@ -404,14 +491,20 @@ async function run(t) {
     const scimDev = overScim();
     const scimRows = proceededSince(seqF, 'STS-ADMIN-1161');
     t.check(scimDev.ok !== false && !!rbac.rolesOf(cy).write &&
-            scimRows.length >= 1 && scimRows[0].protocol === 'SCIM',
+            scimRows.length === 1 && scimRows[0].protocol === 'SCIM' &&
+            scimRows[0].actor === 'dc3670-scim' &&
+            (scimRows[0].detail || {}).door === 'SCIM',
             'F2. in development mode the member is added, and the audit ' +
-            'log says nobody else approved it (STS-ADMIN-1161)',
-            JSON.stringify({ written: scimDev, rows: scimRows.length })
-              .slice(0, 300));
+            'log says once, naming SCIM and its caller, that nobody else ' +
+            'approved it (STS-ADMIN-1161)',
+            JSON.stringify({ written: scimDev, rows: scimRows })
+              .slice(0, 600));
   } finally {
     if (made) {
       realms.remove(other);
+    }
+    if (realms.get('dc3670n' + stamp)) {
+      realms.remove('dc3670n' + stamp);
     }
     rbac.revoke(cy, 'write', { via: 'test' });
     config.setOverride('admin.dualControl', controlBefore === true);

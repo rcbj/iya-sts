@@ -259,8 +259,20 @@ waits. **Mode** (`/admin/mode`) shows the control as on but not in force.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
-| Taking the realm out of product mode (`global.mode` set to anything but `product`, or reset) | always, since development holds nothing |
+| Taking the realm out of product mode (`global.mode` set to anything but `product`, or reset) | always, since development holds nothing; the held act says so to its approver |
 | Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
+
+**A realm created outside product mode is refused** while the default realm is
+in product mode and somebody else could approve: a `create` whose `overrides`
+give `global.mode` a value other than `product` answers `400`, recorded as
+`STS-ADMIN-1164`, and nothing is created. Create the realm in product mode (a
+realm given no `global.mode` reads the default realm's), then take it out of
+product mode with its `global.mode` setting, which waits for a second
+administrator like any other switch. With the default realm in development
+mode, the create goes on.
+
+A value a setting does not take, such as `global.mode` set to `Development`,
+is refused at once by the write itself, never held first.
 
 **LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
 waiting for a second administrator, so while two-person approval is on both

@@ -36191,6 +36191,13 @@ const CODES = [
       'the status list, which another cell and a resource server read. ' +
       'Revoke every token on the Tokens page as well.',
     spec: 'an error log line, and the act\'s message' },
+  { code: 'STS-ADMIN-1164',
+    summary: 'Two-person approval is on, and a trust realm was to be ' +
+      'created outside product mode, where two-person approval asks no ' +
+      'second administrator (#3670). Nothing was created. Create it in ' +
+      'product mode, then set its global.mode, which a second ' +
+      'administrator approves.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

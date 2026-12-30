@@ -13161,13 +13161,18 @@ const SETTINGS = [
                  'administrator role, re-keying or revoking a CA, ' +
                  'replacing a trust anchor, rotating, importing or ' +
                  'retiring a signing key, rotating the key-encryption key, ' +
-                 'and turning this setting off. It is held on Pending ' +
+                 'turning this setting off, and taking a realm out of ' +
+                 'product mode, which the approver is told. It is held on ' +
+                 'Pending ' +
                  'approvals until a second, different administrator ' +
                  'holding the same authority approves it, when it runs as ' +
                  'the first one\'s act, or refuses it. When fewer than two ' +
                  'people could decide an act, it runs at once and the ' +
                  'audit log says nobody approved it, so a realm can never ' +
-                 'be locked out. In development mode nothing is held: ' +
+                 'be locked out. Creating a realm outside product mode is ' +
+                 'refused while the default realm is in product mode: ' +
+                 'create it in product mode, then take it out, which is ' +
+                 'held. In development mode nothing is held: ' +
                  'every act runs when its administrator asks, and the ' +
                  'audit log says nobody else approved it. Off, the ' +
                  'default, every act runs when its administrator asks.' },

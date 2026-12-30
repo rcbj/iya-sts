@@ -7496,6 +7496,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1161` | An act two-person approval holds ran on one administrator's word, though admin.dualControl is on: the realm is in development mode, which asks no second administrator (#3670). An LDAP or SCIM change of an administrator role is made rather than refused, for the same reason. Recorded, not refused. | none (an audit row; the act's own answer) |
 | `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
 | `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
+| `STS-ADMIN-1164` | Two-person approval is on, and a trust realm was to be created outside product mode, where two-person approval asks no second administrator (#3670). Nothing was created. Create it in product mode, then set its global.mode, which a second administrator approves. | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

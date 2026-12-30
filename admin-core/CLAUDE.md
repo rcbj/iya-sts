@@ -880,8 +880,24 @@ file's header argues each point. What a maintainer needs quickly:
   `admin.dual-control.proceeded` with `STS-ADMIN-1161`. It is asked of every
   realm the act touches (the holder, `realm` and `also`), and any one in
   product holds it. `splitProblem()` asks it of the realm and the default
-  realm, and `state()` reads not in force. LDAP's and SCIM's refusals take
-  the same answer (`waivedInDevelopment()` in `ldap/ldap_server.js`).
+  realm, and `state()` reads not in force (and says when the default
+  realm, in product, still holds what reaches it). LDAP's and SCIM's
+  refusals take the same answer (`waivedInDevelopment()` in
+  `ldap/ldap_server.js`), and the door that MAKES the write records it,
+  once, after it is stored (`recordRoleWaiver()`): `putEntry()` for every
+  door but an LDAP modify or rename, whose handlers record it at their
+  commit. Recorded when asked, a later refusal or a claim's retry would
+  have left a row for a write that never happened, or two.
+  **Leaving product mode is held**: a write of `global.mode` to anything
+  but `product`, or a reset of it (`settingWrite()`), its approver told so
+  (`leavesProductText()`), since otherwise one administrator's switch
+  would be the way round every held act. **A realm created outside product
+  mode is REFUSED** (`STS-ADMIN-1164`, rcbj 2026-12-30, a `REFUSED` row):
+  holding it as `createRealm` would add a value to
+  `DualControlRequest.operationId`, which oasdiff reports as breaking, and
+  made in product and then switched, the switch is held. A value the write
+  refuses anyway (`config.checkOverride()`) is never held
+  (`refusedValue()`).
   `runsOnOneWord(spec, approvers)` is both halves as one answer, for a path
   that refuses in place of a hold (#3591's `refusesForSecond()` is its
   negation).
