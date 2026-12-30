@@ -175,6 +175,11 @@ const RULES = [
   ['agent', 'setUnassessedRisk', ADMIN, {}, 'STS-AGENT-0514'],
   ['agent', 'setUnassessedRisk', OWNER, { relations: ['owner'] },
    'STS-AGENT-0514'],
+  // Its KAIF authorization tier (#3625).
+  ['agent', 'setAuthorizationTier', SECURITY, {}, 'Permit'],
+  ['agent', 'setAuthorizationTier', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent', 'setAuthorizationTier', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0514'],
   // What its requests must hold.
   ['agent', 'registerSchema', SECURITY, {}, 'Permit'],
   ['agent', 'registerSchema', ADMIN, {}, 'STS-AGENT-0514'],

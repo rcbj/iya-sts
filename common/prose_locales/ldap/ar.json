@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE: تُشفَّر قائمة التطبيقات التي صدر منها تأكيد الهوية (`sts_oc`)، فلا يستطيع قراءتها إلا هذه الخدمة، في التأكيد الصادر لهذا التطبيق، أو الذي يَرِد هذا التطبيق في قائمته، والموجَّه إلى خادم تفويض خارج نطاق الثقة هذا. أي قيمة أخرى: تكون القائمة هي المطالبة المكشوفة `sts_origin_clients` التي يستطيع ذلك الخادم قراءتها، ما لم يشفّرها oauth2.sealOriginClients في كل رمز من رموز النطاق. وينتهي التأكيد بانتهاء تلك التطبيقات في الحالتين. لا يمكن للتسجيل تعيينه."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "فرق الساعة المسموح به لهذا التطبيق عند مبادلة منح KAIF ‏(draft-lundholm-kaif-00): عدد صحيح من الثواني من 1 إلى 300 (وإلا STS-REG-0391)، يُستخدم بدلًا من oauth2.kaifClockSkewS في النطاق. فارغ: إعداد النطاق. لا يمكن ضبطه عبر التسجيل."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "خوادم التفويض التي يجوز أن يُصدَر لوكيل هذا العميل Workload Authorization Grant لها (draft-carleton-workload-authz-grant): معرّف مُصدِر واحد لكل قيمة، يُكتب كما في `oauthIdentityAssertionAudience` (وإلا STS-REG-0390) ويُقارَن تمامًا مع `audience` في تبادل رموز يطلب urn:ietf:params:oauth:token-type:wag. يُرفض الجمهور غير المدرج هنا بـ invalid_target (STS-AGENT-0972). يسجّل الخادم الآخر هذا النطاق بوصفه منصة وكلاء، ويقرر ما يجوز للوكيل فعله هناك. وإذا كانت فارغة، أو كان العميل لا يخص أي وكيل، لا تُصدَر أي منحة."

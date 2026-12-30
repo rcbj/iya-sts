@@ -455,6 +455,10 @@
     "en": "b22b4cc2708e9f15",
     "text": "full: Ein Client tauscht ein Zugriffstoken, ein ID Token oder ein Refresh-Token gegen einen JWT-Autorisierungs-Grant, den der Autorisierungsserver einer einzigen anderen Domain gemäß RFC 7523 einlöst. Nur für die Server, die seine Anwendung aufführt, und nie für einen Scope, der dem Zugriffstoken fehlt."
   },
+  "stsmetadata.specs.kaif.coverage": {
+    "en": "ddb2b32ee8a87c7f",
+    "text": "partial: aus, bis oauth2.kaif in einem Realm 00 ist. Eine Delegierungsberechtigung wird dem Client ausgestellt, für den ein ID-Token ausgestellt wurde, innerhalb einer Delegierung, die die Person oder ein Administrator bereits erteilt hat; nach dem Entwurf genügt dafür das ID-Token allein. Der Token-Endpunkt tauscht die Berechtigung oder ein KAIF-Zugriffstoken zusammen mit dem JWT-SVID des Agenten und verlangt auch die Authentifizierung des Clients, sofern der Realm das nicht abschaltet. Signiert mit dem Algorithmus des Realms und nicht nur mit RS256; sub ist der Bezeichner dieses Dienstes, die Adresse steht in email; die Stufe STANDARD darf nicht weiterdelegieren; und die Endpunkte sind die dieses Dienstes, genannt in den KAIF-Metadaten."
+  },
   "stsmetadata.specs.wag.coverage": {
     "en": "6a82b3beead92603",
     "text": "partial: ausgestellt für einen Agenten über sich selbst, durch Token Exchange mit requested_token_type wag, für einen Autorisierungsserver, den die Anwendung seines Clients aufführt, und für höchstens fünf Minuten. Der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt) wird am Token-Endpunkt als Assertion nach RFC 7523 eingelöst, einmal gültig, für eine Ressource und an einen DPoP- oder Zertifikatsschlüssel gebunden, sofern ihre Registrierung nicht ohne auskommt. Kein Refresh-Token, und das Token überdauert den Grant nicht. aud_tenant und der Token-Endpunkt als aud werden nicht unterstützt. Ist keine Plattform registriert, wird kein Grant akzeptiert."
@@ -2154,6 +2158,10 @@
   "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
     "en": "d469684ddad7dfa3",
     "text": "KEINE SPEZIFIKATION (#2049). Jede Einstellung pki.ssh* der OpenSSH-Benutzer-CA des Realms: ihre Algorithmen, die Post-Quanten-Regeln, das längste Zertifikat mit und ohne Hardware-Nachweis, die Erweiterungen und die Principals. Es gibt kein POST neben diesem: die Formulare senden set-many an /admin/config. Spiegelt GET /admin/ssh-user-ca."
+  },
+  "stsmetadata.endpoints./admin-api/kaif.what": {
+    "en": "f6b8312143b617ce",
+    "text": "NON-SPEC (#3625). Die Einstellungen oauth2.kaif*: ob der Realm den Entwurf spricht, ob ein Tausch die Authentifizierung eines Clients braucht, und die Uhrenabweichung. Daneben gibt es kein POST: Die Formulare senden set-many an /admin/config. Entspricht GET /admin/kaif."
   },
   "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
     "en": "392792b504230c16",
@@ -4195,6 +4203,14 @@
     "en": "9a8ef90105d2caca",
     "text": "Die status_lists, die dieser Autorisierungsserver veröffentlicht (Abschnitt 9): die Access-Token-Liste. Benannt in den Metadaten des Autorisierungsservers und in der RS-seitigen Discovery von GNAP als status_list_aggregation_endpoint."
   },
+  "stsmetadata.endpoints./provision.what": {
+    "en": "6479a9a7cd85ee40",
+    "text": "POST { id_token, agent_id, scope, ttl_seconds } als der Client, für den das ID-Token ausgestellt wurde, liefert { delegation_id, delegation_token, expires_at, agent_id, scope }: eine signierte Berechtigung, dass ein Agent für diese Person handeln darf. Nur innerhalb einer bereits geltenden Delegierung, nie darüber hinaus, und access_denied ohne eine solche. ttl_seconds liegt zwischen 60 und 86400. 404, solange oauth2.kaif aus ist."
+  },
+  "stsmetadata.endpoints./.well-known/kaif-metadata.json.what": {
+    "en": "4904e71ca18b2888",
+    "text": "Die Endpunkte, die ein KAIF-Client verwendet, wie er sich authentifiziert, und die vier Autorisierungsstufen mit ihren Token-Lebensdauern und Delegierungstiefen (Abschnitt 3.6). 404, solange oauth2.kaif aus ist."
+  },
   "stsmetadata.endpoints./oauth2/challenge.what": {
     "en": "859a1b98366a1ab4",
     "text": "POST für { attestation_challenge }: eine einmalige Challenge, die ein Client-Attestation-PoP trägt (draft-ietf-oauth-attestation-based-client-auth-11 Abschnitt 6.3), nicht zwischenspeicherbar, mit einer frischen DPoP-Nonce daneben, wo dieser Vertrauensbereich DPoP-Nonces verlangt. Die des Vertrauensbereichs, welcher Autorisierungsserver auch gefragt wird; 400 in einem Vertrauensbereich, der keinem Client-Attestierer vertraut und der auch keinen challenge_endpoint bekannt gibt."
@@ -4746,6 +4762,10 @@
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "KEIN PROTOKOLL. Die Berichtsanwendung (#956): eine statische Seite unter /report über /report-api, der öffentliche Client sts-report und ein Katalog der eigenen Datensätze dieses Vertrauensbereichs. Sie meldet sich im Browser an, hält ein DPoP-gebundenes Token und nimmt nie eine SQL-Zeichenfolge entgegen. Eine gespeicherte Definition gehört ihrem Eigentümer; eine Freigabe an eine Verzeichnisgruppe gewährt Ausführen und Lesen, nicht Bearbeiten."
+  },
+  "stsmetadata.protocols.KAIF (draft).what": {
+    "en": "b32dd5a474644879",
+    "text": "Das Kindred Agent Identity Framework, ein individueller Internet-Draft (draft-lundholm-kaif-00) und kein Standard: Ein Agent handelt für eine Person mit einer Delegierungsberechtigung und seiner eigenen SPIFFE-Identität, und wie viel er darf, folgt aus seiner Autorisierungsstufe. Es verwendet die Agenten, die Delegierungen und die Richtlinie, die jedes andere Agentenprotokoll hier verwendet. In jedem Realm aus, bis oauth2.kaif gesetzt wird."
   },
   "stsmetadata.protocols.GNAP.what": {
     "en": "b938c4cb8feac54d",

@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE: la lista de aplicaciones a partir de las que se emitió una aserción de identidad se cifra (`sts_oc`), de modo que solo este servicio puede leerla, en una aserción emitida a esta aplicación, o que incluye esta aplicación en la lista, para un servidor de autorización fuera de este realm de confianza. Cualquier otro valor: la lista es la claim en claro `sts_origin_clients`, que ese servidor puede leer, salvo que oauth2.sealOriginClients la cifre en todos los tokens del realm. La aserción termina con esas aplicaciones en ambos casos. Un registro no puede establecerlo."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "EL DESFASE DE RELOJ PERMITIDO A ESTA APLICACIÓN CUANDO INTERCAMBIA UNA CONCESIÓN KAIF (draft-lundholm-kaif-00): un número entero de segundos de 1 a 300 (si no, STS-REG-0391), usado en lugar del oauth2.kaifClockSkewS del dominio. Vacío: el ajuste del dominio. Un registro no puede fijarlo."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "LOS SERVIDORES DE AUTORIZACIÓN PARA LOS QUE SE PUEDE EMITIR AL AGENTE DE ESTE CLIENTE UN WORKLOAD AUTHORIZATION GRANT (draft-carleton-workload-authz-grant): un identificador de emisor por valor, escrito como en `oauthIdentityAssertionAudience` (STS-REG-0390 en caso contrario) y comparado exactamente con el `audience` de un intercambio de tokens que pide urn:ietf:params:oauth:token-type:wag. Una audiencia que no figura aquí se rechaza con invalid_target (STS-AGENT-0972). El otro servidor registra este dominio como plataforma de agentes y decide qué puede hacer allí el agente. Vacío, o en un cliente que no es de ningún agente, no se emite ninguna."

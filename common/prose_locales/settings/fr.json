@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "Indique si un service appelé avec le jeton d’accès d’une personne peut poursuivre ce travail auprès d’un serveur d’autorisation situé plus loin, selon Identity Continuation Assertion for ID-JAG. `02` est la révision de ce brouillon, et tout serveur de la chaîne doit suivre la même. C’est activé pour les deux côtés : ce service commence et poursuit des chaînes en tant que fournisseur d’identité, et atteste ce qu’il a accepté en tant que serveur d’autorisation d’une API. L’activer ne permet rien tant que l’enregistrement d’un serveur d’autorisation ne dit pas qui peut poursuivre et vers où."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF, brouillon)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "Indique si une personne peut autoriser un agent d’IA selon le Kindred Agent Identity Framework, un brouillon : la personne obtient une autorisation de délégation signée, et l’agent l’échange, avec son JWT-SVID SPIFFE, contre un jeton d’accès. `00` est la révision de ce brouillon, draft-lundholm-kaif-00. Désactivé, aucun point de terminaison KAIF ne répond, aucune autorisation KAIF n’est échangée et rien n’est publié à son sujet."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "Authentification du client lors d’un échange de jetons KAIF"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "Indique si l’application dans laquelle l’agent s’exécute doit s’authentifier comme client quand une autorisation KAIF est échangée. `required` l’exige en plus du JWT-SVID de l’agent. `optional` accepte le JWT-SVID seul, comme le fait l’exemple du brouillon, si bien que quiconque détient une autorisation et un SVID non expiré obtient un jeton."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "Décalage d’horloge KAIF (s)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "De combien une horloge peut être décalée quand les heures d’une autorisation, d’un jeton ou d’un JWT-SVID KAIF sont vérifiées. Le oauthKaifClockSkewS propre à une application est utilisé à sa place. Aucun autre protocole ne le lit."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "Nombre maximal d’étapes dans une chaîne de travail poursuivi"

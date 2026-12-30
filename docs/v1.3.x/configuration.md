@@ -1845,6 +1845,19 @@ changed only while the default realm is ambient, by a service administrator.
 | `workers.batchQueueTimeoutS` | `STS_WORKERS_BATCH_QUEUE_TIMEOUT_S` | `60` | yes (per process) | A batch request that waited this long is answered 503 with Retry-After. |
 | `workers.maxSockets` | `STS_WORKERS_MAX_SOCKETS` | `64` | **restart** — each worker's connection agent is built when it is forked | How many connections the front process may have open to ONE request worker at a time. Past it a dispatched request waits for a connection rather than opening another, so the front process cannot have an unbounded number of connections open to a worker that is one thread. |
 
+### KAIF
+
+The Kindred Agent Identity Framework (draft-lundholm-kaif-00, an individual
+Internet-Draft), drawn on `/admin/kaif`. Every row is settable per trust realm,
+and it is off until a realm turns it on. [KAIF](kaif.md) says how to set it up
+and where this service differs from the draft.
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `oauth2.kaif` | `STS_OAUTH2_KAIF` | `off` | yes | Whether a person may authorize an AI agent by the Kindred Agent Identity Framework, a draft: the person gets a signed delegation grant, and the agent exchanges it, with its SPIFFE JWT-SVID, for an access token. `00` is that draft's revision, draft-lundholm-kaif-00. With it off, no KAIF endpoint answers, no KAIF grant is exchanged, and nothing about it is published. |
+| `oauth2.kaifClientAuthentication` | `STS_OAUTH2_KAIF_CLIENT_AUTHENTICATION` | `required` | yes | Whether the application the agent runs in has to authenticate as a client when a KAIF grant is exchanged. `required` asks for it beside the agent's JWT-SVID. `optional` accepts the JWT-SVID alone, as the draft's example does, so whoever holds a grant and an SVID that has not expired gets a token. |
+| `oauth2.kaifClockSkewS` | `STS_OAUTH2_KAIF_CLOCK_SKEW_S` | `10` | yes | How far a clock may be off when the times in a KAIF grant, token or JWT-SVID are checked. An application's own oauthKaifClockSkewS is used in its place. No other protocol reads it. |
+
 ### GNAP
 
 The Grant Negotiation and Authorization Protocol (RFC 9635) and its resource

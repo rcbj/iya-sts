@@ -67,6 +67,7 @@ was given. The gateway holds nothing either way.
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
 | [Cross-domain agent delegation](cross-domain-agents.md) | Work that goes on to another authorization server |
+| [KAIF (draft)](kaif.md) | The Kindred Agent Identity Framework: a grant a person gives an agent, exchanged with the agent's SPIFFE identity |
 | [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
@@ -195,6 +196,7 @@ These checks are made in development mode and in product mode alike.
 | An application mapped to one authorization server (`oauthResourceAuthorizationServer`) | In place. Empty is the realm's default authorization server |
 | RFC 9728 protected resource metadata | In place, for the resources an administrator configures on a Resource Authorization Server |
 | Transaction Tokens | In place |
+| KAIF, the Kindred Agent Identity Framework (draft-lundholm-kaif-00) | In place, with the [differences listed](kaif.md#where-iya-sts-differs-from-the-draft). Off until a realm turns it on |
 | Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 
 ## What this service does not do

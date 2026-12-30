@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1, z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "प्रत्यायोजन अनुदान, अपने स्वयं के `typ` (kaif-grant+jwt) वाला JWT, realm के एक्सेस टोकन एल्गोरिद्म में। मसौदा केवल RS256 का नाम लेता है; उस पर सेट किया गया realm उसी से हस्ताक्षर करता है।"
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "वह ID Token जिससे अनुदान माँगा जाता है, अनुदान और वह एक्सेस टोकन जिससे उसका आदान-प्रदान होता है, सभी इसी realm के; और एजेंट का JWT-SVID, उसके ट्रस्ट डोमेन की कुंजियों से।"
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "कुछ नहीं।"
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "कुछ नहीं।"
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256: JWT-SVID का, टोकन के kaif claim में; और हर ऑडिट प्रविष्टि तथा उससे पहले वाली के हैश पर, जैसा मसौदा कहता है, ताकि प्रविष्टियाँ बिना कुंजी के फिर से जाँची जा सकें।"
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "realm की हस्ताक्षर कुंजियाँ, जो प्राधिकरण सर्वर के jwks_uri पर प्रकाशित हैं।"
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "यह किसी दूसरे जारीकर्ता का अनुदान या ID Token स्वीकार नहीं करता, और अनुदान किसी अन्य endpoint पर स्वीकार नहीं होता।"
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "प्रत्यायोजन अनुदान के हस्ताक्षर"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "पाँच एक्सेस-टोकन प्रारूप, जिनमें से तीन JWT नहीं हैं। jwt-signed उसी हस्ताक्षरकर्ता से गुजरता है जिससे यहाँ प्रत्येक अन्य JWT गुजरता है, उसके हेडर का `typ` gnap-at+jwt है (#157); biscuit क्षेत्र की Ed25519 कुंजी से हस्ताक्षरित होता है (Biscuit का अपना ब्लॉक हस्ताक्षर); ZCAP-LD क्षमता उस सुइट में Data Integrity प्रमाण रखती है जिसे gnap.zcapCryptosuite नाम देता है — डिफ़ॉल्ट eddsa-jcs-2022, क्षेत्र की पोस्ट-क्वांटम कुंजी के साथ mldsa44-jcs-2024 या slhdsa128-jcs-2024, अथवा संगतता के लिए Ed25519Signature2020; मैकरून प्रत्येक संसाधन सर्वर के लिए व्युत्पन्न कुंजी के अधीन HMAC-SHA256 शृंखला है। जब कोई क्लाइंट इंस्टेंस माँगे, तो यह RFC 9421 से HTTP उत्तर पर भी हस्ताक्षर करता है।"

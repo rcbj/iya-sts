@@ -243,6 +243,7 @@ agent, and how a person passes it a limited authority.
 [Agent sessions and tokens](agent-tokens.md) ·
 [Agent approvals](agent-approvals.md) ·
 [Cross-domain agent delegation](cross-domain-agents.md) ·
+[KAIF (draft)](kaif.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
 [Agent gateways](agent-gateways.md) ·
 [Governance of agents](agent-governance.md) ·
@@ -358,6 +359,7 @@ documents it.
 | Federation | `/admin/federation` | [Federation](federation.md), [Consumer and social providers](federation-consumer-providers.md) | [Federation](configure-federation.md) |
 | OpenID Federation | `/admin/oidfed` | [OpenID Federation](oidfed.md) | [OpenID Federation](configure-oidfed.md) |
 | GNAP | `/admin/gnap` | [GNAP](gnap.md) | [GNAP](configure-gnap.md) |
+| KAIF (draft) | `/admin/kaif` | [KAIF](kaif.md) | [KAIF](kaif.md#set-it-up) |
 | TOTP MFA, Recovery codes, WebAuthn | `/admin/totp`, `/admin/backup-codes`, `/admin/webauthn` | [Authentication](authentication.md), [Passkeys and WebAuthn](passkeys.md) | [Passkeys and WebAuthn](passkeys.md#recipes) |
 | Device registration | `/admin/device-registration` | [Devices](devices.md) | |
 | Hardware tokens, PIV, YubiKey OTP, OATH tokens | `/admin/hardware-tokens-settings`, `/admin/piv`, `/admin/yubiotp`, `/admin/oath-tokens` | [Hardware tokens](hardware-tokens.md), [YubiKey OTP](yubiotp.md), [One-time code tokens](one-time-code-tokens.md) | |
@@ -428,6 +430,7 @@ This table is the same ground by protocol family.
 | AuthZEN Callback Notifications Profile 1.0 (draft) — a notification to a URL registered on the calling application when a task finishes. A network error or an HTTP 5xx is tried again; the task status is unchanged | the application's registered callback | [authzen](authzen.md#callbacks) |
 | Application-scoped fine-grained authorization — a policy each application owns for the details of its own `authorization_details` types, created with it and retired with it, enforced at issuance and at AuthZEN access evaluations once the application switches it on | `/admin/applications` (Fine-grained authorization tab), `/admin/xacml` | [fga](fga.md) |
 | **AI agent identity** — an agent registered with an owner and a sponsor, a person's delegation to it, a token exchanged per call (RFC 8693) through a gateway, an approval of one transaction, holds and revocation, the Identity Assertion and Workload Authorization grants (drafts), and an audit trail export (draft) | `/admin/agents`, `/portal/agent-delegations`, the token endpoint, `/access/v1/*` | [agent-identity](agent-identity.md) |
+| KAIF (draft) — the Kindred Agent Identity Framework, draft-lundholm-kaif-00, an individual Internet-Draft: a person's signed grant to an agent, exchanged with the agent's SPIFFE JWT-SVID; off until a realm turns it on | `/provision`, `/.well-known/kaif-metadata.json`, the token endpoint, `/admin/kaif` | [kaif](kaif.md) |
 | GNAP (RFC 9635) with RFC 9767 resource server connections | `/gnap/*`, `/admin/gnap` | [gnap](gnap.md) |
 | User-Managed Access 2.0 — a resource owner's own XACML policy per person, the protection API, the `uma-ticket` grant; off until a realm turns it on | `/uma/*`, `/.well-known/uma2-configuration`, `/portal/shared` | [uma](uma.md) |
 | ACME, EST and SCEP certificate enrollment | `/enroll/acme`, `/.well-known/est`, `/enroll/scep` | [acme](acme.md), [est](est.md), [scep](scep.md) |

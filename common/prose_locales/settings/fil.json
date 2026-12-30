@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "Kung ang isang serbisyong tinawag gamit ang access token ng isang tao ay maaaring magpatuloy ng gawaing iyon sa isang authorization server na mas malayo pa, ayon sa Identity Continuation Assertion for ID-JAG. Ang `02` ay ang revision ng draft na iyon, at ang bawat server sa chain ay kailangang sumunod sa parehong revision. Naka-on ito para sa dalawang panig: nagsisimula at nagpapatuloy ng mga chain ang serbisyong ito bilang identity provider, at pinatutunayan ang tinanggap nito bilang authorization server ng isang API. Walang pinahihintulutan ang pag-on nito hangga't hindi sinasabi ng record ng isang authorization server kung sino ang maaaring magpatuloy at saan."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF, draft)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "Kung maaaring pahintulutan ng isang tao ang isang AI agent ayon sa Kindred Agent Identity Framework, isang draft: nakakakuha ang tao ng pinirmahang delegation grant, at ipinapalit ito ng ahente, kasama ang SPIFFE JWT-SVID nito, para sa isang access token. Ang `00` ay ang revision ng draft na iyon, draft-lundholm-kaif-00. Kapag naka-off, walang KAIF endpoint na sumasagot, walang KAIF grant na naipapalit, at walang inilalathala tungkol dito."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "Client authentication ng isang KAIF token exchange"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "Kung kailangang mag-authenticate bilang client ang application na pinapatakbuhan ng ahente kapag ipinapalit ang isang KAIF grant. Hinihingi ito ng `required` bukod sa JWT-SVID ng ahente. Tinatanggap ng `optional` ang JWT-SVID lang, gaya ng halimbawa ng draft, kaya ang sinumang may hawak ng grant at ng SVID na hindi pa nag-e-expire ay makakakuha ng token."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "KAIF clock skew (s)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "Gaano kalaki ang maaaring maging diperensya ng isang orasan kapag sinusuri ang mga oras sa isang KAIF grant, token o JWT-SVID. Ang sariling oauthKaifClockSkewS ng isang application ang ginagamit kapalit nito. Walang ibang protocol na bumabasa nito."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "Pinakamaraming hakbang sa isang chain ng ipinagpatuloy na gawain"

@@ -943,6 +943,8 @@ model ErrorCodes {
   @errorCode(#{ cite: "RFC 8628 section 3.5" }) slow_down: string;
   @errorCode(#{ cite: "RFC 8628 section 3.5" }) expired_token: string;
   @errorCode(#{ cite: "RFC 8707 section 2" }) invalid_target: string;
+  @errorCode(#{ cite: "draft-lundholm-kaif-00 section 3.2" }) insufficient_trust: string;
+  @errorCode(#{ cite: "draft-lundholm-kaif-00 section 3.2" }) delegation_depth_exceeded: string;
   @errorCode(#{ cite: "RFC 9101 section 6.3" }) invalid_request_object: string;
   @errorCode(#{ cite: "RFC 9101 section 6.3" }) invalid_request_uri: string;
   @errorCode(#{ cite: "OpenID Connect Core 1.0 section 3.1.2.6" }) request_not_supported: string;

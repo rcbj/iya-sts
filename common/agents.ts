@@ -122,6 +122,8 @@ interface Held {
   // What this agent counts as while nobody has assessed its risk, in place
   // of the realm's `agents.unassessedRisk`, or ''.
   unassessedRisk: string;
+  // Its KAIF authorization tier, 0 to 1, as stored (#3625), or ''.
+  authorizationTier: string;
   // 'TRUE' while it is marked as compromised, or ''.
   compromised: string;
   // `agent_schemas.ts`'s versions (#3267), one JSON value each.
@@ -272,7 +274,8 @@ const BINDING_SCOPE = 'agent-credential';
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
+  'setApprovalPolicy', 'setUnassessedRisk', 'setAuthorizationTier',
+  'registerSchema']
   .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
@@ -782,6 +785,9 @@ class Agents {
     }
     if (held.unassessedRisk) {
       attributes.stsAgentUnassessedRisk = [held.unassessedRisk];
+    }
+    if (held.authorizationTier) {
+      attributes.stsAgentAuthorizationTier = [held.authorizationTier];
     }
     if (held.compromised) {
       attributes.stsAgentCompromised = [held.compromised];
@@ -2264,6 +2270,7 @@ class Agents {
         concept.operators.slice() : [],
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
+      authorizationTier: String(concept.authorizationTier || ''),
       compromised: String(concept.compromised || ''),
       requestSchemas: Array.isArray(concept.requestSchemas) ?
         concept.requestSchemas.slice() : [],
@@ -2308,7 +2315,8 @@ class Agents {
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy || null,
-      unassessedRisk: held.unassessedRisk || null
+      unassessedRisk: held.unassessedRisk || null,
+      authorizationTier: held.authorizationTier || null
     }, governance.viewOf(held.governance));
     log.debug("Leaving Agents.viewOf().");
     return out;
@@ -2880,6 +2888,11 @@ class Agents {
       log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
       return said;
     }
+    if (asked === 'setAuthorizationTier') {
+      const rated = this.sayTier(held, form, actor);
+      log.debug("Leaving Agents.perform(). A KAIF tier.");
+      return rated;
+    }
     if (asked === 'registerSchema') {
       // A promise: it is claimed across the cluster.
       const added = this.registerSchema(held, form, actor);
@@ -3017,6 +3030,51 @@ class Agents {
     return { ok: true,
       message: 'The agent ' + held.identifier + ' counts as ' +
         (risk || 'the realm says') + ' while nobody has assessed it.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
+  }
+
+  /**
+   * Sets the agent's KAIF authorization tier (#3625). The policy has admitted
+   * a security administrator and nobody else, as for `namePolicy()`.
+   *
+   * @param held - the agent
+   * @param form - the body: `tier`, 0 to 1, or empty for an agent not rated
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private sayTier(held: Held, form: Json, actor: Caller): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sayTier().");
+    const tier = String(form.tier == null ? '' : form.tier).trim();
+    let refused: Json = null;
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (tier &&
+               require('../oauth-oidc/kaif_rules').valueOf(tier) === null) {
+      refused = this.refuse('STS-KAIF-0028',
+        'The authorization tier is a number from 0 to 1 with at most four ' +
+        'decimals, or empty.');
+    } else if (!this.write(Object.assign({}, held,
+      { authorizationTier: tier }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.sayTier(). Refused.");
+      return refused;
+    }
+    if (tier !== held.authorizationTier) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed authorizationTier', { changed: ['authorizationTier'],
+          previous: held.authorizationTier || 'not rated',
+          next: tier || 'not rated' });
+    }
+    log.debug("Leaving Agents.sayTier().");
+    return { ok: true,
+      message: 'The agent ' + held.identifier + ' has the KAIF ' +
+        'authorization tier ' + (tier || '0, not rated') + '.',
       agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
@@ -3198,13 +3256,15 @@ class Agents {
       operators: operators.value.slice(),
       approvalPolicy: '',
       unassessedRisk: '',
+      authorizationTier: '',
       compromised: '',
       requestSchemas: schemas.request,
       responseSchemas: schemas.response,
       governance: governed.value
     };
     if (Agents.present(form, 'approvalPolicy') ||
-        Agents.present(form, 'unassessedRisk')) {
+        Agents.present(form, 'unassessedRisk') ||
+        Agents.present(form, 'authorizationTier')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.create(). Policy.");
@@ -3373,7 +3433,8 @@ class Agents {
       return refused;
     }
     if (Agents.present(form, 'approvalPolicy') ||
-        Agents.present(form, 'unassessedRisk')) {
+        Agents.present(form, 'unassessedRisk') ||
+        Agents.present(form, 'authorizationTier')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.update(). Policy.");
@@ -3397,6 +3458,7 @@ class Agents {
       operators: operators.value.slice(),
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
+      authorizationTier: held.authorizationTier,
       compromised: held.compromised,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),
@@ -3580,6 +3642,7 @@ class Agents {
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
+      authorizationTier: held.authorizationTier,
       compromised: held.compromised,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),

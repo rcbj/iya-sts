@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE : la liste des applications dont une assertion d'identité est issue est chiffrée (`sts_oc`), de sorte que seul ce service peut la lire, sur une assertion émise pour cette application, ou qui cite cette application, à destination d'un serveur d'autorisation extérieur à ce realm de confiance. Toute autre valeur : la liste est la revendication en clair `sts_origin_clients`, que ce serveur peut lire, sauf si oauth2.sealOriginClients la chiffre sur tous les jetons du realm. L'assertion prend fin avec ces applications dans les deux cas. Ne peut pas être défini par un enregistrement."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "LE DÉCALAGE D’HORLOGE PERMIS À CETTE APPLICATION QUAND ELLE ÉCHANGE UNE AUTORISATION KAIF (draft-lundholm-kaif-00) : un nombre entier de secondes de 1 à 300 (sinon STS-REG-0391), utilisé à la place du oauth2.kaifClockSkewS du domaine. Vide : le paramètre du domaine. Un enregistrement ne peut pas le définir."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "LES SERVEURS D’AUTORISATION POUR LESQUELS L’AGENT DE CE CLIENT PEUT SE VOIR ÉMETTRE UN WORKLOAD AUTHORIZATION GRANT (draft-carleton-workload-authz-grant) : un identifiant d’émetteur par valeur, écrit comme pour `oauthIdentityAssertionAudience` (STS-REG-0390 sinon) et comparé exactement à l’`audience` d’un échange de jetons qui demande urn:ietf:params:oauth:token-type:wag. Une audience qui n’est pas listée ici est refusée invalid_target (STS-AGENT-0972). L’autre serveur enregistre ce royaume comme plateforme d’agents et décide de ce que l’agent peut y faire. Vide, ou pour un client qui n’est celui d’aucun agent, aucun n’est émis."

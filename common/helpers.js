@@ -6758,8 +6758,35 @@ function ownVerifyOptions(header, opts) {
 // `verifyOwnJws()` and `verifyOwnCompactJws()` therefore refuse one, and the
 // doors with them. The caller that is there to read one says so
 // (`transactionToken: true`), and is given nothing else.
+//
+// A KAIF DELEGATION GRANT IS THE OTHER (#3625, `oauth-oidc/kaif_grant.ts`): a
+// person's word that an agent may act, good at the token exchange with the
+// agent's own JWT-SVID and nowhere else (`kaifGrant: true`). A third kind is a
+// row of ONE_DOOR, and every door refuses it from then on.
 // ---------------------------------------------------------------------------
 const TRANSACTION_TOKEN_TYPE = 'txntoken+jwt';
+const KAIF_GRANT_TYPE = 'kaif-grant+jwt';
+const ONE_DOOR = {
+  [TRANSACTION_TOKEN_TYPE]: { option: 'transactionToken',
+                              name: 'Transaction Token' },
+  [KAIF_GRANT_TYPE]: { option: 'kaifGrant', name: 'KAIF delegation grant' }
+};
+
+/**
+ * What a token that is good at one door only is called.
+ *
+ * @param token - the presented token
+ * @returns its name for a sentence, or '' for every other token
+ */
+function oneDoorName(token) {
+  log.debug("Entering oneDoorName().");
+  const typ = String(peekJoseHeader(token).typ || '').toLowerCase()
+    .replace(/^application\//, '');
+  const name = Object.prototype.hasOwnProperty.call(ONE_DOOR, typ)
+    ? ONE_DOOR[typ].name : '';
+  log.debug("Leaving oneDoorName(). " + name);
+  return name;
+}
 
 /**
  * Whether a token's header says it is a Transaction Token.
@@ -6778,11 +6805,14 @@ function isTransactionToken(token) {
 // Throws unless the token is the kind the caller reads.
 function holdToTokenKind(token, opts) {
   log.debug("Entering holdToTokenKind().");
-  const wanted = !!(opts && opts.transactionToken);
-  if (isTransactionToken(token) !== wanted) {
+  const kind = Object.keys(ONE_DOOR).map((typ) => ONE_DOOR[typ])
+    .find((one) => !!(opts && opts[one.option]));
+  const wanted = kind ? kind.name : '';
+  const name = oneDoorName(token);
+  if (name !== wanted) {
     log.debug("Leaving holdToTokenKind(). Another kind.");
-    throw new Error(wanted ? 'the token is not a Transaction Token'
-      : 'a Transaction Token is not accepted here');
+    throw new Error(wanted ? 'the token is not a ' + wanted
+      : 'a ' + name + ' is not accepted here');
   }
   log.debug("Leaving holdToTokenKind().");
 }
@@ -6821,7 +6851,9 @@ function verifyOwnJws(token, opts) {
   // floor is 2048; the flag reaches the shared verifier for the rest.
   const options = Object.assign(ownVerifyOptions(header, opts),
                                 { rfcRsaFloor: true });
-  delete options.transactionToken;
+  Object.keys(ONE_DOOR).forEach(function (typ) {
+    delete options[ONE_DOOR[typ].option];
+  });
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -12449,6 +12481,8 @@ module.exports = {
   ownCandidatesFor: ownCandidatesFor,
   isTransactionToken: isTransactionToken,
   TRANSACTION_TOKEN_TYPE: TRANSACTION_TOKEN_TYPE,
+  oneDoorName: oneDoorName,
+  KAIF_GRANT_TYPE: KAIF_GRANT_TYPE,
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,

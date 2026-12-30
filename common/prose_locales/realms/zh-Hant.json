@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "擁有自己的認證提供、預先授權碼、延遲交易、簽發 nonce 與呈現交易——以及對於認證宣稱什麼、驗證者要求什麼的自己的答案。did:web 識別碼帶有領域區段，這使兩個領域的 DID 文件得以區隔。"
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF（草案）"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "其代理程式、委派和原則都是領域自己的，其授權以領域的金鑰簽署且只在該領域有效；oauth2.kaif 是領域的設定，在設定之前為關閉。"
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

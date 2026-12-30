@@ -131,6 +131,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/gnap': 'gnap.html',
   '/admin/gnap/monitor': 'gnap.html',
   '/admin/uma': 'uma.html',
+  '/admin/kaif': 'kaif.html',
   '/admin/grants':
     'oauth-oidc.html#grant-management-grant-management-for-oauth-20',
   '/admin/groups': 'admin-console.html#groups--admingroups',

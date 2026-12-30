@@ -631,6 +631,18 @@ model Application {
     what: "TRUE: the list of applications an identity assertion was issued from is encrypted (`sts_oc`), so that only this service can read it, on an assertion issued to this application, or that lists this application, for an authorization server outside this trust realm. Anything else: the list is the plain claim `sts_origin_clients`, which that server can read, unless oauth2.sealOriginClients encrypts it on every token of the realm. The assertion ends with those applications either way. Not settable by a registration."
   })
   oauthSealOriginClients?: string;
+  // ONE APPLICATION'S CLOCK (#3625, rcbj 2026-12-29): it wins over the
+  // realm's `oauth2.kaifClockSkewS`, within the same bounds.
+  @protectedField(#{why: "It says how long past its end a KAIF grant, token or JWT-SVID is still taken from this application."})
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    from: "the console, the management API, or by hand",
+    families: #["oauth2", "oidc"],
+    familyWhy: "Only an OAuth client exchanges a KAIF grant.",
+    what: "THE CLOCK SKEW ALLOWED THIS APPLICATION WHEN IT EXCHANGES A KAIF GRANT (draft-lundholm-kaif-00): a whole number of seconds from 1 to 300 (STS-REG-0391 otherwise), used in place of the realm's oauth2.kaifClockSkewS. Empty: the realm's setting. Not settable by a registration."
+  })
+  oauthKaifClockSkewS?: string;
   // THE AUTHORIZATION SERVERS AN AGENT MAY GO TO AS ITSELF (#3517). Apart
   // from the list above, because taking a person's identity somewhere and
   // going there as oneself are two permissions

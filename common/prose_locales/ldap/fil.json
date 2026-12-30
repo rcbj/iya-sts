@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE: naka-encrypt (`sts_oc`) ang listahan ng mga application na pinagmulan ng isang identity assertion, kaya ang serbisyong ito lamang ang makakabasa nito, sa assertion na inisyu sa application na ito, o naglilista sa application na ito, para sa authorization server na nasa labas ng trust realm na ito. Anumang iba pa: ang listahan ay ang hayag na claim na `sts_origin_clients`, na mababasa ng server na iyon, maliban kung ine-encrypt ito ng oauth2.sealOriginClients sa bawat token ng realm. Sa alinmang kaso, nagtatapos ang assertion kasama ng mga application na iyon. Hindi maitatakda ng isang registration."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "ANG CLOCK SKEW NA PINAPAYAGAN SA APPLICATION NA ITO KAPAG NAGPAPALIT ITO NG KAIF GRANT (draft-lundholm-kaif-00): isang buong bilang ng segundo mula 1 hanggang 300 (kung hindi, STS-REG-0391), na ginagamit kapalit ng oauth2.kaifClockSkewS ng realm. Walang laman: ang setting ng realm. Hindi maitatakda ng isang registration."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "ANG MGA AUTHORIZATION SERVER NA MAAARING PAGBIGYAN ANG AHENTE NG CLIENT NA ITO NG WORKLOAD AUTHORIZATION GRANT (draft-carleton-workload-authz-grant): isang issuer identifier bawat value, isinusulat gaya ng sa `oauthIdentityAssertionAudience` (STS-REG-0390 kung hindi) at eksaktong ikinukumpara sa `audience` ng isang token exchange na humihingi ng urn:ietf:params:oauth:token-type:wag. Ang audience na wala rito ay tinatanggihan ng invalid_target (STS-AGENT-0972). Inirerehistro ng kabilang server ang realm na ito bilang agent platform at ito ang nagpapasya kung ano ang magagawa roon ng ahente. Kapag walang laman, o kapag ang client ay hindi sa isang ahente, walang iniisyu."

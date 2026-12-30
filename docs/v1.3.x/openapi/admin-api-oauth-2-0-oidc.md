@@ -954,6 +954,125 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `revoked` | integer |  |  |
 
+## GET /admin-api/kaif
+
+`getKaifSettings`
+
+**The KAIF settings**
+
+The settings of the Kindred Agent Identity Framework (draft-lundholm-kaif-00, an individual Internet-Draft; #3625): whether the realm speaks it, whether the application an agent runs in has to authenticate when a grant is exchanged, and how far a clock may be off. There is no POST beside this one: a setting is written with `POST /admin-api/config/set`. Mirrors `GET /admin/kaif`.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `alsoHtml` | list |  |  |
+| `alsoHtml[]` | string |  |  |
+| `leadHtml` | string |  |  |
+| `links` | list |  |  |
+| `links[].href` | string |  |  |
+| `links[].what` | string |  |  |
+| `notes` | list |  |  |
+| `notes[]` | string |  |  |
+| `page` | string |  |  |
+| `protocolEndpoints` | list |  |  |
+| `protocolEndpoints[].listening` | boolean |  |  |
+| `protocolEndpoints[].methods` | list, or string |  |  |
+| `protocolEndpoints[].methods[]` | string |  |  |
+| `protocolEndpoints[].name` | string |  |  |
+| `protocolEndpoints[].registered` | boolean |  |  |
+| `protocolEndpoints[].route` | string |  |  |
+| `protocolEndpoints[].transport` | string |  |  |
+| `protocolEndpoints[].url` | string |  |  |
+| `settings` | object |  |  |
+| `settings.context` | object |  |  |
+| `settings.context.configFile` | string, or null |  |  |
+| `settings.context.defaultsFile` | string, or null |  |  |
+| `settings.context.inRealm` | boolean |  |  |
+| `settings.context.persistenceMode` | string |  |  |
+| `settings.context.persistsAppconfig` | boolean |  |  |
+| `settings.context.persistsRealms` | boolean |  |  |
+| `settings.context.realmId` | string, or null |  |  |
+| `settings.editableCount` | integer |  |  |
+| `settings.groups` | list |  |  |
+| `settings.groups[].group` | string |  |  |
+| `settings.groups[].settings` | list |  |  |
+| `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
+| `settings.groups[].settings[].csvValueNotes` | map |  | The sentence beside each value. |
+| `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
+| `settings.groups[].settings[].csvValues` | list |  |  |
+| `settings.groups[].settings[].csvValues[]` | string |  |  |
+| `settings.groups[].settings[].default` | list, or boolean, or number, or string, or null |  |  |
+| `settings.groups[].settings[].default[]` | string |  |  |
+| `settings.groups[].settings[].description` | string |  |  |
+| `settings.groups[].settings[].editRefusal` | string |  |  |
+| `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].enumValues` | list |  |  |
+| `settings.groups[].settings[].enumValues[]` | string |  |  |
+| `settings.groups[].settings[].env` | string, or null |  |  |
+| `settings.groups[].settings[].group` | string |  |  |
+| `settings.groups[].settings[].key` | string |  |  |
+| `settings.groups[].settings[].label` | string |  |  |
+| `settings.groups[].settings[].legacyEnv` | string, or null |  |  |
+| `settings.groups[].settings[].masked` | boolean |  |  |
+| `settings.groups[].settings[].max` | number |  |  |
+| `settings.groups[].settings[].min` | number |  |  |
+| `settings.groups[].settings[].ordered` | boolean |  |  |
+| `settings.groups[].settings[].overridden` | boolean |  |  |
+| `settings.groups[].settings[].realmSettable` | boolean |  |  |
+| `settings.groups[].settings[].restartReason` | string |  |  |
+| `settings.groups[].settings[].selectAll` | map |  | The rules by kind: onlyWhileOn and aloneWhileOn. |
+| `settings.groups[].settings[].selectAll.{key}` | list |  |  |
+| `settings.groups[].settings[].selectAll.{key}[].canBeOn` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].selectAll.{key}[].on` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].selectAll.{key}[].setting` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].selectAll.{key}[].values` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].source` | string |  |  |
+| `settings.groups[].settings[].step` | number |  |  |
+| `settings.groups[].settings[].text` | string, or null |  |  |
+| `settings.groups[].settings[].type` | string |  |  |
+| `settings.groups[].settings[].value` | list, or boolean, or number, or string, or null |  |  |
+| `settings.groups[].settings[].value[]` | string |  |  |
+| `settings.overridden` | list |  |  |
+| `settings.overridden[]` | string |  |  |
+| `settings.page` | string |  |  |
+| `settings.setWith` | string |  |  |
+| `settings.settingCount` | integer |  |  |
+| `settings.sharedWith` | map |  | The other pages, by settings group. |
+| `settings.sharedWith.{key}` | list |  |  |
+| `settings.sharedWith.{key}[].label` | string |  |  |
+| `settings.sharedWith.{key}[].path` | string |  |  |
+| `title` | string |  |  |
+| `what` | string |  |  |
+
 ## GET /admin-api/oauth2
 
 `getOauth2Settings`

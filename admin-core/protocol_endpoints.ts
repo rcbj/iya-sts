@@ -472,6 +472,9 @@ class ProtocolEndpoints {
                              '/account-api/ssh/certificates',
                              '/account-api/ssh/certificates/revoke']
         .map(route),
+      '/admin/kaif': ['/provision', '/.well-known/kaif-metadata.json',
+                      '/oauth2/token', '/oauth2/introspect',
+                      '/oauth2/revoke', '/oauth2/jwks'].map(route),
       '/admin/openpgp-settings': ['/.well-known/openpgpkey/:domain/hu/:hash',
                                   '/.well-known/openpgpkey/:domain/policy',
                                   '/.well-known/openpgpkey/hu/:hash',

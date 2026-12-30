@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "Sus propias ofertas de credenciales, códigos preautorizados, transacciones diferidas, nonces de emisión y transacciones de presentación — y su propia respuesta a qué afirma una credencial y qué pide el verificador. El identificador did:web lleva el segmento del dominio, que es lo que mantiene separados los documentos DID de dos dominios."
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF (borrador)"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "Sus agentes, delegaciones y política son los del dominio, sus concesiones se firman con la clave del dominio y solo valen allí, y oauth2.kaif es un ajuste del dominio, desactivado hasta que se fija."
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

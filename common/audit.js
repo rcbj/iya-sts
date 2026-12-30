@@ -1395,6 +1395,12 @@ const ACTIONS = [
     label: 'A standing approval was restored after a review' },
   { action: 'agent.standing.shortened', category: 'authentication',
     label: 'The schedule of a standing approval was shortened' },
+  { action: 'agent.kaif.provisioned', category: 'authentication',
+    label: 'A KAIF delegation grant was issued' },
+  { action: 'agent.kaif.issued', category: 'authentication',
+    label: 'A KAIF access token was issued' },
+  { action: 'agent.kaif.revoked', category: 'authentication',
+    label: 'A KAIF grant or access token was revoked' },
   { action: 'agent.transaction-token.issued', category: 'authentication',
     label: 'A Transaction Token was issued' },
   { action: 'agent.transaction-token.replaced', category: 'authentication',
@@ -2618,8 +2624,11 @@ const stored = realms.obj(function () {
 // wrote in this realm, `headSeq` its seq and `headMac` a keyed checksum over
 // the two: what a row deleted from the END of the ring is found by, where the
 // chain on each row finds one deleted from the middle.
+// `linked` (#3625) is the hash of the newest `linked` event: a protocol's own
+// chain, of its own events and with no key, so an outsider can replay it.
 const nums = realms.obj(function () {
-  return { seq: 0, recorded: 0, head: '', headSeq: 0, headMac: '' };
+  return { seq: 0, recorded: 0, head: '', headSeq: 0, headMac: '',
+           linked: '' };
 // `independent` (#1590): the log's numbers are no request's change, as its
 // rows are not.
 }, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true,
@@ -3214,7 +3223,15 @@ function record(event) {
 
 function recordRow(event) {
   log.debug("Entering recordRow().");
-  const info = event || {};
+  let info = event || {};
+  // AN EVENT OF A CHAIN OF ITS OWN (#3625, `oauth-oidc/kaif_audit.ts`): it is
+  // told the hash before it and answers its detail and its own hash. One
+  // synchronous run, so no two events have the same one before them.
+  if (typeof info.linked === 'function') {
+    const made = info.linked(String(nums.linked || ''));
+    info = Object.assign({}, info, { detail: made.detail });
+    nums.linked = String(made.hash);
+  }
   const action = String(info.action || 'protocol.call');
   const category = CATEGORY_OF_ACTION[action] ||
                    String(info.category || 'protocol');

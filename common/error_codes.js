@@ -381,6 +381,11 @@ const SUBSYSTEMS = [
           'entry, its owner and sponsor, and the explicit lifecycle ' +
           'acts. An agent is not a person, a client, a service account ' +
           'or a device, and nothing here changes a token.' },
+  { id: 'KAIF', label: 'Kindred Agent Identity Framework (draft)',
+    where: 'oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts',
+    what: 'KAIF (#3625, draft-lundholm-kaif-00): the grant that says an ' +
+          'agent may act for a person, issued inside a delegation that is ' +
+          'already in force, and its exchange for an access token.' },
   { id: 'HWTOKEN', label: 'Hardware tokens',
     where: 'common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, ' +
            'portal/account_tokens.ts',
@@ -19259,8 +19264,8 @@ const CODES = [
       'attribute, a memberOf naming that group, or the entry of a person ' +
       'who holds the role; in every mode an entry under ou=policies that ' +
       'decides standing approvals, or an AI agent\'s ' +
-      'stsAgentApprovalPolicy, stsAgentUnassessedRisk or ' +
-      'stsAgentCompromised. Admin Write does not reach these.',
+      'stsAgentApprovalPolicy, stsAgentUnassessedRisk, ' +
+      'stsAgentAuthorizationTier or stsAgentCompromised. Admin Write does not reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',
@@ -27715,9 +27720,10 @@ const CODES = [
       'that counts replacements could not be asked (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0657',
-    summary: 'A Transaction Token was refused where another credential ' +
-      'belongs: as the subject or the actor of an ordinary token exchange, ' +
-      'as a client assertion or as an authorization grant (#3028).',
+    summary: 'A Transaction Token (#3028) or a KAIF delegation grant ' +
+      '(#3625) was refused where another credential belongs: as an access ' +
+      'token, as the subject or the actor of an ordinary token exchange, as ' +
+      'a client assertion or as an authorization grant.',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0658',
     summary: 'A Transaction Token was refused because the self-signed ' +
@@ -28831,6 +28837,177 @@ const CODES = [
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
     spec: 'HTTP 400 invalid_grant' },
+  // 1013-1034 are taken by work on other branches.
+  { code: 'STS-AGENT-1035',
+    summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
+      'domain this realm holds a bundle for, expired, without an exp, or ' +
+      'not addressed to this realm\'s token endpoint or issuer (#3597, ' +
+      'common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1036',
+    summary: 'A verified JWT-SVID names no active credential of exactly one ' +
+      'active agent: no agent records the SPIFFE ID, the credential is ' +
+      'suspended or revoked, the agent may not act, or the entry changed ' +
+      'between the register\'s check and its read (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1037',
+    summary: 'The agent a JWT-SVID names runs on no agent host here: none ' +
+      'of its active credentials maps to a host that names an ' +
+      'application (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1038',
+    summary: 'An agent proved itself, and it does not run on the host whose ' +
+      'application is the client that authenticated (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1039',
+    summary: 'A client whose host runs several agents sent no proof of ' +
+      'which agent it is; once a second agent is on a host, every agent on ' +
+      'it proves itself with its own credential (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1040',
+    summary: 'No agent runs on a host whose application is this client, or ' +
+      'no one host names it (#3597). A door that also serves ordinary ' +
+      'clients reads this as "not an agent\'s client".',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1041',
+    summary: 'A client sent no proof, and the one agent on its host may not ' +
+      'act now: the agent, or its binding to the host\'s client, is not ' +
+      'active (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1042',
+    summary: 'An agent offered a proof of a kind this release does not ' +
+      'check yet (an actor_token signed with its own key, mutual TLS with ' +
+      'its own certificate, or its own key as the DPoP key); only a ' +
+      'JWT-SVID is checked so far (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1043',
+    summary: 'An agent\'s proof was asked about with no client named, or a ' +
+      'proof that is not an object of a known kind (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1044',
+    summary: 'Which agent a proof or a client names could not be read: the ' +
+      'agent register, a host, an entry\'s credentials or the realm did not ' +
+      'answer, so nothing was decided (#3597).',
+    spec: 'refused at the door that asked, as an unreadable register' },
+  // ===== KAIF ==============================================================
+  { code: 'STS-KAIF-0001',
+    summary: 'A KAIF request was refused because oauth2.kaif is off in ' +
+      'this realm.',
+    spec: 'HTTP 404, or invalid_request (HTTP 400) at the token endpoint' },
+  { code: 'STS-KAIF-0002',
+    summary: 'A request for a KAIF grant lacked id_token, agent_id or ' +
+      'scope, or one of them, or may_sub_delegate, was malformed.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0003',
+    summary: 'A request for a KAIF grant asked for a ttl_seconds that is ' +
+      'not from 60 to 86400.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0004',
+    summary: 'A KAIF grant was refused because the id_token could not be ' +
+      'verified as one this server issued to that client and ' +
+      'still stands by, or names nobody the directory holds.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0005',
+    summary: 'A KAIF grant was refused because agent_id names no agent ' +
+      'with one usable SPIFFE ID.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0006',
+    summary: 'A KAIF grant was refused because the person has no ' +
+      'delegation in force to that agent.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0007',
+    summary: 'A KAIF grant was refused because the delegation, or the ' +
+      'policy, does not cover a scope asked for.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0008',
+    summary: 'A KAIF grant was refused because the policy does not let ' +
+      'that agent act on that delegation now.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0009',
+    summary: 'A KAIF grant was refused because it asked for ' +
+      'may_sub_delegate and the delegation may not be passed on.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0010',
+    summary: 'A KAIF grant could not be decided because a register it ' +
+      'rests on could not be read.',
+    spec: 'temporarily_unavailable (HTTP 503)' },
+  { code: 'STS-KAIF-0011',
+    summary: 'A KAIF grant was refused because the cell the person is ' +
+      'homed in did not confirm them.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0012',
+    summary: 'A request for a KAIF grant came from a client that did not ' +
+      'authenticate and is not a registered public client.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0013',
+    summary: 'A request for a KAIF grant came from a client whose ' +
+      'authentication method the authorization server does not advertise.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0014',
+    summary: 'The KAIF grant endpoint failed.',
+    spec: 'server_error (HTTP 500)' },
+  { code: 'STS-KAIF-0015',
+    summary: 'A request for a KAIF grant carried a DPoP proof that was ' +
+      'refused.',
+    spec: 'invalid_dpop_proof or use_dpop_nonce (HTTP 400)' },
+  { code: 'STS-KAIF-0016',
+    summary: 'A KAIF exchange was refused because a parameter was missing, ' +
+      'malformed or not used there.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0017',
+    summary: 'A KAIF exchange was refused because the subject_token is not ' +
+      'a grant or access token this server issued and still stands by.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0018',
+    summary: 'A KAIF exchange was refused because no client authenticated ' +
+      'and oauth2.kaifClientAuthentication is required.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0019',
+    summary: 'A KAIF exchange was refused because the grant was issued for ' +
+      'another agent than the actor_token names.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0020',
+    summary: 'A KAIF exchange was refused because a scope is more than the ' +
+      'subject_token, the delegation or the policy allows.',
+    spec: 'invalid_scope (HTTP 400)' },
+  { code: 'STS-KAIF-0021',
+    summary: 'A KAIF exchange was refused because of an agent\'s ' +
+      'authorization tier.',
+    spec: 'insufficient_trust (HTTP 403)' },
+  { code: 'STS-KAIF-0022',
+    summary: 'A KAIF exchange was refused because the work may not be ' +
+      'passed on: the token does not allow it, the depth is used up, or ' +
+      'that agent already acted.',
+    spec: 'delegation_depth_exceeded (HTTP 403)' },
+  { code: 'STS-KAIF-0023',
+    summary: 'A KAIF exchange was refused because the delegation behind ' +
+      'the subject_token is not in force for that agent.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0024',
+    summary: 'A KAIF exchange was refused because what it rests on has ' +
+      'ended or ends now.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0025',
+    summary: 'A KAIF exchange was refused because the cell the person is ' +
+      'homed in did not confirm them.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0026',
+    summary: 'A KAIF exchange could not be decided because a register it ' +
+      'rests on could not be read.',
+    spec: 'temporarily_unavailable (HTTP 503)' },
+  { code: 'STS-KAIF-0027',
+    summary: 'A KAIF access token was refused because KAIF is off in this ' +
+      'realm, or the grant or a token it came from was revoked.',
+    spec: 'the refusal of the door it was presented at' },
+  { code: 'STS-KAIF-0028',
+    summary: 'The KAIF authorization tier given for an agent is not a ' +
+      'number from 0 to 1 with at most four decimals.',
+    spec: '' },
+  { code: 'STS-KAIF-0029',
+    summary: 'A KAIF exchange was refused by the delegation policy: the ' +
+      'agent\'s application may not act for that person, or not at that ' +
+      'API.',
+    spec: 'invalid_grant or invalid_target (HTTP 400)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -38287,6 +38464,11 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0391',
+    summary: 'A console or /admin-api write put a value on ' +
+      'oauthKaifClockSkewS that is not a whole number of seconds from 1 to ' +
+      '300 (#3625).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

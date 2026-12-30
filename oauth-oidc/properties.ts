@@ -248,5 +248,10 @@ class OauthOidcProperties {
   // transaction's resource that `transactionService()` walks up to find its
   // service. A deeper resource is its own service.
   static readonly TRANSACTION_SEGMENTS_MAX = 32;
+  // oauth-oidc/kaif_grant.ts (#3625): how long a KAIF grant may be asked for
+  // (draft-lundholm-kaif-00 section 3.1), and the most scopes in one.
+  static readonly KAIF_GRANT_TTL_MIN_S = 60;
+  static readonly KAIF_GRANT_TTL_MAX_S = 86400;
+  static readonly KAIF_SCOPES_MAX = 64;
 }
 export = OauthOidcProperties;

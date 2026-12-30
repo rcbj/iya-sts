@@ -1124,6 +1124,17 @@ const SECTIONS = [
       // the resource servers, resources, tickets, RPTs, the requests waiting
       // for an owner, an owner's document, the what-if and the uma.*
       // settings, all on one page. Drawn by uma/web_uma.ts.
+      // KAIF (#3625): an agent identity protocol, so beside the other two
+      // that say who may act for whom. Its page is its three settings; the
+      // agents, the delegations and the tier are Identities' own pages.
+      { path: '/admin/kaif', label: 'KAIF (draft)',
+        blurb: 'The Kindred Agent Identity Framework, an individual ' +
+               'Internet-Draft (draft-lundholm-kaif-00): a person gives an ' +
+               'agent a signed grant, and the agent exchanges it with its ' +
+               'SPIFFE identity for a short access token whose limits ' +
+               'follow from the agent\'s authorization tier. Off until a ' +
+               'realm turns it on. The three <code>oauth2.kaif*</code> ' +
+               'settings.' },
       { path: '/admin/uma', label: 'UMA 2.0',
         blurb: 'User-Managed Access 2.0: resource servers register a ' +
                'resource owner\'s resources, and a requesting party\'s ' +
@@ -8917,6 +8928,7 @@ const SETTING_HOMES = [
   { group: 'AuthZEN', pages: ['/admin/xacml'] },
   // UMA 2.0 (#1168): its own page since phase 6 (#1195).
   { group: 'UMA', pages: ['/admin/uma'] },
+  { group: 'KAIF', pages: ['/admin/kaif'] },
   // THE CERTIFICATE AUTHORITY'S FOUR SETTINGS, on the page that builds one.
   // They are DEFAULTS FOR A FORM rather than a policy — what a hierarchy was
   // built with is stored on the hierarchy — so the page that takes each of
@@ -10389,6 +10401,32 @@ const PROTOCOL_SETTINGS_PAGES = [
     links: [['/admin/hardware-tokens', 'a person\'s SSH certificates'],
             ['/admin/pki', 'the X.509 certificate authority'],
             ['/pki/ssh-user-ca/default', 'the default realm\'s CA key']] },
+
+  { path: '/admin/kaif', title: 'KAIF (draft)',
+    lead: '<strong>The Kindred Agent Identity Framework, an individual ' +
+          'Internet-Draft (draft-lundholm-kaif-00) and not a ' +
+          'standard.</strong> An application asks for a delegation grant ' +
+          'with a person\'s ID Token, and the agent exchanges the grant, ' +
+          'with its SPIFFE JWT-SVID, for a short access token. It is off ' +
+          'in every realm until <code>oauth2.kaif</code> is ' +
+          '<code>00</code>.',
+    also: ['<strong>A grant is issued only inside a delegation that ' +
+           'already exists.</strong> The person or an administrator lets ' +
+           'the agent act first, on <a href="/admin/agents">Agents</a> or ' +
+           'in the user portal. An ID Token alone gives an agent nothing.',
+           '<strong>What an agent may do follows from its tier.</strong> ' +
+           'An agent whose tier nobody has set is PROVISIONAL: its tokens ' +
+           'live five minutes and it delegates to nobody. The tier is set ' +
+           'on the agent\'s own page.',
+           '<strong>Accepting the JWT-SVID alone is weaker.</strong> With ' +
+           '<code>oauth2.kaifClientAuthentication</code> at ' +
+           '<code>optional</code>, whoever holds a grant and an SVID that ' +
+           'has not expired gets a token.'],
+    links: [['/admin/agents', 'the agents, their delegations and tiers'],
+            ['/admin/spiffe', 'the trust domain an agent\'s SVID is from'],
+            ['/admin/audit?q=agent.kaif.', 'what was issued and revoked'],
+            ['/.well-known/kaif-metadata.json',
+             'the metadata, once it is on']] },
 
   { path: '/admin/openpgp-settings', title: 'OpenPGP',
     lead: '<strong>OpenPGP keys — RFC 9580, and RFC 9980\'s post-quantum ' +

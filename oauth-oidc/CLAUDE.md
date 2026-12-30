@@ -7423,6 +7423,67 @@ audience or a resource the delegation no longer passes on is refused rather
 than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
 lost something.
 
+## KAIF, the Kindred Agent Identity Framework (#3625, 2026-12-29)
+
+draft-lundholm-kaif-00, an individual Internet-Draft, off in a realm until
+`oauth2.kaif` names the revision (`kaif_settings.ts`). `kaif_rules.ts` has the
+tiers, the scope patterns and the depth; `kaif_grant.ts` issues the grant
+(`POST /provision`); `kaif_metadata.ts` is the issuer document. Both paths are
+the draft's; every other endpoint is this service's own, which the document
+names.
+
+* **`/provision` makes no delegation (rcbj).** The draft takes an ID Token as
+  the authority. Every application a person signs in to holds one, so the
+  grant is issued only inside a delegation the person or an administrator
+  made, and `delegation_id` is that delegation's.
+* **The client is authenticated in every mode, or is a registered public
+  one**, and the ID Token must have been issued to it.
+* **One sentence for every refusal about the agent**; the code is in the audit
+  log. An agent with several SPIFFE IDs is named by the one meant.
+* **A grant is a one-door token** (`helpers.oneDoorName()`): every verifier
+  refuses it unless it asks for the kind.
+* **The exchange is a branch of `tokenGrant()`** (`kaif_exchange.ts`), known by
+  its subject token and never by a parameter, so a KAIF token presented to the
+  ordinary exchange cannot shed its limits there. The agent is
+  `common/agent_proof.ts`'s: this file parses no SVID.
+* **The depth is held to both agents' tiers**: section 3.2 says the actor's
+  and section 6 the parent's. The parent's is the lower of what its token says
+  and what the agent is rated now.
+* **`derived_from`, in the `kaif` claim, is ours**: the `jti`s of the grant and
+  of each token above. It is how a revoked grant ends every token under it
+  with no list kept of them (`KaifExchange.ended()`, asked at each use by
+  `agent_renewal.ts`).
+* **The audit entries are the draft's** (`kaif_audit.ts`): a SHA-256 chain with
+  no key, in the detail of ordinary rows, whose head is `audit.nums`'s
+  `linked`. A chain per realm and process, as the log's own is: one for the
+  service would make every token wait for every other.
+* **A pattern hides nothing from the policies.** A question carries the scope
+  asked for and, in `under`, the delegated pattern it is inside
+  (`xacml/agent_verdicts.ts`). The links are asked about the pattern, and the
+  never list, the classes and the realm's policy about the scope. A scope that
+  is itself a pattern is kept only where every operation those lists name
+  inside it is.
+* **An agent gets no ID Token from an exchange (`noIdToken`), and `/provision`
+  takes only one from a sign-in**: it has to name a live session of its person
+  (`sid`, which every ID Token issued on a session carries while KAIF is on)
+  and no origin (`token_origins.ts`). An exchange of this realm's token leaves
+  origins; a grant on another issuer's assertion leaves neither. With any
+  other an agent could renew its own grant, and outlive the one it was given.
+* **The delegation policy is asked as the ordinary exchange asks it**
+  (`kaifPolicyRefusal()`).
+* **A client that is named authenticates**, also where the realm takes the
+  SVID alone. A request that names none has no client to authenticate, so
+  the public-key rule passes over it too; FAPI's does not, and a FAPI realm
+  takes no such request. The SPIFFE ID stands for a client only where none was named, so
+  product's rule about unregistered clients passes over it on a KAIF token
+  alone.
+* **The clock skew is an expiry's** (`KaifRules.endFor()`), the JWT-SVID's too:
+  KAIF is the one caller of `validateJwtSvid()` with a tolerance.
+* **A Transaction Token from a KAIF token carries `derived_from`** in `tctx`,
+  and ends with those as the token does.
+* **A clientless exchange is refused a protected scope**, whatever the grant
+  says, because nothing but the SVID was proven.
+
 ## A register that cannot be read (2026-12-24)
 
 "Could not be read" is never "there is none" here, on two sides.

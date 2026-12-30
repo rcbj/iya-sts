@@ -2824,6 +2824,7 @@ const FIELD_EXAMPLES = {
     '"action":"invoice.read","type":"invoice","id":"{id}"}',
   oauthStepUpAcrValues: 'mfa',
   oauthStepUpMaxAge: '600',
+  oauthKaifClockSkewS: '10',
   oauthDefaultAcrValues: 'mfa 1',
   oauthDefaultMaxAge: '3600',
   oauthAssertionIssuer: 'https://issuer.example.com',
@@ -7044,6 +7045,28 @@ function pushedAuthorizationAttributeProblem(attribute, value) {
   return '';
 }
 
+// The clock skew one application may be given for KAIF, the bounds of
+// `oauth2.kaifClockSkewS` (#3625).
+const KAIF_SKEW = /^(?:[1-9]\d?|[12]\d\d|300)$/;
+
+/**
+ * Checks a value for `oauthKaifClockSkewS` (#3625). A clear is never refused.
+ *
+ * @param attribute - the attribute's name
+ * @param value - the value written
+ * @returns the refusal sentence, or ''
+ */
+function kaifAttributeProblem(attribute, value) {
+  log.debug("Entering kaifAttributeProblem().");
+  const text = String(value === undefined || value === null ? '' : value)
+    .trim();
+  const bad = attribute === 'oauthKaifClockSkewS' && text !== '' &&
+    !KAIF_SKEW.test(text);
+  log.debug("Leaving kaifAttributeProblem(). " + bad);
+  return bad ? attribute + ': "' + text.slice(0, 60) + '" is not a whole ' +
+    'number of seconds from 1 to 300.' : '';
+}
+
 // ---------------------------------------------------------------------------
 // THE DELEGATION POLICY'S TWO GRAMMARS (#108): the flag is TRUE or FALSE, and
 // a subject group is a DN. The two lists of identifiers take any string — an
@@ -9042,6 +9065,13 @@ function normaliseFields(value) {
     if (trustProblems.length) {
       trustProblems.forEach(function (one) { errors.push(one); });
       code = code || 'STS-REG-0362';
+      return;
+    }
+    // The clock skew of a KAIF exchange (#3625).
+    const skewProblem = kaifAttributeProblem(name, values[0]);
+    if (skewProblem) {
+      errors.push(skewProblem);
+      code = code || 'STS-REG-0391';
       return;
     }
     // RFC 9126's one.
@@ -13734,6 +13764,12 @@ function updateApplication(identifier, change) {
   }
   // RFC 9126's one, on a SET that carries a value.
   if (mode === 'set' && value) {
+    const skewProblem = kaifAttributeProblem(attribute, value);
+    if (skewProblem) {
+      log.debug("Leaving updateApplication(). KAIF clock skew.");
+      return errorCodes.mark({ ok: false, errors: [skewProblem] },
+                             'STS-REG-0391');
+    }
     const problem = pushedAuthorizationAttributeProblem(attribute, value);
     if (problem) {
       log.debug("Leaving updateApplication(). Not TRUE or FALSE.");
@@ -19991,6 +20027,25 @@ function sealsOriginClients(clientId) {
   return on;
 }
 
+/**
+ * The clock skew one application is given for KAIF (#3625,
+ * `oauthKaifClockSkewS`). A value the console would refuse, written over
+ * LDAP, is no value: it never widens what the realm allows.
+ *
+ * @param clientId - the client id
+ * @returns the seconds, 1 to 300, or null where the realm's setting applies
+ */
+function kaifClockSkewOf(clientId) {
+  log.debug("Entering kaifClockSkewOf().");
+  const who = String(clientId == null ? '' : clientId).trim();
+  const found = who ? (forClientId(who) || get(who)) : null;
+  const fields = (found && found.fields) || {};
+  const text = String(valuesOf(fields.oauthKaifClockSkewS)[0] || '').trim();
+  const out = KAIF_SKEW.test(text) ? Number(text) : null;
+  log.debug("Leaving kaifClockSkewOf(). " + out);
+  return out;
+}
+
 // AN API AS A RESOURCE, NEVER A CLIENT (#1139): whether the entry a client_id
 // (or registry identifier) names is an `oauth2-resource-server` and NOT an
 // OAuth client as well. `oauth-oidc/oauth2.ts` refuses such a client_id at
@@ -22625,6 +22680,8 @@ module.exports = {
   httpSignaturesOf: httpSignaturesOf,
   didClaimWithPairwiseOf: didClaimWithPairwiseOf,
   sealsOriginClients: sealsOriginClients,
+  kaifClockSkewOf: kaifClockSkewOf,
+  kaifAttributeProblem: kaifAttributeProblem,
   recordFromAttributes: recordFromAttributes,
   labelFor: labelFor,
   editableAttributes: editableAttributes,

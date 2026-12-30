@@ -494,6 +494,36 @@ model RevocationRequest {
 }
 
 /**
+ * The request for a KAIF delegation grant (#3625), a form or JSON. What each
+ * member must hold is `oauth-oidc/kaif_grant.ts`'s to say, by name; a
+ * `may_sub_delegate` beside them is true or false, this service's own.
+ */
+@endpoint(#{
+  id: "kaif-provision",
+  paths: #["/provision"],
+  methods: #["POST"],
+  input: "body",
+  passThrough: true,
+  cite: "draft-lundholm-kaif-00 section 3.1"
+})
+model KaifProvisionRequest {
+  @param(#{ cap: "TOKEN", cite: "draft-lundholm-kaif-00 section 3.1" })
+  id_token?: string;
+
+  @param(#{ maxLength: 2048, cite: "draft-lundholm-kaif-00 section 3.1" })
+  agent_id?: string;
+
+  @param(#{ cap: "SCOPE", cite: "draft-lundholm-kaif-00 section 3.1" })
+  scope?: string;
+
+  @param(#{ kind: "identifier", empty: true, cite: "RFC 6749 section 2.3.1" })
+  client_id?: string;
+
+  @param(#{ maxLength: 1024, cite: "RFC 6749 section 2.3.1" })
+  client_secret?: string;
+}
+
+/**
  * RP-Initiated Logout. `post_logout_redirect_uri` is a `redirectUri`
  * because it is an address a BROWSER is sent to.
  */

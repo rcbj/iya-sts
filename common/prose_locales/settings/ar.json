@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "هل يجوز لخدمة استُدعيت برمز وصول شخص أن تتابع ذلك العمل عند خادم تفويض أبعد، وفق Identity Continuation Assertion for ID-JAG. `02` هو مراجعة تلك المسودة، ويجب على كل خادم في السلسلة أن يتبع المراجعة نفسها. وهو مفعّل للجانبين: تبدأ هذه الخدمة السلاسل وتتابعها بصفتها موفر الهوية، وتشهد على ما قبلته بصفتها خادم التفويض لواجهة API. تفعيله لا يسمح بشيء إلى أن يحدد سجل خادم تفويض من يجوز له المتابعة وإلى أين."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF، مسودة)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "هل يجوز لشخص أن يفوّض وكيل ذكاء اصطناعي وفق Kindred Agent Identity Framework، وهو مسودة: يحصل الشخص على منح تفويض موقّع، ويبادله الوكيل، مع JWT-SVID الخاص به في SPIFFE، برمز وصول. `00` هو مراجعة تلك المسودة، draft-lundholm-kaif-00. وعند إيقافه لا تجيب أي نقطة نهاية KAIF، ولا يُبادَل أي منح KAIF، ولا يُنشر شيء عنه."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "مصادقة العميل عند مبادلة رموز KAIF"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "هل يجب على التطبيق الذي يعمل فيه الوكيل أن يصادق بصفته عميلًا عند مبادلة منح KAIF. ‏`required` يطلب ذلك إلى جانب JWT-SVID الخاص بالوكيل. ‏`optional` يقبل JWT-SVID وحده، كما في مثال المسودة، فيحصل على رمز كل من يحمل منحًا وSVID لم تنتهِ صلاحيته."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "فرق الساعة في KAIF (ث)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "مقدار ما يجوز أن تنحرف به الساعة عند فحص الأوقات في منح KAIF أو رمزه أو JWT-SVID. يُستخدم بدلًا منه oauthKaifClockSkewS الخاص بالتطبيق. ولا يقرؤه أي بروتوكول آخر."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "أقصى عدد للخطوات في سلسلة من العمل المتابَع"

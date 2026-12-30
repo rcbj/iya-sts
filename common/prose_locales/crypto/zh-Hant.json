@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1，z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "委派授權，一種有自己的 `typ`（kaif-grant+jwt）的 JWT，使用領域的存取權杖演算法。該草案只提到 RS256；設為該演算法的領域以它簽署。"
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "請求授權所用的 ID Token、授權以及用它換取的存取權杖，全部由本領域簽發；以及代理程式的 JWT-SVID，以其信任網域的金鑰驗證。"
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "無。"
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "無。"
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256：對 JWT-SVID 計算，放在權杖的 kaif 宣告中；並依該草案所述，對每筆稽核項目及其前一筆的雜湊計算，因此不需金鑰即可重新核對這些項目。"
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "領域的簽署金鑰，發布於授權伺服器的 jwks_uri。"
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "它不接受其他簽發者的授權或 ID Token，授權也不會在任何其他端點被接受。"
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "委派授權簽章"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "五種存取權杖格式，其中三種不是 JWT。jwt-signed 經過與此處所有其他 JWT 相同的簽署器，其標頭 `typ` 為 gnap-at+jwt（#157）；biscuit 以領域的 Ed25519 金鑰簽署（Biscuit 本身的區塊簽章）；ZCAP-LD 能力攜帶 gnap.zcapCryptosuite 所指名套件的 Data Integrity 證明——預設為 eddsa-jcs-2022，搭配領域的後量子金鑰時為 mldsa44-jcs-2024 或 slhdsa128-jcs-2024，或為相容性而使用 Ed25519Signature2020；macaroon 是以每個資源伺服器衍生的金鑰建立的 HMAC-SHA256 鏈。當用戶端執行個體要求時，它也會以 RFC 9421 簽署 HTTP 回應。"

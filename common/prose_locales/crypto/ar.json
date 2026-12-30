@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1، z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "منح التفويض، وهو JWT له `typ` خاص به (kaif-grant+jwt)، بخوارزمية رموز الوصول في النطاق. لا تذكر المسودة إلا RS256؛ والنطاق المضبوط عليها يوقّع بها."
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "ID Token الذي يُطلب به المنح، والمنح ورمز الوصول الذي يُبادَل به، وكلها من هذا النطاق نفسه؛ وJWT-SVID الخاص بالوكيل، بمفاتيح نطاق الثقة الخاص به."
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "لا شيء."
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "لا شيء."
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256: لـ JWT-SVID في المطالبة kaif داخل الرمز؛ وعلى كل قيد تدقيق وتجزئة القيد الذي قبله، كما تقول المسودة، فيمكن إعادة حساب القيود بلا مفتاح."
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "مفاتيح التوقيع في النطاق، المنشورة على jwks_uri لخادم التفويض."
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "لا يقبل منحًا أو ID Token من مُصدر آخر، ولا يُقبل المنح في أي نقطة نهاية أخرى."
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "توقيعات منح التفويض"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "صيغ رمز الوصول الخمس، ثلاث منها ليست JWT. يمر jwt-signed بالموقّع نفسه ككل JWT آخر هنا، وترويسته `typ` هي gnap-at+jwt (#157)؛ ويُوقَّع biscuit بمفتاح Ed25519 للنطاق (توقيع الكتلة الخاص بـ Biscuit)؛ وتحمل مقدرة ZCAP-LD إثبات Data Integrity في الحزمة التي يسمّيها gnap.zcapCryptosuite — eddsa-jcs-2022 افتراضيًا، أو mldsa44-jcs-2024 أو slhdsa128-jcs-2024 بمفتاح ما بعد الكم للنطاق، أو Ed25519Signature2020 للتوافق؛ وmacaroon سلسلة HMAC-SHA256 تحت مفتاح مشتق لكل خادم موارد. ويوقّع أيضًا استجابة HTTP بـ RFC 9421 عندما تطلب نسخة عميل واحدة."

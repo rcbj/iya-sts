@@ -142,6 +142,9 @@ function nobody(t, k) {
   t.equal(k.errorCodes.codeOf(k.agents.act('update', { id: w.agent.id,
     unassessedRisk: 'LOW' }, 'the-admin')), 'STS-AGENT-0007',
   '4. nor does an ordinary change');
+  t.equal(k.errorCodes.codeOf(k.agents.act('update', { id: w.agent.id,
+    authorizationTier: '0.9' }, 'the-admin')), 'STS-AGENT-0007',
+  '4. nor does one raise its authorization tier (#3625)');
   t.equal(world.must(own('default'), 'default').agent.unassessedRisk, null,
     '4. and it can be given back to the realm');
   log.debug('Leaving nobody().');

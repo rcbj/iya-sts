@@ -1474,12 +1474,14 @@ class Dpop {
     // NEVER A TRANSACTION TOKEN, IN EVERY MODE (#3028;
     // draft-ietf-oauth-transaction-tokens-11 section 13.12), and before the
     // unverified read below, which would take one for a foreign token.
-    if (helpers.isTransactionToken(accessToken)) {
+    // Nor a KAIF delegation grant (#3625).
+    const oneDoor = helpers.oneDoorName(accessToken);
+    if (oneDoor) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
       errorCodes.mark(res, 'STS-AGENT-0657');
       vciError(res, 401, 'invalid_token',
-               'A Transaction Token is not an access token.');
-      log.debug("Leaving Dpop.presentedAccessToken(). A Transaction Token.");
+               'A ' + oneDoor + ' is not an access token.');
+      log.debug("Leaving Dpop.presentedAccessToken(). A " + oneDoor + ".");
       return null;
     }
 

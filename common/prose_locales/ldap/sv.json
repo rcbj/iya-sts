@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE: listan över de applikationer som ett identitetsintyg utfärdades från krypteras (`sts_oc`), så att bara den här tjänsten kan läsa den, på ett intyg som utfärdas till den här applikationen, eller som listar den här applikationen, för en auktoriseringsserver utanför den här förtroenderealmen. Allt annat: listan är det öppna anspråket `sts_origin_clients`, som den servern kan läsa, om inte oauth2.sealOriginClients krypterar den på varje token i realmen. Intyget upphör med de applikationerna i båda fallen. Kan inte sättas av en registrering."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "KLOCKAVVIKELSEN SOM TILLÅTS DEN HÄR APPLIKATIONEN NÄR DEN BYTER EN KAIF-BEVILJNING (draft-lundholm-kaif-00): ett helt antal sekunder från 1 till 300 (annars STS-REG-0391), som används i stället för realmens oauth2.kaifClockSkewS. Tomt: realmens inställning. Kan inte anges av en registrering."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "DE AUKTORISERINGSSERVRAR SOM DENNA KLIENTS AGENT FÅR UTFÄRDAS ETT WORKLOAD AUTHORIZATION GRANT FÖR (draft-carleton-workload-authz-grant): en utfärdaridentifierare per värde, skriven som för `oauthIdentityAssertionAudience` (annars STS-REG-0390) och jämförd exakt med `audience` i ett tokenutbyte som begär urn:ietf:params:oauth:token-type:wag. En mottagare som inte står här avvisas med invalid_target (STS-AGENT-0972). Den andra servern registrerar denna sfär som agentplattform och bestämmer vad agenten får göra där. Tom, eller för en klient som inte är någon agents, utfärdas inget."

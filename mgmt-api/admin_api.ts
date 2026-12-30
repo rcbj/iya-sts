@@ -3305,6 +3305,8 @@ class AdminApi {
         tag: 'Hardware tokens', operationId: 'getOathTokensSettings' },
       { path: '/ssh-user-ca', console: '/admin/ssh-user-ca',
         tag: 'Hardware tokens', operationId: 'getSshUserCaSettings' },
+      { path: '/kaif', console: '/admin/kaif',
+        tag: 'OAuth 2.0 / OIDC', operationId: 'getKaifSettings' },
       { path: '/openpgp-settings', console: '/admin/openpgp-settings',
         tag: 'OpenPGP', operationId: 'getOpenPgpSettings' },
       { path: '/kerberos', console: '/admin/kerberos', tag: 'Kerberos',

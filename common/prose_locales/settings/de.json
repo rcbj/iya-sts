@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "Ob ein Dienst, der mit dem Zugriffstoken einer Person aufgerufen wurde, diese Arbeit bei einem weiter entfernten Autorisierungsserver fortführen darf, gemäß Identity Continuation Assertion for ID-JAG. `02` ist die Revision dieses Entwurfs, und jeder Server in der Kette muss derselben folgen. Es ist für beide Seiten an: Dieser Dienst beginnt und führt Ketten als Identitätsanbieter fort und bescheinigt als Autorisierungsserver einer API, was er angenommen hat. Das Einschalten erlaubt nichts, bis der Eintrag eines Autorisierungsservers sagt, wer fortführen darf und wohin."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF, Entwurf)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "Ob eine Person einen KI-Agenten nach dem Kindred Agent Identity Framework, einem Entwurf, autorisieren darf: Die Person erhält eine signierte Delegierungsberechtigung, und der Agent tauscht sie zusammen mit seinem SPIFFE-JWT-SVID gegen ein Zugriffstoken. `00` ist die Revision dieses Entwurfs, draft-lundholm-kaif-00. Ist es aus, antwortet kein KAIF-Endpunkt, wird keine KAIF-Berechtigung getauscht und nichts darüber veröffentlicht."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "Client-Authentifizierung beim KAIF-Tokentausch"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "Ob sich die Anwendung, in der der Agent läuft, als Client authentifizieren muss, wenn eine KAIF-Berechtigung getauscht wird. `required` verlangt das neben dem JWT-SVID des Agenten. `optional` akzeptiert das JWT-SVID allein, wie im Beispiel des Entwurfs, sodass jeder, der eine Berechtigung und ein nicht abgelaufenes SVID besitzt, ein Token erhält."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "KAIF-Uhrenabweichung (s)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "Wie weit eine Uhr abweichen darf, wenn die Zeiten in einer KAIF-Berechtigung, einem KAIF-Token oder einem JWT-SVID geprüft werden. Der eigene Wert oauthKaifClockSkewS einer Anwendung wird an seiner Stelle verwendet. Kein anderes Protokoll liest ihn."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "Schritte in einer Kette fortgeführter Arbeit, höchstens"

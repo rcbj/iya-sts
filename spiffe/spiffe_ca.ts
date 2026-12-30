@@ -2479,7 +2479,8 @@ class SpiffeCa {
    *
    * @param token - the JWT-SVID
    * @param audience - the audience the caller says it is
-   * @param options - the realm whose bundle is asked
+   * @param options - the realm whose bundle is asked, and
+   *   `clockTolerance` in seconds, 0 when it is left out
    * @returns `{ ok: true, spiffeId, claims, trustDomain }`, or `{ ok: false,
    *   reason, errorCode }`
    */
@@ -2583,8 +2584,9 @@ class SpiffeCa {
           // of its lifetime. `stsCrypto.verifyJws()` would otherwise apply
           // `oauth2.clockSkewS`, which is the right default for an OAuth token
           // and the wrong one here — so this is the opt-out that default exists
-          // to make visible.
-          clockTolerance: 0,
+          // to make visible. KAIF alone asks for one: its section 9.2 names
+          // a tolerance, a setting here (`oauth2.kaifClockSkewS`).
+          clockTolerance: opts.clockTolerance || 0,
           algorithms: usable[i].algorithms,
           // This realm's own JWT authority (spiffe.jwtKeyType may be
           // rsa-2048) is held to 2048; a federated trust domain's key is a

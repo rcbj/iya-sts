@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1，z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "委托授权，一种有自己的 `typ`（kaif-grant+jwt）的 JWT，使用领域的访问令牌算法。该草案只提到 RS256；设为该算法的领域用它签名。"
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "请求授权所用的 ID Token、授权以及用它换取的访问令牌，全部由本领域签发；以及代理的 JWT-SVID，用其信任域的密钥验证。"
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "无。"
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "无。"
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256：对 JWT-SVID 计算，放在令牌的 kaif 声明中；并按该草案所述，对每条审计条目及其前一条的哈希计算，因此无需密钥即可重新核对这些条目。"
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "领域的签名密钥，发布在授权服务器的 jwks_uri。"
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "它不接受其他签发者的授权或 ID Token，授权也不会在任何其他端点被接受。"
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "委托授权签名"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "五种访问令牌格式，其中三种不是 JWT。jwt-signed 与这里的其他所有 JWT 经过同一个签名器，其头部 `typ` 为 gnap-at+jwt（#157）；biscuit 用领域的 Ed25519 密钥签名（Biscuit 自己的块签名）；ZCAP-LD 能力携带一个使用 gnap.zcapCryptosuite 所指定套件的 Data Integrity 证明——默认 eddsa-jcs-2022，使用领域的后量子密钥时为 mldsa44-jcs-2024 或 slhdsa128-jcs-2024，或者为了兼容使用 Ed25519Signature2020；macaroon 是在按资源服务器派生的密钥下的 HMAC-SHA256 链。当客户端实例请求时，它还会用 RFC 9421 为 HTTP 响应签名。"

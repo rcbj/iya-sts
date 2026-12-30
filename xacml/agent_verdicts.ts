@@ -57,6 +57,11 @@ interface Question {
   target?: string;
   // The operation a scope is: an action of a GNAP right. It has a class.
   acts?: string;
+  // The delegation's scope that `scope` is inside, where that is a pattern
+  // (KAIF, #3625). The links are asked about this one. The never list, the
+  // classes and the realm's policy are asked about `scope` itself. '' is
+  // inside none, which no link allows.
+  under?: string;
 }
 
 interface Refused {
@@ -343,10 +348,69 @@ class AgentVerdicts {
     AgentVerdicts.values(question).forEach(function (value) {
       facts.holders.forEach(function (holder) {
         if (AgentVerdicts.listed(holder, value[0])) {
-          out.push(AgentVerdicts.text(holder.id, value[0], value[1]) + END);
+          out.push(AgentVerdicts.text(holder.id, value[0],
+            value[0] === 'scope' && question.under !== undefined
+              ? question.under : value[1]) + END);
         }
       });
     });
+    return out;
+  }
+
+  // What a scope delegated through a pattern is good for that somebody said
+  // anything about: the entries of the never list and the classes it meets,
+  // which may be patterns too, and, where it is a pattern itself, the
+  // permissions of the APIs asked about. At an API with a base URI a scope
+  // is its short name as well. One question for each, about the same links.
+  private static inside(action: string, facts: Facts, question: Question,
+      all: Question[]): Question[] {
+    helpers.log.debug("Entering AgentVerdicts.inside().");
+    if (!question.under) {
+      helpers.log.debug("Leaving AgentVerdicts.inside(). Not a pattern's.");
+      return [];
+    }
+    const rules = require('../oauth-oidc/kaif_rules');
+    const applications = require('../common/applications');
+    const own = String(question.scope || '').toLowerCase();
+    const pattern = own.split(':').indexOf('*') >= 0;
+    const named = new Map<string, string>();
+    const texts = [own];
+    const note = function (scope: string, operation: string): void {
+      const text = String(scope).trim();
+      if (text.toLowerCase() !== own &&
+          texts.some((one) => rules.meets(one, text))) {
+        named.set(text + ' ' + operation, operation);
+      }
+    };
+    const apps = Array.from(new Set(all.map((one) =>
+      one.audience || one.target).concat([facts.audience]).filter(Boolean)
+      .map(String))).map((one) => applications.forAudience(one))
+      .filter(Boolean);
+    apps.forEach(function (app: Json): void {
+      const base = String(applications.permissionBaseOf(
+        (app.fields || {}).oauthPermissionBaseUri) || '').toLowerCase();
+      if (base && own.indexOf(base) === 0) {
+        texts.push(own.slice(base.length));
+      }
+    });
+    facts.forbidden.operations.forEach((one) => note(one, one));
+    // A scope that is one operation is asked by that one's class already.
+    (facts.classes || []).filter((one: Json) => pattern ||
+      String(one.operation).split(':').indexOf('*') >= 0)
+      .forEach((one: Json) => note(one.operation, one.operation));
+    if (pattern) {
+      apps.forEach((app: Json) => applications.permissionsOf(app).forEach(
+        function (one: Json): void {
+          note(one.name, one.name);
+          note(one.id, one.name);
+        }));
+    }
+    const out = Array.from(named).map((one): Question => Object.assign(
+      { scope: one[0].slice(0, one[0].length - one[1].length - 1),
+        under: question.under },
+      // A use is asked about the scope alone, as every token's is.
+      action === ACTION.USE ? {} : { acts: one[1] }));
+    helpers.log.debug("Leaving AgentVerdicts.inside(). " + out.length);
     return out;
   }
 
@@ -654,7 +718,18 @@ class AgentVerdicts {
       log.debug("Leaving AgentVerdicts.ask(). Not known.");
       return out;
     }
-    let kept = questions.filter(function (one) {
+    // A scope that is a pattern is good for every operation inside it, so it
+    // is kept only where each of those is.
+    const inside = new Map<Question, Question[]>();
+    questions.forEach((one) => {
+      const some = AgentVerdicts.inside(asked.action, about.facts, one,
+                                        questions);
+      if (some.length) {
+        inside.set(one, some);
+      }
+    });
+    const inner = new Set(Array.from(inside.values()).flat());
+    let kept = questions.concat(Array.from(inner)).filter(function (one) {
       const sound = AgentVerdicts.values(one).every((value) =>
         AgentVerdicts.sound(value[0], value[1]));
       if (!sound) {
@@ -669,6 +744,19 @@ class AgentVerdicts {
     if (kept.length && REALM.indexOf(asked.action) >= 0) {
       kept = this.byRealm(asked.action, about.facts, kept, out,
         asked.policies || []);
+    }
+    if (inner.size) {
+      const lost = out.dropped.filter((one) => inner.has(one.question));
+      out.dropped = out.dropped.filter((one) => !inner.has(one.question));
+      kept = kept.filter(function (one) {
+        const why = lost.filter((row) =>
+          (inside.get(one) || []).indexOf(row.question) >= 0)[0];
+        if (why) {
+          drop(one, { reason: why.reason, code: why.code, why: why.why,
+                      approval: why.approval });
+        }
+        return !why && !inner.has(one);
+      });
     }
     // What was approved is one thing: without it nothing else is issued.
     const lost = about.facts.approvedFor ? out.dropped.filter(

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **63** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **64** subsystems.
 
 ## Where a code appears
 
@@ -86,6 +86,7 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap)
 * [Device register (`STS-DEVICE`)](#sts-device)
 * [Agent register (`STS-AGENT`)](#sts-agent)
+* [Kindred Agent Identity Framework (draft) (`STS-KAIF`)](#sts-kaif)
 * [Hardware tokens (`STS-HWTOKEN`)](#sts-hwtoken)
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath)
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp)
@@ -3946,7 +3947,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0200` | A pseudonym is already another person's uid, RDN or live pseudonym in this realm, or another cell already holds the name (#644). The other cell is not named in the answer. | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0201` | A pseudonym is this person's own uid or RDN (#644). | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0202` | An email-shaped pseudonym is already some other person's mail address, or a mail address is already some other person's uid or live pseudonym (#644). Two people may still share a mail attribute with each other. | HTTP 400 JSON (the sentence; the code is recorded) |
-| `STS-LDAP-0203` | An LDAP add, modify, delete or rename that only a Security Administrator may make was asked by a bound DN that does not hold the role: in product mode an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role; in every mode an entry under ou=policies that decides standing approvals, or an AI agent's stsAgentApprovalPolicy, stsAgentUnassessedRisk or stsAgentCompromised. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
+| `STS-LDAP-0203` | An LDAP add, modify, delete or rename that only a Security Administrator may make was asked by a bound DN that does not hold the role: in product mode an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role; in every mode an entry under ou=policies that decides standing approvals, or an AI agent's stsAgentApprovalPolicy, stsAgentUnassessedRisk, stsAgentAuthorizationTier or stsAgentCompromised. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
 | `STS-LDAP-0204` | An entry was refused before it was created or renamed: its DN is longer than the store can hold as a key (MariaDB, 352 characters of normalised DN), and the flush would refuse it after it was in memory. | — |
 | `STS-LDAP-0205` | In a windowed directory, the store could not answer whether a group name from a federation partner's assertion is named by a granting attribute (a role's member group, an owner, a delegation or subject group). The name is treated as granting and not applied (audited STS-FED-0164); the sign-in stands. Logged once when the store stops answering, and again when it answers. | none (the audit row of the ignored group carries STS-FED-0164) |
 | `STS-LDAP-0206` | update-person-attribute named a custom attribute this realm does not define, so there was nothing to change (#700). | HTTP 400 JSON (the sentence; the code is recorded) |
@@ -5770,7 +5771,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0653` | A Transaction Token was refused because the sign-on session behind a person's own token has ended, or because the cell that person belongs to refused them (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0655` | A Transaction Token was not replaced because it has been replaced as often as the transaction-token-issuance policy permits (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0656` | A Transaction Token was not replaced because the claim store that counts replacements could not be asked (#3028). | draft-ietf-oauth-transaction-tokens-11 |
-| `STS-AGENT-0657` | A Transaction Token was refused where another credential belongs: as the subject or the actor of an ordinary token exchange, as a client assertion or as an authorization grant (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0657` | A Transaction Token (#3028) or a KAIF delegation grant (#3625) was refused where another credential belongs: as an access token, as the subject or the actor of an ordinary token exchange, as a client assertion or as an authorization grant. | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0658` | A Transaction Token was refused because the self-signed subject token could not be verified under a key the client registered, or did not carry the claims it needs (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0659` | A Transaction Token was refused because no standing approval of that person covers the transaction for this client (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0661` | A Transaction Token was not replaced because the request tried to change its context (#3028). | draft-ietf-oauth-transaction-tokens-11 |
@@ -5984,6 +5985,54 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
 | `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
 | `STS-AGENT-1013` | An identity assertion was not issued because the token presented is about nobody this realm holds now. Nothing was signed. | HTTP 400 invalid_grant |
+| `STS-AGENT-1035` | An agent's JWT-SVID did not verify: not signed by a trust domain this realm holds a bundle for, expired, without an exp, or not addressed to this realm's token endpoint or issuer (#3597, common/agent_proof.ts). | refused at the door that asked |
+| `STS-AGENT-1036` | A verified JWT-SVID names no active credential of exactly one active agent: no agent records the SPIFFE ID, the credential is suspended or revoked, the agent may not act, or the entry changed between the register's check and its read (#3597). | refused at the door that asked |
+| `STS-AGENT-1037` | The agent a JWT-SVID names runs on no agent host here: none of its active credentials maps to a host that names an application (#3597). | refused at the door that asked |
+| `STS-AGENT-1038` | An agent proved itself, and it does not run on the host whose application is the client that authenticated (#3597). | refused at the door that asked |
+| `STS-AGENT-1039` | A client whose host runs several agents sent no proof of which agent it is; once a second agent is on a host, every agent on it proves itself with its own credential (#3597). | refused at the door that asked |
+| `STS-AGENT-1040` | No agent runs on a host whose application is this client, or no one host names it (#3597). A door that also serves ordinary clients reads this as "not an agent's client". | refused at the door that asked |
+| `STS-AGENT-1041` | A client sent no proof, and the one agent on its host may not act now: the agent, or its binding to the host's client, is not active (#3597). | refused at the door that asked |
+| `STS-AGENT-1042` | An agent offered a proof of a kind this release does not check yet (an actor_token signed with its own key, mutual TLS with its own certificate, or its own key as the DPoP key); only a JWT-SVID is checked so far (#3597). | refused at the door that asked |
+| `STS-AGENT-1043` | An agent's proof was asked about with no client named, or a proof that is not an object of a known kind (#3597). | refused at the door that asked |
+| `STS-AGENT-1044` | Which agent a proof or a client names could not be read: the agent register, a host, an entry's credentials or the realm did not answer, so nothing was decided (#3597). | refused at the door that asked, as an unreadable register |
+
+## STS-KAIF
+
+**Kindred Agent Identity Framework (draft).** KAIF (#3625, draft-lundholm-kaif-00): the grant that says an agent may act for a person, issued inside a delegation that is already in force, and its exchange for an access token.
+
+Raised from: oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-KAIF-0001` | A KAIF request was refused because oauth2.kaif is off in this realm. | HTTP 404, or invalid_request (HTTP 400) at the token endpoint |
+| `STS-KAIF-0002` | A request for a KAIF grant lacked id_token, agent_id or scope, or one of them, or may_sub_delegate, was malformed. | invalid_request (HTTP 400) |
+| `STS-KAIF-0003` | A request for a KAIF grant asked for a ttl_seconds that is not from 60 to 86400. | invalid_request (HTTP 400) |
+| `STS-KAIF-0004` | A KAIF grant was refused because the id_token could not be verified as one this server issued to that client and still stands by, or names nobody the directory holds. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0005` | A KAIF grant was refused because agent_id names no agent with one usable SPIFFE ID. | access_denied (HTTP 403) |
+| `STS-KAIF-0006` | A KAIF grant was refused because the person has no delegation in force to that agent. | access_denied (HTTP 403) |
+| `STS-KAIF-0007` | A KAIF grant was refused because the delegation, or the policy, does not cover a scope asked for. | access_denied (HTTP 403) |
+| `STS-KAIF-0008` | A KAIF grant was refused because the policy does not let that agent act on that delegation now. | access_denied (HTTP 403) |
+| `STS-KAIF-0009` | A KAIF grant was refused because it asked for may_sub_delegate and the delegation may not be passed on. | access_denied (HTTP 403) |
+| `STS-KAIF-0010` | A KAIF grant could not be decided because a register it rests on could not be read. | temporarily_unavailable (HTTP 503) |
+| `STS-KAIF-0011` | A KAIF grant was refused because the cell the person is homed in did not confirm them. | access_denied (HTTP 403) |
+| `STS-KAIF-0012` | A request for a KAIF grant came from a client that did not authenticate and is not a registered public client. | invalid_client (HTTP 401) |
+| `STS-KAIF-0013` | A request for a KAIF grant came from a client whose authentication method the authorization server does not advertise. | invalid_client (HTTP 401) |
+| `STS-KAIF-0014` | The KAIF grant endpoint failed. | server_error (HTTP 500) |
+| `STS-KAIF-0015` | A request for a KAIF grant carried a DPoP proof that was refused. | invalid_dpop_proof or use_dpop_nonce (HTTP 400) |
+| `STS-KAIF-0016` | A KAIF exchange was refused because a parameter was missing, malformed or not used there. | invalid_request (HTTP 400) |
+| `STS-KAIF-0017` | A KAIF exchange was refused because the subject_token is not a grant or access token this server issued and still stands by. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0018` | A KAIF exchange was refused because no client authenticated and oauth2.kaifClientAuthentication is required. | invalid_client (HTTP 401) |
+| `STS-KAIF-0019` | A KAIF exchange was refused because the grant was issued for another agent than the actor_token names. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0020` | A KAIF exchange was refused because a scope is more than the subject_token, the delegation or the policy allows. | invalid_scope (HTTP 400) |
+| `STS-KAIF-0021` | A KAIF exchange was refused because of an agent's authorization tier. | insufficient_trust (HTTP 403) |
+| `STS-KAIF-0022` | A KAIF exchange was refused because the work may not be passed on: the token does not allow it, the depth is used up, or that agent already acted. | delegation_depth_exceeded (HTTP 403) |
+| `STS-KAIF-0023` | A KAIF exchange was refused because the delegation behind the subject_token is not in force for that agent. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0024` | A KAIF exchange was refused because what it rests on has ended or ends now. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0025` | A KAIF exchange was refused because the cell the person is homed in did not confirm them. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0026` | A KAIF exchange could not be decided because a register it rests on could not be read. | temporarily_unavailable (HTTP 503) |
+| `STS-KAIF-0027` | A KAIF access token was refused because KAIF is off in this realm, or the grant or a token it came from was revoked. | the refusal of the door it was presented at |
+| `STS-KAIF-0028` | The KAIF authorization tier given for an agent is not a number from 0 to 1 with at most four decimals. | — |
+| `STS-KAIF-0029` | A KAIF exchange was refused by the delegation policy: the agent's application may not act for that person, or not at that API. | invalid_grant or invalid_target (HTTP 400) |
 
 ## STS-HWTOKEN
 
@@ -7980,6 +8029,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0386` | A registration a client makes for itself (RFC 7591, or through an OpenID Federation) was refused: the realm holds applications.tokenEndsMax records of ended tokens. A withdrawal or a deletion is never refused; the records go as the sweep removes them. | RFC 7591 section 3.2.2 has no error for it; temporarily_unavailable, 503 |
 | `STS-REG-0387` | A create or an edit of an application gave as its oauthClientId a name this service puts on a token issued to no client (an OpenID4VCI wallet that named none, or an agent platform grant that named none). No application may hold one. Nothing was written. | HTTP 400 |
 | `STS-REG-0390` | A value for oauthWorkloadGrantAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling) (#3517). | HTTP 400 (the management API) |
+| `STS-REG-0391` | A console or /admin-api write put a value on oauthKaifClockSkewS that is not a whole number of seconds from 1 to 300 (#3625). | the caller's refusal (errors on a console or /admin-api reply) |
 
 ## STS-DBG
 

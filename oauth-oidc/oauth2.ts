@@ -171,6 +171,11 @@ import samlAssertionGrant = require('./saml_assertion_grant');
 // RFC 8693 subject and actor tokens. A library over the two above.
 import exchangeAssertions = require('./exchange_assertions');
 import TransactionToken = require('./transaction_token');
+import KaifAudit = require('./kaif_audit');
+import KaifGrant = require('./kaif_grant');
+import KaifExchange = require('./kaif_exchange');
+import KaifMetadata = require('./kaif_metadata');
+import KaifSettings = require('./kaif_settings');
 // #658: a Kerberos ticket as a subject, actor or issued token, named by the
 // Kerberos Token Profile 1.1's URIs. A library that requires only `common/`
 // modules at load and every Kerberos module lazily, so this module (9) does
@@ -959,6 +964,9 @@ const CLAIMS_REQUEST_MEMBERS = ['userinfo', 'id_token'];
 // follows.
 const transactionToken = new TransactionToken();
 
+const kaifGrant = new KaifGrant();
+const kaifExchange = new KaifExchange();
+
 // RFC 8693 SECTION 3's TOKEN TYPES, AS THIS SERVICE READS THEM (#130). A
 // token exchange names what it presents, and until #130 the name was checked
 // as a URI and then ignored. The four a token of this service can be, and
@@ -1509,6 +1517,9 @@ const DEVICE_FORM = OAuthModel.request('device-authorization');
 const CIBA_FORM = OAuthModel.request('bc-authorize');
 
 const REVOCATION_FORM = OAuthModel.request('revoke');
+
+// draft-lundholm-kaif-00 section 3.1 (#3625).
+const KAIF_PROVISION_FORM = OAuthModel.request('kaif-provision');
 
 // OpenID Connect RP-Initiated Logout 1.0 section 2.
 //
@@ -5238,6 +5249,15 @@ class OAuth2Server {
       const mayAct = this.deps.delegationPolicy.mayActClaimFor(aboutWhom);
       if (mayAct) payload.may_act = mayAct;
     }
+    // A KAIF access token (#3625, draft-lundholm-kaif-00 section 2.4), as
+    // `kaif_exchange.ts` decided it: `act` and `actor` name the same agent.
+    if (opts.kaif) {
+      payload.kaif = opts.kaif.claims;
+      payload.actor = opts.kaif.actor;
+      payload.may_act = opts.kaif.mayAct;
+      payload.may_sub_delegate = opts.kaif.maySubDelegate;
+      if (opts.kaif.email) payload.email = opts.kaif.email;
+    }
     // RFC 9449 section 6.1: a DPoP-bound access token names the key it is bound
     // to in the `cnf.jkt` confirmation claim (RFC 7800's `cnf`, with RFC 9449's
     // `jkt` member). The claim travels INSIDE the signed token, which is what
@@ -6214,8 +6234,10 @@ class OAuth2Server {
     // AND NATIVE SSO (#130) NEEDS IT WHATEVER THOSE SAY: the second app's
     // exchange checks that the ID Token's `sid` names the session the
     // device_secret is bound to (Native SSO section 3.4).
+    // AND KAIF (#3625): a delegation grant is issued on an ID Token whose
+    // `sid` names a live sign-in of the person, and on no other.
     if (opts.session_id && (frontchannel.enabled() || backchannel.enabled() ||
-                            opts.device_secret)) {
+                            opts.device_secret || KaifSettings.enabled())) {
       payload.sid = opts.session_id;
     }
     // OPENID CONNECT ENTERPRISE EXTENSIONS (#148), sections 2.1 to 2.3.
@@ -6846,7 +6868,12 @@ class OAuth2Server {
     const offered: string[] = (opts.grant === 'pre-authorized code' &&
                                !String(opts.client_id || '') &&
                                Array.isArray(opts.offer_scopes))
-      ? opts.offer_scopes.map(String) : [];
+      ? opts.offer_scopes.map(String)
+      // And a KAIF exchange by an agent that names none (#3625): its scopes
+      // were held to the delegation. A protected one is never kept.
+      : opts.kaif && !String(opts.client_id || '')
+        ? asked.split(/\s+/).filter((one: string) => !!one &&
+          !scopePolicy.isProtected(one)) : [];
     const askedWords = asked.split(/\s+/).filter(function (one: string) {
       return !!one;
     });
@@ -7328,7 +7355,8 @@ class OAuth2Server {
       log.debug("tokenSet(): the exchanged token's scope carries no " +
                 "openid, so no ID Token.");
     }
-    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid) {
+    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid &&
+        opts.noIdToken !== true) {
       // From `opts` and not from `issuing`: an ID Token carries no scope claim
       // and its audience is the CLIENT, so neither of the two things above
       // applies to it. Passing the derived audience here would readdress it to
@@ -12252,6 +12280,16 @@ class OAuth2Server {
     return live;
   }
 
+  // The scopes of a request that are this service's own protected ones.
+  private protectedAmong(scope: string): string {
+    const { log, scopePolicy } = this.deps;
+    log.debug("Entering OAuth2Server.protectedAmong().");
+    const out = scope.split(/\s+/).filter((one) => !!one &&
+      scopePolicy.isProtected(one)).join(' ');
+    log.debug("Leaving OAuth2Server.protectedAmong().");
+    return out;
+  }
+
   /**
    * Refuses a scope the client may not be issued, under `scope_policy.ts`.
    *
@@ -16399,12 +16437,13 @@ class OAuth2Server {
                (alg || 'missing') + '), and every ID Token this service ' +
                'issues is signed, so it is not one this service issued.' };
     }
-    // Signed with the same keys, and never an ID Token (#3028).
-    if (helpers.isTransactionToken(hint)) {
-      log.debug("Leaving OAuth2Server.verifyIdTokenHint(). A Transaction " +
-                "Token.");
+    // Signed with the same keys, and never an ID Token (#3028, #3625).
+    const oneDoor = helpers.oneDoorName(hint);
+    if (oneDoor) {
+      log.debug("Leaving OAuth2Server.verifyIdTokenHint(). A " + oneDoor +
+                ".");
       return { ok: false, reason: 'signature',
-               why: 'the id_token_hint is a Transaction Token.' };
+               why: 'the id_token_hint is a ' + oneDoor + '.' };
     }
     let verified: Json = null;
     try {
@@ -20714,6 +20753,9 @@ class OAuth2Server {
     // bound to a DPoP key (#3513).
     const assertionPresented = grant === assertionGrant.GRANT_TYPE ||
       grant === DpopAssertionGrant.GRANT_TYPE;
+    const kaifPresented = grant ===
+      'urn:ietf:params:oauth:grant-type:token-exchange' &&
+      KaifExchange.isPresented(body);
     const platformGrant = assertionPresented && assertionGrant.enabled() &&
       AgentAssertion.declares(body.assertion);
     if (body.scope !== undefined && body.scope !== null &&
@@ -20726,7 +20768,11 @@ class OAuth2Server {
       // by that client's own grants, here.
       const platformAlone = platformGrant &&
         !((client && client.client_id) || body.client_id);
-      const permissionProblem = platformAlone ? ''
+      // Nor for a KAIF request that names no client: the delegation and the
+      // policies are held to instead, and a protected scope still refused.
+      const kaifAlone = kaifPresented && KaifSettings.enabled() &&
+        !((client && client.client_id) || body.client_id);
+      const permissionProblem = platformAlone || kaifAlone ? ''
         : self.permissionRefusal(String(body.scope),
           (client && client.client_id) || body.client_id, body.grant_type);
       if (permissionProblem) {
@@ -20739,7 +20785,8 @@ class OAuth2Server {
       // THE SCOPES THIS CLIENT MAY BE ISSUED (#110), on the same reading of
       // `body.scope` and for the same grants. What a grant carries from
       // earlier is narrowed in tokenSet() instead. See scopeRefusal().
-      const scopeProblem = self.scopeRefusal(String(body.scope),
+      const scopeProblem = self.scopeRefusal(kaifAlone
+        ? self.protectedAmong(String(body.scope)) : String(body.scope),
         (client && client.client_id) || body.client_id);
       if (scopeProblem) {
         log.debug("Leaving the token endpoint. A scope the client did not " +
@@ -20874,11 +20921,18 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return self.oauthError(res, 401, fapiAuth.error, fapiAuth.description);
     }
+    // A KAIF EXCHANGE THAT NAMES NO CLIENT, where the realm takes the agent's
+    // JWT-SVID alone (#3625), has no client to authenticate: the SVID is what
+    // is proved, with the agent's own key. One that names a client is judged.
+    // Under FAPI, above, a client authenticates and there is no such request.
+    const clientlessKaif = !client.client_id && kaifPresented &&
+      KaifSettings.enabled() && !KaifSettings.clientAuthenticates();
     // ASVS 5.0.0 10.4.16 (#3477): a public-key method, beside FAPI rather
     // than inside it, so the setting holds with FAPI off. The four named
     // public clients are the exemption.
-    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
-      clientObservation.method, client.client_id);
+    const pkAuth = clientlessKaif ? null
+      : clientAuth.publicKeyAuthenticationRefusal(clientObservation.method,
+        client.client_id);
     if (pkAuth) {
       if (presented.basic) {
         res.set('WWW-Authenticate', self.basicChallenge());
@@ -21103,8 +21157,10 @@ class OAuth2Server {
     // (#158) in single-node. A wallet that NAMES a client is still judged.
     const clientlessPreAuthorized = !client.client_id &&
       grant === 'urn:ietf:params:oauth:grant-type:pre-authorized_code';
+    // Nor is a KAIF exchange that names none (`clientlessKaif`, above).
     if (mode.requiresConfidentialClientAuthentication() &&
         !clientlessAssertion && !clientlessPreAuthorized &&
+        !clientlessKaif &&
         bcp.declaredPublic(registeredClient) === false &&
         !clientObservation.authenticated) {
       log.info('oauth2: product mode refused the token request from "' +
@@ -23665,6 +23721,46 @@ class OAuth2Server {
         }
         log.debug("Leaving OAuth2Server.tokenGrant(). A Transaction Token.");
         return respond(made.response);
+      }
+      // KAIF (#3625, `kaif_exchange.ts`): told apart by its subject token.
+      if (kaifPresented) {
+        if (!KaifSettings.enabled()) {
+          errorCodes.mark(res, 'STS-KAIF-0001');
+          log.debug("Leaving OAuth2Server.tokenGrant(). KAIF is off.");
+          return self.oauthError(res, HttpStatus.BAD_REQUEST,
+                                 'invalid_request',
+                                 'KAIF is off in this realm (oauth2.kaif).');
+        }
+        const made = await kaifExchange.exchange({
+          body: body, audiences: Array.from(new Set(
+            bodyValues(req, body, 'audience').concat(requestedResources)
+              .map(String).filter(Boolean))),
+          detailed: !!requestedDetails,
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          issuer: self.issuerOf(base), base: base,
+          ownAccessToken: (token: string) => self.ownAccessToken(token),
+          policyRefusal: (act) => self.kaifPolicyRefusal(act),
+          ...self.kaifPeople()
+        });
+        if (made.refused) {
+          errorCodes.mark(res, made.refused.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). No KAIF token.");
+          // error-code: none — kaif_exchange.ts's own, marked above
+          return self.oauthError(res, made.refused.status,
+                                 made.refused.error, made.refused.sentence);
+        }
+        const forKaif = await issue(Object.assign({ jkt: dpopJkt,
+          client_id: client.client_id, grant: 'token exchange' },
+        made.grant));
+        KaifAudit.record({ action: 'TOKEN_ISSUED',
+          actor: String(made.grant.user.username),
+          claims: self.issuedClaims(forKaif.access_token) ||
+            opaqueAccessToken.lookup(forKaif.access_token).claims || {},
+          agent: made.grant.kaif.actor.sub }, self.deps.audit);
+        log.debug("Leaving OAuth2Server.tokenGrant(). A KAIF token.");
+        return respond(Object.assign({}, forKaif, { issued_token_type:
+          'urn:ietf:params:oauth:token-type:access_token' }));
       }
       if (TransactionToken.isPresented(body)) {
         errorCodes.mark(res, 'STS-AGENT-0657');
@@ -26738,7 +26834,12 @@ class OAuth2Server {
       // execution session is copied the same way, and it is not sid.
       situation: this.agentClaimText(claims.situation) || undefined,
       subject: this.agentClaimText(claims.subject) || undefined,
-      actor: this.agentClaimText(claims.actor) || undefined,
+      actor: (claims.kaif && claims.actor) ||
+        this.agentClaimText(claims.actor) || undefined,
+      // A KAIF token's own (#3625), and on no other token.
+      kaif: claims.kaif,
+      may_sub_delegate: claims.kaif ? claims.may_sub_delegate : undefined,
+      email: claims.kaif ? claims.email : undefined,
       relationshipId: this.agentClaimText(claims.relationshipId) ||
         undefined,
       relationshipAncestors: claims.relationshipAncestors,
@@ -26987,14 +27088,21 @@ class OAuth2Server {
     const preciseOf = OAuth2Server.endedPreciseOf(claims, stats);
     const instant = OAuth2Server.endedInstantOf(claims);
     const self = this;
+    // A KAIF exchange may name no client (#3625). The agent's SPIFFE ID
+    // stands there then, on the token and among the origins of the next.
+    const agents: string[] = claims && claims.kaif ? [].concat(
+      claims.kaif.principal_chain || [], (claims.actor || {}).sub || [])
+      .map(String).filter((one) => /^spiffe:\/\//.test(one)) : [];
+    const noClient = (id: string): boolean => agents.indexOf(id) >= 0 ||
+      OAuth2Server.namesNoClient(id);
     const ended = clientIds.some(function (clientId: string): boolean {
       return applications.tokensEnded(clientId, instant, preciseOf) ||
-        (!OAuth2Server.namesNoClient(clientId) &&
+        (!noClient(clientId) &&
          !!self.unregisteredClientRefusal(clientId));
     }) || OAuth2Server.originEnded(claims, applications) ||
       OAuth2Server.originClientsOf(claims).some(function (
           origin: Json): boolean {
-        return !OAuth2Server.namesNoClient(origin.client_id) &&
+        return !noClient(String(origin.client_id)) &&
           !!self.unregisteredClientRefusal(origin.client_id);
       });
     log.debug("Leaving OAuth2Server.endedWithClient(). " + ended);
@@ -28436,6 +28544,191 @@ class OAuth2Server {
     return body;
   }
 
+  // KAIF (#3625, draft-lundholm-kaif-00) is off in this realm: a 404 of its
+  // own, so a client is told apart from one that asked a wrong path.
+  private kaifOff(res: Res): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.kaifOff().");
+    const off = !KaifSettings.enabled();
+    if (off) {
+      errorCodes.mark(res, 'STS-KAIF-0001');
+      this.oauthError(res, HttpStatus.NOT_FOUND, 'invalid_request',
+                      'KAIF is off in this realm (oauth2.kaif).');
+    }
+    log.debug("Leaving OAuth2Server.kaifOff(). " + off);
+    return off;
+  }
+
+  // Section 3.6: the issuer's metadata.
+  private kaifMetadata(req: Req, res: Res): Json {
+    const { log, baseUrlOf, config } = this.deps;
+    log.debug("Entering OAuth2Server.kaifMetadata().");
+    res.set('Cache-Control', 'no-store');
+    if (!this.kaifOff(res)) {
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
+        KaifMetadata.document(this.asMetadata(req), baseUrlOf(req),
+          Number(config.value('audit.retentionDays'))), null, 2));
+    }
+    log.debug("Leaving OAuth2Server.kaifMetadata().");
+  }
+
+  // What KAIF asks about the person a token names.
+  private kaifPeople(): { personOf(claims: Json): string,
+      homeRefusal(username: string): Promise<string>,
+      emailOf(username: string): string } {
+    const { log, realms, nameForSubject } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.kaifPeople().");
+    log.debug("Leaving OAuth2Server.kaifPeople().");
+    return {
+      personOf: (claims: Json) => String(nameForSubject(
+        pairwiseSubjects.localFor(claims.sub) || claims.sub) || ''),
+      homeRefusal: async (username: string) => {
+        const home = await cellSessions.confirmSubject(realms.currentId(),
+                                                       username, true);
+        if (home.unanswered) {
+          // Both doors answer 503: nobody said the person is gone.
+          throw new Error('the person\'s home cell did not answer');
+        }
+        return home.ok ? '' : String(home.why || 'refused');
+      },
+      emailOf: (username: string) => String(self.personFromDirectory(
+        helpers.userFor(username)).email || '')
+    };
+  }
+
+  // Whether the person may be acted for, and the agent's application may
+  // delegate to the API (#186). What it presents was issued for the agent, so
+  // that application is the source too: who may pass work on to whom is the
+  // delegation register's to say. A request that names no client is judged by
+  // the agent's own. Null where it is allowed, or where the
+  // policy does not enforce it.
+  private kaifPolicyRefusal(act: { username: string, clientId: string,
+      agent: string, audience: string }): { target: boolean } | null {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.kaifPolicyRefusal().");
+    const own: string[] = act.clientId ? [act.clientId]
+      : require('../common/agents').clientsOf(act.agent.replace(
+        /^urn:uuid:/i, ''), Date.now(), { unread: 'throw' });
+    // Which of several it is acting as is not said, so each has to be allowed.
+    const no = (own.length ? own : [act.agent]).map(function (actor) {
+      const said = delegationPolicy.decide({ protocol: 'OAuth 2.0',
+        presentsClientId: true, requested: 'delegation', actor: actor,
+        subject: act.username, source: [actor], targets: [act.audience],
+        targetKind: 'audience' });
+      if (!said.allowed) {
+        log.info('oauth2: the delegation policy ' + (said.enforced
+          ? 'refused' : 'would have refused') + ' a KAIF exchange: ' +
+          said.why);
+      }
+      return said;
+    }).filter((said: Json) => !said.allowed && said.enforced)[0];
+    log.debug("Leaving OAuth2Server.kaifPolicyRefusal(). " + !no);
+    return no ? { target: /target/.test(String(no.refusal)) } : null;
+  }
+
+  private kaifProvisionEndpoint(req: Req, res: Res): Json {
+    const { log, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.kaifProvisionEndpoint().");
+    self.kaifProvision(req, res).catch(function (e) {
+      log.error(errorCodes.tag('STS-KAIF-0014') + 'the KAIF grant endpoint ' +
+                'failed: ' + (e && e.stack ? e.stack : e));
+      if (!res.headersSent) {
+        errorCodes.mark(res, 'STS-KAIF-0014');
+        self.oauthError(res, 500, 'server_error',
+                        'The grant could not be issued.');
+      }
+    });
+    log.debug("Leaving OAuth2Server.kaifProvisionEndpoint().");
+  }
+
+  // Section 3.1, `kaif_grant.ts`. The client is authenticated in every mode,
+  // or is a registered public one: an ID Token is good here only from the
+  // client it was issued to.
+  private async kaifProvision(req: Req, res: Res): Promise<Json> {
+    const { log, parseBody, validation, errorCodes, dpop, oauth21 } =
+      this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.kaifProvision().");
+    res.set('Cache-Control', 'no-store');
+    if (self.kaifOff(res)) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Off.");
+      return undefined;
+    }
+    const posted = validation.checkParsed(parseBody(req), 'body',
+                                          KAIF_PROVISION_FORM);
+    if (!posted.ok) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Malformed.");
+      errorCodes.mark(res, 'STS-KAIF-0002');
+      return self.oauthError(res, 400, 'invalid_request', posted.detail);
+    }
+    const body = posted.value;
+    const several = oauth21.multipleMethodsRefusal(
+      self.presentedClientAuthentication(req, body));
+    if (several) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Several methods.");
+      errorCodes.mark(res, several.errorCode || 'STS-OAUTH-0281');
+      return self.oauthError(res, 400, several.error, several.description);
+    }
+    let jkt = '';
+    if (req.headers['dpop'] !== undefined) {
+      const proof = dpop.verifyProof(req.headers['dpop'], {
+        htm: req.method, htu: dpop.htuOf(req), req: req });
+      if (!proof.ok) {
+        if (proof.needNonce) {
+          res.set('DPoP-Nonce', dpop.issueNonce());
+        }
+        log.debug("Leaving OAuth2Server.kaifProvision(). The DPoP proof.");
+        errorCodes.mark(res, proof.errorCode || 'STS-KAIF-0015');
+        return self.oauthError(res, 400, proof.needNonce ? 'use_dpop_nonce'
+          : 'invalid_dpop_proof', proof.needNonce
+          ? 'Authorization server requires nonce in DPoP proof'
+          : proof.description);
+      }
+      jkt = proof.jkt;
+      req.stsDpopJkt = jkt;
+    }
+    const caller = await self.authenticateEndpointCaller(req, res, body, {
+      endpoint: 'KAIF grant', path: KaifMetadata.PROVISION,
+      capability: 'token_endpoint_auth_methods_supported',
+      advertisedCode: 'STS-KAIF-0013',
+      advertisedStatus: HttpStatus.UNAUTHORIZED,
+      allowPublic: true, lenient: false,
+      refusal: function (_observed: Json, why: string): Json {
+        return { code: 'STS-KAIF-0012', status: HttpStatus.UNAUTHORIZED,
+                 challenge: true, description: 'A grant is issued to the ' +
+                   'client the id_token was issued to, and ' + why };
+      }
+    });
+    if (!caller.ok) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). No client.");
+      return undefined;
+    }
+    const made = await kaifGrant.provision({
+      body: body, clientId: String(caller.clientId || ''),
+      issuer: self.issuerOf(self.asBaseOf(req)),
+      algorithm: self.accessTokenAlg(req),
+      tokenKind: (token: string, claims: Json) =>
+        self.ownTokenKind(token, claims),
+      boundIdTokenRefusal: (claims: Json) =>
+        self.boundIdTokenRefusal(claims, jkt),
+      sessionIsLive: (id: string, username: string) =>
+        self.sessionIsLive(id, username),
+      ...self.kaifPeople()
+    });
+    if (made.refused) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Refused.");
+      errorCodes.mark(res, made.refused.code);
+      // error-code: none — kaif_grant.ts's own, marked on the line above
+      return self.oauthError(res, made.refused.status, made.refused.error,
+                             made.refused.sentence);
+    }
+    log.debug("Leaving OAuth2Server.kaifProvision(). Issued.");
+    return res.status(HttpStatus.OK).type('application/json')
+      .send(JSON.stringify(made.response));
+  }
+
   private revokeEndpoint(req: Req, res: Res): Json {
     const { log, errorCodes } = this.deps;
     const self = this;
@@ -28469,6 +28762,10 @@ class OAuth2Server {
                 ((claims.typ === 'Refresh') === sealed ? "A refresh token."
                   : "A refresh token not sealed, or a JWE that is not one."));
       return (claims.typ === 'Refresh') === sealed ? 'refresh' : null;
+    }
+    if (KaifExchange.isGrant(jws)) {
+      log.debug("Leaving OAuth2Server.revocableKindOf(). A KAIF grant.");
+      return 'grant';
     }
     const access =
       jwtAccessToken.isAccessTokenType(jwtAccessToken.typOf(jws)) ||
@@ -28642,7 +28939,10 @@ class OAuth2Server {
     if (!opaqueHit) {
       try {
         jws = sealed ? refreshTokenCrypto.open(token) : token;
-        claims = helpers.verifyOwnJws(jws);
+        // A KAIF delegation grant is revocable too (#3625): what was issued
+        // from it says so (`kaif.derived_from`) and ends with it.
+        claims = helpers.verifyOwnJws(jws, KaifExchange.isGrant(jws)
+          ? { kaifGrant: true } : undefined);
       } catch (e) {
         log.debug("Caught in OAuth2Server.revokeRequest(): the token does " +
                   "not verify (" + ((e && e.message) || e) + ").");
@@ -28751,6 +29051,12 @@ class OAuth2Server {
               (owner || '(no client)') + '"; ' + revoked.length +
               ' jti(s) newly revoked'
     });
+    if (kind === 'grant' || claims.kaif) {
+      KaifAudit.record({ action: 'TOKEN_REVOKED',
+        actor: String(caller.clientId || ''), claims: claims,
+        agent: String(kind === 'grant' ? claims.aud
+          : (claims.actor && claims.actor.sub) || '') }, audit);
+    }
     res.status(HttpStatus.OK).end();
     log.debug("Leaving OAuth2Server.revokeRequest(). A " + kind + " token; " +
               revoked.length + " jti(s) newly revoked, " +
@@ -30366,6 +30672,9 @@ class OAuth2Server {
     // endpoint, the realm's (its store is), so not repeated per named
     // authorization server below.
     app.post('/oauth2/challenge', self.challengeEndpoint.bind(self));
+    // #3625: KAIF's own two, the realm's and at the draft's paths.
+    app.post(KaifMetadata.PROVISION, self.kaifProvisionEndpoint.bind(self));
+    app.get(KaifMetadata.PATH, self.kaifMetadata.bind(self));
 
     // SECTION 2.3's 405 IS MIDDLEWARE AND NOT A ROUTE, for
     // /admin/sts-metadata's reason: that page lists the methods the ROUTER

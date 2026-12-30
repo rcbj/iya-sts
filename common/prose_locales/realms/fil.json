@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "Sariling mga credential offer, pre-authorized code, deferred transaction, issuance nonce at presentation transaction — at sariling sagot sa kung ano ang ina-assert ng credential at kung ano ang hinihingi ng verifier. Dala ng did:web identifier ang realm segment, na siyang naghihiwalay sa mga DID document ng dalawang realm."
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF (draft)"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "Ang mga ahente, delegasyon at policy nito ay sa realm mismo, ang mga grant nito ay pinipirmahan gamit ang key ng realm at doon lang may bisa, at ang oauth2.kaif ay setting ng isang realm, naka-off hanggang itakda."
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

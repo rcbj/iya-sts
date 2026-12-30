@@ -455,6 +455,10 @@
     "en": "b22b4cc2708e9f15",
     "text": "full: يستبدل العميل رمز وصول أو ID Token أو رمز تحديث بمنحة تفويض JWT يستبدلها خادم التفويض لنطاق واحد آخر وفق RFC 7523. للخوادم التي يسردها تطبيقه فقط، ولا يكون ذلك أبدًا لنطاق صلاحية (scope) يفتقر إليه رمز الوصول."
   },
+  "stsmetadata.specs.kaif.coverage": {
+    "en": "ddb2b32ee8a87c7f",
+    "text": "partial: متوقف إلى أن تصبح oauth2.kaif هي 00 في نطاق. يصدر منح تفويض للعميل الذي صدر له ID Token، داخل تفويض سبق أن أجراه الشخص أو أحد المسؤولين؛ أما المسودة فتسمح لـ ID Token وحده بإنشائه. تبادل نقطة نهاية الرموز المنح، أو رمز وصول KAIF، مع JWT-SVID الخاص بالوكيل، وتطلب مصادقة العميل أيضًا ما لم يوقف النطاق ذلك. موقّع بخوارزمية النطاق وليس بـ RS256 فقط؛ وsub هو معرّف هذه الخدمة، والعنوان في email؛ ولا يجوز للمستوى STANDARD أن يفوّض غيره؛ ونقاط النهاية هي نقاط هذه الخدمة نفسها، المذكورة في بيانات KAIF الوصفية."
+  },
   "stsmetadata.specs.wag.coverage": {
     "en": "6a82b3beead92603",
     "text": "partial: تُصدَر لوكيل عن نفسه، بتبادل رموز مع requested_token_type wag، لخادم تفويض يدرجه تطبيق عميله ولمدة خمس دقائق على الأكثر. وتُستبدل منحة منصة وكلاء مسجّلة (typ oauth-wag+jwt) بوصفها تأكيدًا وفق RFC 7523 في نقطة نهاية الرمز، صالحة مرة واحدة، لمورد واحد، ومربوطة بمفتاح DPoP أو مفتاح شهادة ما لم يكن تسجيلها لا يحتاج إلى مفتاح. لا رمز تحديث، ولا يعيش الرمز أطول من المنحة. لا يُدعم aud_tenant ولا نقطة نهاية الرمز بوصفها aud. إن لم تُسجَّل منصة، لا تُقبل أي منحة."
@@ -2154,6 +2158,10 @@
   "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
     "en": "d469684ddad7dfa3",
     "text": "خارج المواصفة (#2049). كل إعداد pki.ssh* لمرجع شهادات مستخدمي OpenSSH في النطاق: خوارزمياته، وقواعد ما بعد الكم، وأطول شهادة مع دليل عتادي ودونه، والامتدادات، والأسماء الرئيسية. لا يوجد POST بجانب هذا: النماذج ترسل set-many إلى /admin/config. يطابق GET /admin/ssh-user-ca."
+  },
+  "stsmetadata.endpoints./admin-api/kaif.what": {
+    "en": "f6b8312143b617ce",
+    "text": "NON-SPEC (#3625). إعدادات oauth2.kaif*: هل يتحدث النطاق بالمسودة، وهل تحتاج المبادلة إلى مصادقة عميل، وفرق الساعة. لا يوجد POST بجانب هذه: ترسل النماذج set-many إلى /admin/config. تطابق GET /admin/kaif."
   },
   "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
     "en": "392792b504230c16",
@@ -4195,6 +4203,14 @@
     "en": "9a8ef90105d2caca",
     "text": "قوائم status_lists التي ينشرها خادم التفويض هذا (section 9): قائمة رموز الوصول. تُسمّى في البيانات الوصفية لخادم التفويض وفي اكتشاف GNAP المواجه لـ RS باسم status_list_aggregation_endpoint."
   },
+  "stsmetadata.endpoints./provision.what": {
+    "en": "6479a9a7cd85ee40",
+    "text": "POST { id_token, agent_id, scope, ttl_seconds } بصفة العميل الذي صدر له ID Token، والنتيجة { delegation_id, delegation_token, expires_at, agent_id, scope }: منح موقّع بأن وكيلًا واحدًا يجوز له أن يتصرف نيابة عن ذلك الشخص. داخل تفويض سارٍ بالفعل فقط، ولا يتجاوزه أبدًا، وaccess_denied من دونه. ‏ttl_seconds من 60 إلى 86400. ‏404 ما دام oauth2.kaif متوقفًا."
+  },
+  "stsmetadata.endpoints./.well-known/kaif-metadata.json.what": {
+    "en": "4904e71ca18b2888",
+    "text": "نقاط النهاية التي يستخدمها عميل KAIF، وكيف يصادق، ومستويات التفويض الأربعة مع مدد رموزها وأعماق تفويضها (القسم 3.6). ‏404 ما دام oauth2.kaif متوقفًا."
+  },
   "stsmetadata.endpoints./oauth2/challenge.what": {
     "en": "859a1b98366a1ab4",
     "text": "POST لأجل { attestation_challenge }: تحدٍّ وحيد الاستعمال يحمله إثبات حيازة Client Attestation PoP (draft-ietf-oauth-attestation-based-client-auth-11 section 6.3)، غير قابل للتخزين المؤقت، ومعه DPoP-Nonce جديد حيث يطلب نطاق الثقة هذا أرقام DPoP العشوائية. هو لنطاق الثقة، أيًا كان خادم التفويض الذي يُسأل؛ و400 في نطاق ثقة لا يثق بأي مُصدِق للعميل، وهو لا يعلن challenge_endpoint أيضًا."
@@ -4746,6 +4762,10 @@
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "ليس بروتوكولًا. تطبيق التقارير (#956): صفحة ثابتة في /report فوق /report-api، والعميل العام sts-report، وفهرس لسجلات نطاق الثقة هذا نفسه. يسجّل الدخول في المتصفح، ويحتفظ برمز مرتبط بـ DPoP، ولا يأخذ سلسلة SQL أبدًا. التعريف المحفوظ ملك لصاحبه؛ والمشاركة مع مجموعة في الدليل تمنح التشغيل والقراءة لا التحرير."
+  },
+  "stsmetadata.protocols.KAIF (draft).what": {
+    "en": "b32dd5a474644879",
+    "text": "Kindred Agent Identity Framework، وهو Internet-Draft فردي (draft-lundholm-kaif-00) وليس معيارًا: يتصرف الوكيل نيابة عن شخص بمنح تفويض وبهويته الخاصة في SPIFFE، ومقدار ما يجوز له يتبع مستوى تفويضه. يستخدم الوكلاء والتفويضات والسياسة التي يستخدمها كل بروتوكول وكلاء آخر هنا. متوقف في كل نطاق إلى أن يُضبط oauth2.kaif."
   },
   "stsmetadata.protocols.GNAP.what": {
     "en": "b938c4cb8feac54d",

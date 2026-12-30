@@ -375,6 +375,16 @@ const JOBS = [
   // on sockets of the job's own. It waits twelve seconds for one to expire.
   // `local: true`: the token and its rules are ours. The realm is removed.
   { file: 'sts_agent_txn_token.js',      browser: false, local: true },
+  // THE KINDRED AGENT IDENTITY FRAMEWORK (#3625, a draft). Off is 404. On,
+  // the metadata, and a delegation grant only inside a delegation in force,
+  // for the client the ID token was issued to; twelve at once. `local:
+  // true`: the switch and that rule are ours. The realm is removed.
+  { file: 'sts_kaif.js',                 browser: false, local: true },
+  // AND ITS TOKEN EXCHANGE (#3625): a grant and an agent's real JWT-SVID for
+  // an access token, its tier, depth and scopes, work passed on to a second
+  // agent, a revoked grant, the SVID with no client. `local: true`: ours.
+  // The default realm, where the Workload API's socket is.
+  { file: 'sts_kaif_exchange.js',        browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent

@@ -4980,7 +4980,10 @@ const AGENT_TOKEN_CLAIMS = [
   'situation', 'operations', 'sts_origin',
   // And the clients a token descends from (#3426), which every token is
   // ended by: one from a claim set would say what a token ends with.
-  'sts_oc', 'sts_origin_clients'
+  'sts_oc', 'sts_origin_clients',
+  // A KAIF token's (#3625): `kaif` says what ends it, and an exchange of the
+  // token believes both.
+  'kaif', 'may_sub_delegate'
 ];
 
 // Several times a token, so no Entering/Leaving pair: the hot-path exception.

@@ -334,8 +334,14 @@ class DelegatorAuthority {
     });
   }
 
-  // A permission a role gates or a client has to declare.
-  private isGuarded(value: string): boolean {
+  /**
+   * Whether a role gates a scope, or a client has to declare it.
+   *
+   * @param value - the scope
+   * @returns true when it is guarded
+   * @throws where the registry cannot be read
+   */
+  isGuarded(value: string): boolean {
     const { log, load } = this.deps;
     log.debug("Entering DelegatorAuthority.isGuarded().");
     // Asked of the registry itself first: `isGated()` reads a registry that
@@ -426,5 +432,6 @@ export = {
   standing: authority.standing.bind(authority) as
     DelegatorAuthority['standing'],
   undeclared: (scope: string): boolean => authority.undeclared(scope),
+  isGuarded: (scope: string): boolean => authority.isGuarded(scope),
   applicationOf: (value: string): string => authority.applicationOf(value)
 };

@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "使用某人的访问令牌被调用的服务，是否可以按照 Identity Continuation Assertion for ID-JAG 在更远的授权服务器上接续该工作。`02` 是该草案的修订版本，链中的每个服务器都必须遵循同一版本。它对双方都开启：本服务作为身份提供方发起并接续链，并作为某个 API 的授权服务器为其接受的内容作证。在某个授权服务器的记录说明谁可以接续以及接续到哪里之前，开启它并不允许任何操作。"
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework（KAIF，草案）"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "个人是否可以按照 Kindred Agent Identity Framework（一份草案）授权 AI 代理：此人获得已签名的委托授权，代理用它连同自己的 SPIFFE JWT-SVID 换取访问令牌。`00` 是该草案的修订版本 draft-lundholm-kaif-00。关闭时，没有 KAIF 端点会响应，不交换任何 KAIF 授权，也不发布任何相关信息。"
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "KAIF 令牌交换的客户端身份验证"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "交换 KAIF 授权时，代理所在的应用是否必须以客户端身份进行身份验证。`required` 在代理的 JWT-SVID 之外还要求这一点。`optional` 只接受 JWT-SVID，与该草案的示例一致，因此任何持有授权和未过期 SVID 的人都能获得令牌。"
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "KAIF 时钟偏差（秒）"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "检查 KAIF 授权、令牌或 JWT-SVID 中的时间时，时钟可以相差多少。应用自己的 oauthKaifClockSkewS 会代替它。没有其他协议读取它。"
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "接续工作链中步骤的最大数量"

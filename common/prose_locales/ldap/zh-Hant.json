@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE：簽發身分斷言所源自的應用程式清單會被加密（`sts_oc`），只有本服務能夠讀取。適用於簽發給此應用程式的斷言，或清單中包含此應用程式的斷言，且其目標是此信任領域之外的授權伺服器。其他任何值：該清單是明文宣告 `sts_origin_clients`，那台伺服器可以讀取，除非 oauth2.sealOriginClients 在該領域的每個權杖上都將其加密。無論哪種情況，斷言都會隨這些應用程式一起終止。註冊不能設定此項。"
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "此應用程式交換 KAIF 授權時允許的時鐘偏差（draft-lundholm-kaif-00）：1 到 300 的整數秒（否則為 STS-REG-0391），用來取代領域的 oauth2.kaifClockSkewS。空白：使用領域的設定。不能透過註冊設定。"
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "可為此用戶端的代理程式簽發 Workload Authorization Grant 的授權伺服器（draft-carleton-workload-authz-grant）：每個值一個簽發者識別碼，寫法與 `oauthIdentityAssertionAudience` 相同（否則為 STS-REG-0390），並與要求 urn:ietf:params:oauth:token-type:wag 的權杖交換之 `audience` 精確比較。未在此列出的受眾會以 invalid_target 遭拒（STS-AGENT-0972）。對方伺服器將此領域註冊為代理程式平台，並決定代理程式在那裡可以做什麼。為空時，或用戶端不屬於任何代理程式時，不簽發任何授權。"

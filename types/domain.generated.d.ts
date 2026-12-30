@@ -25,6 +25,7 @@ declare namespace IyaDomain {
     operators?: string[];
     approvalPolicy?: string;
     unassessedRisk?: string;
+    authorizationTier?: string;
     compromised?: string;
     requestSchemas?: string[];
     responseSchemas?: string[];
@@ -669,6 +670,7 @@ declare namespace IyaDomain {
     allowedScope?: string[];
     identityAssertionAudience?: string[];
     sealOriginClients?: string;
+    kaifClockSkewS?: string;
     workloadGrantAudience?: string[];
     permissionBaseUri?: string;
     permission?: string[];
