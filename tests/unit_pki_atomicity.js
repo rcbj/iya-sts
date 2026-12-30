@@ -255,17 +255,24 @@ async function sections(t, realm) {
     return 'rolledBack';
   });
   let second = null;
+  let hasIssued = null;
+  const issuedOnTop = new Promise(function (resolve) {
+    hasIssued = resolve;
+  });
   const secondDone = scope.unit('6 an issuer', async function () {
-    second = await issueIn(pki, realm, 'p3-carol');
+    try {
+      second = await issueIn(pki, realm, 'p3-carol');
+    } finally {
+      hasIssued();
+    }
   }).then(function () {
     return 'committed';
   }, function (e) {
     return e && e.status === HttpStatus.SERVICE_UNAVAILABLE ? 'refused' :
       'rolledBack';
   });
-  await new Promise(function (resolve) {
-    setTimeout(resolve, 50);
-  });
+  // Issued on the open change, however long the signature takes.
+  await issuedOnTop;
   releaseFirst();
   const outcomes = [await firstDone, await secondDone];
   const after6 = pki.rawRowFor(realm);
