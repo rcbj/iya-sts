@@ -117,6 +117,19 @@ A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
 refresh.
 
+**An approved transaction carries through the exchange.** A token issued on a
+person's approval carries that one `agent_transaction` in
+`authorization_details`. Exchanged again, by the agent it was approved for or
+by a gateway
+[also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+directly below that agent, the issued token carries the same entry and the
+approved operation's scope. The exchange does not have to name the
+transaction. Only an `agent_transaction` entry is carried this way: no other
+`authorization_details` type is carried from the subject token. Where the
+agent exchanging is neither of the two, or `agents.approvalCarriesToGateway`
+is off, the token is still issued, without the transaction, and the audit
+row records `STS-AGENT-1023`.
+
 ## When a person signs in to the agent
 
 A person can sign in to an agent's own client: with the authorization code

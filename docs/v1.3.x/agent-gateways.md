@@ -230,7 +230,7 @@ each gateway both ways. The second works with all three, and differs in this:
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
-| A person's approval of the agent's transaction | the gateway acts on it in the agent's place | counts for the gateway's agent too, while `agents.approvalCarriesToGateway` is on (the default) and the agent's application names the gateway's client in `oauthAgentGateway` |
+| An approval of the agent's | is used by the gateway | carries over (below) |
 
 **The approval carries over only to the gateway directly below the agent.**
 The gateway's agent has to be on a delegation passed on by that agent, and
