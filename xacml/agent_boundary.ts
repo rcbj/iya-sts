@@ -66,6 +66,11 @@ const FACT = Object.freeze({
   LINK_START: NS + 'link-start',
   LINK_DEPTH: NS + 'link-depth',
   LINK_APPROVAL: NS + 'link-approval',
+  // For a use, the links above the one the token was issued on, by id: only
+  // whether they are live is asked of them, and their status, end and start
+  // are in the bags above (rcbj, 2026-12-30, #3689). Every other rule about
+  // a link reads `LINK`, which is then the leaf alone.
+  LINK_ABOVE: NS + 'link-above',
   // The links that list at least one operation, by id.
   LISTS_OPERATIONS: NS + 'link-lists-operations',
   // The links that let their agent run with nobody present, by id, and
@@ -376,7 +381,8 @@ class AgentBoundary {
         A.not(B.apply(F1 + 'integer-equal', [
           B.apply(F1 + 'dateTime-bag-size',
                   [A.bag(FACT.LINK_EXPIRY, TYPE.DATETIME)]),
-          A.size(A.env(FACT.LINK))])))],
+          B.apply(F1 + 'integer-add', [A.size(A.env(FACT.LINK)),
+            A.size(A.bag(FACT.LINK_ABOVE))])])))],
       ['not-live', 'Every link is active, and has started.', chain(A.any([
         A.not(A.within(A.env(FACT.LINK_STATUS), A.words(['active']))),
         B.apply(F3 + 'any-of', [A.fn(F1 + 'dateTime-less-than'),

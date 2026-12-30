@@ -608,20 +608,27 @@ class AgentVerdicts {
     return r.build();
   }
 
-  // The part of the request about the links of the chain.
+  // The part of the request about the links of the chain. For a use
+  // (`leafOnly`, rcbj 2026-12-30, #3689) the leaf alone is `LINK` and is
+  // decided in full; the links above it are `LINK_ABOVE`, and only their
+  // status, end and start are said, for whether they are live. Their lists,
+  // depths, approvals and flags, and how each fits its parent, were decided
+  // when each hop was made, and the next exchange decides them again.
   private links(env: (id: string, values: unknown[], type?: string) => void,
       instants: (some: string[]) => string[], facts: Facts,
       proposed: boolean): void {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.links().");
-    const chain = facts.chain;
+    const whole = facts.chain;
+    const chain = facts.leafOnly ? whole.slice(0, 1) : whole;
     env(FACT.LINK, chain.map((one) => one.id));
-    env(FACT.LINK_STATUS, chain.map((one) => one.status));
-    env(FACT.LINK_EXPIRY, instants(chain.map((one) => one.expiresAt)),
+    env(FACT.LINK_ABOVE, whole.slice(chain.length).map((one) => one.id));
+    env(FACT.LINK_STATUS, whole.map((one) => one.status));
+    env(FACT.LINK_EXPIRY, instants(whole.map((one) => one.expiresAt)),
         TYPE.DATETIME);
     // One nobody can read has not started. A link that is only proposed may
     // start later; the ones above it have to have started.
-    env(FACT.LINK_START, instants((proposed ? chain.slice(1) : chain).filter(
+    env(FACT.LINK_START, instants((proposed ? whole.slice(1) : whole).filter(
       (one) => !!one.notBefore).map((one) =>
       Number.isFinite(Date.parse(one.notBefore)) ? one.notBefore : NEVER)),
         TYPE.DATETIME);
