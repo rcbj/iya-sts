@@ -83,8 +83,13 @@ quantified or an alternation, such as `(a+)+` or `(a|aa)*`
 before 1.2.0 still loads, and the Policies page lists such a pattern among
 its problems. At evaluation the same shapes, and a value longer than 4096
 characters, make the match **Indeterminate** (`STS-XACML-0339`), whether the
-pattern was written in the policy or taken from an attribute. A remote PEP
-decides the same way.
+pattern was written in the policy or taken from an attribute. A match that takes
+longer than a quarter of a second, or that comes after a second of slow matching
+in the same decision, is stopped, and is Indeterminate as well. So is one after
+five seconds of timed matching in all. Under
+`permit-unless-deny` a Deny rule that is Indeterminate does not deny, so do not
+rest such a policy on a slow pattern. A remote PEP decides the same way, except
+that its matching takes linear time and is never stopped.
 
 A policy can be enabled, disabled without being deleted, deleted, or made the
 **root**, which is the policy the PDP starts from. The default realm is seeded

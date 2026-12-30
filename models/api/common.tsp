@@ -134,7 +134,7 @@ namespace IyaSts.Api.Common;
 
 @js(#{ `additionalProperties`:false, `properties`:#{ `linkedAt`:#{`type`:#["string","number","null"]}, `stale`:#{`type`:"boolean"} }, `$types`:#["object","null"] }) @hoisted model NullableObject29 {}
 
-@js(#{ `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `logo`:#{`type`:"string"}, `logoOrigin`:#{`type`:"string"}, `policy`:#{`type`:"string"}, `tos`:#{`type`:"string"}, `names`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}, `logos`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `policies`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `terms`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}} }, `$types`:#["object","null"] }) @hoisted model NullableObject30 {}
+@js(#{ `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `logo`:#{`type`:"string"}, `logoOrigin`:#{`type`:"string"}, `document`:#{`type`:"object", `additionalProperties`:false, `description`:"A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo.", `properties`:#{`host`:#{`type`:"string"}, `reviewed`:#{`type`:"boolean"}, `development`:#{`type`:"boolean"}, `logo`:#{`type`:"string"}}}, `policy`:#{`type`:"string"}, `tos`:#{`type`:"string"}, `names`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}, `logos`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `policies`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}}, `terms`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `uri`:#{`type`:"string"}}}} }, `$types`:#["object","null"] }) @hoisted model NullableObject30 {}
 
 @js(#{ `additionalProperties`:false, `properties`:#{`register`:#{`type`:"string"}}, `$types`:#["object","null"] }) @hoisted model NullableObject31 {}
 
@@ -894,8 +894,14 @@ namespace IyaSts.Api.Common;
 // `recentAuth` and the person's sign-in is older than
 // `account.recentAuthMinutes` (`AccountApi.stepUpAnswer()`). An operation
 // whose own 200 answer cannot hold it is answered with the union of the two
-// (`tests/account_step_up_models.js`).
+// (`tests/account_step_up_models.js`). A PUBLISHED operation that gains the
+// question takes `stepUp` as an optional member instead: a union is a
+// breaking change to its callers (`tests/tools/oasdiff-gate.sh`).
 @hoisted model AccountStepUpAnswer {`ok`: boolean; `stepUp`: WithAcrValuesPromptMaxAge}
+
+// The same question from an operation whose 200 answer has members it always
+// carries (`recentAuthRefused`): a refusal, with `stepUp`.
+@hoisted model AccountStepUpRefusal { `ok`?: boolean; `errors`?: (string)[]; `messages`?: RefusalMessages; `error`?: string; `error_description`?: string; `stepUp`?: WithAcrValuesPromptMaxAge }
 
 @hoisted model WithFamilySubjectsWho {`family`?: string; `subjects`?: integer; `who`?: (string)[]}
 
@@ -1164,6 +1170,10 @@ namespace IyaSts.Api.Common;
 @hoisted model WithUsernameDnLinkEtc5 { `username`?: string; `dn`?: string; `link`?: string; `issuer`?: string; `subject`?: string }
 
 @hoisted model WithIdLabelFamiliesEtc5 { `id`?: string; `label`?: string; `families`?: (string)[]; `kind`?: string; `what`?: string }
+
+@hoisted model ClientDocumentState { `url`?: string; `host`?: string; `accepted`?: boolean; `reviewed`?: boolean; `development`?: boolean; `fetchedAt`?: string; `freshUntil`?: string; `changedAt`?: string; `refusedAt`?: string }
+
+@hoisted model ClientDocumentsPublished { `accepts`?: boolean; `publishes`?: boolean; `published`?: ({ `clientId`?: string; `name`?: string; `createdBy`?: string; `createdAt`?: string; `expiresAt`?: string })[] }
 
 @hoisted model WithWellKnownAcceptsNonconformingDialsInternalAddresses { `wellKnown`?: string; `acceptsNonconforming`?: boolean; `dialsInternalAddresses`?: boolean }
 
@@ -1624,7 +1634,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithStreamIdAudEndpointUrlEtc16 { `stream_id`?: string; `aud`?: NullOrStringOrString; `endpoint_url`?: string; `status`?: string; `state`?: string; `held`?: integer; `causes`?: Record<numeric>; `oldestAt`?: string; `newestAt`?: string; `deadLetteredEver`?: numeric; `deadSince`?: string; `failingSince`?: string; `nextProbeAt`?: string; `deadReason`?: string; `lastPushError`?: string; `lastPushAt`?: NullOrStringOrNumeric }
 
-@hoisted model WithBaseLoginAcsEtc18 { `base`?: string; `login`?: string; `acs`?: string; `metadata`?: string; `link`?: string; `notifications`?: string; `stepup`?: string; `profile`?: string; `slo`?: string; `backchannelLogout`?: string; `frontchannelLogout`?: string; `jwks`?: string; `atprotoClient`?: string; `initiateLogin`?: string; `fragmentScript`?: string; `requestObject`?: string; `webfinger`?: string; `signals`?: string }
+@hoisted model WithBaseLoginAcsEtc18 { `base`?: string; `login`?: string; `acs`?: string; `metadata`?: string; `link`?: string; `notifications`?: string; `stepup`?: string; `profile`?: string; `slo`?: string; `backchannelLogout`?: string; `frontchannelLogout`?: string; `jwks`?: string; `atprotoClient`?: string; `clientMetadata`?: string; `initiateLogin`?: string; `fragmentScript`?: string; `requestObject`?: string; `webfinger`?: string; `signals`?: string }
 
 @hoisted model WithSpecVersionIssuerJwksUriEtc13 { `spec_version`?: string; `issuer`?: string; `jwks_uri`?: string; `delivery_methods_supported`?: (string)[]; `configuration_endpoint`?: string; `status_endpoint`?: string; `add_subject_endpoint`?: string; `remove_subject_endpoint`?: string; `verification_endpoint`?: string; `default_subjects`?: string; `authorization_schemes`?: ({`spec_urn`?: string})[]; `critical_subject_members`?: (string)[] }
 
@@ -2158,7 +2168,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithIdLabelClaimsEtc11 { `id`?: string; `label`?: string; `claims`?: (WithNameValueAttributeEtc8)[]; `attributes`?: (string)[]; @js(#{ `x-free-form`:"The claims one person would be issued, keyed and nested by the claim names the catalogue and an administrator chose.", `description`:"The claims one person would be issued, keyed and nested by the claim names the catalogue and an administrator chose." }) `attributeClaims`?: unknown; `attributeReport`?: (WithLdapClaimXFreeFormEtc9)[]; `attributeClaimPreview`?: (WithNameAttributeCarriedEtc6)[]; @js(#{`description`:"Partners withholding it, by claim."}) `withheldFrom`?: Record<(string)[]> }
 
-@hoisted model WithIdKindKeyEtc27 { `id`?: string; `kind`?: string; `key`?: string; `presented`?: string; `application`?: string; `aliases`?: (string)[]; `what`?: string; `roles`?: WithInitialIntermediaryTarget; `protocols`?: (string)[]; `acts`?: integer; `issued`?: integer; `refused`?: integer; `firstAt`?: NullableNumber; `lastAt`?: NullableNumber; `selfTarget`?: boolean; `chiefRole`?: string; `realm`?: WithIdNameIsDefault2; `issuer`?: string; `credentials`?: integer; `flows`?: (string)[]; `authentications`?: integer; `isSubject`?: boolean; `isClient`?: boolean; `kinds`?: (string)[]; `grants`?: integer; `exposes`?: integer; `dangling`?: integer }
+@hoisted model WithIdKindKeyEtc27 { `id`?: string; `kind`?: string; `key`?: string; `presented`?: string; `application`?: string; `aliases`?: (string)[]; `what`?: string; `roles`?: WithInitialIntermediaryTarget; `protocols`?: (string)[]; `acts`?: integer; `issued`?: integer; `refused`?: integer; `firstAt`?: NullableNumber; `lastAt`?: NullableNumber; `selfTarget`?: boolean; `parent`?: string; `chiefRole`?: string; `realm`?: WithIdNameIsDefault2; `issuer`?: string; `credentials`?: integer; `flows`?: (string)[]; `authentications`?: integer; `isSubject`?: boolean; `isClient`?: boolean; `kinds`?: (string)[]; `grants`?: integer; `exposes`?: integer; `dangling`?: integer }
 
 @hoisted model WithPageDescriptionGroupsEtc15 { `page`?: string; @js(#{`description`:"In the order `config.js` declares them."}) `groups`?: (WithGroupSettings)[]; `settingCount`?: integer; @js(#{`description`:"How many of them can be changed while the service runs."}) `editableCount`?: integer; @js(#{`description`:"The keys on this page with a runtime override in force."}) `overridden`?: (string)[]; @js(#{`description`:"The operation that writes them."}) `setWith`?: string; `context`?: WithConfigFileDefaultsFilePersistsAppconfigEtc7; @js(#{`description`:"A group drawn on another page as well, and those pages."}) `sharedWith`?: Record<({`path`?: string; `label`?: NullableString})[]> }
 

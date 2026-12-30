@@ -499,6 +499,19 @@ class AccountApi {
                                   maxAge: this.recentAuthSeconds() } };
   }
 
+  // Asks for a new sign-in: the 200 above, or, for an operation marked
+  // `recentAuthRefused`, a 403 carrying the same `stepUp`.
+  private askSignIn(op: AccountOperation, res: Json): unknown {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.askSignIn(). " + op.operationId);
+    log.debug("Leaving AccountApi.askSignIn().");
+    return op.recentAuthRefused
+      ? this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0103',
+                    'Sign in again to make this change.',
+                    { stepUp: this.stepUpAnswer().stepUp })
+      : this.json(res, HttpStatus.OK, this.stepUpAnswer());
+  }
+
   // How recent a sign-in must be to change how somebody signs in (#1515, ASVS
   // 5.0.0 7.5.1), in seconds. Zero means it is not asked.
   private recentAuthSeconds(): number {
@@ -1329,7 +1342,7 @@ class AccountApi {
                                realm: this.deps.realms.currentId() };
       if (op.recentAuth && !this.signedInRecently(caller)) {
         log.debug("Leaving AccountApi.run(). Sign in again.");
-        return this.json(res, HttpStatus.OK, this.stepUpAnswer());
+        return this.askSignIn(op, res);
       }
       if (op.method !== 'GET' && await this.overWriteBudget(req, res,
                                                              caller, op)) {
@@ -1413,6 +1426,11 @@ class AccountApi {
       } else {
         input.body = parsed;
       }
+    }
+    if (op.recentAuthFor && op.recentAuthFor(input.body) &&
+        !this.signedInRecently(caller as AccountCaller)) {
+      log.debug("Leaving AccountApi.run(). Sign in again for that act.");
+      return this.askSignIn(op, res);
     }
     // AFTER THE BODY IS ACCEPTED (#2447): a schema refusal does not redeem
     // the identifier. A protected operation that is not redeemed does not

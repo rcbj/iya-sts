@@ -2024,8 +2024,8 @@
     "text": "Entsiegelter Schlüssel der Zertifizierungsstelle aufbewahrt für (Sekunden)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Die privaten Schlüssel der Zertifizierungsstelle (die Root, jede Zwischen- und jede ausstellende CA) werden im Speicher jedes Prozesses versiegelt gehalten, unter einem für diesen Prozess zufällig erzeugten Schlüssel, und für das Zertifikat, die CRL oder die OCSP-Antwort entsiegelt, die einen benötigt. Ein entsiegelter Schlüssel wird so lange nach seiner letzten Verwendung aufbewahrt, sodass ein Responder, der viele Anfragen beantwortet, ihn nur einmal entsiegelt; danach wird er wieder versiegelt (seine Bytes werden genullt). Null entsiegelt den Schlüssel für jede Signatur. Ein Schlüssel in einem HSM ist nie im Speicher."
+    "en": "b7536ad04063932b",
+    "text": "Die privaten Schlüssel der Zertifizierungsstelle (die Root, jede Zwischen- und jede ausstellende CA) und die mit ihr aufbewahrten (die der SSH-Benutzer-Zertifizierungsstellen, der angehefteten Signierer und der Zertifikatswerkbank) werden im Speicher jedes Prozesses versiegelt gehalten, unter einem für diesen Prozess zufällig erzeugten Schlüssel, und für die Signatur entsiegelt, die einen benötigt. Ein entsiegelter Schlüssel wird so lange nach seiner letzten Verwendung aufbewahrt, sodass ein Responder, der viele Anfragen beantwortet, ihn nur einmal entsiegelt; danach wird er wieder versiegelt (seine Bytes werden genullt). Null entsiegelt den Schlüssel für jede Signatur. Ein Schlüssel in einem HSM ist nie im Speicher."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -5826,6 +5826,110 @@
   "oauth2.clientJwksRefetchS|description": {
     "en": "e50612cd379bbda6",
     "text": "Die geringste Zeit zwischen zwei Abrufen einer jwks_uri, die eine unbekannte kid erzwingen darf, damit ein Client, der seine Schlüssel rotiert hat, schnell erfasst wird und ein Strom erfundener kids diesen Dienst nicht bei jeder Anfrage abrufen lassen kann. Jeder Prozess dieses Dienstes zählt diese Zeit für sich."
+  },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Client ID Metadata Documents akzeptieren"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "Ob eine client_id die https-URL eines Dokuments sein darf, das den Client beschreibt (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Ausgeschaltet, der Standard, wird eine solche client_id wie jede andere behandelt. Eingeschaltet werden nur die URLs akzeptiert, die oauth2.clientIdMetadataAllowed nennt, und die Metadaten des Autorisierungsservers enthalten client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "Akzeptierte Client ID Metadata Documents"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "Welche Dokumente dieser Bereich akzeptiert, durch Kommas getrennt: eine genaue client_id-URL (https://apps.example.com/client.json) oder ein Ursprung (https://apps.example.com), der jedes dort ausgelieferte Dokument akzeptiert. Verglichen wird wie geschrieben. Leer, der Standard, akzeptiert keines. Wird ein Eintrag entfernt, werden seine Clients sofort abgelehnt."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Kürzeste Zwischenspeicherung eines Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "Die kürzeste Zeit, die ein abgerufenes Dokument verwendet wird, bevor es erneut abgerufen wird, gleich was sein Cache-Control sagt, und die Zeit, die gilt, wenn es nichts sagt. Ein Fehler oder ein ungültiges Dokument wird nie aufbewahrt."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Längste Zwischenspeicherung eines Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "Die längste Zeit, die ein abgerufenes Dokument verwendet wird, bevor es erneut abgerufen wird, gleich was sein Cache-Control sagt. So lange kann auch ein Schlüssel oder eine Weiterleitungs-URI, die der Client entfernt hat, weiter akzeptiert werden. Liegt der Wert unter oauth2.clientIdMetadataMinCacheS, gilt dieser hier."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Größtes Client ID Metadata Document (Bytes)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "Ein größeres Dokument wird abgelehnt. Der Entwurf empfiehlt 5 KB. Ein Client mit Post-Quanten-Schlüsseln veröffentlicht sie unter einer jwks_uri oder braucht hier einen höheren Wert."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "Höchstzahl aus Dokumenten registrierter Clients"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "Wie viele Clients aus Client ID Metadata Documents dieser Bereich hält. Ein weiterer wird abgelehnt, bis der Bereinigungsauftrag jene entfernt, deren Dokument 90 Tage lang nicht abgerufen wurde, oder ein Administrator es tut."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "Client ID Metadata Documents von internen Adressen abrufen"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "Ob ein Dokument, seine jwks_uri oder sein Logo von einer Loopback-, privaten, Link-Local- oder reservierten Adresse abgerufen werden darf. Ausgeschaltet ist der Standard. Der Entwurf erlaubt es nur für Entwicklung und Test. Eingeschaltet entscheidet weiterhin security.outboundAllowedHosts."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "Weiterleitungs-URIs eines Dokument-Clients auf dessen Ursprung beschränken"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "Eingeschaltet wird ein Client ID Metadata Document abgelehnt, wenn eine seiner redirect_uris nicht auf dem Ursprung seiner client_id liegt. Ein von diesem Dienst selbst veröffentlichtes Dokument (oauth2.clientIdMetadataService) ist ausgenommen, damit Entwickler weiterhin localhost verwenden können."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "Token widerrufen, wenn das Dokument eines Clients abgelehnt wird"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "Eingeschaltet verliert ein Client, dessen Dokument erneut abgerufen und aus einem dauerhaften Grund abgelehnt wird, seine Zugriffs- und Aktualisierungstoken. Ausgeschaltet, der Standard, geschieht das nur, wenn das Dokument eine andere client_id nennt oder sein Schlüssel ersetzt wurde; sonst wird der Client abgelehnt, bis sein Dokument wieder gültig ist. Ein nicht erreichbarer Host führt nie zu einem Widerruf."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Geprüfte Herausgeber von Client ID Metadata Documents"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "Wessen Clients ohne Warnung angezeigt werden, durch Kommas getrennt: eine genaue client_id-URL, ein Ursprung oder jeder Host unter einer Domäne (https://*.example.com). Jeder andere Client wird mit seinem Hostnamen, einer Warnung, dass sein Name nicht geprüft wurde, und ohne Logo angezeigt. Diese Liste akzeptiert nichts; das tut oauth2.clientIdMetadataAllowed."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "Logo eines geprüften Dokument-Clients anzeigen"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "Eingeschaltet ruft dieser Dienst die logo_uri eines Clients auf oauth2.clientIdMetadataReviewed ab, prüft, dass sie ein PNG-, JPEG- oder WebP-Bild ist, und liefert seine eigene Kopie aus. Ein Browser wird nie zur Adresse des Clients geschickt. Ausgeschaltet, der Standard, hat kein Dokument-Client ein Logo."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "Client ID Metadata Documents für Entwickler veröffentlichen"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "Eingeschaltet kann ein Administrator hier ein Dokument für einen Client veröffentlichen, der noch entwickelt wird, und dem Entwickler dessen client_id-URL geben. Dieser Bereich akzeptiert es, solange oauth2.clientIdMetadataDocuments eingeschaltet ist, und die Anmelde- und Zustimmungsseiten sagen, dass er in Entwicklung ist. Ausgeschaltet, der Standard, wird keines ausgeliefert oder akzeptiert."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "Gültigkeit eines veröffentlichten Entwicklungsdokuments (Tage)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "Wann ein mit oauth2.clientIdMetadataService veröffentlichtes Dokument endet. Danach antwortet seine URL mit 404, und sein Client wird abgelehnt."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -11040,8 +11144,8 @@
     "text": "Zurechenbare Fehlschläge aufzeichnen"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Ob jedes abgelehnte Passwort — am Anmeldebildschirm, bei einem LDAP-Bind, beim Password Grant, bei WS-Trust, bei SCIM Basic, bei EST — aufgezeichnet wird, mit der Person, um die es ging (oder einem geschlüsselten Digest eines Namens, der auf niemanden passte), dem Netz, aus dem es kam, und dem Fehlercode. In der Datenbank nur dort gehalten, wo es versiegelt werden kann, und das stellt der Produktmodus sicher."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Ob jedes abgelehnte Passwort — am Anmeldebildschirm, bei einem LDAP-Bind, beim Password Grant, bei WS-Trust, bei SCIM Basic, bei EST, bei Kerberos — aufgezeichnet wird, mit der Person, um die es ging (oder einem geschlüsselten Digest eines Namens, der auf niemanden passte), dem Netz, aus dem es kam, und dem Fehlercode. In der Datenbank nur dort gehalten, wo es versiegelt werden kann, und das stellt der Produktmodus sicher."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -11096,8 +11200,8 @@
     "text": "Passwörter ablehnen, die aus Datenpannen bekannt sind"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf der mitgelieferten Liste der zehntausend häufigsten Passwörter wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+    "en": "8f065be1dd4950bf",
+    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf einer der mitgelieferten Listen (die zehntausend häufigsten Passwörter und die zehntausend häufigsten mit 12 oder mehr Zeichen) wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -14196,8 +14300,8 @@
     "text": "Hinweise zu geänderten Anmeldedaten"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Eine Person benachrichtigen, wenn ein Passkey oder Sicherheitsschlüssel, eine Authenticator-App, ein App-Passwort, ein Einmalcode- oder YubiKey-OTP-Token, ein Satz Wiederherstellungscodes, ein Zertifikat, eine Zertifikatsbindung für die Anmeldung, ein S/MIME-Zertifikat oder ein OpenPGP-Schlüssel von ihr hinzugefügt oder entfernt wird, von wem und wann. Mehrere Änderungen durch eine Handlung ergeben eine Nachricht. Aus sendet keine davon; der Hinweis zur Passwortänderung ist nicht betroffen. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Eine Person benachrichtigen, wenn ein Passkey oder Sicherheitsschlüssel, eine Authenticator-App, ein App-Passwort, ein Einmalcode- oder YubiKey-OTP-Token, ein Satz Wiederherstellungscodes, ein Zertifikat, eine Zertifikatsbindung für die Anmeldung, ein S/MIME-Zertifikat, ein OpenPGP-Schlüssel, ein Schlüssel einer selbst ausgestellten ID, ein HOBA-Schlüssel, eine Verknüpfung mit einem Partner, der sie anmeldet, oder, wo die Anmeldung mit einer Wallet möglich ist, ein Nachweis in ihrer Wallet hinzugefügt oder entfernt wird, von wem und wann. Mehrere Änderungen durch eine Handlung ergeben eine Nachricht. Aus sendet keine davon; der Hinweis zur Passwortänderung ist nicht betroffen. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",
@@ -15238,6 +15342,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Die längste Lebensdauer eines Zugriffstokens, das für eine genehmigte Transaktion ausgestellt wird. Ein Aktualisierungstoken wird nicht dazu ausgestellt."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Eine Genehmigung gilt auch für den Agenten des Gateways"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Ein, die Voreinstellung: Die Genehmigung einer Person für eine Transaktion eines Agenten gilt auch für ein Gateway, das als Agent direkt unter ihm registriert ist, wenn die Anwendung des Agenten dieses Gateway in oauthAgentGateway nennt, der Aufruf für dieselbe Transaktion und Zielgruppe ist und die genehmigende Person diejenige ist, mit der die Delegation beginnt. Die Genehmigung wird weiterhin nur einmal verbraucht, von demjenigen der beiden, der sie nutzt, und eine Sperre oder Aussetzung irgendwo in der Kette lehnt weiterhin ab. Aus: Der Agent des Gateways braucht eine eigene Genehmigung."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

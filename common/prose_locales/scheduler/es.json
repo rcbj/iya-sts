@@ -471,6 +471,14 @@
     "en": "72166ea059d3fc98",
     "text": "Actualiza el token de cada persona en un Claims Provider que haya vinculado antes de que caduque, y descarta las solicitudes de vinculación que nadie terminó (#147)."
   },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Clientes de Client ID Metadata Document que no se usan"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Elimina cada cliente registrado desde su Client ID Metadata Document cuyo documento no se haya obtenido en 90 días, salvo que lo nombre la credencial de un agente, los logotipos que ningún cliente usa y los documentos de desarrollo caducados."
+  },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",
     "text": "Caducidad de secretos de cliente"

@@ -471,6 +471,14 @@
     "en": "72166ea059d3fc98",
     "text": "Nire-refresh ang token ng bawat tao sa Claims Provider na na-link nila bago ito mag-expire, at itinatapon ang mga link request na walang tumapos (#147)."
   },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Mga kliyente mula sa Client ID Metadata Document na hindi ginagamit"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Inaalis ang bawat kliyenteng nairehistro mula sa Client ID Metadata Document nito na hindi nakuha ang dokumento sa loob ng 90 araw, maliban kung pinangalanan ito ng kredensyal ng isang ahente, ang mga logo na walang kliyenteng gumagamit, at ang mga dokumento sa pagbuo na natapos na."
+  },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",
     "text": "Pag-expire ng client secret"

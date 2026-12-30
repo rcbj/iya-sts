@@ -1110,6 +1110,15 @@ class Consent {
     const { log, applications } = this.deps;
     log.debug("Entering Consent.alwaysAsks().");
     const own: string[] = (applications as any).HOSTED_SURFACE_CLIENT_IDS || [];
+    // A CLIENT FROM A CLIENT ID METADATA DOCUMENT IS ASKED ABOUT EVERY TIME
+    // (draft-ietf-oauth-client-id-metadata-document-03 section 10.12, #3516):
+    // a kept answer must be for one client AND one resource, and what is
+    // recorded here names no resource. So none is reused.
+    if (((applications as any).clientConfigOf(clientId) || {})
+      .metadata_document) {
+      log.debug("Leaving Consent.alwaysAsks(). A document client.");
+      return true;
+    }
     if (own.indexOf(clientId) >= 0 ||
         !require('./config').value('oauth2.consentAlwaysForPublicClients')) {
       log.debug("Leaving Consent.alwaysAsks(). Not asked.");
@@ -1139,8 +1148,14 @@ class Consent {
     // client's scope once, and after that it is "previously authorized".
     const global = self.deps.fapi.honoursGlobalConsent()
       ? self.globalConsentsOf(clientId, asked.byIdentifier === true) : [];
+    // What was agreed to before the client's own document changed its key,
+    // its name or where it sends people is not an answer about what the
+    // client is now (#3516). Zero for every other client.
+    const since = require('../oauth-oidc/client_id_metadata')
+      .consentAfter(clientId);
     const held = self.consentsOf(asked.username).filter(function (one) {
-      return one.client === clientId;
+      return one.client === clientId &&
+        (!since || self.stampMs(one.at) >= since);
     });
     const rows = wanted.map(function (scope) {
       const mine = held.filter(function (one) {

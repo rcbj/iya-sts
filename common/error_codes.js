@@ -1545,6 +1545,14 @@ const CODES = [
       'it was deleted while the request ran ' +
       '(common/caller_identity.ts, #539).',
     spec: 'HTTP 403, error forbidden' },
+  { code: 'STS-CORE-0196',
+    summary: 'Matching a value against a regular expression somebody wrote ' +
+      '(a federation relationship\'s subject pattern, an access type\'s or ' +
+      'an agent\'s schema, a SPIFFE identity or host name) took too long, ' +
+      'or others in the same decision had, and was stopped, so the value ' +
+      'was taken as not matching. Logged once for each pattern. A policy\'s ' +
+      'is STS-XACML-0339.',
+    spec: '' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -3094,7 +3102,9 @@ const CODES = [
   { code: 'STS-CELL-0056',
     summary: 'The home cell of a projected person could not be reached to ' +
       'confirm the account; refused fail-closed, or allowed within ' +
-      'cells.failOpenGraceS when cells.homeUnreachable is fail-open.',
+      'cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a ' +
+      'SAML query about a person who is no longer held here, or who could ' +
+      'not be looked up, in a deployment of any number of cells.',
     spec: '' },
   { code: 'STS-CELL-0060',
     summary: 'An inter-cell delivery was not sent: the outbound kill switch ' +
@@ -4781,10 +4791,12 @@ const CODES = [
       '(ASVS 5.0.0 11.7.2).',
     spec: 'a warning log line at start' },
   { code: 'STS-KEYS-0253',
-    summary: 'A certificate authority key held sealed in this process\'s ' +
-      'memory did not open when a certificate, CRL or OCSP answer needed it ' +
-      '(ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that ' +
-      'needed it fails as a signing failure.',
+    summary: 'A certificate authority key, or another private key kept ' +
+      'with the hierarchy (an SSH user authority\'s, a pinned signer\'s, a ' +
+      'Certificate Workbench key), held sealed in this process\'s memory ' +
+      'did not open when it was needed (ASVS 5.0.0 11.7.2). Nothing was ' +
+      'signed with it; the request that needed it fails as a signing ' +
+      'failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
   { code: 'STS-KEYS-0254',
@@ -5077,6 +5089,14 @@ const CODES = [
       'OpenID Connect\'s own default, instead. Logged once per realm ' +
       '(#3598).',
     spec: 'none — the setting should name an algorithm the realm signs with' },
+  { code: 'STS-KEYS-0303',
+    summary: 'A certificate authority in a stored hierarchy has its ' +
+      'certificate and not its private key. At error, nobody here has the ' +
+      'key: nothing is issued under it, its revocation list cannot be ' +
+      'signed and its renewal passes it by, until it is reissued with a ' +
+      'new key. At warning, this process held the key and wrote the row ' +
+      'again with it.',
+    spec: 'none — an issue under it fails as one with no issuer key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -8578,7 +8598,7 @@ const CODES = [
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
       'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
-      'it is on the bundled list of the most common passwords (#3040).',
+      'it is on a bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -10214,8 +10234,9 @@ const CODES = [
       'again; the password itself was not found wanting.',
     spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
   { code: 'STS-AUTHN-0647',
-    summary: 'The bundled list of common passwords ' +
-      '(common/common_passwords.txt) could not be read, so this process ' +
+    summary: 'The bundled lists of common passwords ' +
+      '(common/common_passwords.txt and common/common_passwords_long.txt) ' +
+      'could not be read, so this process ' +
       'checks only the Pwned Passwords range API until it restarts (#3040). ' +
       'The image is incomplete.',
     spec: '' },
@@ -14047,18 +14068,180 @@ const CODES = [
     spec: 'invalid_request (HTTP 400) for a token exchange, a Native SSO ' +
       'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
       'grant' },
+  // STS-OAUTH-1100 to 1126: OAuth Client ID Metadata Documents (#3516),
+  // numbered clear of the branches open beside it.
+  { code: 'STS-OAUTH-1100',
+    summary: 'The client_id is not a Client Identifier URL this server can ' +
+      'use (#3516): it is not https, it has user information, a ' +
+      'fragment, no path or a dot segment, it is not written in its ' +
+      'normal form, or the same URL already identifies this ' +
+      'authorization server, one it trusts or a resource server. ' +
+      'Nothing was fetched.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 3 and ' +
+      '10.1; 401 invalid_client, 400 on the page at the authorization ' +
+      'endpoint' },
+  { code: 'STS-OAUTH-1101',
+    summary: 'A client_id that is an https URL is not on ' +
+      'oauth2.clientIdMetadataAllowed, or is another spelling of one ' +
+      'that is registered (#3516). Nothing was fetched. Add its URL ' +
+      'or its origin to the list to accept it.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.8; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1102',
+    summary: 'A Client ID Metadata Document could not be fetched just now: ' +
+      'the network, a timeout, or a 5xx, 408 or 429 answer (#3516). ' +
+      'The last valid document is used for a day; a client that has ' +
+      'none is answered with this. The log line has the reason.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6.1; ' +
+      '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1103',
+    summary: 'The address of a Client ID Metadata Document answered with a ' +
+      'redirect, which is never followed (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1104',
+    summary: 'A Client ID Metadata Document is larger than ' +
+      'oauth2.clientIdMetadataMaxBytes (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.11; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1105',
+    summary: 'A Client ID Metadata Document, or a URL in it that this ' +
+      'service would dial, is at an address this service may not ' +
+      'dial: a special-use address while ' +
+      'oauth2.clientIdMetadataInternalAddresses is off, or one ' +
+      'security.outboundAllowedHosts does not admit (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.7; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1106',
+    summary: 'What is at a client_id is not a Client ID Metadata Document: ' +
+      'the status was not 200, the type was not JSON, or the body was ' +
+      'not one JSON object (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1107',
+    summary: 'A Client ID Metadata Document names another client_id than the ' +
+      'URL it was fetched from (#3516). The access and refresh tokens ' +
+      'of a client that had a valid document are revoked.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 4 and ' +
+      '6.1; 401 invalid_client' },
+  { code: 'STS-OAUTH-1108',
+    summary: 'A Client ID Metadata Document, or the software statement in ' +
+      'it, holds a client secret, names a method that uses one, or ' +
+      'publishes a private or symmetric key (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4.1; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1109',
+    summary: 'A Client ID Metadata Document has both jwks and jwks_uri, or ' +
+      'names a key method and has neither (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 sections 4.1 ' +
+      'and 5; 401 invalid_client' },
+  { code: 'STS-OAUTH-1110',
+    summary: 'A Client ID Metadata Document names no client authentication ' +
+      'method this server supports, or its two members that name one ' +
+      'disagree (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1111',
+    summary: 'A Client ID Metadata Document names no grant type or no ' +
+      'response type this server supports (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 6; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1112',
+    summary: 'The metadata of a Client ID Metadata Document was refused by a ' +
+      'check every registration is held to, or could not be stored ' +
+      '(#3516). The log line has the reason.',
+    spec: 'RFC 7591 section 2; 401 invalid_client' },
+  { code: 'STS-OAUTH-1113',
+    summary: 'A client with a Client ID Metadata Document was refused ' +
+      'because the realm holds as many as ' +
+      'oauth2.clientIdMetadataMaxClients allows (#3516).',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1114',
+    summary: 'A Client ID Metadata Document was not fetched because its host ' +
+      'was asked too often in a minute, because another request held the ' +
+      'fetch for too long, or because the store\'s changes could not be ' +
+      'read. An administrator\'s act on the same client_id is refused with ' +
+      'it too (#3516).',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1115',
+    summary: 'A client whose document gives it no client authentication ' +
+      'method sent client authentication (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1116',
+    summary: 'A Client ID Metadata Document registers a redirect URI off the ' +
+      'origin of its client_id while ' +
+      'oauth2.clientIdMetadataSameOriginRedirects is on (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 10.2; ' +
+      '401 invalid_client' },
+  { code: 'STS-OAUTH-1117',
+    summary: 'The tokens of a client whose document no longer vouches for ' +
+      'them, or that the realm no longer accepts, could not all be ended, ' +
+      'or the end could not be stored (#3516). The client is refused until ' +
+      'they are; the next request tries again. Also the answer for a minute ' +
+      'after a client replaced every key.',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1118',
+    summary: 'A write of oauth2.clientIdMetadataAllowed or ' +
+      'oauth2.clientIdMetadataReviewed was refused: an entry is not a ' +
+      'client_id URL or an origin (#3516). A domain ' +
+      '(https://*.example.com) may be on the second list only.',
+    spec: '400 on /admin-api; the console shows the sentence' },
+  { code: 'STS-OAUTH-1119',
+    summary: 'A Client ID Metadata Document could not be processed because ' +
+      'of an unexpected error in this service (#3516). The log line ' +
+      'has the stack.',
+    spec: '503 temporarily_unavailable or 500 server_error' },
+  { code: 'STS-OAUTH-1120',
+    summary: 'An act named a client_id that has no Client ID Metadata ' +
+      'Document here (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1121',
+    summary: 'A client was not registered from its document because an ' +
+      'application with that client_id already exists (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1122',
+    summary: 'A Client ID Metadata Document for a client under development ' +
+      'was not published: the service is off, the realm is not ' +
+      'reached over https, the document is not valid, or the realm ' +
+      'publishes as many as it may (#3516).',
+    spec: '400 on /admin-api' },
+  { code: 'STS-OAUTH-1123',
+    summary: 'No Client ID Metadata Document or client logo is published at ' +
+      'this address, or it has ended (#3516).',
+    spec: '404' },
+  { code: 'STS-OAUTH-1124',
+    summary: 'An authorization request came from a client whose metadata ' +
+      'document registers no redirect URI (#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 4.2; ' +
+      '400 invalid_request, never redirected' },
+  { code: 'STS-OAUTH-1125',
+    summary: 'A client whose metadata document names a key method did not ' +
+      'authenticate, and nothing is held to verify that method by ' +
+      '(#3516).',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
+  { code: 'STS-OAUTH-1126',
+    summary: 'A client assertion of a client with a metadata document states ' +
+      'a typ that is another kind of JWT (#3516). JWT, client- ' +
+      'authentication+jwt and no typ at all are accepted.',
+    spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
+      'invalid_client' },
   { code: 'STS-OAUTH-1130',
-    summary: 'A token exchange was refused for now because the token ' +
-      'register, which says whom a subject_token with a pairwise or an ' +
-      'ephemeral subject is about, could not be read. Nothing was issued, ' +
-      'and the same request works once the store answers.',
+    summary: 'A token request or an introspection was refused for now ' +
+      'because whom it is about could not be read: the person a token or a ' +
+      'stored grant names by subject, or the token register\'s row for a ' +
+      'subject_token with a pairwise or an ephemeral subject. Nothing was ' +
+      'issued, and the same request works once the store answers. An ' +
+      'authorization code is spent all the same.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1131',
-    summary: 'A token exchange was refused because its subject_token, with ' +
-      'a pairwise or an ephemeral subject, is about nobody the directory ' +
-      'holds: the person was deleted, or, in product, the token register ' +
-      'does not say whom the token is about and its sign-on session has ' +
-      'ended.',
+    summary: 'A token request was refused because its subject_token, its ' +
+      'actor_token or the code, device code, CIBA request or offer it ' +
+      'redeems is about nobody the directory holds: the person was ' +
+      'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
+      'token register does not say whom the token is about and its sign-on ' +
+      'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
@@ -16771,6 +16954,12 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0300',
+    summary: 'No client metadata document is published at this address ' +
+      '(#3516). One is served only for a usable OpenID Connect ' +
+      'relationship that authenticates with a key and whose fedClientId ' +
+      'is this address.',
+    spec: 'HTTP 404' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -20233,6 +20422,20 @@ const CODES = [
       'changed; the role is given on the console, where a second ' +
       'administrator approves it (#3279).',
     spec: 'HTTP 403 with a SCIM Error' },
+  { code: 'STS-SCIM-0098',
+    summary: 'A SCIM write carried a credential a browser sends by itself ' +
+      '(a sign-on session, a client certificate, HTTP Basic or Digest) and ' +
+      'was made by a page on another site, so it was not taken.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0099',
+    summary: 'A HOBA key registration was refused: it carried a sign-on ' +
+      'session and was made by a page on another site.',
+    spec: 'HTTP 403 JSON on /.well-known/hoba/register' },
+  { code: 'STS-SCIM-0100',
+    summary: 'A HOBA key registration was refused because the sign-in of ' +
+      'the session it was made on is older than account.recentAuthMinutes. ' +
+      'The person signs in again and registers the key.',
+    spec: '' },
 
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
@@ -23483,6 +23686,12 @@ const CODES = [
       'registration of its client was withdrawn or its entry deleted, or by ' +
       'being rotated.',
     spec: 'HTTP 401 invalid_token' },
+  { code: 'STS-SSF-0179',
+    summary: 'A verified TLS client certificate or an HTTP Basic ' +
+      'credential was not taken as a Shared Signals receiver\'s on a write, ' +
+      'because a page on another site made the request in a browser. With a ' +
+      'certificate the request is judged as one without it.',
+    spec: 'HTTP 401 with a WWW-Authenticate challenge, for Basic' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23544,8 +23753,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-RISK-0013',
     summary: 'A sign-in could not be assessed for risk (the store or a ' +
-      'dataset lookup failed part-way). The sign-in stands; only its ' +
-      'assessment is missing.',
+      'dataset lookup failed part-way). The sign-in stands; in product mode ' +
+      'what it would be issued is refused until its risk can be read ' +
+      '(STS-XACML-0363).',
     spec: '' },
   { code: 'STS-RISK-0014',
     summary: 'A dataset import was refused because nobody has accepted its ' +
@@ -26027,6 +26237,11 @@ const CODES = [
       'for, or not all of those of a transaction a person approved; the ' +
       'token was left out of the response.',
     spec: '' },
+  { code: 'STS-GNAP-0914',
+    summary: 'A GNAP grant or token was not continued, rotated or derived ' +
+      'from, because its resource owner is nobody the directory holds now, ' +
+      'or could not be read.',
+    spec: 'HTTP 401, or 503 where they could not be read' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -28830,6 +29045,37 @@ const CODES = [
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
     spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-1020',
+    summary: 'A person\'s approval of an agent\'s transaction did not ' +
+      'carry over to the gateway registered as an agent directly below it, ' +
+      'because the person who answered is not the one the delegation ' +
+      'begins with (#3585).',
+    spec: 'RFC 8693 section 2.2.2 invalid_grant; an AuthZEN decision of ' +
+      'false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1021',
+    summary: 'A gateway registered as an agent named the transaction ' +
+      'approved for the agent above it, under its id, with another member ' +
+      'or for an audience the approval was not given for, so the approval ' +
+      'did not carry over (#3585).',
+    spec: 'RFC 8693 section 2.2.2 invalid_request; an AuthZEN decision of ' +
+      'false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1022',
+    summary: 'Whether a person\'s approval for an agent carries over to ' +
+      'its gateway registered as an agent could not be read: a register ' +
+      'or the directory could not be asked, so nothing was carried and ' +
+      'nothing was decided (#3585).',
+    spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
+      'decision of false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1023',
+    summary: 'A token exchange\'s subject token carried a transaction a ' +
+      'person approved, for the audience asked for, and it was not carried ' +
+      'to the agent exchanging it: that agent is neither the one it was ' +
+      'approved for nor its gateway registered as an agent directly below, ' +
+      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'without it, and recorded on the audit row only (#3585).',
+    spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
+      'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
+      'authorization_details than asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -29021,6 +29267,11 @@ const CODES = [
       'because the store could not be written or read. What the report ' +
       'named is blocked and retired; report the device again (#3195).',
     spec: '' },
+  { code: 'STS-HWTOKEN-0035',
+    summary: 'An administrator reported a hardware token lost or stolen in ' +
+      'product mode without saying in `evidence` how the report was ' +
+      'verified. Nothing was changed.',
+    spec: 'HTTP 400' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -31462,8 +31713,10 @@ const CODES = [
     summary: 'A regexp-match was Indeterminate at evaluation: its pattern ' +
       'uses a backreference or a nested quantifier (one stored before ' +
       'STS-XACML-0338, written by ldapmodify, or fetched from an ' +
-      'attribute), or the value was longer than 4096 characters (#2220). ' +
-      'Logged once per pattern; the remote PEP decides alike.',
+      'attribute), the value was longer than 4096 characters (#2220), or ' +
+      'the match took too long and was stopped, which a remote PEP, whose ' +
+      'matching takes linear time, never has to do. ' +
+      'Logged once per pattern; the remote PEP decides the rest alike.',
     spec: 'XACML 3.0 section B.8 processing-error (Indeterminate)' },
   { code: 'STS-XACML-0340',
     summary: 'A remote PEP registered (or sent a heartbeat) as kind ' +
@@ -37113,6 +37366,12 @@ const CODES = [
       'issued on, could not be read (#3219). The failed read is logged as ' +
       'STS-STORE-0084 or STS-STORE-0085.',
     spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
+  { code: 'STS-ACCOUNT-0103',
+    summary: 'An act on an agent at `/account-api` needs a sign-in more ' +
+      'recent than the one the token stands on ' +
+      '(`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and ' +
+      'the portal sends the person to sign in again.',
+    spec: '' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -38266,8 +38525,9 @@ const CODES = [
       'comma and no white space, written in its canonical spelling).',
     spec: 'HTTP 400 (the management API)' },
   { code: 'STS-REG-0386',
-    summary: 'A registration a client makes for itself (RFC 7591, or ' +
-      'through an OpenID Federation) was refused: the realm holds ' +
+    summary: 'A registration a client makes for itself (RFC 7591, ' +
+      'through an OpenID Federation, or from its Client ID Metadata ' +
+      'Document) was refused: the realm holds ' +
       'applications.tokenEndsMax records of ended tokens. A withdrawal or ' +
       'a deletion is never refused; the records go as the sweep removes ' +
       'them.',

@@ -13,6 +13,8 @@
 //      authenticator app, an app password, a one-time code and a YubiKey
 //      OTP token, a certificate, recovery codes generated — each with what
 //      changed, by whom, and nothing secret.
+//      A self-issued key and a HOBA key too, and a credential issued to a
+//      wallet while the realm signs people in with one.
 //   B. What is NOT mailed: the password itself (its own notice), an app
 //      password signal naming no change, a change the service or a policy
 //      made, a recovery code spent, a type no kind names.
@@ -114,7 +116,16 @@ async function kinds(t) {
       ['yubiotp', { credentialType: signals.YUBIOTP_CREDENTIAL_TYPE,
                     changeType: 'revoke' }],
       ['certificate', { credentialType: 'x509', changeType: 'create',
-                        friendlyName: 'stored certificate' }]
+                        friendlyName: 'stored certificate' }],
+      ['self-issued-key', {
+        credentialType: signals.SELF_ISSUED_KEY_CREDENTIAL_TYPE,
+        changeType: 'create', friendlyName: 'phone',
+        initiatingEntity: 'user' }],
+      ['hoba-key', { credentialType: signals.HOBA_KEY_CREDENTIAL_TYPE,
+                     changeType: 'create', initiatingEntity: 'user' }],
+      ['wallet-credential', { credentialType: 'verifiable-credential',
+                              changeType: 'create',
+                              initiatingEntity: 'user' }]
     ];
     told.forEach(function (one, i) {
       const mail = recorder();
@@ -158,6 +169,17 @@ async function kinds(t) {
               'generated',
             'A9. recovery codes generated are one notice line',
             JSON.stringify(codes.sent));
+  });
+  // A credential in a wallet is a way in only where people sign in with one.
+  await withRealm(t, { 'oid4vp.signIn': false }, async function () {
+    const mail = recorder();
+    const u = usesOver(mail);
+    u.fromAccountSignal('credentialChanged', { username: 'kim',
+      credentialType: 'verifiable-credential', changeType: 'create',
+      initiatingEntity: 'user' });
+    t.check(notices(mail).length === 0,
+            'A10. a wallet credential is not mailed while oid4vp.signIn is ' +
+            'off', JSON.stringify(mail.sent));
   });
   log.debug('Leaving kinds().');
 }
@@ -319,6 +341,21 @@ function words(t) {
     .test(fr) && /Clé <b>/.test(fr) && fr.indexOf('mailValues') < 0,
           'E1. the list is put into words in the recipient\'s language, a ' +
           'label as given', fr);
+  ['wallet-credential', 'self-issued-key', 'hoba-key', 'federation-link']
+    .forEach(function (kind) {
+      const say = function (k, tag) {
+        return m.resolveValues({ what: { list: [
+          usesModule.said('credentialChange.itemNamed',
+                          { kind: k, change: 'added', label: 'x' })] } },
+                               tag).what;
+      };
+      const bare = ['en', 'fr', 'es', 'de', 'sv', 'fil', 'ar', 'hi', 'zh-Hans',
+                    'zh-Hant'].filter(function (tag) {
+        return say(kind, tag) === say('no-such-kind', tag);
+      });
+      t.check(bare.length === 0, 'E3. every catalog names the kind ' + kind,
+              bare.join(', '));
+    });
   t.check(/authenticator app removed/.test(en) &&
           /passkey or security key “Clé <b>” added/.test(en) &&
           /\band\b/.test(en),

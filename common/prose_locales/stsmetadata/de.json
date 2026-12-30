@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial: KONSUMIERT, nicht veröffentlicht. /admin/applications/new liest das Metadatendokument einer geschützten Ressource — eingefügt, hochgeladen oder von einer URL geholt —, prüft jedes Mitglied aus Abschnitt 2 und die Übereinstimmung der Ressource aus Abschnitt 3.3 und legt daraus eine Anwendung an. Dieser Dienst veröffentlicht keine eigenen Metadaten geschützter Ressourcen, liest keinen Parameter resource_metadata aus WWW-Authenticate (Abschnitt 5) und prüft signed_metadata nicht."
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full für den Autorisierungsserver und standardmäßig je Bereich ausgeschaltet (oauth2.clientIdMetadataDocuments). Ein Client, dessen client_id eine https-URL auf der Liste des Administrators ist, wird aus dem dortigen Dokument gelesen: an den Endpunkten für Autorisierung, Pushed Authorization, Token, Geräte und Backchannel-Authentifizierung. Die optionalen Teile haben eigene Einstellungen. Strenger als der Entwurf: Eine URL muss in ihrer Normalform geschrieben sein, und die Adresse muss öffentlich sein, sofern oauth2.clientIdMetadataInternalAddresses nicht eingeschaltet ist. Als Client veröffentlicht eine Föderationsbeziehung mit FAPI-Profil ihr eigenes Dokument."
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full für die drei Operationen: einen registrierten Client lesen, aktualisieren und löschen, jede geschützt durch das mit ihm ausgestellte Registration Access Token, unter /oauth2/register/{client_id} und unter jedem benannten Autorisierungsserver. Eine Aktualisierung muss die client_id und jedes client_secret nennen, das ihm ausgestellt wurde (Abschnitt 2.2), und wird mit angewandten Vorgaben zurückgegeben; ein Token für einen Client, den es nicht mehr gibt, wird widerrufen und mit 401 invalid_token beantwortet (Abschnitt 3)."
@@ -1300,8 +1304,8 @@
     "text": "Dasselbe Dokument für einen Issuer MIT EINEM PFAD, an der Stelle, an die SSF 1.0 Abschnitt 7.2 es setzt: \"/.well-known/ssf-configuration\" zwischen dem Host und dem Pfad des Issuers eingefügt — der Transmitter eines Vertrauensbereichs, dessen Issuer https://host/realm/acme ist, wird also unter /.well-known/ssf-configuration/realm/acme entdeckt. Der Vertrauensbereich wird gefunden, indem jeder nach seinem Issuer gefragt wird, sodass auch ein ssf.issuer mit einem eigenen Pfad gefunden wird; ein Pfad, den kein Issuer hat, antwortet mit 404. Niemals gesperrt, wie die andere Form."
   },
   "stsmetadata.endpoints./ssf.what": {
-    "en": "4ab9b96a8fb6f78b",
-    "text": "KEIN SSF-Endpunkt — ein echter Transmitter veröffentlicht nichts davon. Wozu das Framework DA ist (SAML und OpenID Connect authentifizieren in EINEM AUGENBLICK, und die vertrauende Partei hält danach stundenlang eine Sitzung, was auch immer als Nächstes geschieht), die Endpunkte, beide Ereignistypen mit jedem Member, alle acht Subjektformate nach RFC 9493 mit je einem Beispiel, die sechs Member eines komplexen Subjekts, die Authentifizierungsschemata, die Streams, die es gerade gibt, die zehn Dinge, mit denen man es fehlschlagen lassen kann, und die fünf Dinge, die es absichtlich nicht tut. Zuerst zu lesen: SSF IST DIE LEITUNG UND NICHT DAS VOKABULAR — es definiert zwei eigene Ereignisse, beide über die Leitung, und CAEP und RISC sind die Vokabulare, die über sie gesprochen werden. ?format=json anhängen."
+    "en": "ad12a374d573d2bb",
+    "text": "KEIN SSF-Endpunkt — ein echter Transmitter veröffentlicht nichts davon. Wozu das Framework DA ist (SAML und OpenID Connect authentifizieren in EINEM AUGENBLICK, und die vertrauende Partei hält danach stundenlang eine Sitzung, was auch immer als Nächstes geschieht), die Endpunkte, beide Ereignistypen mit jedem Member, alle acht Subjektformate nach RFC 9493 mit je einem Beispiel, die sechs Member eines komplexen Subjekts, die Authentifizierungsschemata, die Streams, die es gerade gibt (nur im Entwicklungsmodus), die zehn Dinge, mit denen man es fehlschlagen lassen kann, und die fünf Dinge, die es absichtlich nicht tut. Zuerst zu lesen: SSF IST DIE LEITUNG UND NICHT DAS VOKABULAR — es definiert zwei eigene Ereignisse, beide über die Leitung, und CAEP und RISC sind die Vokabulare, die über sie gesprochen werden. ?format=json anhängen."
   },
   "stsmetadata.endpoints./ssf/description.js.what": {
     "en": "5ed7b41865d7a5d5",
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "NON-SPEC (#717). Das für diesen Vertrauensbereich über /admin-api/branding/logo hochgeladene Logo als PNG, JPEG oder WebP, von diesem Origin ausgeliefert, damit das img-src 'self' der Anmeldeseiten es zulässt und kein Dritter erfährt, wer sich anmeldet; nosniff, mit Sandbox, ein ETag seines Digests. 404, wo der Vertrauensbereich keines hat."
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "Die logo_uri eines Client ID Metadata Document (#3516), beim Lesen des Dokuments kopiert und von diesem Ursprung ausgeliefert, sodass eine Zustimmungsseite keinen Dritten danach fragt (Abschnitt 10.9). PNG, JPEG oder WebP; nosniff, in einer Sandbox. 404, solange oauth2.clientIdMetadataLogos ausgeschaltet ist, was der Standard ist."
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "AUSSERHALB DER SPEZIFIKATION im Katalog dieses Dienstes: Das OAuth-Profil des AT Protocol kennt keine Registrierung, daher ist die Adresse dieses öffentlichen JSON-Dokuments die Client-ID, und der Server von Bluesky ruft es ab. Es enthält keinen Schlüssel, und eine Beziehung, die nicht nutzbar ist, antwortet 404."
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "Dieser Dienst als Client: das Dokument unter der eigenen client_id einer OpenID-Connect-Beziehung, für einen Partner, der einen Client dort liest, statt ihn zu registrieren. Nur ausgeliefert, wenn die Beziehung sich mit einem Schlüssel authentifiziert (ein FAPI-Profil) und ihre fedClientId diese Adresse ist; sonst 404."
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "Der AKTUELLE Verschlüsselungsschlüssel der Beziehung als JWKS, use: enc, mit dem alg, das er akzeptiert — was der Partner als jwks_uri (oder als jwks) dieser Relying Party registriert, um das ID Token dorthin zu verschlüsseln (OpenID Connect Registration Abschnitt 2, Core Abschnitt 10.2). Ein Schlüssel, den eine Rotation ersetzt hat, entschlüsselt noch während federation.encryptionKeyGraceS und wird niemals veröffentlicht. Cache-Control: no-store. 404 für alles außer einer OpenID-Connect-Beziehung auf der Seite des Service Providers."
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "Der Signierschlüssel als einzelnes RS256-JWK mit seinem x5c. Bei jedem Start neu erzeugt und daher mit no-store ausgeliefert."
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "Ein Dokument, das ein Administrator für einen Client veröffentlicht hat, der noch keine eigene öffentliche Adresse hat (Abschnitt 10.13). Seine URL ist die client_id, es endet nach oauth2.clientIdMetadataServiceDays, und nur dieser Bereich liest es. 404, solange oauth2.clientIdMetadataService ausgeschaltet ist, was der Standard ist."
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",

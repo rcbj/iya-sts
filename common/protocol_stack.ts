@@ -904,7 +904,16 @@ class ProtocolStack {
     // so this is where their routes always landed. Registering them at 11-14
     // below, where the module is nominally required, would move them.
     this.register(app, require('../oid4vc/vc_offers'), 'oid4vc/vc_offers');
+    // CLIENTS THAT DESCRIBE THEMSELVES AT THEIR client_id (#3516), built
+    // before `oauth2`'s routes, whose first middleware asks it, and
+    // registered after them: a published development document and a copied
+    // logo collide with nothing. Its wire step registers the clean-up job.
+    this.build('oauth-oidc/client_id_metadata',
+               require('../oauth-oidc/client_id_metadata'),
+               'ClientIdMetadata');
     this.register(app, require('../oauth-oidc/oauth2'), 'oauth-oidc/oauth2');
+    this.register(app, require('../oauth-oidc/client_id_metadata'),
+                  'oauth-oidc/client_id_metadata');
     this.register(app, require('../oauth-oidc/grant_management'),
                   'oauth-oidc/grant_management');
     // THE ACCESS-TOKEN STATUS LIST (#432): one per realm, for OAuth's RFC 9068
