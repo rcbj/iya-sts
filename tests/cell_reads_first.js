@@ -333,9 +333,7 @@ async function theRevocation(t) {
   const authn = require('../authn/authn');
   const logout = require('../logout/logout');
   const kept = { isMulti: cells.isMulti, upToDate: CellChannel.upToDate,
-    terminate: logout.terminate, set: authn.sessions.set,
-    materialize: CellSessions.materialize,
-    dematerialize: CellSessions.dematerialize };
+    terminate: logout.terminate, set: authn.sessions.set };
   const channel = realChannel();
   const sessions = new CellSessions({ channel: () => channel });
   sessions.install();
@@ -343,10 +341,10 @@ async function theRevocation(t) {
   try {
     cells.isMulti = () => true;
     CellChannel.upToDate = async () => true;
-    CellSessions.materialize = () => {};
-    CellSessions.dematerialize = () => {};
     authn.sessions.set = () => {};
+    const ended = [];
     logout.terminate = function (name, selection, opts) {
+      ended.push(name);
       if (failing) {
         opts.failures.push('session:one');
       }
@@ -354,8 +352,9 @@ async function theRevocation(t) {
     };
     await ask(channel, 'adopt-session', { realm: '',
       session: { id: 'reads-second' }, projection: { uuid: UUID,
-        dn: 'uid=reads-second', name: 'reads-second', home: 'b',
-        attributes: {} } });
+        dn: 'uid=reads-second,' + require('../ldap/ldap_server').usersDn(),
+        name: 'reads-second', home: 'b', attributes: { uid: ['reads-second'],
+          objectclass: ['inetOrgPerson'], entryuuid: [UUID] } } });
     const revoke = { realm: '', uuid: UUID, reason: 'disabled' };
     let got = await ask(channel, 'revoke-subject', revoke);
     t.check(got.status === HttpStatus.INTERNAL_SERVER_ERROR &&
@@ -371,13 +370,13 @@ async function theRevocation(t) {
     got = await ask(channel, 'revoke-subject', revoke);
     t.check(got.status === HttpStatus.OK && got.body.ended === 0,
       '7. and one more finds nothing to end', JSON.stringify(got));
+    t.equal(ended.join(), 'reads-second,reads-second',
+      '7. each try being about the person');
   } finally {
     cells.isMulti = kept.isMulti;
     CellChannel.upToDate = kept.upToDate;
     logout.terminate = kept.terminate;
     authn.sessions.set = kept.set;
-    CellSessions.materialize = kept.materialize;
-    CellSessions.dematerialize = kept.dematerialize;
   }
   log.debug('Leaving theRevocation().');
 }

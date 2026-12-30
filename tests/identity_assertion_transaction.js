@@ -14,7 +14,9 @@
 //    delegation does not cover are refused, and nothing is signed.
 //    The scope of an operation that needs an approval is carried with the
 //    transaction to be approved, and left out without one (#3593). The
-//    classes are those of the agent's hosts over the realm's (#3584).
+//    classes are those of the agent's hosts over the realm's (#3584). Where
+//    the operation is at a service behind a gateway, it is the gateway's
+//    scope for it, by the realm's word that the gateway leads there.
 // 2. Redeeming (`AgentPlatformGrant.redeem()`): the person is asked, the
 //    grant answers `authorization_pending` until they approve, the token
 //    then names that operation alone, carries the entry, is not renewed,
@@ -167,7 +169,121 @@ function childMain() {
         !purging.response, '1. a request for another operation\'s scope ' +
         'alone is refused, not issued with no scope',
       JSON.stringify(purging).slice(0, 300));
+      // The assertion is for a gateway, an application, and the operation is
+      // at the service behind it. The gateway's scope for that operation is
+      // carried where the gateway's application lists the service, and no
+      // other of the gateway's is.
+      const apps = w.load('common/applications');
+      const place = function (name) {
+        return 'https://' + name + '.agk.test/' + w.stamp + '/';
+      };
+      const idOf = function (name) {
+        return 'agk-' + name + '-' + w.stamp;
+      };
+      const party = function (name, permissions, extra) {
+        w.must(apps.createApplication({ identifier: idOf(name),
+          protocols: ['oauth2'], fields: Object.assign({
+            oauthClientId: [idOf(name)], oauthAudience: [place(name)],
+            oauthPermissionBaseUri: place(name),
+            oauthPermission: permissions.map(function (one) {
+              return one + '|' + one;
+            }) }, extra || {}) }), name);
+      };
+      const ALL = [w.READ, w.WRITE, PURGE];
+      party('ledger', ALL);
+      party('silent', [w.READ]);
+      party('gateway', ALL, { appAllowedToDelegateTo: [idOf('ledger'),
+                                                       idOf('silent')] });
+      party('stranger', ALL);
+      party('gateway2', ALL, { appAllowedToDelegateTo: [idOf('ledger')] });
+      const hop = w.agent('hop');
+      const places = ['ledger', 'silent', 'gateway', 'stranger',
+        'gateway2'].map(place);
+      const at = function (name, one) {
+        return place(name) + one;
+      };
+      const spelt = places.reduce(function (all, one) {
+        return all.concat(ALL.map(function (name) {
+          return one + name;
+        }));
+      }, ALL);
+      w.delegate(w.alice, hop, { approval: 'none', operations: ALL,
+        scopes: spelt, heldScopes: spelt, audiences: places,
+        resources: places });
+      const through = function (gateway, service, more) {
+        return issue(hop.client, [tx({ actions: [w.WRITE],
+          identifier: place(service) + 'records-write' })],
+        Object.assign({ scope: ALL.map(function (one) {
+          return at(gateway, one);
+        }).join(' ') }, more || {}));
+      };
+      const behind = through('gateway', 'ledger');
+      note(behind.ok === true &&
+        claimsOf(behind).scope === at('gateway', w.WRITE) &&
+        claimsOf(behind).authorization_details[0].identifier ===
+          place('ledger') + 'records-write',
+      '1. for a gateway, the operation at the service behind it: the ' +
+        'gateway\'s scope for it is carried, and no other',
+      JSON.stringify(behind.ok ? claimsOf(behind) : behind).slice(0, 500));
+      // A resource an application here has is mapped to this server.
+      const named = function (name, more) {
+        return Object.assign({ resources: [place(name)],
+          audiences: [w.ISSUER], permittedAudiences: [w.ISSUER] },
+        more || {});
+      };
+      const toGateway = through('gateway', 'ledger', named('gateway'));
+      note(toGateway.ok === true &&
+        claimsOf(toGateway).scope === at('gateway', w.WRITE),
+      '1. and so it is where the request names the gateway as its resource',
+      JSON.stringify(toGateway.ok ? claimsOf(toGateway) : toGateway)
+        .slice(0, 500));
+      const bare = through('gateway', 'ledger', named('gateway',
+        { scope: ALL.join(' ') }));
+      note(bare.ok === true && claimsOf(bare).scope ===
+        w.READ + ' ' + w.WRITE, '1. and where the scopes are asked for by ' +
+        'name, with a name the realm classes only as reading',
+        JSON.stringify(bare.ok ? claimsOf(bare) : bare).slice(0, 500));
+      const direct = through('ledger', 'ledger');
+      note(direct.ok === true && claimsOf(direct).scope ===
+        at('ledger', w.READ) + ' ' + at('ledger', w.WRITE),
+      '1. an agent that asks for the service itself is answered as before',
+      JSON.stringify(direct.ok ? claimsOf(direct) : direct).slice(0, 500));
+      const beside = through('gateway', 'ledger', { scope:
+        [at('gateway', w.WRITE), at('ledger', w.WRITE)].join(' ') });
+      note(beside.ok === true && claimsOf(beside).scope ===
+        at('ledger', w.WRITE), '1. the service\'s own scope beside the ' +
+        'gateway\'s: one approval is for the service alone',
+      JSON.stringify(beside.ok ? claimsOf(beside) : beside).slice(0, 500));
+      const both2 = { scope: [at('gateway', w.WRITE),
+        at('gateway2', w.WRITE)].join(' ') };
+      const chosen = through('gateway', 'ledger', named('gateway2', both2));
+      note(chosen.ok === true && claimsOf(chosen).scope ===
+        at('gateway2', w.WRITE), '1. of two gateways that lead there, the ' +
+        'one the request names as its resource',
+      JSON.stringify(chosen.ok ? claimsOf(chosen) : chosen).slice(0, 500));
+      [['the scopes of two gateways that lead there, and no resource',
+        through('gateway', 'ledger', both2)],
+      ['a gateway whose application does not list the service',
+        through('stranger', 'ledger')],
+      ['a service that has no permission of that name',
+        through('gateway', 'silent')],
+      ['the service asked for, and the operation at the gateway',
+        through('ledger', 'gateway')],
+      ['another of the gateway\'s operations',
+        through('gateway', 'ledger', { scope: at('gateway', PURGE) })],
+      ['only the gateway\'s reading', through('gateway', 'ledger',
+        { scope: at('gateway', w.READ) })],
+      ['the gateway\'s scope with another application as the resource',
+        through('gateway', 'ledger', named('stranger'))]
+      ].forEach(function (one) {
+        note(one[1].ok === false && one[1].code === 'STS-AGENT-0942' &&
+          !one[1].response, '1. ' + one[0] + ': refused, not issued with ' +
+          'no scope', JSON.stringify(one[1].ok ? claimsOf(one[1]) : one[1])
+          .slice(0, 400));
+      });
       config.setOverride('agents.neverOperations', [w.WRITE]);
+      note(through('gateway', 'ledger').ok === false,
+        '1. through a gateway too, one nobody may approve is refused');
       const never = issue(teller.client, [writes], every);
       note(never.ok === false && never.code === 'STS-AGENT-0942' &&
         !never.response,
@@ -305,6 +421,47 @@ function childMain() {
         wide.after.grant.scope === w.READ + ' ' + w.WRITE,
       '2. and not the scope of another operation the assertion names',
       JSON.stringify(wide).slice(0, 900));
+      config.clearOverride('agents.operationClasses');
+      // For the gateway, and the operation at the service behind it: the
+      // person is asked, and the token is the gateway's, for that operation
+      // alone.
+      config.setOverride('agents.operationClasses', [w.READ + '=read',
+        w.WRITE + '=consequential', PURGE + '=consequential']);
+      const second = w.outside.issuer('https://login2.agk.test/' + w.stamp);
+      w.must(w.federation.create({ fedId: FED + '-2',
+        fedRole: 'service-provider', fedProtocol: 'oidc',
+        fedPeer: second.issuer }), 'the second federation');
+      w.federation.writeFederationLink('alice-' + w.stamp,
+        w.load('federation/federation_links').linkValue(FED + '-2',
+          second.issuer, 'person-1'), true);
+      w.register({ name: 'Login2', profile: 'id-jag', issuer: second.issuer,
+        jwks: JSON.stringify(second.jwks), federation: FED + '-2',
+        scopes: ALL.map(function (one) {
+          return at('gateway', one);
+        }), audiences: [place('gateway')] });
+      const viaGateway = function () {
+        return w.ask(second.sign({ sub: 'person-1', aud: w.ISSUER,
+          client_id: hop.client, scope: claimsOf(behind).scope,
+          authorization_details: claimsOf(behind).authorization_details },
+        { typ: w.outside.ID_JAG }), { clientId: hop.client,
+          clientAuthenticated: true, scope: '',
+          resources: [place('gateway')] });
+      };
+      const heldUp = await viaGateway();
+      const forHop = approvals.waitingFor(alice);
+      if (forHop.length === 1) {
+        await approvals.answer(forHop[0].id, alice, true, {});
+      }
+      const passed = await viaGateway();
+      note(heldUp.error === 'authorization_pending' &&
+        forHop.length === 1 && passed.ok === true &&
+        passed.grant.scope === at('gateway', w.WRITE) &&
+        passed.grant.audience === place('gateway') &&
+        JSON.stringify(passed.grant.operations) ===
+          JSON.stringify([w.WRITE]),
+      '2. for a gateway, the operation behind it is approved by the person, ' +
+        'and the token is the gateway\'s, for that operation alone',
+      JSON.stringify([heldUp, passed]).slice(0, 900));
       config.clearOverride('agents.operationClasses');
       const spent = await w.ask(jag(), mine);
       note(spent.ok === false && spent.code === 'STS-AGENT-0495',

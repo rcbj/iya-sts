@@ -762,6 +762,29 @@ class AgentDecision {
   }
 
   /**
+   * The one service behind a gateway that a transaction's resource is at,
+   * by what the realm says and nothing else: the gateway's application has
+   * to list it (`appAllowedToDelegateTo`). An address nobody registered is
+   * at no service, and a name two of them define is at neither.
+   *
+   * @param gateway - the gateway's application
+   * @param resource - the transaction's resource
+   * @param operation - the transaction's operation
+   * @returns its identifier, or ''
+   */
+  static serviceBehind(gateway: string, resource: string,
+      operation: string): string {
+    helpers.log.debug("Entering AgentDecision.serviceBehind().");
+    const among = AgentDecision.behind(gateway);
+    const at = !gateway || !among.length ? []
+      : AgentDecision.servicesOf(resource, operation, among);
+    const out = at.length === 1 && at[0] !== gateway &&
+      among.indexOf(at[0]) >= 0 ? at[0] : '';
+    helpers.log.debug("Leaving AgentDecision.serviceBehind(). " + !!out);
+    return out;
+  }
+
+  /**
    * Reads every register about one question and asks the decision.
    *
    * @param held - the agent's record
