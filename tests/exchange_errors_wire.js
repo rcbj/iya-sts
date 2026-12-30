@@ -12,8 +12,7 @@
 // The whole stack in a child process, listening on a port of its own.
 //
 //   A. `Pragma: no-cache` beside `Cache-Control: no-store` on a token
-//      response, on a token error, on an introspection answer and on a
-//      pushed authorization request's error
+//      response and on a token error, and nowhere else
 //   B. a client_credentials token that asked for nothing is addressed to
 //      `urn:sts:client:<client_id>`, an absolute URI, and every reader of
 //      that audience here takes it: the client introspects its own token,
@@ -146,15 +145,11 @@ function childMain() {
       'A2. so does a token error', said(bad));
     const seen = await post(port, '/oauth2/introspect', { token: String(q),
       client_id: CLIENT, client_secret: 'x' });
-    note(seen.status === HttpStatus.OK && both(seen),
-      'A3. so does an introspection answer', said(seen));
+    note(seen.status === HttpStatus.OK && !seen.headers.pragma,
+      'A3. an introspection answer is unchanged, with no Pragma', said(seen));
     note(seen.json && seen.json.active === true,
       'B2. and the client introspecting its own token is told it is active',
       said(seen));
-    const par = await post(port, '/oauth2/par', { client_id: CLIENT,
-      client_secret: 'x' });
-    note(par.status >= HttpStatus.BAD_REQUEST && both(par),
-      'A4. so does a pushed authorization request\'s error', said(par));
     note(applications.audienceNamesEntry(applications.get(CLIENT),
       'urn:sts:client:' + CLIENT) === true &&
       applications.audienceNamesEntry(applications.get(OTHER),

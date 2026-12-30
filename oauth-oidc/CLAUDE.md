@@ -3604,8 +3604,10 @@ that did not authenticate `invalid_client` 401 (4.4; `STS-AGENT-0621`).
 
 **Every token-endpoint answer carries `Pragma: no-cache`** (RFC 6749 5.1),
 added in ONE place: `common/app.js`'s `writeHead` wrapper adds it to any
-response sent `Cache-Control: no-store` that set none, so a new route cannot
-forget it. **A client's own `client_credentials` token is addressed to
+answer of a path ending `/oauth2/token` that set none, so a new grant or error
+helper cannot forget it. It is not added to every `no-store` response: the
+other families' wire snapshots (`tests/*_model_wire.js`) hold their headers,
+and the MUST is the token response's. **A client's own `client_credentials` token is addressed to
 `urn:sts:client:<client_id>`** where it asked for nothing and declares no
 `oauthAudience` (RFC 9068 section 3: `aud` is a resource indicator, an
 absolute URI; `OAuth2Server.clientUrn()`), a client id that is already a URI

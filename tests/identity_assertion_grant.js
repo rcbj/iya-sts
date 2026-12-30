@@ -31,6 +31,8 @@ function childMain() {
   require(process.env.AGK_ROOT + '/tests/agent_grant_kit.js').inChild(
     async function (w) {
       const note = w.note;
+      const HttpStatus = require(process.env.AGK_ROOT +
+        '/common/http_status');
       const issuer = w.outside.issuer('https://login.agk.test/' + w.stamp);
       const desk = w.agent('desk');
       const other = w.agent('other');
@@ -136,7 +138,8 @@ function childMain() {
       const another = await w.refusedFor('2. a grant another client ' +
         'presents', 'STS-AGENT-0621', jag(), { clientId: other.client,
         clientAuthenticated: true });
-      note(another.error === 'invalid_grant' && another.status === 400,
+      note(another.error === 'invalid_grant' &&
+        another.status === HttpStatus.BAD_REQUEST,
         '2. as invalid_grant: an authenticated client the grant was not ' +
         'issued to (section 4.4.1, #3682)', JSON.stringify(another));
       // ID-JAG section 4.4: neither client authentication nor a
@@ -150,7 +153,8 @@ function childMain() {
           { clientId: desk.client }, { cnf: { jkt: w.JKT } }]]) {
         const unproven = await w.refusedFor('2. a grant ' + what,
           'STS-AGENT-0621', jag(claims), extra);
-        note(unproven.error === 'invalid_client' && unproven.status === 401,
+        note(unproven.error === 'invalid_client' &&
+          unproven.status === HttpStatus.UNAUTHORIZED,
           '2. a grant ' + what + ' is invalid_client, 401 (section 4.4, ' +
           '#3682)', JSON.stringify(unproven));
       }
@@ -235,7 +239,8 @@ function childMain() {
         'claim names a resource no application maps', 'STS-AGENT-1053',
       jag({ resource: 'https://nobody-' + w.stamp + '.example/' }),
       fromClaim);
-      note(ungoverned.error === 'invalid_grant' && ungoverned.status === 400,
+      note(ungoverned.error === 'invalid_grant' &&
+        ungoverned.status === HttpStatus.BAD_REQUEST,
         '6b. as invalid_grant, not invalid_target', JSON.stringify(ungoverned));
 
       // --- 7. A Resource Authorization Server does not share the allow.
