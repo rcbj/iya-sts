@@ -58,7 +58,8 @@ function setting(k, terms) {
   w.deps = {
     isRevoked: () => w.revoked,
     endedTokenCode: () => w.ended,
-    audit: () => ({ record: (row) => w.audits.push(row) })
+    audit: () => ({ record: (row) => w.audits.push(Object.assign({}, row,
+      row.linked(''))) })
   };
   log.debug('Leaving setting().');
   return w;

@@ -1451,6 +1451,18 @@
     "en": "49efd625a2335cea",
     "text": "एक स्थायी अनुमोदन की अवधि घटाई गई"
   },
+  "audit.actions.agent.kaif.provisioned.label": {
+    "en": "dac5791f910eec75",
+    "text": "एक KAIF प्रत्यायोजन अनुदान जारी किया गया"
+  },
+  "audit.actions.agent.kaif.issued.label": {
+    "en": "6cb82c791f9938ec",
+    "text": "एक KAIF एक्सेस टोकन जारी किया गया"
+  },
+  "audit.actions.agent.kaif.revoked.label": {
+    "en": "9a8cf59a69becee8",
+    "text": "एक KAIF अनुदान या एक्सेस टोकन निरस्त किया गया"
+  },
   "audit.actions.agent.transaction-token.issued.label": {
     "en": "dbe9a70f73143cfa",
     "text": "एक Transaction Token जारी किया गया"

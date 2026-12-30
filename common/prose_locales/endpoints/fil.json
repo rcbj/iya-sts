@@ -1119,6 +1119,10 @@
     "en": "863acd9a2df9d014",
     "text": "Mga setting ng SSH user certificate"
   },
+  "endpoints.route./admin-api/kaif.name": {
+    "en": "ea429dea55057efd",
+    "text": "Mga setting ng KAIF"
+  },
   "endpoints.route./admin-api/openpgp-settings.name": {
     "en": "60b6f8684877d1e1",
     "text": "Mga setting ng OpenPGP"
@@ -2650,6 +2654,14 @@
   "endpoints.route./status-lists.name": {
     "en": "187ac505c7e39fc8",
     "text": "Access-token Status List Aggregation"
+  },
+  "endpoints.route./provision.name": {
+    "en": "9fe932c85a3ce460",
+    "text": "Endpoint ng KAIF delegation grant (draft)"
+  },
+  "endpoints.route./.well-known/kaif-metadata.json.name": {
+    "en": "9fe8a5947be1c36a",
+    "text": "Metadata ng KAIF issuer (draft)"
   },
   "endpoints.route./oauth2/challenge.name": {
     "en": "2058075cb9955db9",

@@ -102,6 +102,7 @@
   "nav.claim-providers": "声明提供方",
   "nav.gnap": "GNAP",
   "nav.uma": "UMA 2.0",
+  "nav.kaif": "KAIF (draft)",
   "nav.totp": "TOTP MFA",
   "nav.backup-codes": "恢复码",
   "nav.webauthn": "WebAuthn",

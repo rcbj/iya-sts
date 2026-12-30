@@ -1119,6 +1119,10 @@
     "en": "863acd9a2df9d014",
     "text": "Ajustes de certificados de usuario SSH"
   },
+  "endpoints.route./admin-api/kaif.name": {
+    "en": "ea429dea55057efd",
+    "text": "Ajustes de KAIF"
+  },
   "endpoints.route./admin-api/openpgp-settings.name": {
     "en": "60b6f8684877d1e1",
     "text": "Ajustes de OpenPGP"
@@ -2650,6 +2654,14 @@
   "endpoints.route./status-lists.name": {
     "en": "187ac505c7e39fc8",
     "text": "Status List Aggregation de tokens de acceso"
+  },
+  "endpoints.route./provision.name": {
+    "en": "9fe932c85a3ce460",
+    "text": "Endpoint de concesiones de delegación KAIF (borrador)"
+  },
+  "endpoints.route./.well-known/kaif-metadata.json.name": {
+    "en": "9fe8a5947be1c36a",
+    "text": "Metadatos del emisor KAIF (borrador)"
   },
   "endpoints.route./oauth2/challenge.name": {
     "en": "2058075cb9955db9",

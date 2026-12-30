@@ -240,7 +240,8 @@ function classifier(t) {
    ['/admin/realms', 'set', { id: 'r', key: RISK, value: 'LOW' }],
    ['/admin/realms', 'unset', { id: 'r', key: RISK }],
    ['/admin/realms', 'create', { id: 'r', overrides: { [RISK]: 'LOW' } }],
-   ['/admin/agents', 'setUnassessedRisk', { id: 'a', risk: 'LOW' }]
+   ['/admin/agents', 'setUnassessedRisk', { id: 'a', risk: 'LOW' }],
+   ['/admin/agents', 'setAuthorizationTier', { id: 'a', tier: '0.9' }]
   ].forEach(function (row) {
     t.equal(kindOf('POST', row[0], row[1], row[2]), 'risk',
             'B8h. ' + row[0] + ' ' + row[1] + ' ' + JSON.stringify(row[2]));

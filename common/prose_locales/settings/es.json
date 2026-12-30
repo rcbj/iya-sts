@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "Si un servicio al que se llamó con el token de acceso de una persona puede continuar ese trabajo en un servidor de autorización más adelante, según Identity Continuation Assertion for ID-JAG. `02` es la revisión de ese borrador, y todos los servidores de la cadena tienen que seguir la misma. Está activado para ambos lados: este servicio inicia y continúa cadenas como proveedor de identidad, y atestigua lo que aceptó como servidor de autorización de una API. Activarlo no permite nada hasta que el registro de un servidor de autorización diga quién puede continuar y hacia dónde."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF, borrador)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "Si una persona puede autorizar a un agente de IA mediante el Kindred Agent Identity Framework, un borrador: la persona obtiene una concesión de delegación firmada, y el agente la intercambia, con su JWT-SVID de SPIFFE, por un token de acceso. `00` es la revisión de ese borrador, draft-lundholm-kaif-00. Desactivado, ningún endpoint de KAIF responde, no se intercambia ninguna concesión KAIF y no se publica nada sobre él."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "Autenticación del cliente en un intercambio de tokens KAIF"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "Si la aplicación en la que se ejecuta el agente tiene que autenticarse como cliente cuando se intercambia una concesión KAIF. `required` lo exige además del JWT-SVID del agente. `optional` acepta solo el JWT-SVID, como hace el ejemplo del borrador, de modo que quien tenga una concesión y un SVID sin caducar obtiene un token."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "Desfase de reloj de KAIF (s)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "Cuánto puede desviarse un reloj cuando se comprueban las horas de una concesión, un token o un JWT-SVID de KAIF. En su lugar se usa el oauthKaifClockSkewS propio de una aplicación. Ningún otro protocolo lo lee."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "Máximo de pasos en una cadena de trabajo continuado"

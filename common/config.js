@@ -7965,7 +7965,7 @@ const SETTINGS = [
                  'Turning it on allows nothing until the record of an ' +
                  'authorization server says who may continue and to where.' },
   // THE KINDRED AGENT IDENTITY FRAMEWORK (#3625, draft-lundholm-kaif-00).
-  { key: 'oauth2.kaif', group: 'OAuth 2.0 / OIDC',
+  { key: 'oauth2.kaif', group: 'KAIF',
     label: 'Kindred Agent Identity Framework (KAIF, draft)',
     env: 'STS_OAUTH2_KAIF', type: 'enum',
     dflt: 'off', runtime: true, enumValues: ['off', '00'],
@@ -7976,7 +7976,7 @@ const SETTINGS = [
                  'draft\'s revision, draft-lundholm-kaif-00. With it off, no ' +
                  'KAIF endpoint answers, no KAIF grant is exchanged, and ' +
                  'nothing about it is published.' },
-  { key: 'oauth2.kaifClientAuthentication', group: 'OAuth 2.0 / OIDC',
+  { key: 'oauth2.kaifClientAuthentication', group: 'KAIF',
     label: 'Client authentication of a KAIF token exchange',
     env: 'STS_OAUTH2_KAIF_CLIENT_AUTHENTICATION', type: 'enum',
     dflt: 'required', runtime: true, enumValues: ['required', 'optional'],
@@ -7986,7 +7986,7 @@ const SETTINGS = [
                  '`optional` accepts the JWT-SVID alone, as the draft\'s ' +
                  'example does, so whoever holds a grant and an SVID that ' +
                  'has not expired gets a token.' },
-  { key: 'oauth2.kaifClockSkewS', group: 'OAuth 2.0 / OIDC',
+  { key: 'oauth2.kaifClockSkewS', group: 'KAIF',
     label: 'KAIF clock skew (s)',
     env: 'STS_OAUTH2_KAIF_CLOCK_SKEW_S', type: 'int',
     dflt: 10, runtime: true, min: 1, max: 300,

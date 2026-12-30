@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "Ses propres offres d’identifiants, codes pré-autorisés, transactions différées, nonces d’émission et transactions de présentation — et sa propre réponse à la question de ce qu’affirme un identifiant et de ce que demande le vérificateur. L’identifiant did:web porte le segment du domaine, ce qui sépare les documents DID de deux domaines."
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF (brouillon)"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "Ses agents, ses délégations et sa politique sont ceux du domaine, ses autorisations sont signées avec la clé du domaine et ne valent que là, et oauth2.kaif est un paramètre du domaine, désactivé jusqu’à ce qu’il soit défini."
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

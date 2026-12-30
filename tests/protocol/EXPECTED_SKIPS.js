@@ -98,17 +98,20 @@ const KINDS = {
   },
   'single-node': {
     without: ['conformance', 'agent-gateways', 'cells', 'fuzz'],
-    jobs: { sts_debugger_signin: DEBUGGER_WHY, sts_agent_svid: SVID_WHY }
+    jobs: { sts_debugger_signin: DEBUGGER_WHY, sts_agent_svid: SVID_WHY,
+            sts_kaif_exchange: SVID_WHY }
   },
   mariadb: {
     without: ['conformance', 'saml-peers', 'agent-gateways', 'cells', 'fuzz'],
-    jobs: { sts_debugger_signin: DEBUGGER_WHY, sts_agent_svid: SVID_WHY }
+    jobs: { sts_debugger_signin: DEBUGGER_WHY, sts_agent_svid: SVID_WHY,
+            sts_kaif_exchange: SVID_WHY }
   },
   cluster: {
     without: ['conformance', 'saml-peers', 'agent-gateways', 'cells', 'fuzz'],
     jobs: {
       sts_debugger_signin: DEBUGGER_WHY,
       sts_agent_svid: SVID_WHY,
+      sts_kaif_exchange: SVID_WHY,
       sts_agent_e2e_workload: 'the balancer forwards no Workload API port'
     }
   },
@@ -117,6 +120,7 @@ const KINDS = {
     jobs: {
       sts_debugger_signin: DEBUGGER_WHY,
       sts_agent_svid: SVID_WHY,
+      sts_kaif_exchange: SVID_WHY,
       sts_openpgp_card_mail: 'several cells may have no custom listener, ' +
         'so the Web Key Directory cannot be served by name'
     }

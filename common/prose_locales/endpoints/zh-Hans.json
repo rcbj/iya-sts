@@ -1119,6 +1119,10 @@
     "en": "863acd9a2df9d014",
     "text": "SSH 用户证书设置"
   },
+  "endpoints.route./admin-api/kaif.name": {
+    "en": "ea429dea55057efd",
+    "text": "KAIF 设置"
+  },
   "endpoints.route./admin-api/openpgp-settings.name": {
     "en": "60b6f8684877d1e1",
     "text": "OpenPGP 设置"
@@ -2650,6 +2654,14 @@
   "endpoints.route./status-lists.name": {
     "en": "187ac505c7e39fc8",
     "text": "访问令牌状态列表聚合"
+  },
+  "endpoints.route./provision.name": {
+    "en": "9fe932c85a3ce460",
+    "text": "KAIF 委托授权端点（草案）"
+  },
+  "endpoints.route./.well-known/kaif-metadata.json.name": {
+    "en": "9fe8a5947be1c36a",
+    "text": "KAIF 签发者元数据（草案）"
   },
   "endpoints.route./oauth2/challenge.name": {
     "en": "2058075cb9955db9",

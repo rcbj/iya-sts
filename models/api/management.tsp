@@ -23238,6 +23238,29 @@ op `getSshUserCaSettings`(`responses/200/content/application~1json/schema`: `Wit
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/kaif",
+  "get",
+  #{
+    `operationId`:"getKaifSettings",
+    `summary`:"The KAIF settings",
+    `description`:"The settings of the Kindred Agent Identity Framework (draft-lundholm-kaif-00, an individual Internet-Draft; #3625): whether the realm speaks it, whether the application an agent runs in has to authenticate when a grant is exchanged, and how far a clock may be off. There is no POST beside this one: a setting is written with `POST /admin-api/config/set`. Mirrors `GET /admin/kaif`.",
+    `tags`:#["OAuth 2.0 / OIDC"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getKaifSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
 @endpoint("/admin-api/openpgp-settings",
   "get",
   #{
@@ -53655,6 +53678,13 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `risk`: string
 }
 
+@hoisted model AgentAuthorizationTierBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"A number from 0 to 1 with at most four decimals, such as 0.75. Empty is an agent nobody rated, which counts as 0.",`maxLength`:6})
+  `tier`: string
+}
+
 @hoisted model AgentRegisterSchemaBody {
   @js(#{`description`:"The agent.",`maxLength`:128})
   `id`: string;
@@ -53904,6 +53934,31 @@ op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: Agen
     `x-mirrors`:"POST /admin/agents"
   })
 op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/setAuthorizationTier",
+  "post",
+  #{
+    `operationId`:"setAgentAuthorizationTier",
+    `summary`:"Set the KAIF authorization tier of one agent (#3625)",
+    `description`:"The tier caps how long a KAIF access token of the agent lives and how far its work may be passed on: PROVISIONAL below 0.5, STANDARD below 0.7, VERIFIED below 0.9, and TRUSTED. It permits nothing by itself. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `setAgentAuthorizationTier`(`requestBody/content/application~1json/schema`: AgentAuthorizationTierBody,
   `responses/200/content/application~1json/schema`: AgentActOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,

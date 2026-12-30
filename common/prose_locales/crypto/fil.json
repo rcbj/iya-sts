@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1, z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "Ang delegation grant, isang JWT na may sariling `typ` (kaif-grant+jwt), sa algorithm ng access token ng realm. RS256 lang ang binabanggit ng draft; ang realm na nakatakda rito ay pumipirma gamit ito."
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "Ang ID Token na ginagamit sa paghingi ng grant, ang grant at ang access token na ipinapalit dito, lahat ay sa realm na ito; at ang JWT-SVID ng ahente, laban sa mga key ng trust domain nito."
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Wala."
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Wala."
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256: ng JWT-SVID, sa kaif claim ng isang token; at sa bawat audit entry at sa hash ng nauna rito, gaya ng sinasabi ng draft, kaya masusuri muli ang mga entry nang walang key."
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "Ang mga signing key ng realm, na inilalathala sa jwks_uri ng authorization server."
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "Hindi ito tumatanggap ng grant o ID Token ng ibang issuer, at ang isang grant ay hindi tinatanggap sa ibang endpoint."
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "Mga pirma ng delegation grant"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "ANG LIMANG ACCESS TOKEN FORMAT, tatlo sa mga ito ay hindi JWT. Dumadaan ang jwt-signed sa parehong signer ng bawat iba pang JWT dito, ang header nitong `typ` ay gnap-at+jwt (#157); ang biscuit ay pinipirmahan gamit ang Ed25519 key ng realm (ang sariling block signature ng Biscuit); ang isang ZCAP-LD capability ay may dalang Data Integrity proof sa suite na pinangangalanan ng gnap.zcapCryptosuite — eddsa-jcs-2022 bilang default, mldsa44-jcs-2024 o slhdsa128-jcs-2024 gamit ang post-quantum key ng realm, o Ed25519Signature2020 para sa compatibility; ang macaroon ay isang HMAC-SHA256 chain sa ilalim ng key na hinango bawat resource server. Pumipirma rin ito ng HTTP response gamit ang RFC 9421 kapag humingi ang isang client instance."

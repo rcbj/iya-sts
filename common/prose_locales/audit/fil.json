@@ -1451,6 +1451,18 @@
     "en": "49efd625a2335cea",
     "text": "Pinaikli ang iskedyul ng isang nakatayong pag-apruba"
   },
+  "audit.actions.agent.kaif.provisioned.label": {
+    "en": "dac5791f910eec75",
+    "text": "Isang KAIF delegation grant ang inilabas"
+  },
+  "audit.actions.agent.kaif.issued.label": {
+    "en": "6cb82c791f9938ec",
+    "text": "Isang KAIF access token ang inilabas"
+  },
+  "audit.actions.agent.kaif.revoked.label": {
+    "en": "9a8cf59a69becee8",
+    "text": "Isang KAIF grant o access token ang binawi"
+  },
   "audit.actions.agent.transaction-token.issued.label": {
     "en": "dbe9a70f73143cfa",
     "text": "Nag-isyu ng isang Transaction Token"

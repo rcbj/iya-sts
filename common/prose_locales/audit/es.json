@@ -1451,6 +1451,18 @@
     "en": "49efd625a2335cea",
     "text": "Se acortó la programación de una aprobación permanente"
   },
+  "audit.actions.agent.kaif.provisioned.label": {
+    "en": "dac5791f910eec75",
+    "text": "Se emitió una concesión de delegación KAIF"
+  },
+  "audit.actions.agent.kaif.issued.label": {
+    "en": "6cb82c791f9938ec",
+    "text": "Se emitió un token de acceso KAIF"
+  },
+  "audit.actions.agent.kaif.revoked.label": {
+    "en": "9a8cf59a69becee8",
+    "text": "Se revocó una concesión o un token de acceso KAIF"
+  },
   "audit.actions.agent.transaction-token.issued.label": {
     "en": "dbe9a70f73143cfa",
     "text": "Se emitió un Transaction Token"

@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "Eigene Credential-Angebote, vorautorisierte Codes, aufgeschobene Transaktionen, Ausstellungs-Nonces und Präsentationstransaktionen — und eine eigene Antwort darauf, was ein Credential zusichert und was der Prüfer verlangt. Die Kennung did:web trägt das Segment des Bereichs, und das hält die DID-Dokumente zweier Bereiche auseinander."
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF (Entwurf)"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "Seine Agenten, Delegierungen und Richtlinien sind die des Realms, seine Berechtigungen sind mit dem Schlüssel des Realms signiert und nur dort gültig, und oauth2.kaif ist eine Einstellung des Realms, aus, bis sie gesetzt wird."
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

@@ -42,6 +42,7 @@
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
+import KaifAudit = require('./kaif_audit');
 import KaifRules = require('./kaif_rules');
 import KaifSettings = require('./kaif_settings');
 import OauthOidcProperties = require('./properties');
@@ -154,9 +155,9 @@ class KaifGrant {
     return this.refuse(code, 'access_denied', 403, NOT_ALLOWED);
   }
 
-  private unavailable(): Refusal {
-    log.debug("Entering KaifGrant.unavailable().");
-    log.debug("Leaving KaifGrant.unavailable().");
+  private unread(): Refusal {
+    log.debug("Entering KaifGrant.unread().");
+    log.debug("Leaving KaifGrant.unread().");
     return this.refuse('STS-KAIF-0010', 'temporarily_unavailable', 503,
       'What this grant rests on could not be read. Try again.');
   }
@@ -177,7 +178,7 @@ class KaifGrant {
       // A register that cannot be read has not said yes.
       log.error(errorCodes.tag('STS-KAIF-0010') + 'KAIF: a grant could ' +
         'not be decided: ' + ((e && (e as Error).message) || e));
-      out = { refused: this.unavailable() };
+      out = { refused: this.unread() };
     }
     log.debug("Leaving KaifGrant.provision(). " + !out.refused);
     return out;
@@ -307,7 +308,7 @@ class KaifGrant {
     let refused: Refusal | null = null;
     if (!relationship) {
       refused = UNREADABLE.indexOf(errorCodes.codeOf(live || {})) >= 0
-        ? this.unavailable() : this.denied('STS-KAIF-0006');
+        ? this.unread() : this.denied('STS-KAIF-0006');
     } else if (this.deps.agents().issuanceRefusal(urn, relationship)) {
       refused = this.denied('STS-KAIF-0008');
     } else if (!this.coversAll(relationship, scopes)) {
@@ -325,9 +326,7 @@ class KaifGrant {
   private coversAll(relationship: Json, scopes: string[]): boolean {
     log.debug("Entering KaifGrant.coversAll().");
     const held: string[] = (relationship.scopes || []).map(String);
-    const under = scopes.map((asked) =>
-      held.indexOf(asked) >= 0 ? asked
-        : held.filter((one) => KaifRules.covers([one], asked))[0] || '');
+    const under = KaifRules.under(held, scopes);
     const all = under.every(Boolean);
     const passed = all ? this.deps.delegations().intersect(relationship,
       { scopes: Array.from(new Set(under)) }) : null;
@@ -361,21 +360,12 @@ class KaifGrant {
     if (email) {
       payload.email = email;
     }
-    if (opened.claims.sid) {
-      payload.sid = String(opened.claims.sid);
-    }
     const token = await helpers.signJwtAsOffLoop(payload, asked.algorithm,
       undefined, { header: { typ: helpers.KAIF_GRANT_TYPE },
                    certificateHeader: 'access-token' });
-    this.deps.audit().record({
-      category: 'authentication', action: 'agent.kaif.provisioned',
-      actor: opened.username, target: agent.spiffeId, outcome: 'success',
-      summary: 'A KAIF delegation grant was issued.',
-      detail: { jti: payload.jti, clientId: asked.clientId,
-                agentId: 'urn:uuid:' + agent.id,
-                relationshipId: payload.delegation_id, scope: scope,
-                expiresAt: new Date(payload.exp * 1000).toISOString() }
-    });
+    KaifAudit.record({ action: 'DELEGATION_PROVISIONED',
+      actor: opened.username, claims: payload, agent: agent.spiffeId },
+    this.deps.audit());
     log.debug("Leaving KaifGrant.sign().");
     return { delegation_id: payload.delegation_id, delegation_token: token,
              expires_at: payload.exp, agent_id: String(asked.body.agent_id)

@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "Om en tjänst som anropades med en persons åtkomsttoken får föra det arbetet vidare hos en auktoriseringsserver längre bort, enligt Identity Continuation Assertion for ID-JAG. `02` är det utkastets revision, och varje server i kedjan måste följa samma. Det är på för båda sidor: den här tjänsten påbörjar och fortsätter kedjor som identitetsleverantör, och intygar vad den godtagit som auktoriseringsserver för ett API. Att slå på det tillåter ingenting förrän posten för en auktoriseringsserver anger vem som får fortsätta och vart."
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework (KAIF, utkast)"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "Om en person får auktorisera en AI-agent enligt Kindred Agent Identity Framework, ett utkast: personen får en signerad delegeringsbeviljning, och agenten byter den, med sitt SPIFFE-JWT-SVID, mot en åtkomsttoken. `00` är det utkastets revision, draft-lundholm-kaif-00. När det är av svarar ingen KAIF-slutpunkt, ingen KAIF-beviljning byts och inget om det publiceras."
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "Klientautentisering vid ett KAIF-tokenbyte"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "Om applikationen som agenten körs i måste autentisera sig som klient när en KAIF-beviljning byts. `required` kräver det utöver agentens JWT-SVID. `optional` godtar bara JWT-SVID:t, som utkastets exempel gör, så den som har en beviljning och ett SVID som inte har löpt ut får en token."
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "KAIF-klockavvikelse (s)"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "Hur mycket en klocka får avvika när tiderna i en KAIF-beviljning, KAIF-token eller ett JWT-SVID kontrolleras. En applikations eget oauthKaifClockSkewS används i dess ställe. Inget annat protokoll läser den."
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "Högsta antal steg i en kedja av fortsatt arbete"

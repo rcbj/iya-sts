@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "Egna erbjudanden om autentiseringsuppgifter, förauktoriserade koder, uppskjutna transaktioner, utfärdande-nonces och presentationstransaktioner — och ett eget svar på vad en autentiseringsuppgift intygar och vad verifieraren ber om. did:web-identifieraren bär sfärsegmentet, vilket är det som håller två sfärers DID-dokument isär."
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF (utkast)"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "Dess agenter, delegeringar och policy är realmens egna, dess beviljningar är signerade med realmens nyckel och gäller bara där, och oauth2.kaif är en realms inställning, av tills den anges."
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

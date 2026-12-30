@@ -455,6 +455,10 @@
     "en": "b22b4cc2708e9f15",
     "text": "full: ipinapalit ng isang client ang access token, ID Token o refresh token sa isang JWT authorization grant na tinutubos ng authorization server ng iisang ibang domain ayon sa RFC 7523. Para lang sa mga server na inililista ng application nito, at hindi kailanman para sa scope na wala sa access token."
   },
+  "stsmetadata.specs.kaif.coverage": {
+    "en": "ddb2b32ee8a87c7f",
+    "text": "partial: naka-off hanggang ang oauth2.kaif ay 00 sa isang realm. Inilalabas ang isang delegation grant sa client na pinaglabasan ng ID Token, sa loob ng delegasyong nagawa na ng tao o ng isang administrator; pinapayagan ng draft na ang ID Token lang ang gumawa nito. Ipinapalit ng token endpoint ang grant, o ang isang KAIF access token, kasama ang JWT-SVID ng ahente, at hinihingi rin ang authentication ng client maliban kung patayin ito ng realm. Pinipirmahan sa algorithm ng realm at hindi RS256 lang; ang sub ay ang identifier ng serbisyong ito, at nasa email ang address; hindi maaaring magdelega pa ang tier na STANDARD; at ang mga endpoint ay sa serbisyong ito, na nakasaad sa KAIF metadata."
+  },
   "stsmetadata.specs.wag.coverage": {
     "en": "6a82b3beead92603",
     "text": "partial: iniisyu sa isang ahente tungkol sa sarili nito, sa pamamagitan ng token exchange na may requested_token_type wag, para sa isang authorization server na nakalista sa application ng client nito at sa loob ng hindi hihigit sa limang minuto. Ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) ay tinutubos bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, para sa isang resource, at naka-bind sa DPoP o certificate key maliban kung hindi ito kailangan ng rehistrasyon nito. Walang refresh token, at hindi lumalampas ang token sa grant. Hindi suportado ang aud_tenant at ang token endpoint bilang aud. Kapag walang rehistradong platform, walang tinatanggap na grant."
@@ -2154,6 +2158,10 @@
   "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
     "en": "d469684ddad7dfa3",
     "text": "NON-SPEC (#2049). Bawat pki.ssh* setting ng OpenSSH user CA ng realm: ang mga algorithm nito, ang mga post-quantum na patakaran, ang pinakamahabang certificate na may at walang hardware evidence, ang mga extension at ang mga principal. Walang POST sa tabi nito: ang mga form ay nagpo-post ng set-many sa /admin/config. Sinasalamin ang GET /admin/ssh-user-ca."
+  },
+  "stsmetadata.endpoints./admin-api/kaif.what": {
+    "en": "f6b8312143b617ce",
+    "text": "NON-SPEC (#3625). Ang mga setting na oauth2.kaif*: kung ginagamit ng realm ang draft, kung kailangan ng isang palitan ang authentication ng isang client, at ang clock skew. Walang POST sa tabi nito: nagpapadala ang mga form ng set-many sa /admin/config. Katumbas ng GET /admin/kaif."
   },
   "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
     "en": "392792b504230c16",
@@ -4195,6 +4203,14 @@
     "en": "9a8ef90105d2caca",
     "text": "Ang mga status_lists na inilalathala ng authorization server na ito (section 9): ang access-token list. Pinangangalanan sa authorization server metadata at sa RS-facing discovery ng GNAP bilang status_list_aggregation_endpoint."
   },
+  "stsmetadata.endpoints./provision.what": {
+    "en": "6479a9a7cd85ee40",
+    "text": "POST { id_token, agent_id, scope, ttl_seconds } bilang client na pinaglabasan ng ID Token, at makukuha ang { delegation_id, delegation_token, expires_at, agent_id, scope }: isang pinirmahang grant na maaaring kumilos ang isang ahente para sa taong iyon. Sa loob lang ng delegasyong may bisa na, hindi kailanman lampas dito, at access_denied kung wala. Ang ttl_seconds ay 60 hanggang 86400. 404 habang naka-off ang oauth2.kaif."
+  },
+  "stsmetadata.endpoints./.well-known/kaif-metadata.json.what": {
+    "en": "4904e71ca18b2888",
+    "text": "Ang mga endpoint na ginagamit ng isang KAIF client, kung paano ito nag-a-authenticate, at ang apat na authorization tier kasama ang tagal ng kanilang token at lalim ng delegasyon (seksyon 3.6). 404 habang naka-off ang oauth2.kaif."
+  },
   "stsmetadata.endpoints./oauth2/challenge.what": {
     "en": "859a1b98366a1ab4",
     "text": "POST para sa { attestation_challenge }: isang single-use na challenge na dala ng Client Attestation PoP (draft-ietf-oauth-attestation-based-client-auth-11 section 6.3), hindi naka-cache, na may sariwang DPoP-Nonce sa tabi nito kung humihingi ang realm na ito ng mga DPoP nonce. Sa realm, alinmang authorization server ang tanungin; 400 sa realm na walang pinagkakatiwalaang client attester, na wala ring ina-advertise na challenge_endpoint."
@@ -4746,6 +4762,10 @@
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "HINDI ISANG PROTOCOL. Ang reports application (#956): isang static na pahina sa /report sa ibabaw ng /report-api, ang public client na sts-report, at isang catalog ng sariling mga record ng realm na ito. Nagsa-sign in ito sa browser, may hawak na DPoP-bound na token, at hindi kailanman tumatanggap ng SQL string. Ang naka-save na definition ay pag-aari ng may-ari nito; ang share sa isang directory group ay nagbibigay ng pagpapatakbo at pagbabasa, hindi ng pag-edit."
+  },
+  "stsmetadata.protocols.KAIF (draft).what": {
+    "en": "b32dd5a474644879",
+    "text": "Ang Kindred Agent Identity Framework, isang indibidwal na Internet-Draft (draft-lundholm-kaif-00) at hindi isang standard: kumikilos ang isang ahente para sa isang tao gamit ang isang delegation grant at ang sarili nitong SPIFFE identity, at ang maaari nitong gawin ay sumusunod sa authorization tier nito. Ginagamit nito ang mga ahente, ang mga delegasyon at ang policy na ginagamit ng lahat ng iba pang agent protocol dito. Naka-off sa bawat realm hanggang itakda ang oauth2.kaif."
   },
   "stsmetadata.protocols.GNAP.what": {
     "en": "b938c4cb8feac54d",

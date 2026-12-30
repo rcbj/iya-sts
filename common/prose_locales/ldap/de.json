@@ -591,6 +591,10 @@
     "en": "773e28788c02b2e8",
     "text": "TRUE: Die Liste der Anwendungen, aus denen eine Identitätsassertion ausgestellt wurde, wird verschlüsselt (`sts_oc`), sodass nur dieser Dienst sie lesen kann, und zwar auf einer Assertion, die für diese Anwendung ausgestellt wird oder die diese Anwendung aufführt, für einen Autorisierungsserver außerhalb dieses Trust-Realms. Alles andere: Die Liste ist der offene Claim `sts_origin_clients`, den dieser Server lesen kann, sofern nicht oauth2.sealOriginClients sie auf jedem Token des Realms verschlüsselt. Die Assertion endet in beiden Fällen mit diesen Anwendungen. Nicht durch eine Registrierung setzbar."
   },
+  "applications.schema.attributes.oauthKaifClockSkewS.what": {
+    "en": "b896d0289ba1c3e5",
+    "text": "DIE UHRENABWEICHUNG, DIE DIESER ANWENDUNG BEIM TAUSCH EINER KAIF-BERECHTIGUNG ERLAUBT IST (draft-lundholm-kaif-00): eine ganze Zahl von Sekunden von 1 bis 300 (sonst STS-REG-0391), verwendet anstelle von oauth2.kaifClockSkewS des Realms. Leer: die Einstellung des Realms. Nicht durch eine Registrierung setzbar."
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "DIE AUTORISIERUNGSSERVER, FÜR DIE DEM AGENTEN DIESES CLIENTS EIN WORKLOAD AUTHORIZATION GRANT AUSGESTELLT WERDEN DARF (draft-carleton-workload-authz-grant): ein Issuer-Bezeichner je Wert, geschrieben wie bei `oauthIdentityAssertionAudience` (sonst STS-REG-0390) und exakt verglichen mit der `audience` eines Token Exchange, der urn:ietf:params:oauth:token-type:wag anfordert. Eine hier nicht aufgeführte Audience wird mit invalid_target abgelehnt (STS-AGENT-0972). Der andere Server registriert diesen Bereich als Agentenplattform und entscheidet, was der Agent dort tun darf. Leer, oder bei einem Client, der keinem Agenten gehört, wird keiner ausgestellt."

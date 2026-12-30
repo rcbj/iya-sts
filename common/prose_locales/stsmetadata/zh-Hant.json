@@ -455,6 +455,10 @@
     "en": "b22b4cc2708e9f15",
     "text": "full：用戶端以存取權杖、ID Token 或重新整理權杖換取 JWT 授權許可，由另一個網域的授權伺服器依 RFC 7523 兌換。僅限其應用程式列出的伺服器，且絕不授予存取權杖所沒有的 scope。"
   },
+  "stsmetadata.specs.kaif.coverage": {
+    "en": "ddb2b32ee8a87c7f",
+    "text": "partial: 在領域中將 oauth2.kaif 設為 00 之前為關閉。委派授權簽發給 ID Token 所簽發的用戶端，且必須在此人或管理員已經建立的委派之內；該草案允許僅憑 ID Token 建立委派。權杖端點以代理程式的 JWT-SVID 交換授權或 KAIF 存取權杖，且除非領域關閉此要求，還要求用戶端驗證。使用領域的演算法簽署，而不僅是 RS256；sub 是本服務的識別碼，地址在 email 中；STANDARD 層級不能繼續委派；端點是本服務自己的端點，列於 KAIF 中繼資料。"
+  },
   "stsmetadata.specs.wag.coverage": {
     "en": "6a82b3beead92603",
     "text": "partial：透過 requested_token_type 為 wag 的權杖交換，為代理程式簽發關於其自身的授權，針對其用戶端的應用程式所列出的授權伺服器，有效期最長五分鐘。已註冊代理程式平台的授權（typ oauth-wag+jwt）在權杖端點作為 RFC 7523 斷言兌換，僅可使用一次，針對一個資源，並繫結至 DPoP 或憑證金鑰，除非其註冊不需要金鑰。不簽發重新整理權杖，且權杖的有效期不超過該授權。不支援 aud_tenant，也不支援以權杖端點作為 aud。未註冊平台時，不接受任何授權。"
@@ -2154,6 +2158,10 @@
   "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
     "en": "d469684ddad7dfa3",
     "text": "非規格端點（#2049）。領域 OpenSSH 使用者 CA 的每個 pki.ssh* 設定：其演算法、後量子規則、有與沒有硬體證據時最長的憑證、擴充與主體。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/ssh-user-ca。"
+  },
+  "stsmetadata.endpoints./admin-api/kaif.what": {
+    "en": "f6b8312143b617ce",
+    "text": "NON-SPEC (#3625). oauth2.kaif* 設定：領域是否使用該草案、交換是否需要用戶端驗證，以及時鐘偏差。旁邊沒有 POST：表單向 /admin/config 提交 set-many。對應 GET /admin/kaif。"
   },
   "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
     "en": "392792b504230c16",
@@ -4195,6 +4203,14 @@
     "en": "9a8ef90105d2caca",
     "text": "此授權伺服器公布的 status_lists（section 9）：存取權杖清單。在授權伺服器中繼資料及 GNAP 面向 RS 的探索中以 status_list_aggregation_endpoint 指名。"
   },
+  "stsmetadata.endpoints./provision.what": {
+    "en": "6479a9a7cd85ee40",
+    "text": "以 ID Token 所簽發的用戶端身分 POST { id_token, agent_id, scope, ttl_seconds }，得到 { delegation_id, delegation_token, expires_at, agent_id, scope }：一份已簽署的授權，允許一個代理程式代表此人行事。只在已生效的委派之內，絕不超出，沒有委派則為 access_denied。ttl_seconds 為 60 到 86400。oauth2.kaif 關閉時為 404。"
+  },
+  "stsmetadata.endpoints./.well-known/kaif-metadata.json.what": {
+    "en": "4904e71ca18b2888",
+    "text": "KAIF 用戶端使用的端點、其驗證方式，以及四個授權層級及其權杖有效期和委派深度（第 3.6 節）。oauth2.kaif 關閉時為 404。"
+  },
   "stsmetadata.endpoints./oauth2/challenge.what": {
     "en": "859a1b98366a1ab4",
     "text": "POST 以取得 { attestation_challenge }：Client Attestation PoP 所承載的一次性挑戰（draft-ietf-oauth-attestation-based-client-auth-11 section 6.3），不可快取，在此領域要求 DPoP nonce 時旁邊會附上新的 DPoP-Nonce。屬於領域，無論詢問的是哪個授權伺服器；在不信任任何用戶端證明者的領域中回傳 400，該領域也不會公告 challenge_endpoint。"
@@ -4746,6 +4762,10 @@
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "NOT A PROTOCOL。報表應用程式（#956）：位於 /report、建構在 /report-api 之上的靜態頁面，使用公用用戶端 sts-report，以及此領域自身記錄的目錄。它在瀏覽器中登入，持有繫結 DPoP 的權杖，且從不接受 SQL 字串。已儲存的定義屬於其擁有者；與目錄群組共用授予的是執行與讀取，而不是編輯。"
+  },
+  "stsmetadata.protocols.KAIF (draft).what": {
+    "en": "b32dd5a474644879",
+    "text": "Kindred Agent Identity Framework，一份個人 Internet-Draft（draft-lundholm-kaif-00），不是標準：代理程式憑委派授權和自己的 SPIFFE 身分代表個人行事，能做多少取決於其授權層級。它使用這裡所有其他代理程式通訊協定都使用的代理程式、委派和原則。在設定 oauth2.kaif 之前，在每個領域中都為關閉。"
   },
   "stsmetadata.protocols.GNAP.what": {
     "en": "b938c4cb8feac54d",

@@ -28892,7 +28892,7 @@ const CODES = [
   { code: 'STS-KAIF-0001',
     summary: 'A KAIF request was refused because oauth2.kaif is off in ' +
       'this realm.',
-    spec: 'HTTP 404' },
+    spec: 'HTTP 404, or invalid_request (HTTP 400) at the token endpoint' },
   { code: 'STS-KAIF-0002',
     summary: 'A request for a KAIF grant lacked id_token, agent_id or ' +
       'scope, or one of them, or may_sub_delegate, was malformed.',
@@ -28949,6 +28949,59 @@ const CODES = [
     summary: 'A request for a KAIF grant carried a DPoP proof that was ' +
       'refused.',
     spec: 'invalid_dpop_proof or use_dpop_nonce (HTTP 400)' },
+  { code: 'STS-KAIF-0016',
+    summary: 'A KAIF exchange was refused because a parameter was missing, ' +
+      'malformed or not used there.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0017',
+    summary: 'A KAIF exchange was refused because the subject_token is not ' +
+      'a grant or access token this server issued and still stands by.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0018',
+    summary: 'A KAIF exchange was refused because no client authenticated ' +
+      'and oauth2.kaifClientAuthentication is required.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0019',
+    summary: 'A KAIF exchange was refused because the grant was issued for ' +
+      'another agent than the actor_token names.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0020',
+    summary: 'A KAIF exchange was refused because a scope is more than the ' +
+      'subject_token, the delegation or the policy allows.',
+    spec: 'invalid_scope (HTTP 400)' },
+  { code: 'STS-KAIF-0021',
+    summary: 'A KAIF exchange was refused because of an agent\'s ' +
+      'authorization tier.',
+    spec: 'insufficient_trust (HTTP 403)' },
+  { code: 'STS-KAIF-0022',
+    summary: 'A KAIF exchange was refused because the work may not be ' +
+      'passed on: the token does not allow it, the depth is used up, or ' +
+      'that agent already acted.',
+    spec: 'delegation_depth_exceeded (HTTP 403)' },
+  { code: 'STS-KAIF-0023',
+    summary: 'A KAIF exchange was refused because the delegation behind ' +
+      'the subject_token is not in force for that agent.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0024',
+    summary: 'A KAIF exchange was refused because what it rests on has ' +
+      'ended or ends now.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0025',
+    summary: 'A KAIF exchange was refused because the cell the person is ' +
+      'homed in did not confirm them.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0026',
+    summary: 'A KAIF exchange could not be decided because a register it ' +
+      'rests on could not be read.',
+    spec: 'temporarily_unavailable (HTTP 503)' },
+  { code: 'STS-KAIF-0027',
+    summary: 'A KAIF access token was refused because KAIF is off in this ' +
+      'realm, or the grant or a token it came from was revoked.',
+    spec: 'the refusal of the door it was presented at' },
+  { code: 'STS-KAIF-0028',
+    summary: 'The KAIF authorization tier given for an agent is not a ' +
+      'number from 0 to 1 with at most four decimals.',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

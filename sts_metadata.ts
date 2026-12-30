@@ -2230,7 +2230,10 @@ const SPECS: Spec[] = [
               'delegation grant is issued to the client an ID Token was ' +
               'issued to, inside a delegation the person or an ' +
               'administrator already made; the draft lets the ID Token ' +
-              'alone make one. Signed with the realm\'s algorithm and not ' +
+              'alone make one. The token endpoint exchanges the grant, or a ' +
+              'KAIF access token, with the agent\'s JWT-SVID, and asks for ' +
+              'the client\'s authentication too unless the realm turns ' +
+              'that off. Signed with the realm\'s algorithm and not ' +
               'only RS256; sub is this service\'s identifier, with the ' +
               'address in email; the STANDARD tier may not delegate on; and ' +
               'the endpoints are this service\'s own, named in the KAIF ' +
@@ -7109,6 +7112,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'extensions and the principals. There is no POST beside this ' +
           'one: the forms post set-many to /admin/config. Mirrors GET ' +
           '/admin/ssh-user-ca.' },
+  { path: '/admin-api/kaif', group: 'Management API',
+    name: 'KAIF settings', specs: ['kaif'],
+    what: 'NON-SPEC (#3625). The oauth2.kaif* settings: whether the realm ' +
+          'speaks the draft, whether an exchange needs a client\'s ' +
+          'authentication, and the clock skew. There is no POST beside ' +
+          'this one: the forms post set-many to /admin/config. Mirrors ' +
+          'GET /admin/kaif.' },
   { path: '/admin-api/openpgp-settings', group: 'Management API',
     name: 'OpenPGP settings',
     specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'rfc5083',

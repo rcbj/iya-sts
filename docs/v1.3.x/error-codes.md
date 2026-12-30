@@ -6004,7 +6004,7 @@ Raised from: oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts.
 
 | Code | What failed | Client sees |
 |---|---|---|
-| `STS-KAIF-0001` | A KAIF request was refused because oauth2.kaif is off in this realm. | HTTP 404 |
+| `STS-KAIF-0001` | A KAIF request was refused because oauth2.kaif is off in this realm. | HTTP 404, or invalid_request (HTTP 400) at the token endpoint |
 | `STS-KAIF-0002` | A request for a KAIF grant lacked id_token, agent_id or scope, or one of them, or may_sub_delegate, was malformed. | invalid_request (HTTP 400) |
 | `STS-KAIF-0003` | A request for a KAIF grant asked for a ttl_seconds that is not from 60 to 86400. | invalid_request (HTTP 400) |
 | `STS-KAIF-0004` | A KAIF grant was refused because the id_token could not be verified as one this server issued to that client and still stands by, or names nobody the directory holds. | invalid_grant (HTTP 400) |
@@ -6019,6 +6019,19 @@ Raised from: oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts.
 | `STS-KAIF-0013` | A request for a KAIF grant came from a client whose authentication method the authorization server does not advertise. | invalid_client (HTTP 401) |
 | `STS-KAIF-0014` | The KAIF grant endpoint failed. | server_error (HTTP 500) |
 | `STS-KAIF-0015` | A request for a KAIF grant carried a DPoP proof that was refused. | invalid_dpop_proof or use_dpop_nonce (HTTP 400) |
+| `STS-KAIF-0016` | A KAIF exchange was refused because a parameter was missing, malformed or not used there. | invalid_request (HTTP 400) |
+| `STS-KAIF-0017` | A KAIF exchange was refused because the subject_token is not a grant or access token this server issued and still stands by. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0018` | A KAIF exchange was refused because no client authenticated and oauth2.kaifClientAuthentication is required. | invalid_client (HTTP 401) |
+| `STS-KAIF-0019` | A KAIF exchange was refused because the grant was issued for another agent than the actor_token names. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0020` | A KAIF exchange was refused because a scope is more than the subject_token, the delegation or the policy allows. | invalid_scope (HTTP 400) |
+| `STS-KAIF-0021` | A KAIF exchange was refused because of an agent's authorization tier. | insufficient_trust (HTTP 403) |
+| `STS-KAIF-0022` | A KAIF exchange was refused because the work may not be passed on: the token does not allow it, the depth is used up, or that agent already acted. | delegation_depth_exceeded (HTTP 403) |
+| `STS-KAIF-0023` | A KAIF exchange was refused because the delegation behind the subject_token is not in force for that agent. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0024` | A KAIF exchange was refused because what it rests on has ended or ends now. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0025` | A KAIF exchange was refused because the cell the person is homed in did not confirm them. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0026` | A KAIF exchange could not be decided because a register it rests on could not be read. | temporarily_unavailable (HTTP 503) |
+| `STS-KAIF-0027` | A KAIF access token was refused because KAIF is off in this realm, or the grant or a token it came from was revoked. | the refusal of the door it was presented at |
+| `STS-KAIF-0028` | The KAIF authorization tier given for an agent is not a number from 0 to 1 with at most four decimals. | — |
 
 ## STS-HWTOKEN
 

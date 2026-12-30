@@ -1119,6 +1119,10 @@
     "en": "863acd9a2df9d014",
     "text": "SSH उपयोगकर्ता प्रमाणपत्र सेटिंग्स"
   },
+  "endpoints.route./admin-api/kaif.name": {
+    "en": "ea429dea55057efd",
+    "text": "KAIF सेटिंग्स"
+  },
   "endpoints.route./admin-api/openpgp-settings.name": {
     "en": "60b6f8684877d1e1",
     "text": "OpenPGP सेटिंग्स"
@@ -2650,6 +2654,14 @@
   "endpoints.route./status-lists.name": {
     "en": "187ac505c7e39fc8",
     "text": "एक्सेस-टोकन स्थिति सूची एकत्रीकरण"
+  },
+  "endpoints.route./provision.name": {
+    "en": "9fe932c85a3ce460",
+    "text": "KAIF प्रत्यायोजन अनुदान endpoint (मसौदा)"
+  },
+  "endpoints.route./.well-known/kaif-metadata.json.name": {
+    "en": "9fe8a5947be1c36a",
+    "text": "KAIF जारीकर्ता मेटाडेटा (मसौदा)"
   },
   "endpoints.route./oauth2/challenge.name": {
     "en": "2058075cb9955db9",

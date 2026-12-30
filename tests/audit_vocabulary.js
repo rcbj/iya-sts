@@ -110,6 +110,11 @@ function xacmlOwners(suffixes) {
 }
 
 const BUILT = {
+  // ---- oauth-oidc/kaif_audit.ts: the draft's three actions.
+  'oauth-oidc/kaif_audit.ts|ACTIONS[done.action]': {
+    values: ['agent.kaif.provisioned', 'agent.kaif.issued',
+             'agent.kaif.revoked']
+  },
   // ---- common/agent_approvals.ts: `record()`, whose answer builds its own.
   'common/agent_approvals.ts|action': {
     via: { call: 'this.record', arg: 1 },

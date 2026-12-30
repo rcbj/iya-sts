@@ -3319,6 +3319,30 @@
     "en": "03c05af1648cfaff",
     "text": "以某人的存取權杖被呼叫的服務，是否可依 Identity Continuation Assertion for ID-JAG 在更遠的授權伺服器上接續該工作。`02` 是該草案的修訂版本，鏈中的每個伺服器都必須遵循相同版本。它對雙方皆開啟：本服務作為身分提供者發起並接續鏈，並作為某個 API 的授權伺服器為其接受的內容作證。在某個授權伺服器的記錄指明誰可以接續以及接續到何處之前，開啟它並不允許任何事。"
   },
+  "oauth2.kaif|label": {
+    "en": "6dba582bff968936",
+    "text": "Kindred Agent Identity Framework（KAIF，草案）"
+  },
+  "oauth2.kaif|description": {
+    "en": "f88fdd8081536a57",
+    "text": "個人是否可以依照 Kindred Agent Identity Framework（一份草案）授權 AI 代理程式：此人取得已簽署的委派授權，代理程式用它連同自己的 SPIFFE JWT-SVID 換取存取權杖。`00` 是該草案的修訂版本 draft-lundholm-kaif-00。關閉時，沒有 KAIF 端點會回應，不交換任何 KAIF 授權，也不發布任何相關資訊。"
+  },
+  "oauth2.kaifClientAuthentication|label": {
+    "en": "ceb076d9c9a13333",
+    "text": "KAIF 權杖交換的用戶端驗證"
+  },
+  "oauth2.kaifClientAuthentication|description": {
+    "en": "aeb645dabb2edd25",
+    "text": "交換 KAIF 授權時，代理程式所在的應用程式是否必須以用戶端身分進行驗證。`required` 在代理程式的 JWT-SVID 之外還要求這一點。`optional` 只接受 JWT-SVID，與該草案的範例一致，因此任何持有授權和未過期 SVID 的人都能取得權杖。"
+  },
+  "oauth2.kaifClockSkewS|label": {
+    "en": "2040eda67f5fcbb2",
+    "text": "KAIF 時鐘偏差（秒）"
+  },
+  "oauth2.kaifClockSkewS|description": {
+    "en": "d7a60ff474fe0ab5",
+    "text": "檢查 KAIF 授權、權杖或 JWT-SVID 中的時間時，時鐘可以相差多少。應用程式自己的 oauthKaifClockSkewS 會取代它。沒有其他通訊協定讀取它。"
+  },
   "oauth2.continuationHops|label": {
     "en": "14c2eef954fa0293",
     "text": "接續工作鏈中步驟的最大數量"

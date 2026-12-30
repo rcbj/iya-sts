@@ -7442,6 +7442,23 @@ names.
   log. An agent with several SPIFFE IDs is named by the one meant.
 * **A grant is a one-door token** (`helpers.oneDoorName()`): every verifier
   refuses it unless it asks for the kind.
+* **The exchange is a branch of `tokenGrant()`** (`kaif_exchange.ts`), known by
+  its subject token and never by a parameter, so a KAIF token presented to the
+  ordinary exchange cannot shed its limits there. The agent is
+  `common/agent_proof.ts`'s: this file parses no SVID.
+* **The depth is held to both agents' tiers**: section 3.2 says the actor's
+  and section 6 the parent's. The parent's is the lower of what its token says
+  and what the agent is rated now.
+* **`derived_from`, in the `kaif` claim, is ours**: the `jti`s of the grant and
+  of each token above. It is how a revoked grant ends every token under it
+  with no list kept of them (`KaifExchange.ended()`, asked at each use by
+  `agent_renewal.ts`).
+* **The audit entries are the draft's** (`kaif_audit.ts`): a SHA-256 chain with
+  no key, in the detail of ordinary rows, whose head is `audit.nums`'s
+  `linked`. A chain per realm and process, as the log's own is: one for the
+  service would make every token wait for every other.
+* **A clientless exchange is refused a protected scope**, whatever the grant
+  says, because nothing but the SVID was proven.
 
 ## A register that cannot be read (2026-12-24)
 

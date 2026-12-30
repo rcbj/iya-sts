@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1, z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "Die Delegierungsberechtigung, ein JWT mit eigenem `typ` (kaif-grant+jwt), im Zugriffstoken-Algorithmus des Realms. Der Entwurf nennt nur RS256; ein darauf eingestellter Realm signiert damit."
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "Das ID-Token, mit dem eine Berechtigung angefordert wird, die Berechtigung und das Zugriffstoken, gegen das sie getauscht wird, alle von diesem Realm selbst; und das JWT-SVID des Agenten gegen die Schlüssel seiner Vertrauensdomäne."
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nichts."
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nichts."
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256: des JWT-SVID im kaif-Claim eines Tokens; und über jeden Audit-Eintrag und den Hash des vorherigen, wie der Entwurf es vorgibt, sodass sich die Einträge ohne Schlüssel nachrechnen lassen."
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "Die Signaturschlüssel des Realms, veröffentlicht unter der jwks_uri des Autorisierungsservers."
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "Es akzeptiert keine Berechtigung und kein ID-Token eines anderen Ausstellers, und eine Berechtigung wird an keinem anderen Endpunkt akzeptiert."
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "Signaturen der Delegierungsberechtigung"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "DIE FÜNF FORMATE DES ZUGRIFFSTOKENS, von denen drei keine JWTs sind. jwt-signed geht durch denselben Signierer wie jedes andere JWT hier, sein Header `typ` ist gnap-at+jwt (#157); ein Biscuit wird mit dem Schlüssel Ed25519 des Vertrauensbereichs signiert (die eigene Blocksignatur von Biscuit); eine Capability nach ZCAP-LD trägt einen Nachweis nach Data Integrity in der Suite, die gnap.zcapCryptosuite nennt — standardmäßig eddsa-jcs-2022, mldsa44-jcs-2024 oder slhdsa128-jcs-2024 mit dem Post-Quanten-Schlüssel des Vertrauensbereichs, oder Ed25519Signature2020 aus Kompatibilität; ein Macaroon ist eine Kette HMAC-SHA256 unter einem je Ressourcenserver abgeleiteten Schlüssel. Außerdem signiert er eine HTTP-Antwort mit RFC 9421, wenn eine Client-Instanz danach fragt."

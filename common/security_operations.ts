@@ -204,6 +204,10 @@ class SecurityOperations {
    */
   static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
   /**
+   * The act that sets an agent's KAIF authorization tier (#3625).
+   */
+  static readonly AGENT_TIER_ACT = 'setAuthorizationTier';
+  /**
    * The act that registers a version of one of an agent's schemas (#3267).
    */
   static readonly AGENT_SCHEMA_ACT = 'registerSchema';
@@ -481,9 +485,12 @@ class SecurityOperations {
           : (action === SecurityOperations.AGENT_RISK_ACT
             ? { kind: 'risk', detail: 'it says what an agent nobody ' +
                 'assessed counts as' }
-            : (action === SecurityOperations.AGENT_SCHEMA_ACT
-              ? { kind: 'schema', detail: 'it says what an agent\'s ' +
-                  'requests must hold' } : null));
+            : (action === SecurityOperations.AGENT_TIER_ACT
+              ? { kind: 'risk', detail: 'it says how long and how deep an ' +
+                  'agent may act by KAIF' }
+              : (action === SecurityOperations.AGENT_SCHEMA_ACT
+                ? { kind: 'schema', detail: 'it says what an agent\'s ' +
+                    'requests must hold' } : null)));
         break;
       // A compromise mark refuses the agent whatever a policy says, so
       // taking it off is not Admin Write's (#3028). Putting one on is.

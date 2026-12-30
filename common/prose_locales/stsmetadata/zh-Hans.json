@@ -455,6 +455,10 @@
     "en": "b22b4cc2708e9f15",
     "text": "full：客户端用访问令牌、ID Token 或刷新令牌换取 JWT 授权许可，由另一个域的授权服务器按 RFC 7523 兑换。仅限其应用列出的服务器，且绝不授予访问令牌所没有的 scope。"
   },
+  "stsmetadata.specs.kaif.coverage": {
+    "en": "ddb2b32ee8a87c7f",
+    "text": "partial: 在领域中将 oauth2.kaif 设为 00 之前为关闭。委托授权签发给 ID Token 所签发的客户端，并且必须在此人或管理员已经建立的委托之内；该草案允许仅凭 ID Token 建立委托。令牌端点用代理的 JWT-SVID 交换授权或 KAIF 访问令牌，并且除非领域关闭此要求，还要求客户端身份验证。使用领域的算法签名，而不仅是 RS256；sub 是本服务的标识符，地址在 email 中；STANDARD 级别不能继续委托；端点是本服务自己的端点，列在 KAIF 元数据中。"
+  },
   "stsmetadata.specs.wag.coverage": {
     "en": "6a82b3beead92603",
     "text": "partial：通过 requested_token_type 为 wag 的令牌交换，为代理签发关于其自身的授权，针对其客户端的应用所列出的授权服务器，有效期最长五分钟。已注册代理平台的授权（typ oauth-wag+jwt）在令牌端点作为 RFC 7523 断言兑换，仅可使用一次，针对一个资源，并绑定到 DPoP 或证书密钥，除非其注册不需要密钥。不签发刷新令牌，且令牌的有效期不超过该授权。不支持 aud_tenant，也不支持以令牌端点作为 aud。未注册平台时，不接受任何授权。"
@@ -2154,6 +2158,10 @@
   "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
     "en": "d469684ddad7dfa3",
     "text": "非规范（#2049）。领域 OpenSSH 用户 CA 的每个 pki.ssh* 设置：其算法、后量子规则、有和没有硬件证据时最长的证书、扩展和主体。旁边没有 POST：表单将 set-many 提交到 /admin/config。对应 GET /admin/ssh-user-ca。"
+  },
+  "stsmetadata.endpoints./admin-api/kaif.what": {
+    "en": "f6b8312143b617ce",
+    "text": "NON-SPEC (#3625). oauth2.kaif* 设置：领域是否使用该草案、交换是否需要客户端身份验证，以及时钟偏差。旁边没有 POST：表单向 /admin/config 提交 set-many。对应 GET /admin/kaif。"
   },
   "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
     "en": "392792b504230c16",
@@ -4195,6 +4203,14 @@
     "en": "9a8ef90105d2caca",
     "text": "本授权服务器公布的 status_lists（section 9）：访问令牌列表。在授权服务器元数据和 GNAP 面向资源服务器的发现中以 status_list_aggregation_endpoint 指明。"
   },
+  "stsmetadata.endpoints./provision.what": {
+    "en": "6479a9a7cd85ee40",
+    "text": "以 ID Token 所签发的客户端身份 POST { id_token, agent_id, scope, ttl_seconds }，得到 { delegation_id, delegation_token, expires_at, agent_id, scope }：一份已签名的授权，允许一个代理代表此人行事。只在已生效的委托之内，绝不超出，没有委托则为 access_denied。ttl_seconds 为 60 到 86400。oauth2.kaif 关闭时为 404。"
+  },
+  "stsmetadata.endpoints./.well-known/kaif-metadata.json.what": {
+    "en": "4904e71ca18b2888",
+    "text": "KAIF 客户端使用的端点、其身份验证方式，以及四个授权级别及其令牌有效期和委托深度（第 3.6 节）。oauth2.kaif 关闭时为 404。"
+  },
   "stsmetadata.endpoints./oauth2/challenge.what": {
     "en": "859a1b98366a1ab4",
     "text": "POST 获取 { attestation_challenge }：Client Attestation PoP 所携带的一次性质询（draft-ietf-oauth-attestation-based-client-auth-11 section 6.3），不可缓存，在本领域要求 DPoP nonce 时旁边附带一个新的 DPoP-Nonce。属于本领域，无论询问的是哪个授权服务器；在不信任任何客户端证明方的领域中返回 400，该领域也不会公布 challenge_endpoint。"
@@ -4746,6 +4762,10 @@
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "不是协议。报表应用程序（#956）：位于 /report 的静态页面，建立在 /report-api 之上，使用公共客户端 sts-report，以及本领域自身记录的目录。它在浏览器中登录，持有绑定 DPoP 的令牌，并且从不接受 SQL 字符串。已保存的定义属于其所有者；与目录组共享授予运行和读取权限，不授予编辑权限。"
+  },
+  "stsmetadata.protocols.KAIF (draft).what": {
+    "en": "b32dd5a474644879",
+    "text": "Kindred Agent Identity Framework，一份个人 Internet-Draft（draft-lundholm-kaif-00），不是标准：代理凭委托授权和自己的 SPIFFE 身份代表个人行事，能做多少取决于其授权级别。它使用这里所有其他代理协议都使用的代理、委托和策略。在设置 oauth2.kaif 之前，在每个领域中都为关闭。"
   },
   "stsmetadata.protocols.GNAP.what": {
     "en": "b938c4cb8feac54d",

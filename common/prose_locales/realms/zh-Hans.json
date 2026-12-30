@@ -55,6 +55,14 @@
     "en": "7c25e8039a79a632",
     "text": "拥有自己的凭证要约、预授权码、延迟事务、签发 nonce 和出示事务——以及自己对凭证声明什么、验证方要求什么的回答。did:web 标识符带有领域段，这正是使两个领域的 DID 文档彼此分开的方式。"
   },
+  "realms.support.kaif-draft.family": {
+    "en": "472174d8f0f9fd92",
+    "text": "KAIF（草案）"
+  },
+  "realms.support.kaif-draft.note": {
+    "en": "b7aec14d28550dcb",
+    "text": "其代理、委托和策略都是领域自己的，其授权用领域的密钥签名并且只在该领域有效；oauth2.kaif 是领域的设置，在设置之前为关闭。"
+  },
   "realms.support.gnap.family": {
     "en": "6bc8ff11f56aea8c",
     "text": "GNAP"

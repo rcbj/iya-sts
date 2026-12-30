@@ -34,8 +34,10 @@ the service is another's.
   Admin Write.
 * **Say what an [AI agent](agents.md#agent-risk) nobody has scored counts as**:
   `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
-  LDAP, `stsAgentUnassessedRisk`, `stsAgentApprovalPolicy` and
-  `stsAgentCompromised` need the role in every mode.
+  LDAP, `stsAgentUnassessedRisk`, `stsAgentAuthorizationTier`,
+  `stsAgentApprovalPolicy` and `stsAgentCompromised` need the role in every
+  mode.
+* **Set an agent's KAIF authorization tier** with `setAuthorizationTier`.
 * **Register a version of an agent's
   [schemas](agents.md#what-a-request-must-hold)** with `registerSchema`. Nobody
   changes or removes one, whatever their role.

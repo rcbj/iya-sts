@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1, z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "Delegeringsbeviljningen, en JWT med en egen `typ` (kaif-grant+jwt), med realmens algoritm för åtkomsttoken. Utkastet nämner bara RS256; en realm som är inställd på den signerar med den."
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "Den ID Token som en beviljning begärs med, beviljningen och den åtkomsttoken den byts mot, alla den här realmens egna; och agentens JWT-SVID, mot dess förtroendedomäns nycklar."
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Ingenting."
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Ingenting."
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256: av JWT-SVID:t, i en tokens kaif-claim; och över varje granskningspost och hashen av den före, som utkastet säger, så att posterna kan räknas om utan nyckel."
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "Realmens signeringsnycklar, publicerade på auktoriseringsserverns jwks_uri."
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "Den godtar ingen beviljning eller ID Token från en annan utfärdare, och en beviljning godtas inte på någon annan slutpunkt."
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "Signaturer på delegeringsbeviljningar"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "DE FEM FORMATEN FÖR ÅTKOMSTTOKEN, varav tre inte är JWT:er. jwt-signed går genom samma signerare som varje annan JWT här, med huvudet `typ` gnap-at+jwt (#157); en biscuit signeras med sfärens Ed25519-nyckel (Biscuits egen blocksignatur); en ZCAP-LD-capability bär ett Data Integrity-bevis i den svit som gnap.zcapCryptosuite namnger — eddsa-jcs-2022 som standard, mldsa44-jcs-2024 eller slhdsa128-jcs-2024 med sfärens postkvantnyckel, eller Ed25519Signature2020 för kompatibilitet; en macaroon är en HMAC-SHA256-kedja under en nyckel som härleds per resursserver. Den signerar också ett HTTP-svar med RFC 9421 när en klientinstans ber om det."

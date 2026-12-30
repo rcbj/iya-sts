@@ -771,6 +771,38 @@
     "en": "a2b773a0ce72bc44",
     "text": "SHA-1, z-base-32"
   },
+  "crypto.families.kaif-draft.signs": {
+    "en": "7802b94240459a9a",
+    "text": "L’autorisation de délégation, un JWT ayant son propre `typ` (kaif-grant+jwt), avec l’algorithme des jetons d’accès du domaine. Le brouillon ne nomme que RS256 ; un domaine réglé sur lui signe avec lui."
+  },
+  "crypto.families.kaif-draft.verifies": {
+    "en": "c4408f6274b03198",
+    "text": "L’ID Token avec lequel une autorisation est demandée, l’autorisation et le jeton d’accès contre lequel elle est échangée, tous de ce domaine ; et le JWT-SVID de l’agent, avec les clés de son domaine de confiance."
+  },
+  "crypto.families.kaif-draft.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Rien."
+  },
+  "crypto.families.kaif-draft.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Rien."
+  },
+  "crypto.families.kaif-draft.hashes": {
+    "en": "a0f14698e2b05a78",
+    "text": "SHA-256 : du JWT-SVID, dans la revendication kaif d’un jeton ; et sur chaque entrée d’audit et l’empreinte de la précédente, comme le dit le brouillon, si bien que les entrées se vérifient sans clé."
+  },
+  "crypto.families.kaif-draft.keys": {
+    "en": "01a04019e2ab1151",
+    "text": "Les clés de signature du domaine, publiées au jwks_uri du serveur d’autorisation."
+  },
+  "crypto.families.kaif-draft.whatItDoesNot": {
+    "en": "60721ef1e00aa362",
+    "text": "Il n’accepte aucune autorisation ni aucun ID Token d’un autre émetteur, et une autorisation n’est acceptée à aucun autre point de terminaison."
+  },
+  "crypto.families.kaif-draft.algorithms.0.what": {
+    "en": "9a862a1b62b9b43a",
+    "text": "Signatures de l’autorisation de délégation"
+  },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
     "text": "LES CINQ FORMATS DE JETON D’ACCÈS, dont trois ne sont pas des JWT. jwt-signed passe par le même signataire que tous les autres JWT ici, avec l’en-tête `typ` gnap-at+jwt (#157) ; un biscuit est signé avec la clé Ed25519 du domaine (la signature de bloc propre à Biscuit) ; une capacité ZCAP-LD porte une preuve Data Integrity dans la suite que nomme gnap.zcapCryptosuite — eddsa-jcs-2022 par défaut, mldsa44-jcs-2024 ou slhdsa128-jcs-2024 avec la clé post-quantique du domaine, ou Ed25519Signature2020 pour la compatibilité ; un macaroon est une chaîne HMAC-SHA256 sous une clé dérivée par serveur de ressources. Il signe également une réponse HTTP avec la RFC 9421 lorsqu’une instance de client en demande une."

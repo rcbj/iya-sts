@@ -322,6 +322,9 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.unassessedRisk'),
         agent.unassessedRisk ? '<code>' + esc(agent.unassessedRisk) +
           '</code>' : t.html('consoleAgents.unassessedDefault')) +
+      AgentsPage.row(t.html('consoleAgents.authorizationTier'),
+        agent.authorizationTier ? '<code>' + esc(agent.authorizationTier) +
+          '</code>' : t.html('consoleAgents.tierNone')) +
       AgentsPage.row(t.html('consoleAgentHosts.runsOn'),
         AgentHostsPage.placesOf(t, agent, places, c)) +
       AgentsPage.row(t.html('consoleAgents.risk'),
@@ -356,7 +359,8 @@ class AgentsPage {
       ['limits', WebKit.frame(GovernancePage.table(t, agent)) +
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent, state) +
-          AgentsPage.riskForm(t, agent) : '')],
+          AgentsPage.riskForm(t, agent) +
+          AgentsPage.tierForm(t, agent) : '')],
       ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
         (c.security ? AgentsPage.schemaForm(t, agent, state) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
@@ -534,6 +538,25 @@ class AgentsPage {
         t.html('consoleAgents.unassessedRisk') + '</label><select ' +
         'id="agents-unassessed-risk" name="risk">' + options +
         '</select></div>', t.html('consoleAgents.setUnassessedRisk')));
+  }
+
+  /**
+   * The agent's KAIF authorization tier (#3625): a Security Administrator's
+   * to set.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static tierForm(t: Json, agent: Json): string {
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''),
+      'setAuthorizationTier', '<div class="formrow"><label ' +
+        'for="agents-tier">' + t.html('consoleAgents.authorizationTier') +
+        '</label><input type="number" id="agents-tier" name="tier" min="0" ' +
+        'max="1" step="0.0001" value="' +
+        WebKit.esc(String(agent.authorizationTier || '')) + '"></div><p>' +
+        t.html('consoleAgents.tierHelp') + '</p>',
+      t.html('consoleAgents.setAuthorizationTier')));
   }
 
   /**

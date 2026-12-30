@@ -158,6 +158,22 @@ class KaifRules {
   }
 
   /**
+   * The scope held that each scope asked for is inside: itself where it is
+   * held, else the first pattern that covers it, else ''.
+   *
+   * @param held - the scopes held
+   * @param asked - the scopes asked for
+   * @returns one scope held, or '', for each asked, in order
+   */
+  static under(held: string[], asked: string[]): string[] {
+    log.debug("Entering KaifRules.under().");
+    const out = asked.map((one) => held.indexOf(one) >= 0 ? one
+      : held.filter((mine) => KaifRules.covers([mine], one))[0] || '');
+    log.debug("Leaving KaifRules.under().");
+    return out;
+  }
+
+  /**
    * How long a token may live: the tier's limit, and never past what it is
    * made from.
    *
