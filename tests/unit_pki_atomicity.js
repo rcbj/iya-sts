@@ -143,6 +143,20 @@ async function sections(t, realm) {
           after1.issuing[USE] === before.issuing[USE],
           '1. and the tiers are the ones it had');
 
+  // 1b. The same on a row this process did not save itself: one another
+  // process sent, whose first change here is the operation's.
+  keystore.adoptPki(realm, Object.assign({}, pki.rawRowFor(realm)));
+  const objectId = 'p3-object-' + nodeCrypto.randomBytes(4).toString('hex');
+  let stored = null;
+  const oneB = await failing(scope, '1b a stored object', function () {
+    stored = pki.putObject(realm, { id: objectId, label: 'p3' });
+    return Promise.resolve();
+  });
+  t.check(oneB === 'rolledBack' && stored && stored.ok &&
+          !pki.objectFor(realm, objectId),
+          '1b. an object put on a row just adopted is gone when its ' +
+          'operation is rolled back', oneB);
+
   // 2. A revocation inside a unit that aborts.
   const kept = await issueIn(pki, realm, 'p3-bob');
   const two = await failing(scope, '2 a revocation', function () {
