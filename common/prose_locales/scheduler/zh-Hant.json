@@ -28,8 +28,8 @@
     "text": "已終止的應用程式權杖清理"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回或其項目遭刪除）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
+    "en": "6c739fe6a4010254",
+    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回、其項目遭刪除或其某個名稱遭放棄）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

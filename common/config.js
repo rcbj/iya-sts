@@ -13095,11 +13095,19 @@ const SETTINGS = [
     min: 1, max: 100000000, runtime: true,
     description: 'How many records of ended tokens a realm may hold. A ' +
                  'record is written when an application\'s registration is ' +
-                 'withdrawn or its entry deleted, and kept until nothing ' +
-                 'issued before can still be good. While this many are ' +
-                 'held, a registration a client makes for itself (RFC ' +
-                 '7591, or through an OpenID Federation) is refused with ' +
-                 'temporarily_unavailable (STS-REG-0386). A withdrawal or a ' +
+                 'withdrawn, its entry deleted or one of its names given up ' +
+                 'by an edit, and kept until nothing issued before can ' +
+                 'still be good. A client name\'s record holds for every ' +
+                 'case of it, so two clients whose names differ only in ' +
+                 'case share one. While this many are held, a registration ' +
+                 'a client makes for itself (RFC 7591, or through an ' +
+                 'OpenID Federation) is refused with ' +
+                 'temporarily_unavailable (STS-REG-0386), and a write a ' +
+                 'client or a partner drives (an RFC 7592 update, an ' +
+                 'OpenID Federation refresh) that would write a new record ' +
+                 'is refused and changes nothing (STS-REG-0392); an ' +
+                 'administrator\'s edit is taken over the bound and ' +
+                 'audited (STS-REG-0393). A withdrawal or a ' +
                  'deletion is never refused, and no record is dropped to ' +
                  'make room. With open RFC 7591 registration, a client that ' +
                  'registers and deletes itself over and over can fill it, ' +

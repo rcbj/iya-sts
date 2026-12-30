@@ -915,6 +915,10 @@
     "en": "d0041a29161906a3",
     "text": "应用从注册表中删除"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "管理员的写入超出了已终止令牌记录的上限"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "依赖方通过 OpenID Federation 注册"

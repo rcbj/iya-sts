@@ -5686,6 +5686,44 @@ with `Cannot find module` naming a file the operator never mentioned.
    is issued is the new registration's. In product a token of a client that is
    not registered now is inactive too, which is how a client withdrawn before
    the store existed ends at first use.
+   **A NAME GIVEN UP BY ANY WRITE ENDS LIKE A DELETION, AND A NAME TAKEN IS
+   REGISTERED AGAIN.** The names are compared at the directory, not at the
+   doors: `ldap_server.js`'s `writeApplication()`, where every `save()` ends
+   (the console, `/admin-api`, RFC 7592's update, the metadata and OpenID
+   Federation refreshes, the outbound SCIM client, an LDIF import), holds the
+   entry as stored and what it is about to store, and the LDAP add, modify,
+   modifyDN and delete handlers make the same comparison
+   (`applications.nameChangeOf()`, from the entry's identifier the registry's
+   way — `appIdentifier`, else the cn RDN — its client_ids and its three
+   audience names). A name dropped is ended BEFORE the commit
+   (`endGivenUpNames()`; where it cannot be written the write is refused,
+   `STS-REG-0391`); after the commit the dropped client names are walked
+   (`revokeEndedTokens()`) and an added name gets `registeredAt`
+   (`settleNameChange()`); a write then not stored records the dropped names
+   registered again (`keepNameChange()`), which leaves what was issued before
+   ended. A rename out of `ou=applications` is a deletion of every name, a
+   rename into it an add. A sighting this service files registers nothing it
+   adds. **A name is given up as it is looked up, and ended folded**: the
+   identifier is found by its DN whatever the case presented, so a token
+   carries whichever spelling its client authenticated with, while a client_id
+   listed in `oauthClientId` is matched exactly, so a list that changes only
+   its case gives it up (`answersToName()`). Either way the end is written,
+   asked and walked under the lower-cased name (`endKeyOf()`; the register
+   files a mixed-case `client_id` under `cl:` as well as `c:`), and a row an
+   earlier version kept under the spelled name is still read. Two clients
+   whose names differ only in case so share one end, and one giving its name
+   up ends the other's tokens: that fails closed, and is accepted. An audience
+   name is compared exactly, as its check does. **The bound,
+   `applications.tokenEndsMax`, is checked as the rows are written**: a write
+   a remote party drives (an RFC 7591 or 7592 registration, an OpenID
+   Federation refresh, an anonymous LDAP write) that would add a row to a full
+   realm is refused (`STS-REG-0392`) and changes nothing; an administrator's
+   (the console, `/admin-api`, an LDIF import, an LDAP write by a DN holding
+   Admin Write), a deletion, or a rename out of `ou=applications` never is,
+   the first with an audit row (`STS-REG-0393`), so an outsider who fills the
+   record cannot lock the administrators out.
+   `tests/token_exchange_own_assertion_ended.js` E11 holds each door.
+
 
    **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
    rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's

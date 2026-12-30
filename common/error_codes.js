@@ -35306,6 +35306,26 @@ const CODES = [
       'client (an OpenID4VCI wallet that named none). No application ' +
       'may hold one. Nothing was written.',
     spec: 'HTTP 400' },
+  { code: 'STS-REG-0391',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name the entry answered to (its identifier, a client_id, its SAML ' +
+      'entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the ' +
+      'end of what was issued under that name could not be recorded. ' +
+      'Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP unavailable (52)' },
+  { code: 'STS-REG-0392',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name no record of ended tokens holds yet, and the realm already ' +
+      'holds applications.tokenEndsMax of them. A deletion is still ' +
+      'taken. Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP adminLimitExceeded (11)' },
+  { code: 'STS-REG-0393',
+    summary: 'An administrator\'s write of an application entry gave up a ' +
+      'name while the realm held applications.tokenEndsMax records of ' +
+      'ended tokens. It was taken, and the record written over the bound, ' +
+      'which bounds only the writes a remote party drives. Raise the ' +
+      'setting if this recurs.',
+    spec: 'none — audited; the write is taken' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

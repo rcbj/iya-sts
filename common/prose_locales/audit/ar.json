@@ -915,6 +915,10 @@
     "en": "d0041a29161906a3",
     "text": "حُذف تطبيق من السجل"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "تجاوزت كتابة مسؤول الحدّ المفروض على سجلات الرموز المنتهية"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "سُجّل طرف معتمد عبر OpenID Federation"

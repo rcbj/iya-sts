@@ -915,6 +915,10 @@
     "en": "d0041a29161906a3",
     "text": "En applikation togs bort från registret"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "En administratörs skrivning gick över gränsen för uppgifter om avslutade token"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "En förlitande part registrerades genom en OpenID Federation"
