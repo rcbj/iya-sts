@@ -1273,5 +1273,8 @@ module.exports = {
   describe: 'An application\'s names are its own, and on a host with rules ' +
     'of its own a Security Administrator changes them (#3586)',
   run: run,
-  inside: inside
+  inside: inside,
+  // The doors, for `client_id_name_claim.js`.
+  api: api,
+  socketOf: socketOf
 };

@@ -14160,8 +14160,10 @@ const CODES = [
     summary: 'A Client ID Metadata Document was not fetched because its host ' +
       'was asked too often in a minute, because another request held the ' +
       'fetch for too long, or because the store\'s changes could not be ' +
-      'read. An administrator\'s act on the same client_id is refused with ' +
-      'it too (#3516).',
+      'read; or the client was not registered because its client_id could ' +
+      'not be claimed as an application\'s name (#3618). An ' +
+      'administrator\'s act on the same client_id is refused with it too ' +
+      '(#3516).',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1115',
     summary: 'A client whose document gives it no client authentication ' +

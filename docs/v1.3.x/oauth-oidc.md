@@ -2368,6 +2368,8 @@ on.
 Anything wrong with the document is answered `invalid_client`, on this service's
 own page. The browser is never sent to an address from a document that was
 refused. A host that does not answer is a `503`, and the client can try again.
+So is a `client_id` that another write is giving to an application at the same
+moment.
 
 #### When the document changes
 
