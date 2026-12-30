@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5891** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5892** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
@@ -3487,7 +3487,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0007` | The directory holds its maximum number of entries (ldap.maxEntries), so an entry was not created. | LDAP adminLimitExceeded (11) on an add; a console/SCIM refusal, or nothing, elsewhere |
 | `STS-LDAP-0008` | An LDAP add or modify carried an attribute value containing a NUL byte. | LDAP invalidAttributeSyntax (21) |
 | `STS-LDAP-0009` | An LDAP write tried to set pwdHistory or pwdChangedTime, which the password policy maintains (product mode). | LDAP constraintViolation (19) |
-| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value. | LDAP constraintViolation (19) |
+| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value, or named the attribute with an option, by its OID or in the entry's own name. | LDAP constraintViolation (19) |
 | `STS-LDAP-0011` | An LDAP write supplied a pre-hashed userPassword in product mode, which cannot be checked against the password policy. | LDAP constraintViolation (19) |
 | `STS-LDAP-0012` | A userPassword written over LDAP was refused by the password policy. The policy's own STS-AUTHN code is recorded instead where it gave one. | LDAP constraintViolation (19) |
 | `STS-LDAP-0013` | An operation named an entry that does not exist (LDAP delete, modify, rename, compare or search base; or a SCIM/console delete). | LDAP noSuchObject (32); a SCIM 404 elsewhere |
@@ -3659,6 +3659,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), it used the indefinite length LDAP does not allow, or it was not an LDAP message. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
 | `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
+| `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
 
 ## STS-ATTR
 
