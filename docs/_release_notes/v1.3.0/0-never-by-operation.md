@@ -15,7 +15,8 @@ not change it.
 
 An entry written as a permission's whole identifier names that one API's
 permission. It refuses that permission however it is written, its bare name
-asked for at that API's audience or permission base included, and leaves a
+asked for at that API's audience, at its permission base or at a resource
+beneath it included, and leaves a
 permission of the same name at another API alone. An entry written as a bare
 name refuses that operation at every API.
 

@@ -295,8 +295,9 @@ permission is that permission's operation, however it is written: an entry
 as `https://api.example/shred`, at every API, at every door that issues,
 renews or approves it and at every use of a token that carries it. An entry
 written as a whole identifier names that one API's permission: it refuses the
-identifier and the bare name asked for at that API's audience or permission
-base, and not a permission of the same name at another API. An identifier is
+identifier and the bare name asked for at that API's audience, at its
+permission base or at a resource beneath it, and not a permission of the
+same name at another API. An identifier is
 compared as an address is, so one with its scheme or host in another case, a
 trailing `/`, a query, a fragment, user information or `//` in its path is the
 same identifier. Where the declared permissions cannot be read, the request is

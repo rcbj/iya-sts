@@ -50,6 +50,8 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 
+type Json = any;
+
 /** One class somebody gave one operation. */
 interface OperationClass {
   // `realm`, or the agent or the delegation that says it.
@@ -450,10 +452,9 @@ class AgentOperations {
   /**
    * The identifiers of the application permissions a scope or an operation
    * is: the value itself where an application declares it, and the value
-   * under the permission base of each application one of the addresses
-   * names (by its `oauthAudience`, or as its permission base, with or
-   * without the trailing `/`). An identifier names ONE API's permission, so
-   * a never list entry written as one bars that permission however it is
+   * under the permission base of each application one of the addresses is
+   * at (`applicationAt()`). An identifier names ONE API's permission, so a
+   * never list entry written as one bars that permission however it is
    * asked for, and not another API's of the same name (rcbj, 2026-12-29).
    *
    * A register that cannot be read throws, and the caller refuses.
@@ -462,8 +463,8 @@ class AgentOperations {
    * @param addresses - where it is asked for
    * @returns the identifiers, each once; none for a value that names none
    */
-  static permissionsOf(value: string, addresses: string[]): string[] {
-    helpers.log.debug("Entering AgentOperations.permissionsOf().");
+  static permissionIdsAt(value: string, addresses: string[]): string[] {
+    helpers.log.debug("Entering AgentOperations.permissionIdsAt().");
     const wanted = String(value || '').trim();
     const applications = require('./applications');
     const out: string[] = [];
@@ -477,15 +478,83 @@ class AgentOperations {
     if (wanted) {
       take(wanted);
       addresses.forEach(function (address: string) {
-        const app = applications.forAudience(address) ||
-          applications.forPermissionBase(address);
+        const app = AgentOperations.applicationAt(address);
         const base = app ? applications.permissionBaseOf(
           (app.fields || {}).oauthPermissionBaseUri) : '';
         take(base ? base + wanted : '');
       });
     }
-    helpers.log.debug("Leaving AgentOperations.permissionsOf(). " +
+    helpers.log.debug("Leaving AgentOperations.permissionIdsAt(). " +
                       out.length);
+    return out;
+  }
+
+  /**
+   * The application an address is at: the one whose `oauthAudience` or
+   * permission base it is, or, for a resource beneath an API
+   * (`https://api.example/records/42`), the one at the longest prefix of
+   * its path that is either. The address is read as `plainAddress()` writes
+   * it, and each prefix is two lookups by key, so the cost is bounded by the
+   * number of its path segments.
+   *
+   * @param address - an audience, a resource or a location
+   * @returns the application's view, or null
+   */
+  static applicationAt(address: string): Json | null {
+    helpers.log.debug("Entering AgentOperations.applicationAt().");
+    const applications = require('./applications');
+    const raw = String(address || '').trim();
+    const plain = AgentOperations.plainAddress(raw);
+    const tried: string[] = [raw];
+    if (plain) {
+      const url = new URL(plain);
+      const segments = url.pathname.split('/').filter(Boolean);
+      for (let n = segments.length; n >= 0; n--) {
+        const path = url.origin + '/' + segments.slice(0, n).join('/');
+        tried.push(path, path.replace(/\/$/, '') + '/');
+      }
+    }
+    let out: Json | null = null;
+    for (const one of tried.filter((x, i) => !!x && tried.indexOf(x) === i)) {
+      out = applications.forAudience(one) ||
+        applications.forPermissionBase(one) || null;
+      if (out) {
+        break;
+      }
+    }
+    helpers.log.debug("Leaving AgentOperations.applicationAt(). " + !!out);
+    return out;
+  }
+
+  /**
+   * An address without its fragment, query and user information, and with
+   * each run of `/` in its path made one, as a URL parser writes it; '' for
+   * what is not an address. An escaped `/` (`%2F`) is not a separator and
+   * stays as it is.
+   *
+   * @param value - the value
+   * @returns the address, or ''
+   */
+  static plainAddress(value: string): string {
+    helpers.log.debug("Entering AgentOperations.plainAddress().");
+    let out = '';
+    const text = String(value || '').trim();
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+      try {
+        const url = new URL(text);
+        url.hash = '';
+        url.search = '';
+        url.username = '';
+        url.password = '';
+        url.pathname = url.pathname.replace(/\/{2,}/g, '/');
+        out = url.href;
+      } catch (e) {
+        // Not an address after all: it is compared as it was written.
+        helpers.log.debug("Caught in AgentOperations.plainAddress(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    helpers.log.debug("Leaving AgentOperations.plainAddress().");
     return out;
   }
 

@@ -36,7 +36,12 @@
 //      every spelling, its bare name included, and the ledger API's `shred`
 //      is answered as in 1;
 //   5. barred by that identifier on the agent's own list, the same;
-//   6. where the permissions cannot be read, a question is refused.
+//   6. where the permissions cannot be read, a question is refused;
+//   7. a token's scope one of whose spellings is barred is not good for it.
+//
+// A resource beneath an API (`https://payroll.example/api/records/42`) is
+// asked about at every door that takes one, for three of the spellings: it
+// is at the API whose base its path begins with.
 //
 // A door's answer is the code it refused with, `dropped` where it issued
 // without that scope, or '' for a yes.
@@ -264,6 +269,25 @@ const BARRED = Object.freeze({ 'token exchange': 'dropped',
   'authorization details': NEVER, use: 'dropped', 'GNAP use': NEVER,
   refresh: NEVER, AuthZEN: NEVER, 'external authorization': 'access_denied' });
 
+// A resource beneath an API is asked about by the spellings a delegation
+// names its permissions in. A token exchange refuses an address its
+// delegation does not list before the never list is asked, and still does;
+// every other door is asked about it.
+const DEEP = Object.freeze(['bare', 'identifier', 'query']);
+const ASKED_BENEATH = Object.freeze(['GNAP grant', 'approval spent',
+  'approval asked', 'authorization details', 'use', 'GNAP use', 'refresh',
+  'AuthZEN', 'external authorization']);
+
+function beneath(before) {
+  log.debug('Entering beneath().');
+  const out = Object.assign({}, before);
+  ASKED_BENEATH.forEach(function (door) {
+    out[door] = BARRED[door];
+  });
+  log.debug('Leaving beneath().');
+  return out;
+}
+
 // What a register that cannot be read is refused with.
 const UNKNOWN = 'STS-AGENT-0123';
 
@@ -299,7 +323,10 @@ async function spelled(t, k, api, spelling, lists) {
   const shred = SPELLINGS[spelling](api, 'shred');
   const file = SPELLINGS[spelling](api, 'file');
   const named = NO_PERMISSION.indexOf(spelling) < 0;
-  for (const place of [api.audience, api.base]) {
+  const places = [api.audience, api.base].concat(DEEP.indexOf(spelling) >= 0
+    ? [api.base + 'records/42'] : []);
+  for (const place of places) {
+    const deep = place !== api.audience && place !== api.base;
     const where = api.application + ', ' + spelling + ' (' + shred +
       ') at ' + place;
     const before = { shred: await answers(k, w, api, shred, place),
@@ -317,8 +344,8 @@ async function spelled(t, k, api, spelling, lists) {
         list.bar(w, entry);
         try {
           says(t, await answers(k, w, api, shred, place),
-            bars ? BARRED : before.shred, what + (bars ? ' is barred'
-              : ' is answered as before'));
+            !bars ? before.shred : (deep ? beneath(before.shred) : BARRED),
+            what + (bars ? ' is barred' : ' is answered as before'));
           says(t, await answers(k, w, api, file, place), before.file,
             what + ', file is answered as before');
         } finally {
@@ -361,6 +388,36 @@ async function unreadable(t, k) {
   log.debug('Leaving unreadable().');
 }
 
+// A token whose identifier spelling a never list barred and whose bare
+// name the verdict kept is not good for that scope: either spelling barred
+// bars it. The verdict is stubbed to drop only the identifier.
+async function eitherSpelling(t) {
+  log.debug('Entering eitherSpelling().');
+  const issuance = require('../common/agent_issuance');
+  const renewal = require('../oauth-oidc/agent_renewal');
+  const id = PAYROLL.base + 'shred';
+  const real = issuance.mayUse;
+  issuance.mayUse = function () {
+    return { ok: true, refused: null, policy: null, advice: [],
+      kept: [{ scope: 'openid' }, { scope: 'shred' },
+        { target: PAYROLL.base }],
+      dropped: [{ question: { scope: id }, reason: 'never', code: NEVER,
+        why: 'the test' }] };
+  };
+  let got = null;
+  try {
+    got = renewal.use({ relationshipId: 'a-delegation', sessionId: 's',
+      sts_agent: 'urn:uuid:an-agent', scope: 'openid shred',
+      aud: PAYROLL.base });
+  } finally {
+    issuance.mayUse = real;
+  }
+  t.check(!!got && got.code === '' && got.scope === 'openid',
+    '7. the bare name kept and the identifier barred: the token is not ' +
+    'good for it', JSON.stringify(got));
+  log.debug('Leaving eitherSpelling().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -377,6 +434,7 @@ async function run(t) {
       }
     }
     await unreadable(t, k);
+    await eitherSpelling(t);
   });
   log.debug('Leaving run().');
 }
