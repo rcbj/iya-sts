@@ -232,6 +232,18 @@ each gateway both ways. The second works with all three, and differs in this:
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
 | An approval of the agent's | is used by the gateway | carries over (below) |
 
+**Whom an access decision is about.** A tool's token carries `act.sub`, the
+party presenting the token now, and the top-level `actor` claim, the agent the
+delegation is held by. When the gateway is also an agent, the two are the
+same: the gateway's agent. When the gateway is only an application, `act.sub`
+is the gateway's client and `actor` is the agent it stands in for, so an
+access decision about the agent reads `actor`. That is a top-level claim, and
+RFC 8693 section 4.1 lets a decision consider those alongside the current
+actor. A nested `act` names an earlier party only and is never what a
+decision is about. The development companion's sample services read the
+subject the same way, so the films and the shipped code ask about the same
+agent.
+
 **The approval carries over only to the gateway directly below the agent.**
 The gateway's agent has to be on a delegation passed on by that agent, and
 registered as its gateway in `oauthAgentGateway`. The call has to be for the
