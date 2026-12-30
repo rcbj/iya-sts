@@ -3463,27 +3463,30 @@ synchronous and cannot wait for a claim, so its async callers take it.
 
 **On an application that a host with Agent Supervisors or operation classes
 of its own names, a change of those names is a Security Administrator's**
-(`ownRuleHostsOf()`; the classes since #3589 merged). What an approver agrees
-to includes each such host's supervisors, classes and whom they reach
-(`AgentHosts.rulesOf()`). The
-console holds it for two-person approval, in `admin-core/dual_control.ts`'s
-four `repointRow`s. This socket cannot hold anything, so it refuses the change
-while `admin.dualControl` is on (`repointLdapRefusal()`, STS-AGENT-1032), and
-`securityNeedOf()` asks for the role where writes are authorized. **An add of
-an application that such a host already names, and a delete of one it names,
-are treated the same way**, as are the console's create, import and forget
-(`arrivalRow()`). A host keeps naming an application after the application is
-forgotten, so without this a forget followed by a create of the same
-identifier would be a re-point that no Security Administrator approved. The
-forget is held rather than refused, because an administrator still has to be
-able to remove an application. **The hosts are asked of the entry as it is
+(`ownRuleHostsOf()`; the classes since #3589 merged). **Under two-person
+approval it is REFUSED, at the console and `/admin-api` as on this socket,
+never held** (rcbj, 2026-12-30): holding it would add its operations to
+`DualControlRequest.operationId`, the published list of the acts an approval
+can carry, and that list does not grow. The console's four `repointRow`s are
+rows of `admin-core/dual_control.ts`'s `REFUSED` (STS-AGENT-1047), and this
+socket refuses the change while `admin.dualControl` is on
+(`repointLdapRefusal()`, STS-AGENT-1032); `securityNeedOf()` asks for the role
+where writes are authorized. **An add of an application that such a host
+already names, and a delete of one it names, are treated the same way**, as
+are the console's create, import and forget (`arrivalRow()`). A host keeps
+naming an application after the application is forgotten, so without this a
+forget followed by a create of the same identifier would be a re-point that
+no Security Administrator approved. **The way through is the host**: take its
+Agent Supervisors and operation classes away, or name another application on
+it (`updateAgentHost`, a held act a second administrator approves), make the
+change, and give the host its rules back. **The hosts are asked of the entry as it is
 and as it will be** (`repointLdapRefusal()`'s `afterDn`, `securityNeedOf()`'s
 `movedFrom`), so a rename that moves an entry INTO ou=applications counts too.
 **And by the identifier the registry finds it by** (`entryApplicationIdentifier()`):
 its appIdentifier, else the cn of its RDN, because `applicationDn()` files an
 application as cn=<identifier> and `applicationEntry()` finds it there first.
-An add with no appIdentifier is therefore held as the application of its cn,
-not refused: it is that application to every reader of the registry, and
+An add with no appIdentifier is therefore treated as the application of its
+cn, not refused as nameless: it is that application to every reader of the registry, and
 refusing it here alone would leave the console and LDAP disagreeing about
 what the entry is. **The collision check reads the same identifier**
 (`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move

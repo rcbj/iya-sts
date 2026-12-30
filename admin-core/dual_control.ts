@@ -248,6 +248,10 @@ interface HeldRow {
   what: string;
   // For a row of REFUSED: what to do instead.
   instead?: string;
+  // For a row of REFUSED: its code and its sentence, when they are not the
+  // role group's (STS-ADMIN-1142).
+  code?: string;
+  refusal?: string;
   // Held only when this answers true; absent, always.
   when?: (body: Json, ctx: RowContext) => boolean;
   // WHAT THE ACT WOULD DO THAT ITS BODY DOES NOT SAY (#3279), as one text:
@@ -415,9 +419,9 @@ function hostSupervisorsNow(body: Json): string[] | null {
 // agent's credential finds the host by, so adding or removing one, or
 // renaming the identifier, moves agents onto or off a host that names Agent
 // Supervisors of its own. `SecurityOperations.applicationNamesChanged()`
-// says which the body changes; the application's present names and those
-// hosts are the basis an approver agrees to. Hosts that cannot be read
-// count as bound, which holds the act.
+// says which the body changes. Under two-person approval such a change is
+// REFUSED, not held (see HOST_FIRST below). Hosts that cannot be read count
+// as bound, which refuses the act.
 // ---------------------------------------------------------------------------
 function applicationNamesNow(body: Json): { row: Json;
                                             current: (a: string) => string[];
@@ -447,22 +451,6 @@ function applicationNamesNow(body: Json): { row: Json;
   return { row: row, current: current, clientIds: current('oauthclientid') };
 }
 
-// What an approver agrees to about those hosts (#3586, #3589): each one's
-// supervisors, classes and whom the classes reach, so an approval given
-// before any of them changes is stale. Unreadable is its own basis.
-function hostRulesNow(ids: string[]): unknown[] {
-  log.debug("Entering hostRulesNow().");
-  let out: unknown[];
-  try {
-    out = require('../common/agent_hosts').rulesOf(ids);
-  } catch (e) {
-    log.debug("Caught in hostRulesNow(): " + ((e && e.message) || e));
-    out = ['(unreadable)'];
-  }
-  log.debug("Leaving hostRulesNow().");
-  return out;
-}
-
 function ownRuleHostsNow(names: { row: Json; clientIds: string[] }):
     string[] {
   log.debug("Entering ownRuleHostsNow().");
@@ -489,15 +477,16 @@ function repointsOwnRuleHost(action: string, body: Json): boolean {
   return out;
 }
 
-function repointBasis(body: Json): string {
-  log.debug("Entering repointBasis().");
-  const names = applicationNamesNow(body);
-  log.debug("Leaving repointBasis().");
-  return names ? JSON.stringify([
-    ['appidentifier', 'gnapinstanceid', 'oauthclientid'].map(function (one) {
-      return names.current(one).slice(0).sort();
-    }), hostRulesNow(ownRuleHostsNow(names))]) : 'null';
-}
+// WHAT TO DO INSTEAD (#3586, rcbj's decision of 2026-12-30): these acts are
+// REFUSED under two-person approval, not held, because holding them would
+// add their operations to `DualControlRequest.operationId`, the published
+// list of every act an approval can carry. The way through is the host:
+// what moves agents onto it is the host's rules, and a change of those is
+// a held act (`updateAgentHost`), which a second administrator approves.
+const HOST_FIRST = 'Change that agent host first: take away its Agent ' +
+  'Supervisors and operation classes, or name another application on it ' +
+  '(POST /admin-api/agent-hosts/update, which a second administrator ' +
+  'approves). Then make this change, and give the host its rules back.';
 
 // The rows of the four acts that write an application's names.
 function repointRow(operationId: string, action: string): HeldRow {
@@ -506,18 +495,20 @@ function repointRow(operationId: string, action: string): HeldRow {
   return { operationId: operationId,
     what: 'Change the names of an application whose agent host names ' +
           'Agent Supervisors or operation classes of its own',
+    code: 'STS-AGENT-1047',
+    refusal: 'Two-person approval is on, and this change of an ' +
+      'application\'s names would move agents onto or off an agent host ' +
+      'that names Agent Supervisors or operation classes of its own.',
+    instead: HOST_FIRST,
     when: function (body: Json): boolean {
       return repointsOwnRuleHost(action, body);
-    },
-    basis: function (body: Json): string {
-      return repointBasis(body);
     } };
 }
 
 // AN APPLICATION MADE OR FORGOTTEN THAT SUCH A HOST NAMES (#3586). A host
 // keeps naming an application after it is forgotten, so a forget and a create
-// of the same identifier are a re-point in two acts, and each is held as the
-// re-point is. The hosts, by the identifier and by the client ids the act
+// of the same identifier are a re-point in two acts, and each is refused as
+// the re-point is. The hosts, by the identifier and by the client ids the act
 // brings or takes; hosts that cannot be read count as such a host.
 function arrivalHostsNow(action: string, body: Json): string[] {
   log.debug("Entering arrivalHostsNow(). " + action);
@@ -556,21 +547,14 @@ function arrivalRow(operationId: string, action: string): HeldRow {
     what: (action === 'forget' ? 'Delete' : 'Create') + ' an application ' +
           'an agent host with Agent Supervisors or operation classes of ' +
           'its own names',
+    code: 'STS-AGENT-1047',
+    refusal: 'Two-person approval is on, and this ' + (action === 'forget'
+      ? 'delete' : 'create') + ' of an application would move agents onto ' +
+      'or off an agent host that names it and names Agent Supervisors or ' +
+      'operation classes of its own.',
+    instead: HOST_FIRST,
     when: function (body: Json): boolean {
       return arrivalHostsNow(action, body).length > 0;
-    },
-    basis: function (body: Json): string {
-      const names = action === 'forget' ? applicationNamesNow(body) : null;
-      const current = function (attribute: string): string[] {
-        return names ? names.current(attribute).slice(0).sort() : [];
-      };
-      // A forget's basis is every name the application answers to now, so
-      // an approval given before one is added does not cover the removal
-      // of an application holding it.
-      return JSON.stringify([SecurityOperations.applicationArrivals(action,
-        body || {}, current), names ? ['appidentifier', 'gnapinstanceid',
-        'oauthclientid'].map(current) : [],
-      hostRulesNow(arrivalHostsNow(action, body))]);
     } };
 }
 
@@ -870,15 +854,6 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     describe: function (body: Json): string {
       return hostReachText(body);
     } },
-  // AN APPLICATION'S NAMES, where its host names Agent Supervisors of its
-  // own (#3586): see repointsOwnRuleHost().
-  repointRow('setApplicationAttribute', 'set'),
-  repointRow('addApplicationValue', 'add'),
-  repointRow('removeApplicationValue', 'remove'),
-  repointRow('updateApplicationFields', 'update-fields'),
-  arrivalRow('createApplication', 'create'),
-  arrivalRow('importApplicationLdif', 'import-ldif'),
-  arrivalRow('deleteApplication', 'forget'),
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group
   // named. Those settings are the process's (`perProcess`), so no realm
@@ -952,6 +927,17 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
 // (`DualControlRequest.operationId`), and one more there would break a client
 // that reads it strictly.
 const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
+  // AN APPLICATION'S NAMES, and an application made or deleted, where an
+  // agent host naming it names Agent Supervisors or operation classes of
+  // its own (#3586): see repointsOwnRuleHost() and arrivalHostsNow(). The
+  // act that does the same is the host's own change (HOST_FIRST).
+  repointRow('setApplicationAttribute', 'set'),
+  repointRow('addApplicationValue', 'add'),
+  repointRow('removeApplicationValue', 'remove'),
+  repointRow('updateApplicationFields', 'update-fields'),
+  arrivalRow('createApplication', 'create'),
+  arrivalRow('importApplicationLdif', 'import-ldif'),
+  arrivalRow('deleteApplication', 'forget'),
   { operationId: 'createGroup',
     what: 'Create an administrator role\'s group with members',
     instead: 'Create the group with nobody in it, then add each member, ' +
@@ -1746,6 +1732,30 @@ class DualControl {
     return out;
   }
 
+  /**
+   * Whether an act a row of `REFUSED` names is refused, because a second
+   * administrator's approval would really be needed for it here. Asked
+   * after the single-administrator rule, so `approvers` is never empty
+   * today, and the answer is "wherever two-person approval would hold it".
+   *
+   * TRANSITIONAL (#3670): that change adds a `common/mode.js` predicate for
+   * when a two-person act runs on one administrator's word (in development
+   * mode, and in the default realm while only one administrator could
+   * approve). This line becomes that predicate's negation, and nothing
+   * else here changes.
+   *
+   * @param _spec - the act, as `hold()` takes it
+   * @param approvers - who else could decide it
+   * @returns true when it is refused
+   */
+  private refusesForSecond(_spec: Json, approvers: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.refusesForSecond().");
+    const out = approvers.length > 0;
+    log.debug("Leaving DualControl.refusesForSecond(). " + out);
+    return out;
+  }
+
   // -------------------------------------------------------------------------
   // THE HOLD
   // -------------------------------------------------------------------------
@@ -1787,15 +1797,18 @@ class DualControl {
       return { held: false, code: 'STS-ADMIN-0976' };
     }
     // Another administrator could decide it, so it does not run (REFUSED).
-    if (spec.row && spec.row.instead) {
+    if (spec.row && spec.row.instead &&
+        self.refusesForSecond(spec, approvers)) {
+      const code = String(spec.row.code || 'STS-ADMIN-1142');
       audit.audit({ action: 'admin.dual-control.held', category: 'admin',
-                    actor: caller.name, errorCode: 'STS-ADMIN-1142',
+                    actor: caller.name, errorCode: code,
                     target: spec.operationId, outcome: 'refused',
                     detail: { operation: spec.operationId } });
       log.debug("Leaving DualControl.hold(). Refused for another act.");
-      return { held: false, refused: true, code: 'STS-ADMIN-1142',
-               errors: ['Two-person approval is on, and this would give ' +
-                        'somebody a role that it holds. ' +
+      return { held: false, refused: true, code: code,
+               errors: [String(spec.row.refusal ||
+                        'Two-person approval is on, and this would give ' +
+                        'somebody a role that it holds.') + ' ' +
                         spec.row.instead] };
     }
     const pending = self.pendingCount();

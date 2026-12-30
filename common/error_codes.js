@@ -29116,6 +29116,13 @@ const CODES = [
       'Nothing was registered (#3586).',
     spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
       'invalid_client_metadata for a name too long' },
+  { code: 'STS-AGENT-1034',
+    summary: 'An LDAP add, modify or rename would have put an ' +
+      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
+      'an entry below an application entry, not directly under ' +
+      'ou=applications, where every check of an application\'s names and ' +
+      'agent hosts is made; it was refused (#3586).',
+    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
   // 1014-1019 and 1025-1029 are taken by work on other branches.
   { code: 'STS-AGENT-1035',
     summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
@@ -29189,13 +29196,6 @@ const CODES = [
       'administrator approves, then make the change (#3586).',
     spec: 'HTTP 400 { ok: false, errors }' },
   // ===== HWTOKEN ===========================================================
-  { code: 'STS-AGENT-1034',
-    summary: 'An LDAP add, modify or rename would have put an ' +
-      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
-      'an entry below an application entry, not directly under ' +
-      'ou=applications, where every check of an application\'s names and ' +
-      'agent hosts is made; it was refused (#3586).',
-    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
       'source that is not attestation (the FIDO enterprise ' +

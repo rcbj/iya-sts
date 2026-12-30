@@ -57,8 +57,10 @@
 //    client's does, takes the host's classes once they are set.
 // 20. (#3586) A host with classes and no supervisors of its own makes a
 //    change of its application's names, and the application's delete, a
-//    Security Administrator's act, held under two-person approval; what is
-//    approved rests on the host's classes.
+//    Security Administrator's act, REFUSED under two-person approval where
+//    another administrator could decide it (STS-AGENT-1047, never held, so
+//    no approval carries one), naming the host's change first; run on one
+//    administrator's word where nobody else could, and with it off.
 // 21. (#3586) A client id leaving the application, and the application
 //    deleted, keep a strict host's class for the agents it was issued on,
 //    as a hold there does; made again, the host is theirs again; a lax
@@ -868,7 +870,8 @@ function gnapClasses(t, k) {
 
 function classesHeld(t, k) {
   log.debug('Entering classesHeld().');
-  t.log.info('=== 20. a host with classes holds its application\'s names ===');
+  t.log.info('=== 20. a host with classes refuses its application\'s ' +
+             'names ===');
   const owner = world.person(k, 'hc-held-' + Date.now());
   const g = gnapClient(k, owner);
   const dual = require('../admin-core/dual_control');
@@ -879,21 +882,44 @@ function classesHeld(t, k) {
   const rowOf = (id) => control.rowOf(id);
   t.check(!rowOf('addApplicationValue').when(add, {}) &&
     !rowOf('deleteApplication').when(forget, {}), 'fixture: a host with ' +
-    'neither supervisors nor classes holds nothing', '');
+    'neither supervisors nor classes refuses nothing', '');
   classes(k, g.host, STRICT);
   t.check(JSON.stringify(k.hosts.ownRuleHostsOf(g.identifier, [])) ===
     JSON.stringify([g.host]), '20. the host counts as one with rules of ' +
     'its own', JSON.stringify(k.hosts.ownRuleHostsOf(g.identifier, [])));
-  t.check(rowOf('addApplicationValue').when(add, {}),
-    '20. adding an instance identifier to its application is held', '');
-  t.check(rowOf('deleteApplication').when(forget, {}),
-    '20. and deleting the application is held', '');
-  const basis = rowOf('addApplicationValue').basis(add);
-  const forgetBasis = rowOf('deleteApplication').basis(forget);
-  classes(k, g.host, ['send=reversible']);
-  t.check(rowOf('addApplicationValue').basis(add) !== basis &&
-    rowOf('deleteApplication').basis(forget) !== forgetBasis,
-  '20. and what is approved rests on the host\'s classes', '');
+  t.check(rowOf('addApplicationValue').when(add, {}) &&
+    rowOf('deleteApplication').when(forget, {}) &&
+    dual.REFUSED.indexOf(rowOf('addApplicationValue')) >= 0 &&
+    dual.REFUSED.indexOf(rowOf('deleteApplication')) >= 0 &&
+    dual.HELD.every((one) => one.operationId !== 'addApplicationValue' &&
+      one.operationId !== 'deleteApplication'),
+  '20. adding an instance identifier to its application, and deleting it, ' +
+    'meet rows of REFUSED, and no row of HELD', '');
+  const ask = function (operationId, body) {
+    return control.hold({ row: rowOf(operationId), operationId: operationId,
+      route: '/admin-api/applications/:action', body: body,
+      caller: { kind: 'person', name: 'hc-first' },
+      authority: 'SECURITY_ADMIN' });
+  };
+  control.decidersOf = () => ['hc-second'];
+  const refused = [ask('addApplicationValue', add),
+                   ask('deleteApplication', forget)];
+  t.check(refused.every((one) => one.held === false && one.refused === true &&
+    one.code === 'STS-AGENT-1047' &&
+    /agent-hosts\/update/.test(String((one.errors || [])[0])) &&
+    /second administrator approves/.test(String((one.errors || [])[0]))),
+  '20. under two-person approval, with another administrator who could ' +
+    'decide, both are refused (STS-AGENT-1047), naming the host\'s change ' +
+    'first', JSON.stringify(refused));
+  control.decidersOf = () => [];
+  const alone = ask('deleteApplication', forget);
+  t.check(alone.held === false && !alone.refused &&
+    alone.code === 'STS-ADMIN-0976', '20. with nobody else who could decide ' +
+    'it, the delete runs on one administrator\'s word', JSON.stringify(alone));
+  control.on = () => false;
+  t.check(control.heldRowFor({ operationId: 'deleteApplication',
+    body: forget }) === null, '20. and with two-person approval off it is ' +
+    'neither refused nor held', '');
   log.debug('Leaving classesHeld().');
 }
 

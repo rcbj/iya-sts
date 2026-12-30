@@ -18,9 +18,14 @@ cannot both succeed. A name two applications shared before puts the agent
 on both hosts, as a client id two applications register does. On an
 application whose host names Agent Supervisors of its own, adding or
 removing an instance identifier or a client id, or renaming the identifier,
-is a Security Administrator's act, held under two-person approval and
-refused over LDAP while it is on (`STS-AGENT-1032`). So are deleting such an
-application, and creating or importing one the host names. An OpenID
+is a Security Administrator's act. So are deleting such an application, and
+creating or importing one the host names. Under two-person approval each of
+these is refused, not held, on the console and `/admin-api`
+(`STS-AGENT-1047`) and over LDAP (`STS-AGENT-1032`), where another
+administrator could decide it; the delete is refused too. To make one,
+change the host first (take its Agent Supervisors and operation classes
+away, or name another application on it), which a second administrator
+approves, then make the change and give the host its rules back. An OpenID
 Federation registration claims its client_id the same way
 (`STS-AGENT-1033`). Two applications now rarely share an OAuth client id,
 because the first is usually named by it.

@@ -153,9 +153,9 @@ const NOT_HELD = {
   addRoleOwner: 'an owner of a console role changes nothing in it',
   removeRoleOwner: 'takes away',
   // An application: a role's members are the role's.
-  // Its names are held when its host names supervisors of its own (#3586),
-  // so the four acts that change them, and the three that make or remove
-  // one, are rows of the table.
+  // Its names are refused under two-person approval when its host names
+  // supervisors or classes of its own (#3586), so the four acts that change
+  // them, and the three that make or remove one, are rows of REFUSED.
   confirmApplicationReturnAddress: 'no membership',
   discardApplicationReturnAddress: 'no membership',
   setApplicationCustomClaim: 'a claim',

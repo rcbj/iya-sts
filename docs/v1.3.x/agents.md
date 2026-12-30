@@ -958,14 +958,19 @@ name to two applications at once, on two nodes, cannot both succeed.
 are a Security Administrator's to change.** Adding or removing an instance
 identifier or a client id, or renaming the identifier, moves agents onto or
 off that host, so on an application such a host names it is a Security
-Administrator's act, and under
-[two-person approval](admin-console.md#two-person-approval) it is held for a second
-administrator. A host keeps naming an application after it is deleted, so
-deleting an application such a host names, and creating or importing an
+Administrator's act. A host keeps naming an application after it is deleted,
+so deleting an application such a host names, and creating or importing an
 application with an identifier or client id such a host names, are treated
-the same way. Over LDAP, where nobody can be told it waits, such a change, an
-add or a delete is refused while two-person approval is on
-(`STS-AGENT-1032`); make it on the console.
+the same way.
+
+**Under [two-person approval](admin-console.md#two-person-approval) these
+acts are refused, not held**, on the console and `/admin-api`
+(`STS-AGENT-1047`) and over LDAP (`STS-AGENT-1032`), wherever another
+administrator could decide them. The delete is refused too. Change the host first: take its Agent Supervisors and operation classes
+away, or name another application on it, which under two-person approval
+a second administrator approves; then make the change, and give the host
+its rules back. Where nobody else could decide, the act runs, as
+any act two-person approval would hold does.
 
 **Restoring or moving a realm whose applications share names.** A realm
 written before this rule may hold two applications that answer to one name.

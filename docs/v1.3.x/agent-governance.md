@@ -110,10 +110,12 @@ A host that names none keeps the realm's.
 - The host's agents are the agents whose credentials name its application,
   so a change of the application's names (adding or removing a GNAP
   instance identifier or an OAuth client id, or renaming its identifier) is
-  a Security Administrator's act too, held the same way, and refused over
-  LDAP while two-person approval is on (`STS-AGENT-1032`). So are deleting
-  the application, and creating or importing one the host names, since a
-  host keeps naming an application after it is deleted.
+  a Security Administrator's act too. So are deleting the application, and
+  creating or importing one the host names, since a host keeps naming an
+  application after it is deleted. Under two-person approval these are
+  refused rather than held (`STS-AGENT-1047`, and `STS-AGENT-1032` over
+  LDAP): change the host's supervisors or classes first, which a second
+  administrator approves, then the application.
 - Each name has to be a person or a group in the realm's directory. A host
   names at most 64.
 
@@ -266,8 +268,8 @@ through the application's identifier, which its credential names, and takes
 the host's classes the same way. A host with classes of its own counts as a
 host with rules of its own for its application: changing the application's
 names, deleting the application or creating one the host names is a Security
-Administrator's act, held under two-person approval, and the approval rests
-on the host's classes too.
+Administrator's act, and under two-person approval it is refused
+(`STS-AGENT-1047`) until the host's classes are changed first.
 
 Only a Security Administrator names or changes a host's classes, as with the
 realm's setting; an operator never does (`STS-AGENT-1012`). Pointing a host

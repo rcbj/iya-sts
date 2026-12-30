@@ -32,8 +32,11 @@
 // 10. On an application whose host names Agent Supervisors of its own, a
 //    change of its names is a Security Administrator's act at /admin-api;
 //    the same values sent back, and a host naming none, are not.
-// 11. Under two-person approval those changes are held, and nothing else
-//    is; with it off nothing is.
+// 11. Under two-person approval those changes are REFUSED at /admin-api,
+//    never held (STS-AGENT-1047, a row of dual_control.ts's REFUSED, so
+//    the published list of held acts does not grow), with the way through
+//    named, and nothing changes; nothing else is refused; with it off the
+//    same act runs.
 // 12. Over the socket: under two-person approval such a modify is refused
 //    (STS-AGENT-1032, 53) and a rename that keeps the names is not; where
 //    writes are authorized, an Admin Write bind is refused it and a
@@ -41,8 +44,10 @@
 // 13. A host keeps naming an application after it is forgotten, so a
 //    forget and a create of the same identifier are a re-point in two acts:
 //    on a host naming Agent Supervisors of its own the forget, the create
-//    and the LDIF import are each a Security Administrator's act and held
-//    under two-person approval, and an LDAP add and delete are refused
+//    and the LDIF import are each a Security Administrator's act and
+//    refused under two-person approval (1047; the forget through /admin-api,
+//    the application kept, and run with it off), and an LDAP add and delete
+//    are refused
 //    under it (53) and need the role where writes are authorized (50); on a
 //    host naming none, nothing is.
 // 14. An OpenID Federation registration claims its client_id first: a
@@ -52,8 +57,8 @@
 //    ou=applications as the forgotten application, and an add of one with
 //    no appIdentifier, filed under its cn as the registry files it, are
 //    refused under two-person approval (53) and need the role where writes
-//    are authorized (50); and a held delete's basis names its GNAP instance
-//    identifiers, so an approval does not outlive a change of them.
+//    are authorized (50); and a refused delete names the way through, the
+//    host's own change, which a second administrator approves.
 // 16. An entry with no appIdentifier is the application of its cn, so that
 //    name is checked as an identifier is: an LDAP add of one whose cn is
 //    another application's instance identifier, and a rename moving one in
@@ -78,6 +83,7 @@ const log = require('bunyan').createLogger({
 const ADMIN = { administrator: true, name: 'the-admin' };
 const CLASH = 'STS-AGENT-1030';
 const UNREADABLE = 'STS-AGENT-1031';
+const HOST_FIRST = 'STS-AGENT-1047';
 const ROUTE = '/admin-api/applications/:action';
 const LDAP_MS = 10000;
 // LDAP result codes (RFC 4511 section 4.1.9).
@@ -179,6 +185,59 @@ function show(got) {
   log.debug('Leaving show().');
   return JSON.stringify({ status: got.status, code: got.code,
     errors: got.body && got.body.errors }).slice(0, 500);
+}
+
+// Through the POST wrapper's two-person check, as every /admin-api write
+// meets it: `stopped` when it answered (held or refused) rather than let the
+// handler run. The caller is `responseFor()`'s, so the realm's Security
+// Administrator is somebody else who could decide.
+function twoPerson(action, payload) {
+  log.debug('Entering twoPerson(). ' + action);
+  const adminApi = require('../mgmt-api/admin_api');
+  const errorCodes = require('../common/error_codes');
+  const entry = (adminApi.ROUTES || []).filter(function (one) {
+    return one.method === 'POST' &&
+      String(one.path || one.route || '') === ROUTE;
+  })[0];
+  const req = { method: 'POST', params: { action: action }, query: {},
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload), path: '/applications/' + action };
+  const built = responseFor(req);
+  const stopped = adminApi.holdForSecondAdministrator(entry, ROUTE, req,
+    built.res);
+  let body = {};
+  try {
+    body = JSON.parse(built.captured.text || '{}');
+  } catch (e) {
+    log.debug('Caught in twoPerson(): ' + ((e && e.message) || e));
+    body = { raw: built.captured.text };
+  }
+  log.debug('Leaving twoPerson(). ' + stopped);
+  return { stopped: stopped, status: built.captured.status, body: body,
+           code: errorCodes.codeOf(built.res) };
+}
+
+// Under two-person approval in this realm, for the length of `fn`.
+async function underTwo(on, fn) {
+  log.debug('Entering underTwo(). ' + on);
+  const realms = require('../common/realms');
+  const here = realms.currentId();
+  realms.setOverride(here, 'admin.dualControl', on);
+  try {
+    return await fn();
+  } finally {
+    realms.setOverride(here, 'admin.dualControl', false);
+    log.debug('Leaving underTwo().');
+  }
+}
+
+// Refused for the host's change first, and answered 400 with the sentence.
+function refusedForHost(got) {
+  log.debug('Entering refusedForHost().');
+  log.debug('Leaving refusedForHost().');
+  return got.stopped === true && refusedAs(got, HOST_FIRST) &&
+    /agent-hosts\/update/.test(String((got.body.errors || [])[0])) &&
+    /second administrator/.test(String((got.body.errors || [])[0]));
 }
 
 // A GNAP application and an OAuth one, each with names of its own.
@@ -689,45 +748,76 @@ function securityActs(t, k) {
   return { a: a, plain: plain };
 }
 
-function heldForTwo(t, k, cast) {
-  log.debug('Entering heldForTwo().');
+async function refusedForTwo(t, k, cast) {
+  log.debug('Entering refusedForTwo().');
   const dualControl = require('../admin-core/dual_control');
   const on = new dualControl.DualControl(
     dualControl.DualControl.defaultDeps());
   on.on = function () {
     return true;
   };
-  const held = function (control, operationId, body) {
-    return !!control.heldRowFor({ operationId: operationId, body: body });
+  const caught = function (operationId, body) {
+    return !!on.heldRowFor({ operationId: operationId, body: body });
   };
   const a = cast.a;
-  t.check(held(on, 'addApplicationValue', { application: a.gnap,
+  const refusedRows = dualControl.REFUSED.map((one) => one.operationId);
+  const heldRows = dualControl.HELD.map((one) => one.operationId);
+  const seven = ['setApplicationAttribute', 'addApplicationValue',
+    'removeApplicationValue', 'updateApplicationFields', 'createApplication',
+    'importApplicationLdif', 'deleteApplication'];
+  t.check(seven.every((one) => refusedRows.indexOf(one) >= 0 &&
+    heldRows.indexOf(one) < 0), '11. the seven acts on an application\'s ' +
+    'names are rows of REFUSED and none of HELD, so no approval can carry ' +
+    'one', JSON.stringify(seven.filter((one) =>
+    refusedRows.indexOf(one) < 0 || heldRows.indexOf(one) >= 0)));
+  t.check(caught('addApplicationValue', { application: a.gnap,
     attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }) &&
-    held(on, 'removeApplicationValue', { application: a.gnap,
+    caught('removeApplicationValue', { application: a.gnap,
       attribute: 'gnapInstanceId', value: a.instance }) &&
-    held(on, 'setApplicationAttribute', { application: a.gnap,
+    caught('setApplicationAttribute', { application: a.gnap,
       attribute: 'oauthClientId', value: 'aan-h-' + hex() }) &&
-    held(on, 'updateApplicationFields', { application: a.gnap,
+    caught('updateApplicationFields', { application: a.gnap,
       present: 'gnapInstanceId', 'field.gnapInstanceId': 'aan-h-' + hex() }),
   '11. under two-person approval each change of the names of an ' +
-    'application on such a host is held');
-  t.check(!held(on, 'updateApplicationFields', { application: a.gnap,
+    'application on such a host meets its row');
+  t.check(!caught('updateApplicationFields', { application: a.gnap,
     present: 'gnapInstanceId', 'field.gnapInstanceId': a.instance }) &&
-    !held(on, 'setApplicationAttribute', { application: a.gnap,
+    !caught('setApplicationAttribute', { application: a.gnap,
       attribute: 'description', value: 'x' }) &&
-    !held(on, 'addApplicationValue', { application: cast.plain.gnap,
+    !caught('addApplicationValue', { application: cast.plain.gnap,
       attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }),
-  '11. the names sent back, another attribute, and a host naming none are ' +
+  '11. the names sent back, another attribute, and a host naming none do ' +
     'not');
-  const off = new dualControl.DualControl(
-    dualControl.DualControl.defaultDeps());
-  off.on = function () {
-    return false;
-  };
-  t.check(!held(off, 'addApplicationValue', { application: a.gnap,
-    attribute: 'gnapInstanceId', value: 'aan-h-' + hex() }),
-  '11. and with it off nothing is');
-  log.debug('Leaving heldForTwo().');
+  // Through the wrapper every /admin-api write meets, on an application of
+  // its own, so the ones the later parts ask about are as they were.
+  const b = bound(k, true);
+  const value = 'aan-r-' + hex();
+  // gnapInstanceId holds one value, so it is set.
+  const add = { application: b.gnap, attribute: 'gnapInstanceId',
+                value: value };
+  const refused = await underTwo(true, function () {
+    return twoPerson('set', add);
+  });
+  t.check(refusedForHost(refused) &&
+    JSON.stringify(namesOf(k, b.gnap)) === JSON.stringify([b.instance]),
+  '11. under two-person approval /admin-api refuses the set (400, ' +
+    HOST_FIRST + '), naming the host\'s change first, and nothing changes',
+  show(refused));
+  const other = await underTwo(true, function () {
+    return twoPerson('set', { application: b.gnap, attribute: 'description',
+                              value: 'aan described' });
+  });
+  t.check(other.stopped === false, '11. another attribute of it is not ' +
+    'refused', show(other));
+  const free = await underTwo(false, function () {
+    return twoPerson('set', add);
+  });
+  const ran = free.stopped === false ? await api('set', add) : null;
+  t.check(free.stopped === false && !!ran && ran.status === HttpStatus.OK &&
+    namesOf(k, b.gnap).indexOf(value) >= 0,
+  '11. and with it off the same set runs', JSON.stringify([free.stopped,
+    ran && show(ran), namesOf(k, b.gnap)]));
+  log.debug('Leaving refusedForTwo().');
 }
 
 async function socketActs(t, k, s, cast, operator, security) {
@@ -793,7 +883,7 @@ async function remade(t, k, s, operator) {
   on.on = function () {
     return true;
   };
-  const held = function (operationId, body) {
+  const caught = function (operationId, body) {
     return !!on.heldRowFor({ operationId: operationId, body: body });
   };
   const a = bound(k, true);
@@ -802,31 +892,45 @@ async function remade(t, k, s, operator) {
   t.equal(gate('/applications/forget', { application: a.gnap }),
     'agent-operations', '13. forgetting an application a host with Agent ' +
     'Supervisors of its own names is a Security Administrator\'s act');
-  t.check(held('deleteApplication', { application: a.gnap }),
-    '13. and is held under two-person approval');
+  t.check(caught('deleteApplication', { application: a.gnap }),
+    '13. and meets its row under two-person approval');
+  const refusedForget = await underTwo(true, function () {
+    return twoPerson('forget', { application: a.gnap });
+  });
+  t.check(refusedForHost(refusedForget) && !!k.applications.get(a.gnap),
+    '13. which /admin-api refuses (400, ' + HOST_FIRST + '), naming the ' +
+    'host\'s change first, and the application stays',
+  show(refusedForget));
   t.check(gate('/applications/forget', { application: plain.gnap }) ===
-    null && !held('deleteApplication', { application: plain.gnap }),
+    null && !caught('deleteApplication', { application: plain.gnap }),
   '13. forgetting one a host naming none names is neither');
   // Forgotten, and the host still names it.
   const exported = kit.must(k.applications.exportApplicationLdif(a.gnap, {}),
     'the export');
-  kit.must(k.applications.deleteApplication(a.gnap, { actor: 'the-admin' }),
-    'the application forgotten');
+  const freeForget = await underTwo(false, function () {
+    return twoPerson('forget', { application: a.gnap });
+  });
+  const forgot = freeForget.stopped === false
+    ? await api('forget', { application: a.gnap }) : null;
+  t.check(freeForget.stopped === false && !!forgot &&
+    forgot.status === HttpStatus.OK && !k.applications.get(a.gnap),
+  '13. with two-person approval off the same forget runs',
+  JSON.stringify([freeForget.stopped, forgot && show(forgot)]));
   const create = { identifier: a.gnap, name: a.gnap, protocols: ['gnap'],
                    'field.gnapInstanceId': 'aan-again-' + hex() };
   t.equal(gate('/applications/create', create), 'agent-operations',
     '13. a create of the same identifier is a Security Administrator\'s act');
-  t.check(held('createApplication', create),
-    '13. and is held under two-person approval');
+  t.check(caught('createApplication', create),
+    '13. and meets its row under two-person approval');
   const ldif = { ldif: String(exported.ldif) };
   t.equal(gate('/applications/import-ldif', ldif), 'agent-operations',
     '13. an LDIF import of it is a Security Administrator\'s act');
-  t.check(held('importApplicationLdif', ldif),
-    '13. and is held under two-person approval');
+  t.check(caught('importApplicationLdif', ldif),
+    '13. and meets its row under two-person approval');
   const fresh = 'aan-fresh-' + hex();
   const other = { identifier: fresh, name: fresh, protocols: ['gnap'] };
   t.check(gate('/applications/create', other) === null &&
-    !held('createApplication', other),
+    !caught('createApplication', other),
   '13. a create of an identifier no such host names is neither');
   // Over the socket.
   const dn = 'cn=' + a.gnap + ',' + k.ldap.applicationsDn();
@@ -986,25 +1090,17 @@ async function movedIn(t, k, s, operator) {
   t.check(writerAdd.code === LDAP_INSUFFICIENT_ACCESS &&
     !k.applications.get(b.gnap), '15. and the add with no appIdentifier (50)',
   JSON.stringify(writerAdd));
-  // H3: a held delete's basis.
-  const dualControl = require('../admin-core/dual_control');
-  const on = new dualControl.DualControl(
-    dualControl.DualControl.defaultDeps());
-  on.on = function () {
-    return true;
-  };
+  // H3: a refused delete names the way through.
   const c = bound(k, true);
-  const ask = { operationId: 'deleteApplication',
-                body: { application: c.gnap } };
-  const row = on.heldRowFor(ask);
-  const first = row ? row.basis(ask.body) : '';
-  kit.must(k.applications.updateApplication(c.gnap, { attribute:
-    'gnapInstanceId', mode: 'set', value: 'aan-basis-' + hex() }),
-  'a new instance identifier');
-  const second = row ? row.basis(ask.body) : '';
-  t.check(!!row && first !== second && first.indexOf(c.instance) >= 0,
-    '15. a held delete\'s basis names the GNAP instance identifiers, so it ' +
-    'changes with them', JSON.stringify([first, second]));
+  const refused = await underTwo(true, function () {
+    return twoPerson('forget', { application: c.gnap });
+  });
+  t.check(refusedForHost(refused) &&
+    /Agent Supervisors and operation classes/.test(
+      String((refused.body.errors || [])[0])) &&
+    !!k.applications.get(c.gnap),
+  '15. a refused delete names the way through: change the host first, ' +
+    'which a second administrator approves', show(refused));
   log.debug('Leaving movedIn().');
 }
 
@@ -1129,7 +1225,7 @@ async function inside(t) {
         cast = securityActs(t, k);
       },
       function two() {
-        return heldForTwo(t, k, cast);
+        return refusedForTwo(t, k, cast);
       },
       function overSocket() {
         return socketActs(t, k, s, cast, operator.dn, security.dn);
@@ -1168,7 +1264,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 72);
+  ownProcess(t, __filename, 78);
   log.debug('Leaving run().');
 }
 

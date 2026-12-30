@@ -2370,27 +2370,6 @@ class AgentHosts {
   }
 
   /**
-   * What an approver of a change to an application's names agrees to about
-   * these hosts (#3586): each one's Agent Supervisors, operation classes and
-   * whom the classes reach, in one form. A host that is not there is `[id]`.
-   *
-   * @param ids - the hosts
-   * @returns one entry per host, in the order given
-   */
-  rulesOf(ids: string[]): unknown[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.rulesOf().");
-    const out = (ids || []).map((id) => {
-      const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
-      return row ? [id, (row.supervisors || []).slice().sort(),
-        (row.operationClasses || []).slice().sort(),
-        (row.classesReach || []).slice().sort()] : [id];
-    });
-    log.debug("Leaving AgentHosts.rulesOf(). " + out.length);
-    return out;
-  }
-
-  /**
    * A host's own operation classes (#3584), as stored.
    *
    * @param id - the host's id
