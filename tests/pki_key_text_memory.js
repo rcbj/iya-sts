@@ -313,7 +313,7 @@ async function storeAs(keystore, hooks, edit) {
   hooks.edit = edit;
   hooks.only = true;
   keystore.attachPki(PROBE, Object.assign({}, keystore.pkiFor(PROBE),
-                                          { note: String(Math.random()) }));
+                                          { note: nodeCrypto.randomUUID() }));
   await keystore.settleAll();
   hooks.only = false;
   log.debug("Leaving storeAs().");

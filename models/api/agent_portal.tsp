@@ -195,6 +195,7 @@ model AgentPortalHostPage {
 }
 
 model AgentPortalHostSaved {
+  `stepUp`?: WithAcrValuesPromptMaxAge;
   `ok`: boolean;
   `message`?: string;
   `view`?: AgentPortalHostPage;
@@ -953,7 +954,7 @@ op updateAgentHost(
     @js(#{`description`:"Refused. A security administrator sets this."})
     `standing`?: boolean;
   },
-  `responses/200/content/application~1json/schema`: AgentPortalHostSaved | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: AgentPortalHostSaved,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1078,7 +1079,7 @@ op getOwnAgentDelegations(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `403`:#{
-        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm.",
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm. Or a delegation needs a more recent sign-in, which `stepUp` names.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `503`:#{
@@ -1125,7 +1126,7 @@ op grantOwnAgentDelegation(
     @js(#{`description`:"Whether the agent may run with nobody present. Only the agent's sponsor may say so. Left out, it may not."})
     `unattended`?: boolean;
   },
-  `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1134,7 +1135,7 @@ op grantOwnAgentDelegation(
   }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
-  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  }) `responses/403/content/application~1json/schema`: AccountStepUpRefusal,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1248,7 +1249,7 @@ op getOwnAgentDelegation(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `403`:#{
-        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the delegation is not yours to resume.",
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the delegation is not yours to resume. Or a resume needs a more recent sign-in, which `stepUp` names.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `404`:#{
@@ -1278,7 +1279,7 @@ op actOnOwnAgentDelegation(
     `id`: string;
     `action`: "suspend" | "resume" | "revoke";
   },
-  `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1287,7 +1288,7 @@ op actOnOwnAgentDelegation(
   }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
-  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  }) `responses/403/content/application~1json/schema`: AccountStepUpRefusal,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1612,7 +1613,7 @@ op getSupervisedAgent(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `403`:#{
-        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person. Or an act that lets the agent work again needs a more recent sign-in, which `stepUp` names.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `404`:#{
@@ -1659,7 +1660,7 @@ op superviseAgent(
     @js(#{`description`:"A review's answer about each live delegation: `confirm:` or `end:` and its id."})
     `delegations`?: string | string[];
   },
-  `responses/200/content/application~1json/schema`: AgentSupervisionDone | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: AgentSupervisionDone,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1668,7 +1669,7 @@ op superviseAgent(
   }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
-  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  }) `responses/403/content/application~1json/schema`: AccountStepUpRefusal,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1783,7 +1784,7 @@ op getOwnAgentSponsorships(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `403`:#{
-        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person. Or an acceptance needs a more recent sign-in, which `stepUp` names.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `404`:#{
@@ -1813,7 +1814,7 @@ op answerAgentSponsorship(
     `id`: string;
     `action`: "accept" | "decline";
   },
-  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -1822,7 +1823,7 @@ op answerAgentSponsorship(
   }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
-  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  }) `responses/403/content/application~1json/schema`: AccountStepUpRefusal,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,

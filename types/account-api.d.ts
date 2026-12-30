@@ -98,6 +98,9 @@ export interface AccountOperationRow {
    * asked once the body has validated.
    */
   recentAuthFor?(body: any): boolean;
+  /** Asked for a recent sign-in, it answers 403 with `stepUp`, its 200
+   *  answer having members it always carries. */
+  recentAuthRefused?: boolean;
   method: 'GET' | 'POST';
   // The full path, `/account-api/...`. Express parameters (`:id`) allowed.
   path: string;

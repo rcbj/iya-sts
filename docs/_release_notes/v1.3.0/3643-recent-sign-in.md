@@ -17,6 +17,10 @@ own credentials is not asked.
 
 **Before you upgrade**, look at any app that calls `/account-api` for a person:
 these operations can answer `200` with `"ok": false` and a `stepUp`, and the app
-then sends the person to sign in again. A device app reads this at
-`POST /account-api/devices/challenge` and `/proof`. On 1.1.x an administrator is
-not asked for changes to roles, realms, certificate authorities or applications.
+then sends the person to sign in again. These answer `403` with the same
+`stepUp`: granting or resuming a delegation, accepting to sponsor an agent,
+resuming or restoring an agent or releasing it from quarantine, and confirming
+an agent or a delegation in a review. A device app reads this at
+`POST /account-api/devices/challenge` and `/proof`. On 1.1.x an administrator
+is not asked for changes to roles, realms, certificate authorities or
+applications.
