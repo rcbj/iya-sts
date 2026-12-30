@@ -13165,8 +13165,10 @@ const SETTINGS = [
                  'the first one\'s act, or refuses it. When fewer than two ' +
                  'people could decide an act, it runs at once and the ' +
                  'audit log says nobody approved it, so a realm can never ' +
-                 'be locked out. Off, the default, every act runs when its ' +
-                 'administrator asks.' },
+                 'be locked out. In development mode nothing is held: ' +
+                 'every act runs when its administrator asks, and the ' +
+                 'audit log says nobody else approved it. Off, the ' +
+                 'default, every act runs when its administrator asks.' },
   { key: 'admin.dualControlLifetimeHours', group: 'Admin console',
     label: 'How long a held act waits for a second administrator (hours)',
     env: 'STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS', type: 'int', dflt: 24,

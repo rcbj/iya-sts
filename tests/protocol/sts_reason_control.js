@@ -23,7 +23,8 @@
 // The tables with a control are those of Holds, Approvals and Hardware
 // tokens, and the portal's Supervision, so each has a row that asks: an agent
 // held on a host, an act that waits for a second person, a token reported
-// lost.
+// lost. Approvals only in a realm in product mode: development holds no act
+// (#3670).
 //
 // STS_TEST_SCREENSHOT_DIR keeps pictures; nothing is asserted about one.
 //
@@ -281,8 +282,11 @@ async function main() {
     held = true;
     const waits = await kit.call('POST', BASE + '/admin-api/rbac/grant',
       { username: w.owner.username, role: 'write' });
-    assert.strictEqual(waits.status, HttpStatus.ACCEPTED,
-                       waits.text.slice(0, 300));
+    // A development realm asks no second administrator (#3670): the grant
+    // is made at once, nothing waits, and Approvals has no row to measure.
+    const product = waits.status === HttpStatus.ACCEPTED;
+    assert.ok(product || waits.status === HttpStatus.OK,
+              waits.text.slice(0, 300));
     const one = '/admin/agents?agent=' + w.agent.id;
     const relation = '/admin/agent-delegations?relationship=' + w.delegation;
     for (const language of LANGUAGES) {
@@ -292,7 +296,10 @@ async function main() {
         { name: 'approvals', at: APPROVALS, tables: 1 },
         { name: 'tokens', at: '/admin/hardware-tokens', tables: 1 },
         { name: 'agent', at: one, tables: 0 },
-        { name: 'delegation', at: relation, tables: 0 }]) {
+        { name: 'delegation', at: relation, tables: 0 }].filter(
+        function (page) {
+          return product || page.at !== APPROVALS;
+        })) {
         await measured(who.admin, language, page);
       }
       await who.admin.size(1280, 1200);

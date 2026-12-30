@@ -874,6 +874,17 @@ file's header argues each point. What a maintainer needs quickly:
   revoke leaving fewer than two holders is held. A Security Administrator
   counts as an approver only while also holding Admin Write, because the
   decision operation is a write at the gate. `/admin/mode` draws `state()`.
+* **Development mode asks nobody else** (#3670, rcbj 2026-12-30): `hold()`
+  runs the act first thing, before the single-administrator rule and the
+  `REFUSED` rows, when `mode.asksSecondAdministrator()` says no, audited as
+  `admin.dual-control.proceeded` with `STS-ADMIN-1161`. It is asked of every
+  realm the act touches (the holder, `realm` and `also`), and any one in
+  product holds it. `splitProblem()` asks it of the realm and the default
+  realm, and `state()` reads not in force. LDAP's and SCIM's refusals take
+  the same answer (`waivedInDevelopment()` in `ldap/ldap_server.js`).
+  The default realm's fresh configuration, one administrator, is the
+  single-administrator rule's case, in either mode; another realm always
+  counts the service's administrators beside its own.
 * **The patterns are #1180's, not its module**: a `realms.map()` store
   declared here (`dualControl.requests`, GLOBAL tier, minted rows, so no
   table), the deadline at every read, the realm-scope

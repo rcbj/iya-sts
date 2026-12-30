@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "不是 https 的 publicBaseUrl 会被拒绝（STS-XACML-0188）：会话机制的登录在那里返回授权码，且其会话 Cookie 带有 Secure。"
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "双人审批暂缓的操作等待第二位管理员"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "开启 admin.dualControl 时，每项此类操作在其唯一的管理员提出时即执行，审计日志会记录没有其他人批准及其原因（STS-ADMIN-1161）。LDAP 和 SCIM 会进行它们在产品模式下拒绝的更改。"
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "开启 admin.dualControl 时，该操作会被暂缓，直到另一位不同的管理员批准它。当没有其他人能够决定它时（例如只有一位管理员的全新配置），它仍凭一人之言执行（STS-ADMIN-0976）。"
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "对出示的证书（参见上面的要求）以及已注册的证书在其用于验证某些内容时，都会查询吊销状态——登记簿、OCSP 响应方（包括委托响应方自身的状态）以及外部证书所指明的 CRL，通过 http、https 和 ldaps，合并增量 CRL，按颁发者读取间接 CRL，在本服务未持有其签名者时从列表的 caIssuers 地址获取。剩下的是限制而非待办工作：没有证书而注册的裸密钥（不带 x5c 的 JWK）不指明颁发者也不指明列表，因此只有将其从条目中移除才能阻止它用于验证；只有在 pki.revocationLdap 允许时才会拨号纯 ldap:；相对于其 CRL 颁发者命名的分发点，只有在设置了 pki.revocationLdapDirectory 且每个 RDN 都是单值时才会使用；LDAPS 636 不请求客户端证书，因此那里不查询任何内容。"

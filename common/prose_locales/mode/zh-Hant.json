@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "不是 https 的 publicBaseUrl 會被拒絕（STS-XACML-0188）：工作階段機制的登入在那裡傳回授權碼，且其工作階段 Cookie 帶有 Secure。"
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "雙人審批暫緩的操作等待第二位管理員"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "開啟 admin.dualControl 時，每項此類操作在其唯一的管理員提出時即執行，稽核日誌會記錄沒有其他人核准及其原因（STS-ADMIN-1161）。LDAP 和 SCIM 會進行它們在產品模式下拒絕的變更。"
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "開啟 admin.dualControl 時，該操作會被暫緩，直到另一位不同的管理員核准它。當沒有其他人能夠決定它時（例如只有一位管理員的全新設定），它仍憑一人之言執行（STS-ADMIN-0976）。"
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "對於出示的憑證（見上方的要求），以及「已註冊」憑證在用於驗證某物時，會「查詢」撤銷狀態——登錄簿、OCSP 回應程式（包括委派回應程式自身的狀態），以及外部憑證所指名的 CRL，透過 http、https 與 ldaps，合併差異 CRL，間接 CRL 依簽發者讀取，在此處未保存其簽署者時從清單的 caIssuers 位址擷取。剩下的是限制而非待辦工作：未附憑證註冊的「裸」金鑰（不帶 x5c 的 JWK）不指名簽發者也不指名清單，因此只有將其從項目上移除才能使其無法驗證；純 ldap: 只有在 pki.revocationLdap 允許時才會撥接；相對於其 CRL 簽發者命名的發布點，只有在設定了 pki.revocationLdapDirectory 且每個 RDN 皆為單值時才會使用；而 LDAPS 636 不索取用戶端憑證，因此那裡不查詢任何東西。"

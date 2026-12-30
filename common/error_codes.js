@@ -36135,6 +36135,14 @@ const CODES = [
       'not a list of entries that each name one issuer. Nothing ' +
       'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1161',
+    summary: 'An act two-person approval holds ran on one ' +
+      'administrator\'s word, though admin.dualControl is on: the ' +
+      'realm is in development mode, which asks no second ' +
+      'administrator (#3670). An LDAP or SCIM change of an ' +
+      'administrator role is made rather than refused, for the same ' +
+      'reason. Recorded, not refused.',
+    spec: 'none (an audit row; the act\'s own answer)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

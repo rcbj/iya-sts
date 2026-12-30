@@ -6116,13 +6116,49 @@ function applicationKeysOf(entry) {
   return out;
 }
 
+// DEVELOPMENT MODE ASKS NO SECOND ADMINISTRATOR (#3670, rcbj 2026-12-30),
+// so nothing here is refused there: what the console would run on one
+// administrator's word is made over these doors too, and the audit log
+// records that nobody else approved it (STS-ADMIN-1161). '' or the sentence.
+function waivedInDevelopment(sentence, dn) {
+  log.debug('Entering waivedInDevelopment().');
+  if (!sentence || mode.asksSecondAdministrator()) {
+    log.debug('Leaving waivedInDevelopment(). ' +
+              (sentence ? 'Refused.' : 'Nothing to refuse.'));
+    return sentence;
+  }
+  const writer = ProtectedFields.principal();
+  audit.audit({
+    action: 'admin.dual-control.proceeded', category: 'admin',
+    errorCode: 'STS-ADMIN-1161', outcome: 'success',
+    actor: (writer && writer.who) || '',
+    protocol: writer && writer.door === 'scim' ? 'SCIM' : 'LDAP',
+    target: String(dn),
+    summary: 'a change of an administrator role ran without a second ' +
+             'administrator: the realm is in development mode, which asks ' +
+             'no second administrator.',
+    reason: sentence
+  });
+  log.debug('Leaving waivedInDevelopment(). Development mode.');
+  return '';
+}
+
 // The third of the kinds above by itself: '' or the sentence. `putEntry()`
 // asks it of every door, because an entry is made by more than an
 // administrator: a first sign-in, a registration.
 function entryNamedByRole(before, after) {
   log.debug('Entering entryNamedByRole(). dn=' + after.dn);
+  const out = waivedInDevelopment(entryNamedByRoleWhy(before, after),
+                                  after.dn);
+  log.debug('Leaving entryNamedByRole(). ' + !!out);
+  return out;
+}
+
+// The same, whatever the mode.
+function entryNamedByRoleWhy(before, after) {
+  log.debug('Entering entryNamedByRoleWhy(). dn=' + after.dn);
   if (config.value(TWO_PERSON_SETTING) !== true) {
-    log.debug('Leaving entryNamedByRole(). Two-person approval is off.');
+    log.debug('Leaving entryNamedByRoleWhy(). Two-person approval is off.');
     return '';
   }
   const named = 'This change makes an entry that an administrator role ' +
@@ -6133,7 +6169,7 @@ function entryNamedByRole(before, after) {
     if (consoleGroupsListing(after.dn).some(function (one) {
       return held.indexOf(one) < 0;
     })) {
-      log.debug('Leaving entryNamedByRole(). A DN a group lists.');
+      log.debug('Leaving entryNamedByRoleWhy(). A DN a group lists.');
       return named;
     }
   }
@@ -6149,17 +6185,18 @@ function entryNamedByRole(before, after) {
              listed.has('roleconferredby ' + one);
     });
   })) {
-    log.debug('Leaving entryNamedByRole(). An application a role lists.');
+    log.debug('Leaving entryNamedByRoleWhy(). An application a role lists.');
     return named;
   }
-  log.debug('Leaving entryNamedByRole(). It is not.');
+  log.debug('Leaving entryNamedByRoleWhy(). It is not.');
   return '';
 }
 
 /**
  * Says why a write over LDAP or SCIM is refused while two-person approval is
  * on in the ambient realm: it would give an administrator role to somebody
- * who does not hold it. `''` when it would not, and when the setting is off.
+ * who does not hold it. `''` when it would not, when the setting is off, and
+ * in development mode, where the change is recorded (`waivedInDevelopment()`).
  *
  * @param before - `{ dn, attributes }` as stored, or null for a new entry
  * @param after - the same as the write would leave it, its attribute names
@@ -6168,8 +6205,17 @@ function entryNamedByRole(before, after) {
  */
 function roleHolderAdded(before, after) {
   log.debug('Entering roleHolderAdded(). dn=' + after.dn);
+  const out = waivedInDevelopment(roleHolderAddedWhy(before, after),
+                                  after.dn);
+  log.debug('Leaving roleHolderAdded(). ' + !!out);
+  return out;
+}
+
+// The same, whatever the mode.
+function roleHolderAddedWhy(before, after) {
+  log.debug('Entering roleHolderAddedWhy(). dn=' + after.dn);
   if (config.value(TWO_PERSON_SETTING) !== true) {
-    log.debug('Leaving roleHolderAdded(). Two-person approval is off.');
+    log.debug('Leaving roleHolderAddedWhy(). Two-person approval is off.');
     return '';
   }
   const added = function (gives, gave, keysOf) {
@@ -6184,18 +6230,19 @@ function roleHolderAdded(before, after) {
   };
   if (added(consoleGroupsOf(after, true), consoleGroupsOf(before, false),
             membersByIndexKey)) {
-    log.debug('Leaving roleHolderAdded(). A group.');
+    log.debug('Leaving roleHolderAddedWhy(). A group.');
     return 'This change adds a member to an administrator role\'s group.' +
            TWO_PERSON_WAITS;
   }
   if (added(consoleRolesOf(after, true), consoleRolesOf(before, false),
             roleClientKeysOf)) {
-    log.debug('Leaving roleHolderAdded(). A role.');
+    log.debug('Leaving roleHolderAddedWhy(). A role.');
     return 'This change adds an application to an administrator role.' +
            TWO_PERSON_WAITS;
   }
-  const named = entryNamedByRole(before, after);
-  log.debug('Leaving roleHolderAdded(). ' + (named ? 'Named.' : 'Nobody.'));
+  const named = entryNamedByRoleWhy(before, after);
+  log.debug('Leaving roleHolderAddedWhy(). ' +
+            (named ? 'Named.' : 'Nobody.'));
   return named;
 }
 

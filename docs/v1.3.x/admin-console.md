@@ -235,6 +235,14 @@ one is stored and waits on **Pending approvals** (`/admin/approvals`) until a
 second, different administrator who holds the same authority approves or
 refuses it. Approved, it then runs as the first administrator's act.
 
+**Only in product mode.** A realm in development mode holds nothing: with
+`admin.dualControl` on, every act below runs when its one administrator asks,
+and the audit log records that nobody else approved it and why
+(`STS-ADMIN-1161`). LDAP and SCIM make the changes they would refuse in
+product, recorded the same way. An act that touches a realm in product mode,
+such as one asked in a development realm that runs in a product one, still
+waits. **Mode** (`/admin/mode`) shows the control as on but not in force.
+
 | Act | Held when |
 |---|---|
 | Removing a trust realm | always |
@@ -251,6 +259,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+| Taking the realm out of product mode (`global.mode` set to anything but `product`, or reset) | always, since development holds nothing |
 | Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
 
 **LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
@@ -346,7 +355,11 @@ act's row names both administrators.
 
 **A realm cannot be locked out.** When fewer than two people could decide an
 act (nobody but the requester holds the authority, or the management API is
-open in development), the act runs at once. The service's administrators
+open in development), the act runs at once. So in a fresh configuration, where
+the default realm has one administrator, that administrator's acts run on
+their own word, even in product mode, until a second administrator holds the
+authority. Another realm always has the service's administrators besides its
+own to decide its acts. The service's administrators
 count for an act in any realm, and so does every realm whose administrators
 may decide it. Somebody with the requester's name in the other realm is taken
 for the requester. The audit row says nobody

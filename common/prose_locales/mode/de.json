@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "Eine publicBaseUrl, die nicht https ist, wird abgelehnt (STS-XACML-0188): Die Anmeldung des Sitzungsmechanismus gibt dort einen Autorisierungscode zurück, und das Sitzungs-Cookie ist Secure."
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "Eine Aktion, die die Zwei-Personen-Freigabe zurückhält, wartet auf einen zweiten Administrator"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "Mit eingeschaltetem admin.dualControl läuft jede solche Aktion, wenn ihr einziger Administrator sie anfordert, und das Audit-Protokoll vermerkt, dass niemand sonst sie freigegeben hat, und warum (STS-ADMIN-1161). LDAP und SCIM nehmen die Änderungen vor, die sie im Produktmodus ablehnen."
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "Mit eingeschaltetem admin.dualControl wird die Aktion zurückgehalten, bis ein zweiter, anderer Administrator sie freigibt. Sie läuft weiterhin auf das Wort eines Einzelnen, wenn niemand sonst über sie entscheiden könnte, wie in einer neuen Konfiguration mit einem einzigen Administrator (STS-ADMIN-0976)."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "Der Widerruf wird für ein vorgelegtes Zertifikat HERANGEZOGEN (siehe die Anforderung oben) und für ein REGISTRIERTES, wenn es etwas prüft — das Register, der OCSP-Responder (der eigene Status eines delegierten Responders eingeschlossen) und die CRL, die ein fremdes Zertifikat nennt, über http, https und ldaps, Delta-CRLs zusammengeführt, indirekte CRLs je Aussteller gelesen, ihr Signierer von der Adresse caIssuers der Liste geholt, wo hier nichts ihn hält. Was bleibt, sind Grenzen, keine Arbeit: Ein NACKTER Schlüssel, ohne Zertifikat registriert (ein JWK ohne x5c), nennt keinen Aussteller und keine Liste, sodass nur das Entfernen vom Eintrag ihn am Prüfen hindert; unverschlüsseltes ldap: wird nur angewählt, wenn pki.revocationLdap es erlaubt; ein relativ zu seinem CRL-Aussteller genannter Verteilungspunkt wird nur verwendet, wenn pki.revocationLdapDirectory gesetzt ist und jedes RDN einwertig ist; und LDAPS 636 verlangt kein Client-Zertifikat, sodass dort nichts herangezogen wird."

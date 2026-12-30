@@ -6256,8 +6256,8 @@
     "text": "Pag-apruba ng dalawang tao para sa mga mataas-na-panganib na aksyon"
   },
   "admin.dualControl|description": {
-    "en": "f45748a3e6863b70",
-    "text": "Kapag naka-on, hindi ginagawa ang isang mataas-na-panganib na aksyon ng administrator kapag hiniling ito ng unang administrator: pagbura ng realm, pagbibigay ng tungkulin ng administrator, pagpapalit ng key o pagbawi ng isang CA, pagpapalit ng trust anchor, pag-rotate, pag-import o pagretiro ng signing key, pag-rotate ng key-encryption key, at pag-off ng setting na ito. Hinahawakan ito sa Mga nakabinbing pag-apruba hanggang aprubahan ito ng ikalawang, ibang administrator na may parehong awtoridad — saka ito tatakbo bilang aksyon ng una — o tanggihan ito. Kapag wala pang dalawang tao ang maaaring magpasya sa isang aksyon, tatakbo ito agad at sasabihin ng audit log na walang nag-apruba, upang hindi kailanman ma-lock out ang isang realm. Kapag naka-off, ang default, tumatakbo ang bawat aksyon kapag hiniling ng administrator nito."
+    "en": "e168b995cbdfee3e",
+    "text": "Kapag naka-on, hindi ginagawa ang isang mataas-na-panganib na aksyon ng administrator kapag hiniling ito ng unang administrator: pagbura ng realm, pagbibigay ng tungkulin ng administrator, pagpapalit ng key o pagbawi ng isang CA, pagpapalit ng trust anchor, pag-rotate, pag-import o pagretiro ng signing key, pag-rotate ng key-encryption key, at pag-off ng setting na ito. Hinahawakan ito sa Mga nakabinbing pag-apruba hanggang aprubahan ito ng ikalawang, ibang administrator na may parehong awtoridad — saka ito tatakbo bilang aksyon ng una — o tanggihan ito. Kapag wala pang dalawang tao ang maaaring magpasya sa isang aksyon, tatakbo ito agad at sasabihin ng audit log na walang nag-apruba, upang hindi kailanman ma-lock out ang isang realm. Sa development mode, walang hinahawakan: tumatakbo ang bawat aksyon kapag hiniling ng administrator nito, at sasabihin ng audit log na walang ibang nag-apruba. Kapag naka-off, ang default, tumatakbo ang bawat aksyon kapag hiniling ng administrator nito."
   },
   "admin.dualControlLifetimeHours|label": {
     "en": "9ec729e89e186298",

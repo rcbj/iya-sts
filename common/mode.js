@@ -574,6 +574,24 @@ function bindsSignInSteps() {
   return isProduct();
 }
 
+// Does an act two-person approval holds wait for a second administrator
+// (#3670, rcbj 2026-12-30)? Development runs every such act on one
+// administrator's word, with an audit row saying nobody approved it, so a
+// suite or a person trying the service alone is never left waiting; product
+// holds it while `admin.dualControl` is on. `admin-core/dual_control.ts` and
+// the directory's two doors (`ldap/ldap_server.js`) ask.
+/**
+ * Tells whether an act two-person approval holds waits for a second
+ * administrator.
+ *
+ * @returns true in product mode
+ */
+function asksSecondAdministrator() {
+  log.debug("Entering asksSecondAdministrator().");
+  log.debug("Leaving asksSecondAdministrator().");
+  return isProduct();
+}
+
 // May a disallowed hash be used where a protocol still calls for one (#1469,
 // ASVS 5.0.0 11.4.1)? The capability stays, behind a setting, for compatibility.
 /**
@@ -5291,7 +5309,19 @@ const REQUIREMENTS = [
     product: 'A publicBaseUrl that is not https is refused (STS-XACML-0188): ' +
              'the session mechanism\'s sign-in returns an authorization code ' +
              'there and its session cookie is Secure.',
-    where: 'xacml/xacml_pep_proxy.ts' }
+    where: 'xacml/xacml_pep_proxy.ts' },
+  { id: 'second-administrator',
+    what: 'An act two-person approval holds waits for a second ' +
+          'administrator',
+    development: 'With admin.dualControl on, every such act runs when its ' +
+                 'one administrator asks, and the audit log records that ' +
+                 'nobody else approved it and why (STS-ADMIN-1161). LDAP ' +
+                 'and SCIM make the changes they refuse in product.',
+    product: 'With admin.dualControl on, the act is held until a second, ' +
+             'different administrator approves it. It still runs on one ' +
+             'word when nobody else could decide it, as in a fresh ' +
+             'configuration with one administrator (STS-ADMIN-0976).',
+    where: 'admin-core/dual_control.ts, ldap/ldap_server.js' }
 ];
 
 // WHAT PRODUCT MODE STILL DOES NOT DO. Named here rather than left to be
@@ -6044,6 +6074,7 @@ module.exports = {
   hidesStepIds: hidesStepIds,
   allowsLegacyHashes: allowsLegacyHashes,
   bindsSignInSteps: bindsSignInSteps,
+  asksSecondAdministrator: asksSecondAdministrator,
   generatesBootstrapName: generatesBootstrapName,
   revokesAccessTokensAtSignOut: revokesAccessTokensAtSignOut,
   cleartextStartupProblem: cleartextStartupProblem,

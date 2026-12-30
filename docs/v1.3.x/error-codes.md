@@ -7488,6 +7488,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1144` | A Resource Authorization Server's protectedResources list was not stored. An entry was not an https resource identifier (a fragment, userinfo, query, trailing slash, the well-known path itself, a dot segment, a non-canonical form), or the list was too long, duplicated a resource, named a path another realm serves, or was not a list of entries. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1145` | The name protected_resources was refused as a discovery override, removal or reset. The list is published only from a Resource Authorization Server's protectedResources configuration. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1160` | What an authorization server records about the servers it issues identity assertions for (identity_assertion_targets) was not stored: the value is not a list of entries that each name one issuer. Nothing was changed. | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1161` | An act two-person approval holds ran on one administrator's word, though admin.dualControl is on: the realm is in development mode, which asks no second administrator (#3670). An LDAP or SCIM change of an administrator role is made rather than refused, for the same reason. Recorded, not refused. | none (an audit row; the act's own answer) |
 
 ## STS-API
 
