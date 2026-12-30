@@ -14243,6 +14243,14 @@ const CODES = [
       'token register does not say whom the token is about and its sign-on ' +
       'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-OAUTH-1132',
+    summary: 'A request that authenticates or is granted with an assertion ' +
+      '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
+      'assertion) arrived with a Host, or a trusted proxy\'s ' +
+      'X-Forwarded-Host, that is not a bare host[:port] (or a scheme that ' +
+      'is not http or https), so nothing built ' +
+      'from it can name this service as the assertion\'s audience.',
+    spec: 'invalid_request (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16954,6 +16962,18 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0276',
+    summary: 'A partner\'s answer at an assertion consumer service, or ' +
+      'its SAML sign-out message, was refused because the request did not ' +
+      'arrive under one of this service\'s own names: its Host (or a ' +
+      'trusted proxy\'s X-Forwarded-Host) is not a bare host[:port], or, in ' +
+      'product with no public base URL pinned, its host is not one of ' +
+      'tls.hostnames or tls.ips. A SAML or WS-Federation response to a ' +
+      'relationship with a fedLocalEntityId is checked against that ' +
+      'instead; a sign-out message and an OAuth 2.0, OpenID Connect, ' +
+      'OpenID 2.0, Discourse or AT Protocol answer are not.',
+    spec: 'HTTP 401 page at an assertion consumer service; HTTP 403 at ' +
+      'the single logout service' },
   { code: 'STS-FED-0300',
     summary: 'No client metadata document is published at this address ' +
       '(#3516). One is served only for a usable OpenID Connect ' +

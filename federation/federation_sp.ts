@@ -296,6 +296,7 @@ interface FederationSpDeps {
   textByLocal: Helpers['textByLocal'];
   iso: Helpers['iso'];
   baseUrlOf: Helpers['baseUrlOf'];
+  ownAudiences: Helpers['ownAudiences'];
   jsonFromB64u: Helpers['jsonFromB64u'];
   randomId: Helpers['randomId'];
   parseBody: Helpers['parseBody'];
@@ -677,6 +678,7 @@ class FederationSp {
       textByLocal: helpers.textByLocal,
       iso: helpers.iso,
       baseUrlOf: helpers.baseUrlOf,
+      ownAudiences: helpers.ownAudiences,
       jsonFromB64u: helpers.jsonFromB64u,
       randomId: helpers.randomId,
       parseBody: helpers.parseBody,
@@ -1253,6 +1255,57 @@ class FederationSp {
   //
   // The ACS URL below stays derived: it is an ADDRESS a browser posts to, and
   // it must follow the base it can actually reach.
+  // ---------------------------------------------------------------------------
+  // THE BASE AN INBOUND ASSERTION IS HELD TO IS ONE OF THIS SERVICE'S OWN
+  // NAMES (2026-12-29). The Audience, the Recipient and the Destination of a
+  // partner's SAML or WS-Federation response are built from it below. Where
+  // a relationship has no `fedLocalEntityId` it is `helpers.ownAudiences()`'s
+  // rule that decides whether the request's base may be one: a pinned base
+  // always, development whatever the host, and product only a host this
+  // service names itself by. A host that is not a bare host[:port] is
+  // refused whatever the relationship (STS-FED-0276).
+  //
+  // STRICT, where the address checked is built from the base whatever the
+  // relationship holds (2026-12-30): the Destination of a partner's signed
+  // sign-out message (`federation_slo.ts`), and every answer to a flow this
+  // service started on an OAuth 2.0, OpenID Connect, OpenID 2.0 (Steam),
+  // Discourse or AT Protocol relationship — the `redirect_uri` redeemed, the
+  // `openid.return_to` asked for. There `fedLocalEntityId` names nothing, so
+  // it does not stand in for an own name.
+  // ---------------------------------------------------------------------------
+  /**
+   * The base an inbound response to a relationship is checked against.
+   *
+   * @param req - the request the response arrived on
+   * @param record - the federation relationship
+   * @param strict - true where the relationship's fedLocalEntityId does not
+   *   stand in for an own name
+   * @returns `{ ok: true, base }`, or `{ ok: false, why }`
+   */
+  inboundBase(req, record, strict?: boolean): { ok: boolean, base: string,
+      why: string } {
+    const { log, baseUrlOf, ownAudiences } = this.deps;
+    log.debug("Entering FederationSp.inboundBase().");
+    const base = baseUrlOf(req);
+    const own = ownAudiences(req, [base]);
+    if (!own.ok) {
+      log.debug("Leaving FederationSp.inboundBase(). The host is not bare.");
+      return { ok: false, base: '', why: own.description };
+    }
+    const entityId = !strict &&
+      !!String((record && record.fedLocalEntityId) || '').trim();
+    if (!own.audiences.length && !entityId) {
+      log.debug("Leaving FederationSp.inboundBase(). Not an own name.");
+      return { ok: false, base: '', why: 'this service was reached as ' +
+        base + ', which is not one of its own names (tls.hostnames, ' +
+        'tls.ips, or a pinned global.publicBaseUrl), so no response can ' +
+        'be checked as addressed to it. Set global.publicBaseUrl' +
+        (strict ? '.' : ', or the relationship\'s fedLocalEntityId.') };
+    }
+    log.debug("Leaving FederationSp.inboundBase().");
+    return { ok: true, base: base, why: '' };
+  }
+
   /**
    * Returns the name this service goes by with a partner: the relationship's
    * `fedLocalEntityId` when pinned, its ACS URL otherwise.
@@ -6904,7 +6957,7 @@ class FederationSp {
 
   private async consumeSteamAssertion(req, res, record, context, params) {
     const {
-      fedHttp, errorCodes, log, baseUrlOf, federation
+      fedHttp, errorCodes, log, federation
     } = this.deps;
     log.debug("Entering FederationSp.consumeSteamAssertion().");
     const fields: any = {};
@@ -6922,8 +6975,18 @@ class FederationSp {
         'Steam did not answer with an assertion. Somebody may have cancelled ' +
         'on its page.');
     }
+    // The return address asked for is built from where this arrived, which
+    // is one of this service's own names (inboundBase(), strictly).
+    const inbound = this.inboundBase(req, record, true);
+    if (!inbound.ok) {
+      errorCodes.mark(res, 'STS-FED-0276');
+      log.debug("Leaving FederationSp.consumeSteamAssertion(). Not reached " +
+                "under an own name.");
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was sent somewhere else', inbound.why);
+    }
     const problem = FederationSp.steamAssertionProblem(fields,
-      this.steamReturnTo(baseUrlOf(req), record, context),
+      this.steamReturnTo(inbound.base, record, context),
       String(record.fedTokenUrl || ''));
     if (problem) {
       errorCodes.mark(res, 'STS-FED-0225');
@@ -9889,7 +9952,15 @@ class FederationSp {
 
     // THE AUDIENCE — a refusal since 2026-09-12, where it was a warning. See
     // audienceCheck(), which argues why and what `fedLocalEntityId` is for.
-    const audience = this.audienceCheck(assertion, baseUrlOf(req), record,
+    const inbound = this.inboundBase(req, record);
+    if (!inbound.ok) {
+      log.debug("Leaving FederationSp.consumeSamlResponse(). Not reached " +
+                "under an own name.");
+      errorCodes.mark(res, 'STS-FED-0276');
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued for somebody else', inbound.why);
+    }
+    const audience = this.audienceCheck(assertion, inbound.base, record,
                                    version === '2.0');
     if (!audience.ok) {
       log.debug("Leaving FederationSp.consumeSamlResponse(). The audience is " +
@@ -9905,7 +9976,7 @@ class FederationSp {
     // Destination where it has one (saml-core-2.0-os section 3.2.2), and the
     // assertion's own bearer confirmation. InResponseTo is asked further
     // down, once the flow is known.
-    const acs = this.acsUrl(baseUrlOf(req), record);
+    const acs = this.acsUrl(inbound.base, record);
     const destination = root.getAttribute('Destination') || '';
     const placed = version !== '2.0' ? { ok: true, why: '', errorCode: '' }
       : (destination && !this.sameAddress(destination, acs)
@@ -9934,7 +10005,7 @@ class FederationSp {
     // response to — and only where the relationship has not opted out.
     let context = null;
     const handle = String(params.RelayState ||
-      this.saml11HandleOf(baseUrlOf(req), record, params) ||
+      this.saml11HandleOf(inbound.base, record, params) ||
       params.fedctx || '');
     if (handle) context = this.takeContext(handle, '');
     if (this.refusedFlow(req, res, record, context)) {
@@ -10238,7 +10309,15 @@ class FederationSp {
     // is ourEntityId() — so a token for another relying party of the same
     // partner is refused here exactly as it is on the SAML path. See
     // audienceCheck().
-    const audience = this.audienceCheck(assertion, baseUrlOf(req), record,
+    const inbound = this.inboundBase(req, record);
+    if (!inbound.ok) {
+      log.debug("Leaving FederationSp.consumeWsFedResponse(). Not reached " +
+                "under an own name.");
+      errorCodes.mark(res, 'STS-FED-0276');
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued for somebody else', inbound.why);
+    }
+    const audience = this.audienceCheck(assertion, inbound.base, record,
                                         false);
     if (!audience.ok) {
       errorCodes.mark(res, audience.errorCode || 'STS-FED-0020');
@@ -10662,6 +10741,17 @@ class FederationSp {
           rows: [{ key: 'errorPages.errorDescription',
                    value: params.error_description
                      ? String(params.error_description) : '' }] });
+    }
+    // WHERE IT ARRIVED IS ONE OF THIS SERVICE'S OWN NAMES, strictly (see
+    // inboundBase()), before the state is spent: the redirect_uri redeemed
+    // and Steam's openid.return_to are built from it.
+    const inbound = this.inboundBase(req, record, true);
+    if (!inbound.ok) {
+      errorCodes.mark(res, 'STS-FED-0276');
+      log.debug("Leaving FederationSp.consumeOauthResponse(). Not reached " +
+                "under an own name.");
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was sent somewhere else', inbound.why);
     }
     const context = this.takeContext(String(params.state || ''), '');
     res.locals.fedReauthAskedAt = (context && context.reauthAskedAt) || 0;
@@ -12493,6 +12583,10 @@ export = {
    * Forwards to `FederationSp.sloUrl()`.
    */
   sloUrl: slot.forward('sloUrl'),
+  /**
+   * Forwards to `FederationSp.inboundBase()`.
+   */
+  inboundBase: slot.forward('inboundBase'),
   // THE ONE PLACE A JWT FROM SOMEBODY ELSE IS VERIFIED, now for a Logout
   // Token as well as an ID Token (#167): the same keys, the same
   // key-decides-the-family rule, the same refusals.

@@ -198,7 +198,8 @@ class AgentPlatformGrant {
    * Redeems one assertion: valid, then permitted, then what may happen once.
    *
    * @param input - `assertion`, whose header declares its kind; `issuer`,
-   *   this realm's issuer identifier; `clientId`, and
+   *   this realm's issuer identifier, and `ownIssuer`, false when it is not
+   *   one of this service's own names; `clientId`, and
    *   whether it is `clientAuthenticated`; `scope` and `resources` as
    *   asked; `jkt` and `x5t`, the thumbprints of the DPoP key and the client
    *   certificate the request proved, or ''; `agentSession`, a session it
@@ -776,8 +777,11 @@ class AgentPlatformGrant {
         'The assertion lacks a claim its profile requires, or one of them ' +
         'cannot be read. The platform has to issue a complete one.');
     }
+    // The issuer is the audience only where it is one of this service's own
+    // names (`ownIssuer`, from `helpers.ownAudiences()`).
     const audiences: Json[] = [].concat(claims.aud);
-    if (audiences.length !== 1 || audiences[0] !== input.issuer) {
+    if (audiences.length !== 1 || audiences[0] !== input.issuer ||
+        input.ownIssuer === false) {
       log.debug("Leaving AgentPlatformGrant.checked(). The audience.");
       throw new PlatformRefusal('STS-AGENT-0615', 'invalid_grant',
         'The assertion\'s audience has to be this service\'s issuer ' +
