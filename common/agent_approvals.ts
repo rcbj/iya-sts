@@ -213,6 +213,9 @@ interface ApprovalRow extends Bound {
   expiresAt: number;
   state: State;
   answeredBy: string;
+  /** Who that is, whatever they are called later: the subject they signed in
+   *  as, or '' (or absent) where that is not known. */
+  answeredSubject?: string;
   answeredAt: number;
   amr: string[];
   goodUntil: number;
@@ -294,6 +297,8 @@ interface ApprovalDeps {
   approvers: Pick<typeof AgentApprovers,
                   'of' | 'available' | 'memberOf' | 'members' | 'agents' |
                   'nameOf'>;
+  /** The subject of the person a username or a subject names now, or ''. */
+  subjectOf(username: string): string;
   now(): number;
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
@@ -399,6 +404,9 @@ class AgentApprovals {
       store: sharedApprovals,
       claims: claims,
       approvers: AgentApprovers,
+      subjectOf: function (username: string): string {
+        return AgentApprovers.subjectOf(username);
+      },
       now: function (): number {
         return Date.now();
       },
@@ -1547,7 +1555,8 @@ class AgentApprovals {
       person: '', group: '', asked: [], widened: true, askedAt: at,
       widenAt: at,
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
-      state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
+      state: 'spent', answeredBy: run.chosenBy,
+      answeredSubject: run.signedInAs || '', answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
       hostId: asked.hostId || '', standingId: id, given: run.given,
       schemas: asked.checked.used, unchecked: asked.checked.unchecked
@@ -1690,6 +1699,15 @@ class AgentApprovals {
     return found.row ? this.view(found.row) : null;
   }
 
+  // The subject somebody signed in as, or '' where none is known. One made
+  // for a client alone (a pairwise one) names no entry.
+  private static subjectIn(caller: Json): string {
+    helpers.log.debug("Entering AgentApprovals.subjectIn().");
+    const sub = String((caller && caller.sub) || '');
+    helpers.log.debug("Leaving AgentApprovals.subjectIn().");
+    return /^urn:uuid:/i.test(sub) ? sub : '';
+  }
+
   /**
    * Records a person's answer, which `refusalOf()` was asked about first.
    * Denying a request that was approved and not spent withdraws it.
@@ -1700,7 +1718,9 @@ class AgentApprovals {
    * @param facts - `amr`, what their session proved, and `standing` where
    *   they let the agent repeat it: `days`, `runs` and `limits`. With
    *   `endSession`, a denial ends the execution session as well, where the
-   *   policy permits it to `caller`
+   *   policy permits it to `caller`, who signed in as
+   *   `agent_administration.ts` describes them. Without a `caller` the
+   *   answer says nothing of who gave it, and does not carry over
    * @returns a promise of `{ ok: true, state, standing }`, with
    *   `sessionEnded` where that was asked, or a refusal
    */
@@ -1756,11 +1776,34 @@ class AgentApprovals {
       return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
         : this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
     }
+    // THE NAME HAS TO BE THEIRS STILL. The door knows who signed in, and a
+    // username can be given to somebody else during the wait above, who
+    // would then be the one found to be an approver. Nothing is waited for
+    // from here to the write.
+    const signedIn = AgentApprovals.subjectIn(facts && facts.caller);
+    let subject = '';
+    let holder = '';
+    try {
+      subject = signedIn ? this.deps.subjectOf(signedIn) : '';
+      holder = signedIn ? this.deps.subjectOf(username) : '';
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.answer(): " +
+        ((e && (e as Error).message) || e));
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Unreadable.");
+      return this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    }
+    if (signedIn && (!subject || subject !== holder)) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Another person's name now.");
+      return this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
+    }
     const state: State = approve ? 'approved'
       : (was === 'approved' ? 'cancelled' : 'denied');
     const written = store.change(key, function (copy) {
       copy.state = state;
       copy.answeredBy = username;
+      copy.answeredSubject = subject;
       copy.answeredAt = now();
       copy.amr = ((facts && facts.amr) || []).map(String);
       if (approve) {
@@ -1772,7 +1815,8 @@ class AgentApprovals {
       (approve ? 'approved' : (state === 'denied' ? 'denied' : 'withdrew')) +
       ' a transaction an agent asked for.',
       approve ? undefined : AgentApprovals.CODE_DENIED);
-    const given = terms ? standing.grant(written, terms, username) : null;
+    const given = terms ? standing.grant(written, terms, username,
+                                         subject) : null;
     if (state === 'cancelled') {
       require('../ssf/agent_signals').emit({ type: 'approval-revoked',
         subject: written.id, agent: written.agentId });
