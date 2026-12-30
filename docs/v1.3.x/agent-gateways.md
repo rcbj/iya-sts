@@ -20,8 +20,9 @@ identifies the agent, issues the token for each tool, and decides each call.
 **It never forwards the person's token.** A tool that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is an application in the realm, and not an agent. It acts for
-the agent that called it, which the person delegated to. The application of
+The gateway is one application in the realm. It may also be registered as
+an agent, and it is still that one application. It acts for the agent that
+called it, which the person delegated to. The application of
 that agent's client names the gateway's client in `oauthAgentGateway`. The
 gateway may then exchange the agent's token when the token is addressed to the
 gateway itself: its `aud` names the gateway's client, the gateway client's
@@ -354,10 +355,12 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
    servers' audiences, the resources and the operations, one of which is the
    operation a listing asks for. Give each operation the agent runs alone a
    [class](agent-governance.md#what-an-agent-may-do-alone): one the realm gave no
-   class needs a person's approval every time. Nobody delegates to the
-   gateway.
-5. Whoever asks for the decision, the gateway or the tool, as an
-   [AuthZEN caller](authzen.md) scoped to the gateway's application.
+   class needs a person's approval every time. The person does not
+   delegate to the gateway. Where the gateway is also an agent, the agent
+   hands it a delegation below the person's.
+5. Whoever asks for the decision, the gateway or the tool server, as an
+   [AuthZEN caller](authzen.md) on its own application, scoped to the
+   application it asks about. Neither is given another application for it.
 6. The service's Root certificate, where the gateway reads its trusted
    authorities. Never turn verification off.
 
@@ -367,34 +370,20 @@ exchanged for, and refuses to exchange it for another. A gateway that opens
 several tool servers for one inbound token gets a token for the first, and is
 refused for the rest.
 
-### Why the applications stay separate
+### One application for each party
 
-The assistant in the worked example uses two applications.
+**Each party is one application, and one party is never two.** A role a
+party plays is a setting on its application, not another application.
 
-The application the person signs in to has the authorization-code grant
-and a redirect URI. It holds that person's session. The agent's client
-has the token-exchange grant. It is the credential recorded on the agent,
-and it is who asks for the next token. They stay two. One client would
-let the browser client exchange tokens for tools, and would record the
-sign-in client as the agent's credential.
-
-A gateway adds three records, for three roles. This service asks for the
-split. The tested gateways use the same three. They do not add another.
-
-| Record | What it is |
+| Party | Its one application |
 |---|---|
-| The gateway's audience | The application the inbound token is addressed to |
-| The gateway's client | Named in `oauthAgentGateway` on the agent's client. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
-| The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
+| The assistant | The application Alice signs in to and the agent's client: the authorization-code grant and a redirect URI for her sign-in, and the token-exchange grant for the next token. It is the credential recorded on the agent |
+| The gateway | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthAgentGateway` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
+| The payroll service | Its audience and its permissions. Where the gateway asks nobody, the service asks AuthZEN for itself, as this application, scoped to it |
 
-The tool server is a further application, with its own audience. A
-payroll demonstration therefore shows the person's sign-in application,
-the agent's client, the three gateway records, and the payroll
-application.
-
-A grouping on the console would only be a view of those records.
-Collapsing them into one application would mix who a token is for, who
-asks for the next token, and who may ask for a decision.
+A payroll demonstration therefore has three applications: the assistant's,
+the gateway's and the payroll service's. A grouping on the console would
+only be a view of them.
 
 ### agentgateway
 

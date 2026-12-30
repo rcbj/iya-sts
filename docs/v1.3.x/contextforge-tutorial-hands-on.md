@@ -141,12 +141,12 @@ In this tutorial the payroll service asks Iya-STS's AuthZEN endpoint before each
 **The plugin.** A small external plugin on `tool_pre_invoke`:
 
 1. takes the subject from the caller's token, the action from the tool's name, and the resource from the server the tool is on;
-2. calls the realm's `/access/v1/evaluation` with a token of its own: `client_credentials`, the `authzen:evaluate` scope, from a client that holds the `AUTHZEN_PEPS` role, as the payroll service does today;
+2. calls the realm's `/access/v1/evaluation` with a token of ContextForge's own client: `client_credentials`, the `authzen:evaluate` scope, its application holding the `AUTHZEN_PEPS` role, as the payroll service's own application does today;
 3. lets the call through on a permit, and blocks it on anything else.
 
 **In ContextForge**, set `fail_on_plugin_error: true`, so that a plugin, or a decision point, that cannot be reached refuses the call rather than letting it through. Check that the plugin's own `mode` is `enforce`.
 
-**In the realm**, the plugin needs a client of its own with the evaluation scope, in the AuthZEN caller group, and the applications it asks about in its scope. [Who may call it](authzen.md#who-may-call-it) lists each one.
+**In the realm**, the plugin is part of ContextForge, so it asks as ContextForge's one application, and no other application is made for it. Give that application the evaluation scope, put it in the AuthZEN caller group, and put the applications it asks about in its scope. [Who may call it](authzen.md#who-may-call-it) lists each one.
 
 **The payroll service** can then stop asking AuthZEN itself. It still validates the token it receives, its audience, its signature or an introspection, and its DPoP proof where there is one, so a revoked delegation is still refused there.
 
