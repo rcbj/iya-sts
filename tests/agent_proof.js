@@ -27,9 +27,12 @@
 //     client on no host: 1040.
 //  6. An agent placed on A's host only by a platform registration: its SVID
 //     with A's client is 1038, `svidAgent()` is 1037, and with no proof A is
-//     still alone. `AgentPlatforms.hostFor()` answers the host only while the
-//     registration is active, so `AgentQuestion.hostsOf()` does too, and a
-//     suspension keeps the host in `agent_bound_hosts.ts` for the holds.
+//     still alone. Suspended, its registration places P to act nowhere
+//     (`AgentPlatforms.hostFor()`'s default) and to stand on A's host:
+//     `AgentQuestion.hostsOf()` keeps it there, A's host's own supervisor
+//     and not the realm's supervises it, and it is on the host's agent list
+//     and in the portal's supervision. The suspension keeps the host in
+//     `agent_bound_hosts.ts` for the holds.
 //  7. An agent on two hosts: `host` is '' and `hosts` both; with each
 //     client, that client's host.
 //  8. A host re-pointed at another application: the old client's agent is on
@@ -298,6 +301,62 @@ async function noProof(t, w) {
   log.debug('Leaving noProof().');
 }
 
+// A host's page from the management API, as `{ status, body }`.
+async function hostPage(id) {
+  log.debug('Entering hostPage().');
+  const api = require('../mgmt-api/agent_hosts_api');
+  const door = new api.AgentHostsApi(api.AgentHostsApi.defaultDeps());
+  const out = { status: 0, body: null };
+  const res = { statusCode: 200, headersSent: false,
+    setHeader: function () {}, getHeader: function () {},
+    status: function (code) {
+      out.status = code;
+      return res;
+    },
+    type: function () {
+      return res;
+    },
+    set: function () {
+      return res;
+    },
+    send: function (text) {
+      out.body = JSON.parse(text);
+      return res;
+    } };
+  await door.list({ query: { host: id } }, res, function (e) {
+    out.body = { thrown: String((e && e.message) || e) };
+  });
+  log.debug('Leaving hostPage(). ' + out.status);
+  return out;
+}
+
+// A supervisor's list in the portal, as `{ status, body }`.
+async function supervision(who, show) {
+  log.debug('Entering supervision(). ' + show);
+  const portal = require('../portal/portal_agent_supervision');
+  const i18n = require('../common/i18n');
+  const out = { status: 0, code: '', body: null };
+  const ctx = { BASE: '/account-api', PORTAL: '/portal',
+    translatorFor: function () {
+      return i18n.translator(['en']);
+    },
+    json: function (res, status, body) {
+      out.status = status;
+      out.body = body;
+    },
+    refuse: function (res, status, code, errors) {
+      out.status = status;
+      out.code = code;
+      out.body = { ok: false, errors: errors };
+    } };
+  const row = portal.accountOperations(ctx).find(function (one) {
+    return one.operationId === 'getAgentSupervision';
+  });
+  await row.handler({}, {}, { username: who }, { query: { show: show } });
+  log.debug('Leaving supervision(). ' + out.status);
+  return out;
+}
+
 // 6: an agent a platform registration places on A's host.
 async function platformPlaced(t, w) {
   log.debug('Entering platformPlaced().');
@@ -337,14 +396,40 @@ async function platformPlaced(t, w) {
   '6. with no proof A is still the host\'s one agent',
   JSON.stringify(alone));
 
+  const sup = world.person(k, 'apf-sup-' + stamp());
+  world.must(k.hosts.update(CALLER, w.a.host, { supervisors: [sup.dn] }),
+    'A\'s host names a supervisor of its own');
   world.must(platforms.act('suspend', { id: site.id }, ADMIN), 'suspend');
   t.check(platforms.hostFor(issuer, '') === '',
-    '6. a suspended registration places no agent (hostFor)',
+    '6. a suspended registration places no agent to act (hostFor)',
     platforms.hostFor(issuer, ''));
+  t.check(platforms.hostFor(issuer, '', ['active', 'suspended']) ===
+    w.a.host, '6. it still places P to stand there (hostFor, both)',
+  platforms.hostFor(issuer, '', ['active', 'suspended']));
+  t.check(platforms.hostFor(issuer, '', null) === w.a.host,
+    '6. and null is any status', platforms.hostFor(issuer, '', null));
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1037',
+    '6. suspended, svidAgent() still puts P on no host');
   const after = question.hostsOf(p.id);
-  t.check(Array.isArray(after) && after.indexOf(w.a.host) < 0,
-    '6. and AgentQuestion.hostsOf() no longer puts P there',
+  t.check(Array.isArray(after) && after.indexOf(w.a.host) >= 0,
+    '6. AgentQuestion.hostsOf() still puts P on A\'s host',
     JSON.stringify(after));
+  const supervisors = require('../common/agent_supervisors');
+  const ownership = require('../common/ownership');
+  t.check(supervisors.supervisesAgent({ keys: [ownership.dnKey(sup.dn)] },
+    p.id), '6. A\'s host\'s own supervisor still supervises P');
+  t.check(!supervisors.supervisesAgent({ keys: [], realmSupervisor: true },
+    p.id), '6. and the realm\'s supervisor does not');
+  const page = await hostPage(w.a.host);
+  const rows = (page.body && page.body.agents) || [];
+  t.check(page.status === 200 && rows.some((row) => row.id === p.id),
+    '6. P is still on the agent list of A\'s host',
+    JSON.stringify(page).slice(0, 600));
+  world.must(k.agents.act('quarantine', { id: p.id }, ADMIN), 'quarantine');
+  const seen = await supervision(sup.name, 'quarantined');
+  t.check(seen.status === 200 && seen.body.rows.some((row) =>
+    row.id === p.id), '6. and in the portal\'s supervision of A\'s host',
+  JSON.stringify(seen).slice(0, 600));
   t.check(bound.platformHostsOf(issuer, '').indexOf(w.a.host) >= 0,
     '6. the suspension kept the host under the issuer, for the holds',
     JSON.stringify(bound.platformHostsOf(issuer, '')));
