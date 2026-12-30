@@ -277,7 +277,12 @@ async function approved(s, grant, asked) {
     'tool\'s token, for this one payment.',
   facts: facts, page: { none: NOBODY }, token: 'received',
   received: { at: 'service:payroll' },
-  audit: { action: 'agent.approval.spent', contains: ['correction-1'] } });
+  // The approval is the assistant's, on Alice's delegation to it, and the
+  // assistant spent it when its assertion was redeemed. The gateway's
+  // exchange spends nothing, so in the agent form, where the token's chain
+  // names the gateway first, the row still names the assistant.
+  audit: { action: 'agent.approval.spent', agent: 'assistant',
+    delegation: grant.id, contains: ['correction-1'] } });
   await s.step({ number: 5, say: 'The gateway called the payment tool, ' +
     'which paid what Alice had approved.',
   facts: facts, page: { none: NOBODY }, token: 'received',
