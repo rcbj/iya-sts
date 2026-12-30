@@ -52,6 +52,12 @@ async function run(t) {
   });
   t.check(ops.length >= 14, 'the account API marks the operations that ' +
           'need a recent sign-in (' + ops.length + ')');
+  const links = ops.filter(function (op) {
+    return op.operationId === 'linkClaimSource';
+  })[0];
+  t.check(links && links.recentAuthFor({ action: 'link' }) &&
+          !links.recentAuthFor({ action: 'unlink' }),
+          'linking a claim source asks it, and unlinking one does not');
   const answer = accountApi.stepUpAnswer();
   t.check(answer && answer.ok === false && answer.stepUp &&
           answer.stepUp.prompt === 'login' &&

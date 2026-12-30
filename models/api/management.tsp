@@ -51840,7 +51840,7 @@ op `testMalwareScanning`(`responses/200/content/application~1json/schema`: WithO
   #{
     `operationId`:"endAllSessions",
     `summary`:"End every sign-on session in this realm",
-    `description`:"Every session started before now ends the next time it is read. The cost does not grow with the number of sessions. Issued tokens are not revoked: use /admin-api/tokens/revoke-all as well.",
+    `description`:"Every session started before now ends the next time it is read. The tokens issued on those sessions end with them, by the rule one sign-out has: refresh tokens, and access tokens too in product mode. A refresh token with `offline_access` stays, as it does after a sign-out; /admin-api/tokens/revoke-all revokes it. GNAP grants approved on those sessions end too, with their tokens. A token ended this way cannot be restored.",
     `tags`:#["Sessions"],
     `responses`:#{
       `200`:#{

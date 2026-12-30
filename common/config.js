@@ -2011,7 +2011,9 @@ const SETTINGS = [
                  'file\'s sts_app, or a password equal to the user name. On, ' +
                  'it starts anyway. Use it only for a test stack.' },
 
-  { key: 'authn.sessionsEndedBefore', group: 'Web security',
+  // `ownRealm`: an ACT recorded as a setting. Ending every session of the
+  // default realm ends no other realm's (`resolve()`).
+  { key: 'authn.sessionsEndedBefore', group: 'Web security', ownRealm: true,
     label: 'Sessions started before this instant have ended (ms)',
     env: 'STS_AUTHN_SESSIONS_ENDED_BEFORE', type: 'int', dflt: 0, min: 0, max: 9007199254740991,
     runtime: true,
@@ -27737,7 +27739,11 @@ function resolve(key) {
       ? { raw: fromDefaults, source: 'defaults' }
       : { raw: defaultOf(setting), source: 'default' };
   }
-  if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+  // An `ownRealm` row's runtime override is the default realm's own, and no
+  // other realm inherits it. The environment and the appconfig files are the
+  // whole process's still.
+  if (Object.prototype.hasOwnProperty.call(overrides, key) &&
+      !(setting.ownRealm && realmFor(key))) {
     log.debug("Leaving resolve().");
     return { raw: overrides[key], source: 'override' };
   }

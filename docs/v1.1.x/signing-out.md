@@ -350,7 +350,8 @@ the same model asked across the whole service: every session it is holding right
 now, in the three protocols that have one, with a Revoke on each row that calls
 the same termination. **End every session in this realm**, below the list
 (`POST /admin-api/sessions/end-all`), ends every sign-on session started before
-that moment, yours included; it revokes no token. See
+that moment, yours included, and the tokens issued on them that a sign-out would end:
+refresh tokens without `offline_access`, and in product mode access tokens. See
 [Sessions](sessions.md#how-one-ends).
 
 | Kind | Why it is a session | When it expires |

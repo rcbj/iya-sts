@@ -74,6 +74,17 @@ function childScript(mode) {
       "  out.unfilled = 'accepted';",
       "} catch (e) {",
       "  out.unfilled = String(e && e.message);",
+      "}",
+      "const stats = require(" +
+      JSON.stringify(path.join(ROOT, 'common/admin_stats')) + ");",
+      "stats.setEndedGrantCheck(function () { return null; });",
+      "stats.setEndedSessionCheck(null);",
+      "try {",
+      "  stack.ProtocolStack.prototype.checkOrigins.call(",
+      "    { instanceOrigins: function () { return []; } });",
+      "  out.unfilledSession = 'accepted';",
+      "} catch (e) {",
+      "  out.unfilledSession = String(e && e.message);",
       "}"
     ]
     : mode === 'worker'
@@ -159,6 +170,9 @@ function run(t) {
     t.check(/setEndedGrantCheck/.test(String(stack.unfilled)),
             'a stack in which nothing answers whether a token\'s grant was ' +
             'revoked does not start (#1590)', stack.unfilled);
+    t.check(/setEndedSessionCheck/.test(String(stack.unfilledSession)),
+            'nor one in which nothing answers whether its session was ended ' +
+            'with every other', stack.unfilledSession);
     t.equal((stack.warnings || []).filter(function (one) {
       return /circular dependency/i.test(one);
     }).join(' | '), '',
