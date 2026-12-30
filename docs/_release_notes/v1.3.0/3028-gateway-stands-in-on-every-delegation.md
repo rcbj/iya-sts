@@ -2,6 +2,7 @@
 title: "A gateway stands in on a delegation handed on, and with nobody present"
 kind: changed
 issue: 3028
+pr: 3659
 ---
 
 A gateway listed in `oauthAgentGateway` can now exchange a token an agent
