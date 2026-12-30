@@ -135,6 +135,12 @@ interface AgentProofInput {
  */
 interface ProofRealm {
   id?: string;
+  /** How many seconds past its `exp` a protocol with a tolerance of its own
+   *  would take a JWT-SVID (KAIF, #3625). Accepted so a caller that names
+   *  one is not refused by the type; NOT applied here, because
+   *  `spiffe_ca.ts`'s `validateJwtSvid()` holds every JWT-SVID to no leeway
+   *  (its comment says why), so an expired SVID is 1035 whatever is given. */
+  skewS?: number;
 }
 
 /** An agent, told apart. */

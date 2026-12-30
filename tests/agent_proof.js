@@ -41,7 +41,8 @@
 //     no host, the new one's is alone.
 //  9. What does not verify is 1035: not a JWT, nothing, another service's
 //     token endpoint (what a forged Host would name; a `base` given is not
-//     read), a changed payload, another realm's SVID, an expired one. A
+//     read), a changed payload, another realm's SVID, an expired one (a
+//     `skewS` given is not applied). A
 //     realm that pins neither base nor issuer refuses every SVID (1045).
 // 10. `actor-token`, `mtls` and `dpop`: 1042. An unknown kind, a proof that
 //     is not an object, no client: 1043. A realm id not the ambient one:
@@ -552,6 +553,8 @@ async function unverifiable(t, w) {
   });
   refusedWith(t, await proofs.svidAgent(brief), 'STS-AGENT-1035',
     '9. an expired SVID');
+  refusedWith(t, await proofs.svidAgent(brief, { skewS: 3600 }),
+    'STS-AGENT-1035', '9. and with a `skewS` given, which is not applied');
   setRealm(k, 'global.publicBaseUrl', null);
   const issuerOnly = await proofs.svidAgent(await mint(w, w.sa.spiffeId,
     [ISSUER]));
