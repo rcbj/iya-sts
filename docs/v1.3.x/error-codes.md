@@ -6047,6 +6047,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1045` | A JWT-SVID was presented to a realm that pins neither its public base URL (global.publicBaseUrl or its advertised listener's) nor its issuer (oauth2.issuer), so it has no audience an SVID can be addressed to (#3597). | refused at the door that asked |
 | `STS-AGENT-1046` | An agent's proof was asked about in a realm other than the one the request came to (#3597). | refused at the door that asked |
 | `STS-AGENT-1047` | Two-person approval is on, and an /admin-api act would have changed the identifier, a GNAP instance identifier or an OAuth client id of an application, or created, imported or deleted one, that an agent host naming Agent Supervisors or operation classes of its own names (#3584), moving agents onto or off it. It is refused, not held: first change that host (take its supervisors and classes away, or name another application on it), which a second administrator approves, then make the change (#3586). | HTTP 400 { ok: false, errors } |
+| `STS-AGENT-1075` | An AuthZEN question about an agent's work was refused because the delegation it is on could not be identified: its subject is a gateway in front of an agent, or it names an agent's work, and it names no delegation of that agent (#3028). | — |
 
 ## STS-HWTOKEN
 

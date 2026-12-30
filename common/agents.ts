@@ -1731,6 +1731,51 @@ class Agents {
   }
 
   /**
+   * The one agent an OAuth client is a credential of, found as every door
+   * finds it (`clientHolders()`: as named, or under another name of the
+   * client's application entry), and whether that agent still holds it
+   * under a credential that is not revoked. Throws as `clientHolders()` does,
+   * and when the agent's credentials cannot be read.
+   *
+   * @param clientId - the client a request named
+   * @returns the agent's id, or '' where no one agent records it, and
+   *   whether a credential of it is not revoked
+   */
+  clientStanding(clientId: string): { agentId: string, kept: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.clientStanding().");
+    const known = this.clientHolders(String(clientId || '').trim());
+    // One agent may be found under several names, as agentForOauthClient()
+    // counts it.
+    const ids: string[] = [];
+    known.holders.forEach(function (one: Held): void {
+      if (one.identifier && ids.indexOf(one.identifier) < 0) {
+        ids.push(one.identifier);
+      }
+    });
+    if (ids.length !== 1) {
+      log.debug("Leaving Agents.clientStanding(). " + ids.length +
+        ' agents.');
+      return { agentId: '', kept: false };
+    }
+    const records = known.holders.filter(function (one: Held): boolean {
+      return one.identifier === ids[0];
+    });
+    const held = records[0];
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      log.debug("Leaving Agents.clientStanding(). Unreadable.");
+      throw new Error('the credentials of an agent could not be read');
+    }
+    const kept = bundle.credentials.some(function (cred: Cred): boolean {
+      return cred.kind === 'oauth-client' &&
+        known.refs.indexOf(cred.ref) >= 0 && cred.status !== 'revoked';
+    });
+    log.debug("Leaving Agents.clientStanding(). " + kept);
+    return { agentId: held.identifier, kept: kept };
+  }
+
+  /**
    * The OAuth client an agent of this realm has, for a protocol that names a
    * party by its application. One in use comes before one that is not.
    *
@@ -6683,6 +6728,7 @@ export = {
   presentCount: slot.forward('presentCount'),
   clientOf: slot.forward('clientOf'),
   holderOfClient: slot.forward('holderOfClient'),
+  clientStanding: slot.forward('clientStanding'),
   recordsClient: slot.forward('recordsClient'),
   clientsBound: slot.forward('clientsBound'),
   oauthClientBlock: slot.forward('oauthClientBlock'),

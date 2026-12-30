@@ -23,6 +23,21 @@
 // says it is an agent and is not one is refused; it is never decided as
 // somebody else. A register that cannot be read refuses.
 //
+// A QUESTION ABOUT AN AGENT'S WORK THAT NAMES SOMEBODY ELSE. A gateway in
+// front of an agent is an application, and a token it exchanged as the
+// agent's stand-in names the gateway's client as its actor. A question
+// whose subject is such a gateway (a client, or its application, that an
+// agent's application names in `oauthAgentGateway`), or whose
+// `context.sts_agent` names a delegation, a session, a transaction or a
+// client, is about an agent's work whatever its subject's type says. It is
+// decided as the agent of the delegation it names, with that delegation, its
+// chain and its holds, and the realm's own policy still decides the subject
+// as well. One that names no delegation, or one of an agent the gateway does
+// not stand in front of, is refused (STS-AGENT-1075). The realm's own policy
+// alone never answers it. A plain id of a person's type with no
+// `context.sts_agent` is a person's, as it is for an edge PDP (`forEdge()`).
+// A gateway counts only while the listing counts (`agentsOf()`).
+//
 // WHICH DELEGATION. An agent may hold several, from several people, and one
 // must never lend its authority to another. The question may name one, by
 // the execution session or the delegation, in `context.sts_agent`. Named or
@@ -115,6 +130,10 @@ const URN = 'urn:uuid:';
 
 const CLIENT_URN = 'urn:sts:client:';
 
+const APPLICATION_URN = 'urn:sts:application:';
+
+const SPIFFE = 'spiffe://';
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -122,6 +141,17 @@ const UUID =
 const PEOPLE = Object.freeze(['user', 'person', 'identity']);
 
 const TYPE = 'agent';
+
+// The refusal of a question about an agent's work whose delegation could not
+// be identified.
+const UNIDENTIFIED = 'STS-AGENT-1075';
+
+// The lifecycles an agent never comes back from.
+const ENDED = Object.freeze(['expired', 'revoked', 'terminated']);
+
+// The members of `context.sts_agent` that say a question is an agent's work.
+const WORK = Object.freeze(['delegation', 'session', 'transaction',
+  'client']);
 
 /** One answer about an agent, and what was known when it was made. */
 interface AgentAnswer {
@@ -181,6 +211,9 @@ interface DecisionDeps {
   carryOver(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
+  // The applications that name this client, or this application, in
+  // `oauthAgentGateway`.
+  gatewaysOf(named: string): Json[];
 }
 
 /** A refusal on its way out of a lookup. */
@@ -251,7 +284,8 @@ class AgentDecision {
       },
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
-      }
+      },
+      gatewaysOf: AgentDecision.gatewaysOf
     };
   }
 
@@ -309,7 +343,11 @@ class AgentDecision {
     let out: Json = null;
     if (lower.indexOf(CLIENT_URN) === 0) {
       out = this.clientOf(text.slice(CLIENT_URN.length));
-    } else if (lower.indexOf('spiffe://') === 0) {
+    } else if (lower.indexOf(APPLICATION_URN) === 0) {
+      // The SAN URI of an agent client's certificate: its application, which
+      // answers to the identifier as to each client_id.
+      out = this.clientOf(text.slice(APPLICATION_URN.length));
+    } else if (lower.indexOf(SPIFFE) === 0) {
       out = this.deps.agents().agentForReference('spiffe', text);
     } else if (type === 'certificate' ||
                (type === 'workload' && text.charAt(0) === '[')) {
@@ -364,23 +402,209 @@ class AgentDecision {
   }
 
   /**
-   * Whether a subject would be decided as an agent.
+   * Whether a question would be decided as an agent's: its subject is one,
+   * or it is about an agent's work (`onBehalf()`).
    *
    * @param subject - `{ type, id }`
+   * @param named - `context.sts_agent`, where the question has one
    * @returns true when it is one, or when that cannot be told
    */
-  names(subject: Json): boolean {
+  names(subject: Json, named?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.names().");
     let out = true;
     try {
-      out = !!this.agentOf(subject);
+      out = !!this.agentOf(subject) || !!this.onBehalf(subject, named || {});
     } catch (e) {
       log.debug("Caught in AgentDecision.names(): " +
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentDecision.names(). " + out);
     return out;
+  }
+
+  /**
+   * The applications that name a client, or an application, as a gateway
+   * in front of an agent: by its client_id, its `urn:sts:client:`, and the
+   * identifier of each application registered for it; by an identifier, and
+   * the client_ids that application lists. Each is one lookup of the kept
+   * listing's index.
+   *
+   * @param named - a client_id or an application identifier
+   * @returns the applications' views, each once
+   */
+  static gatewaysOf(named: string): Json[] {
+    helpers.log.debug("Entering AgentDecision.gatewaysOf().");
+    const applications = require('../common/applications');
+    const names: string[] = [];
+    const add = function (one: unknown): void {
+      helpers.log.debug("Entering add().");
+      const text = String(one == null ? '' : one).trim();
+      if (text && names.indexOf(text) < 0) {
+        names.push(text);
+      }
+      helpers.log.debug("Leaving add().");
+    };
+    const client = function (id: unknown): void {
+      helpers.log.debug("Entering client().");
+      add(id);
+      add(CLIENT_URN + String(id == null ? '' : id).trim());
+      helpers.log.debug("Leaving client().");
+    };
+    client(named);
+    applications.registeredForClientId(named).forEach(function (app: Json) {
+      add(app.identifier);
+    });
+    const own = applications.get(named);
+    ([] as unknown[]).concat(((own || {}).fields || {}).oauthClientId || [])
+      .forEach(client);
+    const out: Json[] = [];
+    const seen: string[] = [];
+    names.forEach(function (one: string): void {
+      applications.namingAgentGateway(one).forEach(function (app: Json) {
+        const id = String(app.identifier);
+        if (seen.indexOf(id) < 0) {
+          seen.push(id);
+          out.push(app);
+        }
+      });
+    });
+    helpers.log.debug("Leaving AgentDecision.gatewaysOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The client or application a subject names where it is not an agent and
+   * may be a gateway: the client of a `urn:sts:client:`, the application
+   * of a `urn:sts:application:` and a SPIFFE ID whatever the type, and any
+   * id of a type that is no person's, whatever its shape. A client id may
+   * be a uuid or a urn; whether it names a gateway is the listing's to say
+   * (`gatewaysOf()`). Any other id of a person's type is a person's.
+   *
+   * @param subject - `{ type, id }`
+   * @returns the client_id or identifier, or ''
+   */
+  private gatewayName(subject: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.gatewayName().");
+    const text = String((subject && subject.id) || '').trim();
+    const type = String((subject && subject.type) || '').trim()
+      .toLowerCase();
+    const lower = text.toLowerCase();
+    const prefix = [CLIENT_URN, APPLICATION_URN].filter(function (one) {
+      return lower.indexOf(one) === 0;
+    })[0];
+    const out = prefix ? text.slice(prefix.length).trim()
+      : (PEOPLE.indexOf(type) < 0 || lower.indexOf(SPIFFE) === 0 ? text : '');
+    log.debug("Leaving AgentDecision.gatewayName(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The agents whose OAuth clients an application lists, each one that has
+   * not expired, been revoked or been terminated, holding the client under
+   * a credential that is not revoked. The client is found as every door
+   * finds it, under any name of its application entry
+   * (`Agents.clientStanding()`). Any other client is
+   * none, so a listing left behind names no agent. An agent that is
+   * suspended, and with it its credentials, still counts: it may resume. A
+   * register that cannot be read refuses, as undecided.
+   *
+   * @param app - the application's view
+   * @returns the agents' uuids
+   */
+  private agentsOf(app: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.agentsOf().");
+    const agents = this.deps.agents();
+    const out: string[] = [];
+    ([] as unknown[]).concat(((app || {}).fields || {}).oauthClientId || [])
+      .forEach(function (one: unknown): void {
+        const standing = agents.clientStanding(String(one).trim());
+        const uuid = String((standing && standing.agentId) || '')
+          .toLowerCase();
+        if (uuid && standing.kept && out.indexOf(uuid) < 0 &&
+            ENDED.indexOf(String(agents.lifecycleOf('urn:uuid:' + uuid))) <
+              0) {
+          out.push(uuid);
+        }
+      });
+    log.debug("Leaving AgentDecision.agentsOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The agent a question is about where its subject is not one: a gateway
+   * in front of an agent, or a question whose `context.sts_agent` names an
+   * agent's work. It is the delegate of the delegation the question names,
+   * by itself or by its session, and a gateway has to be one that agent's
+   * application names. A realm with no agent has none.
+   *
+   * @param subject - `{ type, id }`
+   * @param named - `context.sts_agent`
+   * @param binding - the token-exchange binding's requesting party (#1181),
+   *   a party tuple, which carries no `context.sts_agent`: this service's
+   *   own token exchange decides the delegation, so a gateway is no agent's
+   *   question there
+   * @returns the agent's record, or null when the question is no agent's
+   */
+  private onBehalf(subject: Json, named: Json, binding?: boolean): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.onBehalf().");
+    const said = !!named && typeof named === 'object' &&
+      WORK.some(function (one: string): boolean {
+        return !!named[one];
+      });
+    const gateway = binding ? '' : this.gatewayName(subject);
+    if (!said && !gateway) {
+      log.debug("Leaving AgentDecision.onBehalf(). Nobody's work.");
+      return null;
+    }
+    if (!this.deps.hasAgents()) {
+      log.debug("Leaving AgentDecision.onBehalf(). No agents.");
+      return null;
+    }
+    const self = this;
+    // A listing names the agents behind it, each live. With no applications
+    // store the listing is empty, and so is every `oauthAgentGateway` the token
+    // exchange reads (`exchangeIntermediary()`): no gateway could have stood
+    // in for an agent, so none is missed here.
+    const fronts = (gateway ? this.deps.gatewaysOf(gateway) : [])
+      .map(function (app: Json): string[] {
+        return self.agentsOf(app);
+      }).filter(function (agents: string[]): boolean {
+        return agents.length > 0;
+      });
+    if (!said && !fronts.length) {
+      log.debug("Leaving AgentDecision.onBehalf(). No gateway.");
+      return null;
+    }
+    const id = named && (named.delegation || named.session)
+      ? this.namedIn(named) : '';
+    if (!id) {
+      throw new Refusal(UNIDENTIFIED, 'the question is about an agent\'s ' +
+        'work and names no delegation it is on');
+    }
+    const read = this.deps.delegations().read(id);
+    if (read && read.ok !== true && AgentDecision.faulty({
+      code: this.deps.errorCodes.codeOf(read) })) {
+      throw new Refusal(UNREADABLE, 'the delegation could not be read');
+    }
+    const uuid = read && read.ok === true
+      ? this.uuidOf(String(read.relationship.delegate || '')) : '';
+    const held = uuid ? this.deps.agents().one(uuid) : null;
+    if (!held) {
+      throw new Refusal(UNIDENTIFIED, 'the delegation named is not one ' +
+        'to an agent of this realm');
+    }
+    if (fronts.length && !fronts.some(function (agents: string[]): boolean {
+      return agents.indexOf(uuid) >= 0;
+    })) {
+      throw new Refusal(UNIDENTIFIED, 'the subject is not a gateway in ' +
+        'front of the agent of the delegation named');
+    }
+    log.debug("Leaving AgentDecision.onBehalf().");
+    return held;
   }
 
   /**
@@ -933,10 +1157,12 @@ class AgentDecision {
    * @param caller - the authenticated enforcement point
    * @param asker - the application asked about and the caller's own names;
    *   without it no approval of an exchanged token's is looked for
+   * @param binding - the token-exchange binding's requesting party (#1181),
+   *   a party tuple
    * @returns the answer, or null when the subject is not an agent
    */
-  decide(evaluation: Json, caller: Json, asker?: Asker | null):
-      AgentAnswer | null {
+  decide(evaluation: Json, caller: Json, asker?: Asker | null,
+      binding?: boolean): AgentAnswer | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.decide().");
     const facts: Partial<Facts> = {
@@ -949,7 +1175,8 @@ class AgentDecision {
     let spends: Spends | null = null;
     let carried: Carry | null = null;
     try {
-      const held = this.agentOf(evaluation.subject);
+      const held = this.agentOf(evaluation.subject) ||
+        this.onBehalf(evaluation.subject, evaluation.agent || {}, binding);
       if (!held) {
         log.debug("Leaving AgentDecision.decide(). Not an agent.");
         return null;
@@ -982,8 +1209,10 @@ const shared = new AgentDecision(AgentDecision.defaultDeps());
  */
 export = {
   AgentDecision: AgentDecision,
-  names: (subject: Json): boolean => shared.names(subject),
+  names: (subject: Json, named?: Json): boolean =>
+    shared.names(subject, named),
   forEdge: (): { held: boolean, personTypes: string[] } => shared.forEdge(),
-  decide: (evaluation: Json, caller: Json, asker?: Asker | null):
-    AgentAnswer | null => shared.decide(evaluation, caller, asker)
+  decide: (evaluation: Json, caller: Json, asker?: Asker | null,
+    binding?: boolean): AgentAnswer | null =>
+    shared.decide(evaluation, caller, asker, binding)
 };
