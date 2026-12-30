@@ -218,12 +218,8 @@ async function administrator(w) {
   }
   await kit.admin(base, '/applications/add', { application: w.web,
     attribute: 'appAllowedToDelegateTo', value: 'sts-resource' });
-  await kit.admin(base, '/agents/issueCredential', {
-    id: w.agents.assistant.id, kind: 'oauth-client', ref: w.web });
-  await kit.admin(base, '/agent-hosts/update', {
-    id: w.agents.assistant.host, clientId: w.web });
-  await kit.admin(base, '/applications/add', { application: w.web,
-    attribute: 'oauthAgentGateway', value: w.gatewayClient });
+  // It is the assistant's one client (the world's `signsInAs`): already
+  // its credential, the client its host runs it on, and named the gateway.
   // This page is where her sign-in comes back to.
   await kit.admin(base, '/applications/add', { application: w.web,
     attribute: 'oauthRedirectUri', value: PAGE + '/callback' });

@@ -39,6 +39,8 @@ const WORLD = {
   // (AT_SERVER); the companion's gateway at the default one.
   exchangesAt: SERVER,
   people: ['alice', 'dana'],
+  // One client: Alice signs in to the assistant's, and it exchanges there.
+  signsInAs: 'assistant',
   agents: ['assistant'],
   classes: ['payroll.read=read', 'pay=consequential'],
   // The video's call waits at the gateway: external authorization holds it.

@@ -17,8 +17,8 @@
 //  2. The realm's signing keys: no private member, a key id each, and where
 //     the gateway knows only some kinds, only those.
 //  3. The application Alice signs in to signs her ID Token with ES384, may
-//     exchange tokens and present assertions, and is a credential of the
-//     assistant, which now runs on its host.
+//     exchange tokens and present assertions, and is the assistant's one
+//     client: its credential, and the client its host runs it on.
 //  4. A Resource Authorization Server: its discovery document, the protected
 //     resource metadata (RFC 9728) of the payroll service, and the identity
 //     assertion (ID-JAG) it is issued for, with its header and claims, its
@@ -443,22 +443,25 @@ async function signInApplication(s, jwks) {
         'oauthIdTokenSignedResponseAlg'), ['ES384']);
     }
   });
-  // It is a credential of the assistant, and the assistant's host moves
-  // onto it: a person grant counts a host only on the client that asks.
-  await kit.admin(s.base, '/agents/issueCredential', {
-    id: s.agents.assistant.id, kind: 'oauth-client', ref: w.web });
+  // It is the assistant's one client (the world's `signsInAs`): the
+  // credential the administrator issued in scene 1, and the client of the
+  // host the assistant runs on. There is no client of the assistant's own.
   const host = s.agents.assistant.host;
   assert.ok(host, 'the assistant has no host');
-  const moved = await kit.admin(s.base, '/agent-hosts/update', {
-    id: host, clientId: w.web });
+  const runsOn = await admins(s, '/agent-hosts?host=' +
+                              encodeURIComponent(host));
   // The application the assistant signs in through names the gateway, as
-  // the video's Payroll assistant entry does.
-  await kit.admin(s.base, '/applications/add', { application: w.web,
-    attribute: 'oauthAgentGateway', value: w.gatewayClient });
-  s.check('3. the assistant\'s host runs it on the sign-in client',
-    function () {
-    assert.strictEqual((moved.host || {}).clientId, w.web,
-                       JSON.stringify(moved).slice(0, 400));
+  // the video's Payroll assistant entry does. Being the assistant's client,
+  // the world named it already.
+  if (valuesOf(entry, 'oauthAgentGateway').indexOf(w.gatewayClient) < 0) {
+    await kit.admin(s.base, '/applications/add', { application: w.web,
+      attribute: 'oauthAgentGateway', value: w.gatewayClient });
+  }
+  s.check('3. the assistant\'s one client is the sign-in client, and its ' +
+    'host runs it there', function () {
+    assert.strictEqual(s.agents.assistant.client, w.web);
+    assert.strictEqual((runsOn.host || {}).clientId, w.web,
+                       JSON.stringify(runsOn).slice(0, 400));
   });
   const sts = await admins(s, '/applications?application=sts-resource');
   const own = valuesOf(sts, 'oauthAudience')[0];

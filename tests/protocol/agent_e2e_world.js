@@ -119,7 +119,9 @@ function s256(value) {
  *   asked for at that endpoint). A service whose tools name one as their
  *   `backend` is a bridge to it, and an agent too: name it in `agents`. A
  *   tool's `under` puts its resource below that path of the service, where
- *   one word covers several
+ *   one word covers several. `signsInAs` names the one agent whose client
+ *   IS the sign-in application (`w.web`): one client a person signs in to
+ *   and the agent exchanges as, with no client of the agent's own
  * @param {object} gateway - the adapter (`agent_e2e_gateways.js`)
  * @param {object} state - its `w` is the world once there is a realm, for a
  *   caller that cleans up a world half made
@@ -156,10 +158,16 @@ async function make(root, spec, gateway, state) {
   const plain = w.mode === 'product' ? program.names(base) : null;
   // Every browser started from here on takes the front's key.
   process.env.STACK_TLS_SPKI_PIN = w.front.pin;
+  // THE ONE CLIENT (`signsInAs`, rcbj 2026-12-29): the agent it names has
+  // no client of its own. Its client is the sign-in application's, so a
+  // person signs in to the client that then exchanges her token, and every
+  // token, page and record names that one client. Everywhere else an agent
+  // keeps a client of its own, as an agent that is not an application does.
+  const signsInAs = spec.signsInAs || '';
   const clientOf = function (name) {
     log.debug('Entering clientOf(). ' + name);
     log.debug('Leaving clientOf().');
-    return 'e2e-' + name + '-' + stamp;
+    return 'e2e-' + (name === signsInAs ? 'web' : name) + '-' + stamp;
   };
   /**
    * Scopes by the names they are asked for and granted by: a permission's is
@@ -261,6 +269,9 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = secrets[identifier] ||
       'Secret-' + kit.stamp() + kit.stamp();
+    if (identifier === web && signsInAs) {
+      fields = signInAndAgent(jwk, fields);
+    }
     await kit.admin(base, '/applications/create', { identifier: identifier,
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
@@ -272,6 +283,29 @@ async function make(root, spec, gateway, state) {
         oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthClientSecret: secrets[identifier] }, fields) });
     log.debug('Leaving application().');
+  }
+
+  // The one client's application (`signsInAs`): the sign-in's fields and
+  // the agent's, on one entry. A person's code is redeemed here with what
+  // signs this program's requests (the secret, or `jwk`), and the agent in
+  // the companion exchanges with the key it holds, so both are methods of
+  // the same client and both keys are its own. Everything an agent's
+  // client may do (`ACTS`) is added to the sign-in's grant.
+  function signInAndAgent(jwk, fields) {
+    log.debug('Entering signInAndAgent().');
+    const keys = [jwk, set.keys[web]].filter(Boolean);
+    assert.ok(set.keys[web], 'the companion holds no key for ' + web);
+    const out = Object.assign({}, ACTS, fields, {
+      oauthGrantType: Array.from(new Set([].concat(fields.oauthGrantType ||
+        [], ACTS.oauthGrantType))),
+      appAllowedToDelegateTo: fields.appAllowedToDelegateTo ||
+        ACTS.appAllowedToDelegateTo,
+      oauthTokenEndpointAuthMethod: jwk ? ['private_key_jwt']
+        : ['client_secret_post', 'private_key_jwt'],
+      oauthJwks: JSON.stringify({ keys: keys }) }, jwk ? {}
+      : { oauthClientSecret: secrets[web] });
+    log.debug('Leaving signInAndAgent().');
+    return out;
   }
 
   // An API with its own permissions, which are there before anybody is
@@ -692,6 +726,11 @@ async function make(root, spec, gateway, state) {
   for (const name of (spec.agents || []).filter(function (one) {
     return !w.services[one];
   })) {
+    if (name === signsInAs) {
+      // Its client is the sign-in application, made above.
+      w.agents[name] = { name: name, client: web, urn: '' };
+      continue;
+    }
     await party(name, set.keys[clientOf(name)]);
   }
   // A client that asks for itself is issued a permission by its role.
