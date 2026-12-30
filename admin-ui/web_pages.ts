@@ -92,6 +92,7 @@ import AgentHoldsPage = require('./web_agent_holds');
 import AgentHostsPage = require('./web_agent_hosts');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
+import AgentContinuationsPage = require('./web_agent_continuations');
 import AgentRiskPage = require('./web_agent_risk');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
@@ -799,6 +800,11 @@ const PAGES: WebPage[] = [
     operation: '/admin-api/agent-standing', within: AgentTabs.HOME,
     render: AgentTabs.page('/admin/agent-standing',
                            AgentStandingPage.render) },
+  { path: '/admin/agent-continuations', title: 'Continued work',
+    operation: '/admin-api/agent-sessions/continuations',
+    within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-continuations',
+                           AgentContinuationsPage.render) },
   { path: '/admin/agent-risk', title: 'Agent risk',
     operation: '/admin-api/agent-risk', within: AgentTabs.HOME,
     render: AgentTabs.page('/admin/agent-risk', AgentRiskPage.render) },

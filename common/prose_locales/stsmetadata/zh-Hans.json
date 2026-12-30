@@ -428,12 +428,36 @@
     "text": "partial：在令牌端点，为经过身份验证且该领域策略允许的客户端签发和替换，依据是本领域的访问令牌或 Transaction Token。刷新令牌、ID Token、SAML 断言和 unsigned_json 不被接受为主体。信任域是该领域的颁发者。"
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial：身份提供方通过 requested_token_type 为 id-jag 的令牌交换签发身份断言（typ oauth-id-jag+jwt），来源是它签发给已认证客户端的 ID Token 或刷新令牌，针对一个资源授权服务器，有效期最多五分钟。指定的资源授权服务器将其作为代理客户端的 jwt-bearer 授权予以兑换，且不签发刷新令牌。"
+    "en": "8db5476dcc2c7841",
+    "text": "partial：身份提供方通过 token exchange，从已认证客户端的 ID Token、刷新令牌或 SAML 2.0 断言签发身份断言（typ oauth-id-jag+jwt），针对一个授权服务器，有效期最长五分钟，并与客户端的密钥绑定。命名的 Resource Authorization Server 为代理的客户端或普通客户端兑换该断言，且不签发刷新令牌。"
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full：在 cnf.jkt 中指明 DPoP 密钥的 JWT 授权许可，在 jwt-dpop 授权类型下凭该密钥的证明兑换，在 jwt-bearer 下则被拒绝。"
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial：默认关闭（oauth2.actorProfile）。actor_token 指明在身份断言中由谁行事，该链在访问令牌、introspection 和 Transaction Token 中完整保留。任何参与者都不会从链中省略，因为此处没有任何信任协议允许这样做。"
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial：开启 Actor Profile 时，sub_profile 和 client_profile 说明主体、参与者和客户端分别是什么，元数据列出这些取值。本服务不认识的值会被保留。"
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial：默认关闭（oauth2.identityContinuation）。两端均支持：Resource Authorization Server 证明它接受了某个身份断言，身份提供方在第一次授权之下签发下一个断言。管理员可列出、结束和撤销各个步骤。"
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial：默认关闭（oauth2.identityAssertionTrustPolicy）。Resource Authorization Server 相信其列出的颁发者，或由某个地址的域、或 OpenID Federation 担保的颁发者。无法读取的策略一律拒绝。"
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full：客户端用访问令牌、ID Token 或刷新令牌换取 JWT 授权许可，由另一个域的授权服务器按 RFC 7523 兑换。仅限其应用列出的服务器，且绝不授予访问令牌所没有的 scope。"
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial：已注册代理平台的授权（typ oauth-wag+jwt），在令牌端点作为 RFC 7523 断言出示，仅可使用一次，绑定到 DPoP 或证书密钥，针对一个资源。不签发刷新令牌，且令牌的有效期不超过该授权。未注册平台时，不接受任何授权。"
+    "en": "6a82b3beead92603",
+    "text": "partial：通过 requested_token_type 为 wag 的令牌交换，为代理签发关于其自身的授权，针对其客户端的应用所列出的授权服务器，有效期最长五分钟。已注册代理平台的授权（typ oauth-wag+jwt）在令牌端点作为 RFC 7523 断言兑换，仅可使用一次，针对一个资源，并绑定到 DPoP 或证书密钥，除非其注册不需要密钥。不签发刷新令牌，且令牌的有效期不超过该授权。不支持 aud_tenant，也不支持以令牌端点作为 aud。未注册平台时，不接受任何授权。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
@@ -628,8 +652,8 @@
     "text": "partial（#127，2026-09-23）：通过声明请求在 ID 令牌和 UserInfo 中提供 verified_claims，根据记录在此人条目上的验证记录作答——由管理员记录（控制台和 /admin-api），以及由钱包登录（electronic_record、vcrypt）和客户端证书登录（electronic_signature）自动记录。全部四种证据类型，以及架构中的文件、检查方法和电子记录词汇。第 6 节的请求规则得到执行：需要 verification 和非空的 claims，purpose 为 3 到 300 个字符，verification 以及每个所请求证据元素上的 value/values 和 time.max_age 起过滤作用，未满足的元素会被省略，只返回所请求的成员。声明只有在条目仍持有经过验证的那个值时才会作为已验证声明发布。第 7 节的发现成员已公布。缺失：聚合和分布式的已验证声明（#147）、附件（attachments_supported 为空），以及 verified_claims 内各声明上的 value/values——与其他所有声明一样，只报告不执行。开发模式对没有记录的人以 urn:sts:demo 下虚构的验证作答；产品模式只发布已记录的验证。"
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "3d2035ca4f3f263c",
-    "text": "partial：在接受 GET 和 POST 的授权端点上的三种流程（code、implicit、hybrid）；ID 令牌带 nonce、仅在已知时才有的 auth_time、amr、acr、sid，以及用 ID 令牌自身 alg 的哈希算法计算的 at_hash 和 c_hash（RS384 用 SHA-384，依此类推；规范未指明的——EdDSA、ML-DSA、SLH-DSA、复合算法——使用相同安全级别的哈希，记录在 common/crypto.js 中）。任何返回 ID 令牌的响应都需要 openid；prompt 支持 none、login、consent 和 select_account（none 只能单独使用）；id_token_hint 会被验证并认可；max_age、acr_values 以及必需的 acr 声明请求作为要求（RFC 9470）；在每种模式下 implicit 流程都必须提供 nonce；implicit 和 hybrid 请求的错误在片段中返回。第 5.4 节的四个范围（profile、email、address、phone）在 UserInfo 端点上提供，该端点也接受表单消息体中的访问令牌，而只有在 response_type 为 id_token 时才放入 ID 令牌。第 5.5 节的声明请求，带第 5.2 节的语言标签；接受 claims_locales 和 ui_locales，以英文作答。第 8 节的成对主体标识符，带经过校验的 sector_identifier_uri。第 9 节的客户端身份验证，执行 token_endpoint_auth_signing_alg；在每种模式下，授权码都绑定到其客户端和 redirect_uri，并对已注册客户端进行精确的 redirect_uri 匹配。第 10.2 节的加密 ID 令牌。第 11 节的 offline_access：在没有授权码、没有 prompt=consent 或已记录的同意时会被忽略，不带它的刷新令牌随单点登录会话一起结束。第 12 节的刷新保留 auth_time、amr 和 acr。第 6 节的请求对象见 RFC 9101 那一行。第 5.6.2 节的聚合和分布式声明见 oidc-claims-aggregation 那一行（#147）。未覆盖：自签发 OP（第 7 节，#129）、acr 以外声明请求上的 `value`/`values`，以及开发模式下未注册任何重定向 URI 的客户端不受重定向 URI 约束。"
+    "en": "d16f35c3b6ba6386",
+    "text": "partial：在接受 GET 和 POST 的授权端点上的三种流程（code、implicit、hybrid）；ID 令牌带 nonce、仅在已知时才有的 auth_time、amr、acr、sid，以及用 ID 令牌自身 alg 的哈希算法计算的 at_hash 和 c_hash（RS384 用 SHA-384，依此类推；规范未指明的——EdDSA、ML-DSA、SLH-DSA、复合算法——使用相同安全级别的哈希，记录在 common/crypto.js 中）。任何返回 ID 令牌的响应都需要 openid；prompt 支持 none、login、consent 和 select_account（none 只能单独使用）；id_token_hint 会被验证并认可；max_age、acr_values 以及必需的 acr 声明请求作为要求（RFC 9470）；在每种模式下 implicit 流程都必须提供 nonce；implicit 和 hybrid 请求的错误在片段中返回。第 5.4 节的四个范围（profile、email、address、phone）在 UserInfo 端点上提供，该端点也接受表单消息体中的访问令牌，而只有在 response_type 为 id_token 时才放入 ID 令牌。第 5.5 节的声明请求，带第 5.2 节的语言标签；接受 claims_locales 和 ui_locales，以英文作答。第 8 节的成对主体标识符，带经过校验的 sector_identifier_uri。第 9 节的客户端身份验证，执行 token_endpoint_auth_signing_alg；在每种模式下，授权码都绑定到其客户端和 redirect_uri，并对已注册客户端进行精确的 redirect_uri 匹配。第 10.2 节的加密 ID 令牌。客户端未注册 id_token_signed_response_alg 的 ID 令牌以 ES384 签名（oauth2.idTokenSigningAlg，#3598），这是对第 3.1.3.7 节和 Registration 所定 RS256 的有意偏离；将其设为 RS256 即恢复规范的默认值。第 11 节的 offline_access：在没有授权码、没有 prompt=consent 或已记录的同意时会被忽略，不带它的刷新令牌随单点登录会话一起结束。第 12 节的刷新保留 auth_time、amr 和 acr。第 6 节的请求对象见 RFC 9101 那一行。第 5.6.2 节的聚合和分布式声明见 oidc-claims-aggregation 那一行（#147）。未覆盖：自签发 OP（第 7 节，#129）、acr 以外声明请求上的 `value`/`values`，以及开发模式下未注册任何重定向 URI 的客户端不受重定向 URI 约束。"
   },
   "stsmetadata.specs.oidc-session.coverage": {
     "en": "11b962874a4d1f30",
@@ -648,8 +672,8 @@
     "text": "partial：提供方配置文档，包含第 3 节的每个必需成员，它是通过扩展 RFC 8414 文档构建的，因此两者在共有的二十个成员上不会不一致。在 well-known 路径上、第 4 节的带路径颁发者形式上以及 RFC 8414 的插入路径形式上提供。自 #118 起，它公布 subject_types_supported 的 public 和 pairwise、全部四种 prompt 值、display_values_supported、claims_locales_supported、address 和 phone 范围以及它们所指明的每个声明。WebFinger（第 2 节，#119）按 DNS 域所属的领域解析 acct:、电子邮件或主机资源，按其 /realm/<id> 路径解析 https URL，从不查找具体的人；插入和附加两种发现形式都读取 [realm/<id>][/<server>]，其他任何内容都返回 404，因此每份文档所指明的颁发者都确实会签发内容。没有 check_session_iframe（#121）。"
   },
   "stsmetadata.specs.oidc-registration.coverage": {
-    "en": "f938f6e1a6211dd2",
-    "text": "partial：/oauth2/register 和 RFC 7592 管理接受并认可本服务所实现的 OpenID Connect 客户端元数据——subject_type 和 sector_identifier_uri（会被获取，并要求其列出每个 redirect_uri；第 5 节）、token_endpoint_auth_signing_alg、id_token_signed_response_alg、id_token_encrypted_response_alg/enc、userinfo_signed_response_alg 及其加密成员、请求对象成员，以及前通道和后通道注销成员；以及（#120）带其重定向 URI 规则的 application_type（web、native）、得到执行的 grant_types 和 response_types、应用于两者都未指明的请求的 default_max_age 和 default_acr_values、require_auth_time（只要已知就携带 auth_time）、会被获取的 jwks_uri，以及从用户门户以 iss 和 login_hint 启动的 initiate_login_uri（Core 第 4 节）；以及（#1300）会被保存并显示在登录和同意界面上的 logo_uri、policy_uri 和 tos_uri，徽标由用户的浏览器加载，本服务从不获取。未覆盖：带语言标签的 logo_uri、policy_uri 或 tos_uri（第 2.1 节）按原样保存，不会绘制。"
+    "en": "87ea4a69ff4edbeb",
+    "text": "partial：/oauth2/register 和 RFC 7592 管理接受并认可本服务所实现的 OpenID Connect 客户端元数据——subject_type 和 sector_identifier_uri（会被获取，并要求其列出每个 redirect_uri；第 5 节）、token_endpoint_auth_signing_alg、id_token_signed_response_alg、id_token_encrypted_response_alg/enc、userinfo_signed_response_alg 及其加密成员、请求对象成员，以及前通道和后通道注销成员；以及（#120）带其重定向 URI 规则的 application_type（web、native）、得到执行的 grant_types 和 response_types、应用于两者都未指明的请求的 default_max_age 和 default_acr_values、require_auth_time（只要已知就携带 auth_time）、会被获取的 jwks_uri，以及从用户门户以 iss 和 login_hint 启动的 initiate_login_uri（Core 第 4 节）；以及（#1300）会被保存并显示在登录和同意界面上的 logo_uri、policy_uri 和 tos_uri，徽标由用户的浏览器加载，本服务从不获取。未覆盖：带语言标签的 logo_uri、policy_uri 或 tos_uri（第 2.1 节）按原样保存，不会绘制。有意偏离第 2 节：省略 id_token_signed_response_alg 的客户端以 ES384 而非 RS256 签名，除非将 oauth2.idTokenSigningAlg 改回 RS256（#3598）；RS256 仍受支持并列出。"
   },
   "stsmetadata.specs.oidc-logout.coverage": {
     "en": "762ca8fb1eb8c94b",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "结束一个执行会话"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC（#3513）。代理为某人发起、由其他代理接续的工作，每项附其步骤，分页返回。不应答任何句柄。对应 GET /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "读取代理之间相互接续的工作"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC（#3513）。其他授权服务器已签发的令牌不会被收回。对应 POST /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "停止为某一项工作继续签发身份断言"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC（#3513）。该工作的其他步骤继续进行。对应 POST /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "停止一个步骤及其之后的所有步骤"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028)。按 ID 查找的一项决定，或某个代理、某个会话或该领域的最新决定：所问的问题、委托、会话、事实、策略及其修订版本和摘要，以及原因。每项决定保留 agents.decisionRetentionDays 天，未设置时为 30 天。对应 GET /admin/agent-decisions。"
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "签名密钥，以单个带 x5c 的 RS256 JWK 形式提供。每次启动时重新生成，因此以 no-store 提供。"
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "告知经过身份验证的客户端，本授权服务器是否会接受它提交的某一颁发者的身份断言。仅在服务器接受身份断言时提供。"
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "身份提供方在本授权服务器接受其身份断言之前必须满足的条件。仅在服务器有信任策略时提供，服务器列出的颁发者不在其中。"
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET，或以表单序列化请求的 POST（OIDC Core section 3.1.2.1，自 #118 起）。没有会话时重定向到认证服务——或者，自 RFC 9470 起，当会话不满足请求的 acr_values 或 max_age 时也会重定向，如果登录后仍不满足，则以 unmet_authentication_requirements 拒绝——当此人登录后返回时会再次进入此端点——即原样重来的同一个请求，这就是为什么此端点在两次之间不保存任何状态。然后按 response_type 颁发 code、token 和/或 id_token。支持 PKCE、nonce、authorization_details 和 OID4VCI issuer_state、response_mode（query、fragment 和 form_post——最后一种以自动提交的表单应答，因此响应不会出现在任何 URL、历史记录条目或 Referer 中，错误也一样；本授权服务器未公布的模式会被拒绝，而不是以重定向应答，因为对 `web_message` 默默以 302 应答，会让客户端一直等待永远不会到来的 postMessage），以及 RFC 8707 `resource`——它成为访问令牌的受众，可以为少量资源服务器重复出现，并且必须是不带片段的绝对 URI。自 2026-08-26 起，它还读取 OIDC Core section 5.5 的 `claims` 参数——其 userinfo 和 id_token 成员，携带 essential/value/values——在此处以 invalid_request 拒绝格式错误的参数（这是仍在与客户端对话的最后时机），将其携带在授权码上和访问令牌内部，并根据此人在 ou=users 下的条目予以应答。自 2026-09-13 起，它接受 RFC 9101 请求对象——按值提供的 `request`，只从客户端注册的地址获取的 `request_uri`，已签名并可选加密——并在任何其他检查之前验证它，因此下面的每项检查都针对已签名的参数而非查询中的参数运行。在 RFC 9700 模式下（oauth2.rfc9700，默认关闭），它还会拒绝该 BCP 要求拒绝的内容：未注册的 redirect_uri——在此处以 400 应答而不是重定向，因为将错误重定向到未经验证的 URI 正是 section 2.1 所禁止的开放重定向器——环回地址以外的 http 重定向 URI、不使用 PKCE 的公共客户端、code_challenge_method=plain、不带 nonce 的 id_token，以及任何会从此处颁发访问令牌的响应类型。Section 4.11.2 解决了开放重定向器问题的其余部分：未指定 client_id 的请求在此处应答而不是重定向（RFC 6749 section 4.1.2.1），并且只有在有人已登录时才会自动重定向错误——否则会向此人显示客户端、目的地和错误，由其自行选择是否点击链接，因为把未经认证的浏览器弹回合法客户端已注册 URI 的授权服务器，是攻击者无需任何交互就能让受害者经过的一跳。prompt=none 和从登录界面返回的拒绝是两个例外，均出自规范。"
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "会话在本进程中所有授权服务器之间是同一个会话，因为只有一个浏览器和一个 Cookie。"
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "告知经过身份验证的客户端，本授权服务器是否会接受它提交的某一颁发者的身份断言。仅在服务器接受身份断言时提供。"
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "该授权服务器的信任策略（如果有）。"
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

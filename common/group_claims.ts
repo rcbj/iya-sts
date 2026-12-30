@@ -220,6 +220,7 @@ interface GroupClaimsDeps {
   config: { value(key: string): unknown };
   applications: {
     settingFor(identifier: string, settingKey: string, config: any): any;
+    clientIdentifierOf(clientId: unknown): string;
   };
   stats: {
     personKeyOf(value: unknown): string;
@@ -497,7 +498,11 @@ class GroupClaims {
     // `application` first (#483): a caller that resolved the application
     // names it — WS-Trust, whose audience is an AppliesTo URI that
     // `applications.settingFor()` (an identifier lookup) cannot reach.
-    return String(ctx.application || ctx.client_id || ctx.audience || '');
+    // A client_id by the entry that answers for it (#3426).
+    return String(ctx.application ||
+      (ctx.client_id
+        ? this.deps.applications.clientIdentifierOf(ctx.client_id) : '') ||
+      ctx.audience || '');
   }
 
   /**

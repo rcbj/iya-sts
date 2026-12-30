@@ -39,6 +39,8 @@ const TYPE = 'urn:ietf:params:oauth:token-type:';
 const ID_TOKEN = TYPE + 'id_token';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+// An assertion bound to a DPoP key is presented under this one (#3513).
+const JWT_DPOP = 'urn:ietf:params:oauth:grant-type:jwt-dpop';
 const MCP_LATEST = '2026-07-28';
 const DAY_S = 86400;
 const SKEW_S = 120;
@@ -142,7 +144,7 @@ async function signInApplication(s, jwks, n = '3. ') {
   }
   const before = valuesOf(await admins(s, '/applications?application=' +
     encodeURIComponent(w.web)), 'oauthGrantType');
-  for (const value of [EXCHANGE, JWT_BEARER]) {
+  for (const value of [EXCHANGE, JWT_BEARER, JWT_DPOP]) {
     if (before.indexOf(value) < 0) {
       await kit.admin(s.base, '/applications/add', { application: w.web,
         attribute: 'oauthGrantType', value: value });

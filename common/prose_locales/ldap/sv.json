@@ -488,8 +488,8 @@
     "text": "TRUE när den här applikationen gick igenom dynamisk klientregistrering här, FALSE när den helt enkelt är ett client_id som dök upp. Det registrerar HUR applikationen kom hit och inte vad som räknas: RFC 9700-läget bedömer en klient mot dess eget oauthRedirectUri närhelst posten har ett, hur den än kom dit, och mot inställningen oauth2.redirectUris bara när den inte har något — vilket OAuth 2.1-läget i stället avvisar. En utelämnad token_endpoint_auth_method betyder client_secret_basic för en registrerad klient och ingenting för en som skapats för hand."
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "Hur den här applikationen registrerades, när den gjorde det: \"administrator\" (skapad på /admin/applications/new eller via hanterings-API:t), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (ett LDAP-tillägg under ou=applications, #504; \"ldap\" för ett obundet) eller \"startup\" (en av den här tjänstens egna förinstallerade klienter). Saknas på en applikation som helt enkelt dök upp. Skrivs av det här registret och av ett LDAP-tillägg, som behåller ett värde som dess upphovsperson angav; en LDAP-modify stämplar det aldrig. I PRODUKTLÄGE ÄR DET DETTA SOM GÖR ATT EN APPLIKATION BETJÄNAS (#496): en post utan det — en som en observation i utveckling arkiverade — besvaras som ingen applikation vid varje protokolldörr."
+    "en": "e8985fb6274b4bb2",
+    "text": "Hur den här applikationen registrerades, när den gjorde det: \"administrator\" (skapad på /admin/applications/new eller via hanterings-API:t), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (ett LDAP-tillägg under ou=applications, #504; \"ldap\" för ett obundet) eller \"startup\" (en av den här tjänstens egna förinstallerade klienter), eller \"oidfed-automatic\" eller \"oidfed-explicit\" (en registrering via en OpenID Federation, som bara räknas medan appRegistered är TRUE). Saknas på en applikation som helt enkelt dök upp. Skrivs av det här registret och av ett LDAP-tillägg, som behåller ett värde som dess upphovsperson angav; en LDAP-modify stämplar det aldrig. I PRODUKTLÄGE ÄR DET DETTA SOM GÖR ATT EN APPLIKATION BETJÄNAS (#496): en post utan det — en som en observation i utveckling arkiverade — besvaras som ingen applikation vid varje protokolldörr."
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",
@@ -586,6 +586,14 @@
   "applications.schema.attributes.oauthIdentityAssertionAudience.what": {
     "en": "c4a7f41a9e284e12",
     "text": "DE AUKTORISERINGSSERVRAR SOM DENNA KLIENT FÅR UTFÄRDAS ETT IDENTITETSINTYG FÖR (draft-ietf-oauth-identity-assertion-authz-grant): en utfärdaridentifierare per värde, en absolut http(s)-URL utan fråga, utan fragment och utan användarinformation, i sin kanoniska stavning (ett värdnamn med gemener, ingen standardport, inget punktsegment, inget ensamt snedstreck vid roten; annars STS-REG-0384), jämförd exakt med `audience` i ett tokenutbyte som begär urn:ietf:params:oauth:token-type:id-jag. En mottagare som inte står här avvisas med invalid_target (STS-AGENT-0908), och ett värde som innehåller ett kommatecken eller blanktecken avvisas som en lista (STS-AGENT-0906). En server i denna sfär (dess utfärdare, eller en sökväg under den) måste också vara en Resource Authorization Server som litar på den utfärdande serverns utfärdare (STS-AGENT-0907). En utomstående server deklareras genom att stå i listan. Tom, utfärdas klienten inget."
+  },
+  "applications.schema.attributes.oauthSealOriginClients.what": {
+    "en": "773e28788c02b2e8",
+    "text": "TRUE: listan över de applikationer som ett identitetsintyg utfärdades från krypteras (`sts_oc`), så att bara den här tjänsten kan läsa den, på ett intyg som utfärdas till den här applikationen, eller som listar den här applikationen, för en auktoriseringsserver utanför den här förtroenderealmen. Allt annat: listan är det öppna anspråket `sts_origin_clients`, som den servern kan läsa, om inte oauth2.sealOriginClients krypterar den på varje token i realmen. Intyget upphör med de applikationerna i båda fallen. Kan inte sättas av en registrering."
+  },
+  "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
+    "en": "254bf570b8680b29",
+    "text": "DE AUKTORISERINGSSERVRAR SOM DENNA KLIENTS AGENT FÅR UTFÄRDAS ETT WORKLOAD AUTHORIZATION GRANT FÖR (draft-carleton-workload-authz-grant): en utfärdaridentifierare per värde, skriven som för `oauthIdentityAssertionAudience` (annars STS-REG-0390) och jämförd exakt med `audience` i ett tokenutbyte som begär urn:ietf:params:oauth:token-type:wag. En mottagare som inte står här avvisas med invalid_target (STS-AGENT-0972). Den andra servern registrerar denna sfär som agentplattform och bestämmer vad agenten får göra där. Tom, eller för en klient som inte är någon agents, utfärdas inget."
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",

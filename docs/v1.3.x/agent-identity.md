@@ -25,14 +25,11 @@ exceptions, and may do nothing else.
 
 [![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks this service over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
 
-This works with each of the four
+This works with both
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
-in two places. agentgateway asks for the decision itself, and with the others
-the tool asks. agentgateway and ContextForge exchange the assistant's token for the
-tool's. Bifrost and Obot carry only the assistant's model traffic: neither
-accepts a token of the payroll Resource Authorization Server at its gate, or
-exchanges one, so the assistant calls the tool itself, with its own token bound
-to its key. With all four, Alice delegates to the assistant alone, and the
+in one place: agentgateway asks for the decision itself, and with ContextForge
+the tool asks. Both exchange the assistant's token for the tool's. With both,
+Alice delegates to the assistant alone, and the
 gateway is an application, not an agent.
 
 Each arrow that crosses between parties is an open specification:
@@ -69,7 +66,8 @@ was given. The gateway holds nothing either way.
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
-| [Agent sessions and tokens](agent-tokens.md) | Agent sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
+| [Cross-domain agent delegation](cross-domain-agents.md) | Work that goes on to another authorization server |
+| [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
 | [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
@@ -82,7 +80,7 @@ was given. The gateway holds nothing either way.
 | Agent | Which agent this is, who owns it and who sponsors it | What it may do |
 | Credential | How the agent proves itself: an OAuth client, a certificate or a SPIFFE ID | Which agent it is, by itself, or what that agent may do |
 | Delegation | What one party passed to one agent, until when | That a token has to be issued |
-| Agent session | That one run of the agent is under way | That another run is allowed |
+| Execution session | That one run of the agent is under way | That another run is allowed |
 | Approval | That a person agreed to one action, or one recurring activity | Anything outside that action |
 | Agent host | Where agents run | Which agent is asking |
 
@@ -116,6 +114,49 @@ A resource server has to be able to tell these apart. The token and its
 | An agent acts for its sponsor, with no person involved | the agent | none, or the sponsor |
 | An agent acts for another agent | the original subject | each agent in the chain, nested |
 
+## The kinds of agent delegation
+
+Two questions tell one use of agent delegation from another: whose authority
+the agent uses, and where it is used. These pages, the release notes and the
+tickets use the names below. They are Iya-STS's names, not a standard's, and
+none of them is sent in a request or a token.
+
+**Whose authority.** Each delegation is one of these, and the token says which
+in `situation`:
+
+| Name | The agent uses | `situation` | Example |
+|---|---|---|---|
+| **Person-to-agent delegation** | Part of what a person holds | `agent-for-person` | Alice's assistant reads her payroll exceptions |
+| **Sponsor-to-agent delegation** | Part of what its sponsor holds, for work that is about no person | `agent-for-sponsor` | An agent closes the ledger every night |
+| **Agent-to-agent delegation** | Part of what another agent was given | `agent-for-agent` | Alice's assistant has a second agent look up one record |
+
+**Where.** A domain here is one authorization server and the APIs that take its
+tokens. Two authorization servers of one realm are two domains.
+
+| Name | The work goes | Carried by |
+|---|---|---|
+| **Single-domain agent delegation** | Nowhere else: one authorization server issues every token | Token exchange, GNAP or WS-Trust |
+| **Cross-domain agent delegation** | To another authorization server | One of the three below |
+| &nbsp;&nbsp;**Direct** | To a server that trusts the person's identity provider too | An identity assertion (ID-JAG) |
+| &nbsp;&nbsp;**Continued** | From that server on to a further one, under the same sign-in | An identity continuation assertion, and then a new ID-JAG |
+| &nbsp;&nbsp;**Chained** | To a server that shares no identity provider with the first | The JWT authorization grant of RFC 10092 |
+
+So Alice's assistant that uses a tool at another company is a person-to-agent
+delegation, and a direct cross-domain one. When that tool calls a third
+company's, the work is continued. See
+[Agent delegation](agent-delegation.md) for the first table and
+[Cross-domain agent delegation](cross-domain-agents.md) for the second.
+
+These are something else, and keep their own names:
+
+| Name | What it is |
+|---|---|
+| Unattended | A term of a delegation: the agent may run with nobody present. Only its sponsor can allow it |
+| [Approval](agent-approvals.md) | A person's agreement to one action, or to one recurring activity. It passes on no authority |
+| Agent from an outside platform | An agent whose identity another domain vouches for, with a Workload Authorization Grant. Its authority is a delegation made here |
+| Delegated permission grant | An API permission an administrator gave to an application |
+| [Delegation and impersonation](delegation.md) | One application acting for a user or another application, with no agent |
+
 ## What stops an agent
 
 Any one of these stops the next token, whatever the others say:
@@ -124,7 +165,9 @@ Any one of these stops the next token, whatever the others say:
 * the delegation is suspended, revoked, expired or not yet started;
 * the delegator no longer holds what they passed on;
 * the credential the agent used is not active;
-* the agent's host is not known, or a hold covers this person's agents there;
+* the agent's host is not known, or a hold covers this person's agents there
+  or at the host of an agent above it;
+* an agent above it is marked as compromised;
 * the delegation asks for an approval and there is none;
 * a record needed for the decision cannot be read.
 
@@ -139,7 +182,7 @@ These checks are made in development mode and in product mode alike.
 | A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
 | A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
-| Agent sessions | In place |
+| Execution sessions | In place |
 | Agent hosts | In place |
 | Restriction holds | In place: a hold covers every agent of one person on one host. The host's owners and operators may place and lift it, and the person and the realm's administrators are told |
 | Approval of one transaction | In place for token exchange and GNAP, and for a call through external authorization (`authzen.extAuthzHoldCalls`, off by default) |

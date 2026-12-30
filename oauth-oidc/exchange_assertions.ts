@@ -122,7 +122,8 @@ class ExchangeAssertions {
    *   encrypted to it) and the request (so it is spent only if tokens are
    *   issued)
    * @returns a promise of `{ ok, format, issuer, subject, claims, audience,
-   *   forwarded, relyingParty, id, issuerKind, application }` or `{ ok:
+   *   forwarded, relyingParty, id, issuerKind, application, issueInstant,
+   *   certificateThumbprint, certificateKeyThumbprint }` or `{ ok:
    *   false, errorCode, error, description }`
    */
   static async verify(input: Json): Promise<Json> {
@@ -217,7 +218,14 @@ class ExchangeAssertions {
       relyingParty: relyingParty,
       id: String(checked.id || (checked.claims && checked.claims.jti) || ''),
       issuerKind: String(checked.issuerKind || ''),
-      application: String(checked.application || '')
+      application: String(checked.application || ''),
+      // A SAML assertion's IssueInstant as it states it, and the thumbprints
+      // of the certificate that verified it and of its key: what the token
+      // endpoint asks to tell an assertion this realm issued itself and when
+      // (#3426). '' for a JWT.
+      issueInstant: String(checked.issueInstant || ''),
+      certificateThumbprint: String(checked.certificateThumbprint || ''),
+      certificateKeyThumbprint: String(checked.certificateKeyThumbprint || '')
     };
     log.debug("Leaving ExchangeAssertions.verify(). " + format + " from " +
               out.issuer + " about " + out.subject);

@@ -423,11 +423,13 @@ async function approvals() {
       assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(
         unapproved), unapproved.text.slice(0, 300));
     });
-  await kit.refusedAs(BASE, 'STS-AGENT-0603', function () {
+  // It would be for a server elsewhere, and nobody listed one (#3517).
+  await kit.refusedAs(BASE, 'STS-AGENT-0972', function () {
     return exchange(asking.client, person,
-      { requested_token_type: TYPE + 'wag' });
-  }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
-  job.check('4. an exchange never issues a workload grant', function () {});
+      { requested_token_type: TYPE + 'wag', audience: AUDIENCE });
+  }, refusal(HttpStatus.BAD_REQUEST, 'invalid_target'));
+  job.check('4. an exchange issues no workload grant for the API itself',
+    function () {});
   await kit.refusedAs(BASE, 'STS-AGENT-0902', function () {
     return exchange(asking.client, person,
       { requested_token_type: TYPE + 'id-jag' });
@@ -1478,7 +1480,8 @@ async function main() {
     // A KDC of its own, or there is no key to make a ticket with.
     overrides: { 'mail.transport': 'off', 'krb5.enabled': true,
                  'krb5.realm': REALM.toUpperCase() + '.TEST' } });
-  await kit.classify(BASE);
+  // Section 14 is about the role that gates `pay`, and not an approval of it.
+  await kit.classify(BASE, kit.CLASSES + ',pay=read');
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
   // First: a permission is defined before it is granted.

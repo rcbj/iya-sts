@@ -91,17 +91,15 @@ class CaCompile {
   static prepare(doc: Json): Json {
     log.debug('Entering CaCompile.prepare().');
     const body = doc || {};
-    const conditions = (body.conditions || []).map(function (cond: Json) {
-      return CaCompile.atom(cond);
-    });
-    const assignments = CaCompile.side(body.assignments, false).map(
-      function (cond: Json) {
-        return CaCompile.atom(cond);
-      });
-    const exclusions = CaCompile.side(body.exclusions, true).map(
-      function (cond: Json) {
-        return CaCompile.atom(cond);
-      });
+    const asks = CaCompile.asks(body);
+    const made = function (cond: Json) {
+      log.debug('Entering made().');
+      log.debug('Leaving made().');
+      return CaCompile.atom(cond, asks);
+    };
+    const conditions = (body.conditions || []).map(made);
+    const assignments = CaCompile.side(body.assignments, false).map(made);
+    const exclusions = CaCompile.side(body.exclusions, true).map(made);
     const logic = CaCompile.documentLogic(
       body, conditions, assignments, exclusions);
     const dates = CaCompile.dates(body);
@@ -192,7 +190,38 @@ class CaCompile {
     return CaCompile.join(P.FUNCTION_1 + 'or', parts, false);
   }
 
-  private static atom(cond: Json): Json {
+  /**
+   * Whether a document refuses or asks for something where it matches: a
+   * factor, a shorter token or session, fewer scopes. Only a document whose
+   * effect is `permit` and that carries none of those does neither.
+   *
+   * @param doc - the normalized document
+   * @returns false for a plain permit
+   */
+  static asks(doc: Json): boolean {
+    log.debug('Entering CaCompile.asks().');
+    const out = doc.effect !== 'permit' ||
+      (doc.actions || []).some(function (action: Json) {
+        return ['step-up', 'restrict-token', 'restrict-session']
+          .indexOf(action.type) >= 0;
+      });
+    log.debug('Leaving CaCompile.asks(). ' + out);
+    return out;
+  }
+
+  // THE NAMES A CONDITION ON THE APPLICATION IS COMPARED TO (#3426). A
+  // client_id that another application has as its identifier counts only
+  // towards refusing: it is among the names that make a refusing document
+  // match, and those that keep a permit from matching, and never the reverse.
+  // Negation turns that round.
+  private static nameAttribute(cond: Json, asks: boolean): string {
+    log.debug('Entering CaCompile.nameAttribute().');
+    const all = asks !== (cond.negate === true);
+    log.debug('Leaving CaCompile.nameAttribute(). ' + (all ? 'All.' : 'Own.'));
+    return all ? P.ATTR_APPLICATION : P.ATTR_APPLICATION_OWN;
+  }
+
+  private static atom(cond: Json, asks: boolean): Json {
     log.debug('Entering CaCompile.atom().');
     const zone = cond.window && cond.window.zone;
     if (cond.type === 'time.window' && !CaTime.zoneOk(zone)) {
@@ -223,7 +252,7 @@ class CaCompile {
     // The comparison is second, so a missing value is not read.
     // `and` stops at the first false.
     const compared = CaCompile.and([
-      valueKnown, CaCompile.expression(cond, 'present')
+      valueKnown, CaCompile.expression(cond, 'present', asks)
     ]);
     const miss = cond.onMissing || 'unknown';
     const flip = cond.negate === true;
@@ -240,14 +269,14 @@ class CaCompile {
     } else if (miss === 'not-applicable') {
       dropped = CaCompile.or([isNa, isMissing]);
       held = flip ? CaCompile.and([
-        valueKnown, CaCompile.neg(CaCompile.expression(cond, 'present'))
+        valueKnown, CaCompile.neg(CaCompile.expression(cond, 'present', asks))
       ]) : compared;
     } else {
       // onMissing unknown. Negate flips a value that was read. It does
       // not flip the absence: a missing signal stays unknown, or a
       // negated absence would be a match.
       held = flip ? CaCompile.and([
-        valueKnown, CaCompile.neg(CaCompile.expression(cond, 'present'))
+        valueKnown, CaCompile.neg(CaCompile.expression(cond, 'present', asks))
       ]) : compared;
       unknown = CaCompile.and([CaCompile.neg(isNa), isMissing]);
       missing = unknown;
@@ -841,7 +870,7 @@ class CaCompile {
       'identity.attribute':
         CaCompile.row(S, P.ATTR_ATTRIBUTE, P.TYPE_STRING, true),
       'application.id':
-        CaCompile.row(R, P.ATTR_APPLICATION, P.TYPE_STRING, false),
+        CaCompile.row(R, P.ATTR_APPLICATION, P.TYPE_STRING, true),
       'application.classification':
         CaCompile.row(R, P.ATTR_CLASSIFICATION, P.TYPE_STRING, false),
       'application.sensitivity':
@@ -908,7 +937,8 @@ class CaCompile {
     return cond.type + op + shown;
   }
 
-  private static expression(cond: Json, availability: string): Json {
+  private static expression(cond: Json, availability: string,
+                            asks: boolean): Json {
     log.debug('Entering CaCompile.expression().');
     if (cond.type === 'time.window') {
       log.debug('Leaving CaCompile.expression(). A window.');
@@ -923,8 +953,10 @@ class CaCompile {
     // caller has already established that a scalar's value is there,
     // so only a scalar asks for the attribute.
     const must = place.bag ? false : availability !== 'empty';
+    const id = cond.type === 'application.id' ?
+      CaCompile.nameAttribute(cond, asks) : place.id;
     const designator = CaCompile.designator(
-      place.category, place.id, place.dataType, must);
+      place.category, id, place.dataType, must);
     if (cond.type === 'risk.indicator.critical' &&
         (!cond.values || !cond.values.length)) {
       log.debug('Leaving CaCompile.expression(). Any critical indicator.');
@@ -937,7 +969,9 @@ class CaCompile {
       // A network condition stores name=cidr. The request carries the
       // name only: the prefix was applied while the request was built.
       const values = cond.type === 'network.cidr' ?
-        CaCompile.networkNames(cond.values || []) : (cond.values || []);
+        CaCompile.networkNames(cond.values || []) :
+        (cond.type === 'application.id' && cond.op !== 'in' ?
+          (cond.values || []).slice(0, 1) : (cond.values || []));
       log.debug('Leaving CaCompile.expression(). A bag.');
       return CaCompile.overlap(designator, values);
     }

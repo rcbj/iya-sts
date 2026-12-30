@@ -40,6 +40,7 @@ const log = require('bunyan').createLogger({ name: 'agent_delegation_list',
   level: process.env.LOG_LEVEL || 'info' });
 
 const STAMP = nodeCrypto.randomBytes(4).toString('hex');
+const HELPER = 'Helper' + STAMP;
 const ADMIN = { name: 'the-admin', kind: 'person', administrator: true };
 const FUTURE = '2099-01-01T00:00:00Z';
 const NOW = Date.parse('2026-12-23T00:00:00Z');
@@ -264,7 +265,10 @@ async function theList(t, w) {
              await ids({ agent: w.clerk.id, state: 'strange' })],
          [[], [], []], '2. what names nobody matches nothing');
     // `lists` below holds that a search reads no more than a filter does.
-    same(t, [await ids({ q: 'hELPer' }), await ids({ q: w.ann.name }),
+    // The helper's name is this run's own: another test's agent in the realm
+    // may be called Helper too.
+    same(t, [await ids({ q: 'hELPer' + STAMP.toUpperCase() }),
+             await ids({ q: w.ann.name }),
              await ids({ q: w.ann.name.slice(0, -1), agent: w.helper.id }),
              await ids({ q: w.child }), await ids({ q: 'adl-nobody' }),
              await ids({ q: 'Clerk', person: w.bob.name })],
@@ -292,7 +296,7 @@ async function theList(t, w) {
     const one = page.body.relationships.concat(open.body.relationships)
       .find((row) => row.id === w.child);
     same(t, [one.delegatorName, one.delegateName, one.state],
-         ['Clerk', 'Helper', 'active'], '2. a row names its agents');
+         ['Clerk', HELPER, 'active'], '2. a row names its agents');
     same(t, lists, 0, '2. the register was not listed');
   } finally {
     directory.pageDelegationEntries = real.page;
@@ -397,7 +401,7 @@ async function run(t) {
   const ann = person('ann');
   const bob = person('bob');
   const clerk = agent(ann, 'Clerk');
-  const helper = agent(ann, 'Helper');
+  const helper = agent(ann, HELPER);
   const w = { ann: ann, bob: bob, clerk: clerk, helper: helper };
   w.root = grant(ann.dn, clerk, ann, { depth: 2, delegates: [helper.urn] });
   w.child = grant(clerk.urn, helper, ann, { parent: w.root });

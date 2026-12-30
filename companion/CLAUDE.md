@@ -366,6 +366,10 @@ the lab's own. `agent_lab.js`'s header lists their paths:
 
 * `agent_services.js`: MCP services with records. A payroll, a ledger and a
   store of per-person documents are three setups, never code.
+  Where a service asks for the decision itself (`asks`) and the no is one a
+  person's approval would change, the call is answered `isError` with the
+  `approval_required` body that `authzen/ext_authz.ts` gives a gateway that
+  asks. A gateway that asks nobody hands it on, and decides nothing.
 * `agent_model.js`: a model provider in the OpenAI shape. It is a table of
   rules the setup gives, and takes its own key alone. `{context}` in an answer
   is what its caller gave it as system messages.

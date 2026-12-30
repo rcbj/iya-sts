@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "ON (pki.paranoid=auto): isinasailalim ng common/certificate_trust.ts ang bawat certificate — sa TLS handshake sa alinmang direksyon, sa ilalim ng isang signature, bilang encryption recipient, sa isang attestation — sa path papunta sa anchor na ipinaalam sa serbisyong ito (ang client o signer truststore, ang CA ng realm, ang sariling setting ng isang family), validity sa ngayon, revocation, at ang basicConstraints, keyUsage at extendedKeyUsage na hinihingi ng use case nito; ang pagsusuring hindi isinagawa ng use case ay isang pagtanggi. Ibinabalik ng isang pki.paranoid<UseCase> row bawat use case ang dating kilos ng use case na iyon kapag off, at pula itong iginuguhit sa /admin/pki/trust (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "Ang isang identity assertion (ID-JAG) ay inilalabas sa, at tinutubos ng, isang client na nagpapatunay ng key, at nakatali rito"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "OFF (oauth2.identityAssertionBinding=auto): inilalabas at tinutubos ito nang walang key. Nakatali ito para sa client na nagpapatunay ng key. Itakda ito sa required para subukan ang rule dito."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "ON (oauth2.identityAssertionBinding=auto): tinatanggihan ang request na walang DPoP proof at walang client certificate (STS-AGENT-0940), gayundin ang assertion na walang pinapangalanang key (STS-AGENT-0948). Itakda ito sa optional para tanggapin ang dalawa."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "Kailangan ng compliant na nakarehistrong device ang credential ng isang tao para sa administrative surface (ang console, isang admin:* scope)"

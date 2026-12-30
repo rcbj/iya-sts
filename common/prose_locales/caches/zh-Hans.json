@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "直到该领域 ou=applications 下的任何内容发生变化；之后的下一次读取会重新构建它。"
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "域的颁发者授权策略"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "电子邮件域的所有者就哪些身份提供方可以代表其人员发言所发布的内容，以及某个域未发布任何内容这一情况。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "强制：每个领域 1000 个域，丢弃最旧的，下次需要时重新查找。"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "按 DNS 和策略主机允许的时长，最多一天；当两者都无法询问时延长一小时。"
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "已获取的颁发者元数据"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "已注册的代理平台在其颁发者处发布的元数据文档（RFC 8414 或 OpenID Connect Discovery），使其密钥无需为每个断言获取一次即可找到（#3517）。"
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "强制：每个领域 128 个文档，丢弃最旧的，下次需要时重新获取。"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "不透明访问令牌"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS。"
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "被拒绝的 OpenID Federation 依赖方"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "刚刚被拒绝自动注册的依赖方，这样一个不断请求的依赖方不会在每次请求时都被解析和审计。"
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "强制：每个领域 1000 个，最旧的先被逐出。"
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

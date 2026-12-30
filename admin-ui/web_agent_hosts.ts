@@ -59,6 +59,24 @@ class AgentHostsPage {
   }
 
   /**
+   * The application a host names, linked to its page. A host stored before
+   * #3521 shows its client id until it is given one.
+   *
+   * @param host - the host
+   * @returns the HTML
+   */
+  static applicationOf(host: Json): string {
+    const named = String(host.application || '');
+    if (named) {
+      return '<a href="/admin/applications?application=' +
+        WebKit.esc(encodeURIComponent(named)) + '"><code>' +
+        WebKit.esc(named) + '</code></a>';
+    }
+    return host.clientId ? '<code>' + WebKit.esc(String(host.clientId)) +
+      '</code>' : '—';
+  }
+
+  /**
    * One host's address.
    *
    * @param id - the host
@@ -127,12 +145,13 @@ class AgentHostsPage {
       '</label><input type="text" id="hosts-q" name="q" size="32" ' +
       'maxlength="256" value="' + esc(q) + '"><button type="submit">' +
       word(t, 'find') + '</button></div></form>';
-    const heads = ['displayName', 'clientId', 'reports', 'live', 'unique'];
+    const heads = ['displayName', 'application', 'reports', 'live',
+      'unique'];
     const rows = (v.hosts || []).map((host: Json): string =>
       '<tr data-id="' + esc(host.id) + '"><td><a href="' +
       AgentHostsPage.href(host.id) + '">' + esc(host.displayName) +
-      '</a></td><td>' + (host.clientId ? '<code>' + esc(host.clientId) +
-        '</code>' : '—') + '</td><td>' + AgentHostsPage.reports(t, host) +
+      '</a></td><td>' + AgentHostsPage.applicationOf(host) +
+      '</td><td>' + AgentHostsPage.reports(t, host) +
       '</td><td>' + esc(String(host.live)) + '</td><td>' +
       esc(String(host.unique)) + '</td></tr>').join('');
     return (c.write ? WebKit.createLink(NEW, word(t, 'newHost')) : '') +
@@ -160,14 +179,17 @@ class AgentHostsPage {
     const word = AgentHostsPage.word;
     const asked = c.query || {};
     const v = Object.assign({}, view || {});
+    // The page of an agent whose host is not registered names its client:
+    // that is the application's identifier unless it was named otherwise,
+    // and the search beside the field finds the one that is.
     v.state = v.state || { draft: { displayName: String(asked.name || ''),
-                                    clientId: String(asked.client || '') } };
+      application: String(asked.application || asked.client || '') } };
     const button = word(t, 'create');
     const label = (name: string): string => AgentHostsPage.field(t, name);
     const words: Json = { displayName: { label: label('displayName'),
       attrs: { maxlength: 256, 'data-existing': 'hosts' } } };
-    ['clientId', 'owners', 'operators', 'spiffeIds', 'roles'].forEach(
-      (name) => {
+    ['application', 'owners', 'operators', 'supervisors', 'spiffeIds',
+      'roles', 'operationClasses'].forEach((name) => {
         words[name] = AgentPeople.words(t, name, label(name), NEW,
           v.state.finds, word(t, 'gone'));
       });
@@ -181,8 +203,8 @@ class AgentHostsPage {
   }
 
   /**
-   * The form of the name, the client, the SPIFFE IDs and the roles, the last
-   * three searched for.
+   * The form of the name, the application, the SPIFFE IDs and the roles, the
+   * last three searched for.
    *
    * @param t - the translator
    * @param host - the host
@@ -190,7 +212,7 @@ class AgentHostsPage {
    * @returns the HTML
    */
   static settingsForm(t: Json, host: Json, state?: Json): string {
-    const now = AgentPeople.draftOf(state, 'update', 'clientId') || host;
+    const now = AgentPeople.draftOf(state, 'update', 'application') || host;
     const button = AgentHostsPage.word(t, 'save');
     return WebKit.frame(AgentHostsPage.form(host.id, 'update',
       AgentPeople.defaultButton(button) + '<div class="formrow"><label ' +
@@ -198,7 +220,7 @@ class AgentHostsPage {
       '</label><input type="text" id="host-displayName" name="displayName" ' +
       'size="32" maxlength="256" data-existing="hosts" value="' +
       WebKit.esc(now.displayName || '') + '" required></div>' +
-      '<div class="fg">' + ['clientId', 'spiffeIds', 'roles'].map((name) =>
+      '<div class="fg">' + ['application', 'spiffeIds', 'roles'].map((name) =>
         AgentPeople.cell(t, name, AgentHostsPage.field(t, name), now[name],
           PAGE, (state || {}).finds, '')).join('') + '</div>', button));
   }
@@ -222,6 +244,52 @@ class AgentHostsPage {
           AgentHostsPage.field(t, name), draft ? AgentPeople.held(draft, name)
             : host[name], PAGE, s.finds, AgentHostsPage.word(t, 'gone')))
           .join('') + '</div>', button));
+  }
+
+  /**
+   * The form of the host's own Agent Supervisors (#3523), people and groups
+   * searched for. Where it names any they supervise its agents in place of
+   * the realm's.
+   *
+   * @param t - the translator
+   * @param host - the host
+   * @param state - the page's state after a search
+   * @returns the HTML
+   */
+  static supervisorsForm(t: Json, host: Json, state: Json): string {
+    const s = state || {};
+    const draft = AgentPeople.draftOf(s, 'update', 'supervisors');
+    const button = AgentHostsPage.word(t, 'saveSupervisors');
+    return WebKit.frame(WebKit.note(AgentHostsPage.word(t,
+      'supervisorsNote')) + AgentHostsPage.form(host.id, 'update',
+      AgentPeople.defaultButton(button) + '<div class="fg">' +
+      AgentPeople.cell(t, 'supervisors', AgentHostsPage.field(t,
+        'supervisors'), draft ? AgentPeople.held(draft, 'supervisors')
+        : host.supervisors, PAGE, s.finds, AgentHostsPage.word(t, 'gone')) +
+      '</div>', button));
+  }
+
+  /**
+   * The form of the host's own operation classes (#3584), each
+   * `operation=class` searched for. Where it names an operation its class
+   * replaces the realm's for the agents on it.
+   *
+   * @param t - the translator
+   * @param host - the host
+   * @param state - the page's state after a search
+   * @returns the HTML
+   */
+  static classesForm(t: Json, host: Json, state: Json): string {
+    const s = state || {};
+    const draft = AgentPeople.draftOf(s, 'update', 'operationClasses');
+    const button = AgentHostsPage.word(t, 'saveClasses');
+    return WebKit.frame(WebKit.note(AgentHostsPage.word(t, 'classesNote')) +
+      AgentHostsPage.form(host.id, 'update',
+        AgentPeople.defaultButton(button) + '<div class="fg">' +
+        AgentPeople.cell(t, 'operationClasses', AgentHostsPage.field(t,
+          'operationClasses'), draft ? AgentPeople.held(draft,
+          'operationClasses') : host.operationClasses, PAGE, s.finds, '') +
+        '</div>', button));
   }
 
   /**
@@ -333,13 +401,17 @@ class AgentHostsPage {
     const table = '<div class="wide"><table class="grid"><tbody>' +
       row('id', '<code>' + esc(host.id) + '</code>') +
       row('displayName', esc(host.displayName)) +
-      row('clientId', host.clientId ? '<a href="/admin/applications?' +
-        'application=' + esc(encodeURIComponent(host.clientId)) +
-        '"><code>' + esc(host.clientId) + '</code></a>' : '—') +
+      row('application', AgentHostsPage.applicationOf(host)) +
       row('owners', listed(host.owners)) +
       row('operators', listed(host.operators)) +
+      row('supervisors', listed(host.supervisors) === '—'
+        ? AgentHostsPage.word(t, 'realmSupervisors')
+        : listed(host.supervisors)) +
       row('spiffeIds', listed(host.spiffeIds)) +
       row('roles', listed(host.roles)) +
+      row('operationClasses', listed(host.operationClasses) === '—'
+        ? AgentHostsPage.word(t, 'realmClasses')
+        : listed(host.operationClasses)) +
       row('reports', AgentHostsPage.reports(t, host)) +
       row('live', esc(String(host.live))) +
       row('unique', esc(String(host.unique))) +
@@ -349,10 +421,12 @@ class AgentHostsPage {
       '</tbody></table></div>';
     const panels: [string, string][] = [
       ['overview', WebKit.frame(table) +
-        (c.write ? AgentHostsPage.settingsForm(t, host, v.state) : '')],
+        (c.write ? AgentHostsPage.settingsForm(t, host, v.state) +
+          AgentHostsPage.classesForm(t, host, v.state) : '')],
       ['agents', AgentHostsPage.agents(t, v, params)],
       ['sessions', AgentHostsPage.sessions(t, v, params, c)],
-      ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) : ''],
+      ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) +
+        AgentHostsPage.supervisorsForm(t, host, v.state) : ''],
       ['delete', c.write ? AgentHostsPage.deleteForm(t, host) : '']];
     return '<p><a href="' + PAGE + '">' + AgentHostsPage.word(t, 'back') +
       '</a></p>' + WebKit.subTabbedPanels(String(host.displayName),

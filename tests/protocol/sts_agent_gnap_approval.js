@@ -224,6 +224,9 @@ async function derivation(G, cast, person, alice) {
   const tier = cast.gateway;
   const agent = await kit.agent(G.base, cast.user, tier.identifier,
     'gateway ' + TAG);
+  // The host names the party's application, which registers its
+  // identifier as the client id the host is found by (#3521).
+  await kit.hostApplication(G.base, tier.identifier);
   await kit.host(G.base, person, tier.identifier);
   const relationship = await delegated(G, person, agent, cast.esb.uri);
   const original = await chain.approvedGrant(G, cast);
@@ -522,6 +525,7 @@ async function main() {
     'exports ' + TAG);
   await kit.admin(G.base, '/agents/setApprovalPolicy',
     { id: agent.id, policy: POLICY });
+  await kit.hostApplication(G.base, cast.webapp.identifier);
   const host = await kit.host(G.base, person, cast.webapp.identifier);
   const audience = cast.gateway.uri;
   const w = { G: G, cast: cast, person: person, agent: agent, host: host,

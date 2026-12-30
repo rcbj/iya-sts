@@ -488,8 +488,8 @@
     "text": "當此應用程式在此經過動態用戶端註冊時為 TRUE，只是出現了一個 client_id 時為 FALSE。它記錄的是應用程式「如何」來到這裡，而不是什麼才算數：只要項目持有 oauthRedirectUri，RFC 9700 模式就會依其判斷用戶端，無論它是如何來的；只有在沒有時才依 oauth2.redirectUris 設定判斷——而 OAuth 2.1 模式在這種情況下會直接拒絕。省略 token_endpoint_auth_method 對已註冊的用戶端表示 client_secret_basic，對手動建立的用戶端則表示沒有。"
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "此應用程式若經過註冊，是如何註冊的：\"administrator\"（在 /admin/applications/new 上或透過管理 API 建立）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 新增，#504；未繫結者為 \"ldap\"）或 \"startup\"（本服務自己植入的用戶端之一）。只是出現的應用程式上沒有此屬性。由此登錄以及 LDAP 新增寫入，後者會保留其作者給定的值；LDAP 修改從不蓋印它。「在產品模式下，它決定了應用程式是否受服務」（#496）：沒有它的項目——開發模式下出現記錄所歸檔的項目——在每個協定入口都會被視為沒有應用程式。"
+    "en": "e8985fb6274b4bb2",
+    "text": "此應用程式若經過註冊，是如何註冊的：\"administrator\"（在 /admin/applications/new 上或透過管理 API 建立）、\"rfc7591\"（POST /oauth2/register）、\"ldap:<bound DN>\"（在 ou=applications 下的 LDAP 新增，#504；未繫結者為 \"ldap\"）或 \"startup\"（本服務自己植入的用戶端之一），或 \"oidfed-automatic\" 或 \"oidfed-explicit\"（透過 OpenID Federation 進行的註冊，僅在 appRegistered 為 TRUE 時計入）。只是出現的應用程式上沒有此屬性。由此登錄以及 LDAP 新增寫入，後者會保留其作者給定的值；LDAP 修改從不蓋印它。「在產品模式下，它決定了應用程式是否受服務」（#496）：沒有它的項目——開發模式下出現記錄所歸檔的項目——在每個協定入口都會被視為沒有應用程式。"
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",
@@ -586,6 +586,14 @@
   "applications.schema.attributes.oauthIdentityAssertionAudience.what": {
     "en": "c4a7f41a9e284e12",
     "text": "可為此用戶端簽發身分斷言的授權伺服器（draft-ietf-oauth-identity-assertion-authz-grant）：每個值一個簽發者識別碼，即不含查詢、不含片段、不含使用者資訊的絕對 http(s) URL，採用其標準寫法（主機為小寫，無預設連接埠，無點區段，根部不是單獨的斜線；否則為 STS-REG-0384），與要求 urn:ietf:params:oauth:token-type:id-jag 的權杖交換之 `audience` 精確比較。未在此列出的受眾會以 invalid_target 遭拒（STS-AGENT-0908），含有逗號或空白的值會被當作清單拒絕（STS-AGENT-0906）。此領域的伺服器（其簽發者，或其下的路徑）還必須是信任簽發伺服器之簽發者的 Resource Authorization Server（STS-AGENT-0907）。外部伺服器藉由被列出而宣告。為空時，不會為該用戶端簽發任何身分斷言。"
+  },
+  "applications.schema.attributes.oauthSealOriginClients.what": {
+    "en": "773e28788c02b2e8",
+    "text": "TRUE：簽發身分斷言所源自的應用程式清單會被加密（`sts_oc`），只有本服務能夠讀取。適用於簽發給此應用程式的斷言，或清單中包含此應用程式的斷言，且其目標是此信任領域之外的授權伺服器。其他任何值：該清單是明文宣告 `sts_origin_clients`，那台伺服器可以讀取，除非 oauth2.sealOriginClients 在該領域的每個權杖上都將其加密。無論哪種情況，斷言都會隨這些應用程式一起終止。註冊不能設定此項。"
+  },
+  "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
+    "en": "254bf570b8680b29",
+    "text": "可為此用戶端的代理程式簽發 Workload Authorization Grant 的授權伺服器（draft-carleton-workload-authz-grant）：每個值一個簽發者識別碼，寫法與 `oauthIdentityAssertionAudience` 相同（否則為 STS-REG-0390），並與要求 urn:ietf:params:oauth:token-type:wag 的權杖交換之 `audience` 精確比較。未在此列出的受眾會以 invalid_target 遭拒（STS-AGENT-0972）。對方伺服器將此領域註冊為代理程式平台，並決定代理程式在那裡可以做什麼。為空時，或用戶端不屬於任何代理程式時，不簽發任何授權。"
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",

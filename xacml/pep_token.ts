@@ -297,6 +297,14 @@ class PepToken {
       log.debug("Leaving PepToken.verify(). Revoked.");
       return refuse('invalid', 'That access token has been revoked.');
     }
+    // Or its client's tokens ended (#3426): `dpop.endedTokenCode()`, the
+    // question every resource server asks. To this door it is a revoked one.
+    if (oauth.dpop.endedTokenCode(claims)) {
+      log.debug("Leaving PepToken.verify(). Its client's tokens ended.");
+      return refuse('invalid', 'That access token was issued to a client ' +
+                    'whose registration was withdrawn or whose entry was ' +
+                    'deleted since, or that is not registered.');
+    }
     // 2. THE PEP'S.
     const clientId = String(claims.client_id || '');
     if (clientId !== PEP_CLIENT) {

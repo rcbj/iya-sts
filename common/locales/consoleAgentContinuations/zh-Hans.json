@@ -1,0 +1,10 @@
+{
+  "lead": "由一个应用的代理为某人开始、并由其他代理继续的工作。结束该工作或撤销其中一步后，不再签发下一个身份断言。其他授权服务器已签发的令牌在到期或被该服务器终止之前仍然有效。",
+  "page": "延续的工作",
+  "head": "{name, select, person {人员} began {起始代理} steps {步骤} started {开始时间} until {截止时间} status {状态} other {更改}}",
+  "state": "{state, select, live {进行中} ended {已结束} other {已过期}}",
+  "act": "{name, select, end {结束} other {撤销此步骤}}",
+  "revoked": "已撤销",
+  "more": "更多",
+  "empty": "没有代理在延续从此处开始的工作。"
+}

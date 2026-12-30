@@ -30,7 +30,7 @@
 //        a. discovery's two members follow `oauth2.backchannelLogout`;
 //        b. an ID Token issued on a session carries `sid`;
 //        c. RP-initiated logout: the relying party receives ONE form POST
-//           whose logout_token is a logout+jwt, RS256, verified against the
+//           whose logout_token is a logout+jwt, ES384, verified against the
 //           realm's JWKS, naming the ID Token's iss, sub and sid, aud the
 //           client, exp two minutes on, a jti, the one event, no nonce; the
 //           delivery ends `sent` on GET /admin-api/logout, with ONE
@@ -547,8 +547,13 @@ async function verifiedBy(jwt) {
   }
   const parts = String(jwt).split(".");
   const key = nodeCrypto.createPublicKey({ key: jwk, format: "jwk" });
-  const good = nodeCrypto.verify("sha256",
-    Buffer.from(parts[0] + "." + parts[1]), key,
+  // RS256 or ES384 (the ID Token's default since #3598): the hash the alg
+  // names, and an EC signature as JWS writes it, r || s.
+  const ec = /^ES/.test(String(header.alg));
+  const good = nodeCrypto.verify(
+    "sha" + String(header.alg).slice(2),
+    Buffer.from(parts[0] + "." + parts[1]),
+    ec ? { key: key, dsaEncoding: "ieee-p1363" } : key,
     Buffer.from(parts[2], "base64url"));
   log.debug("Leaving verifiedBy(). " + good);
   return good;
@@ -603,10 +608,11 @@ async function deliverySection(rps) {
   const token = new URLSearchParams(posts[0].body).get("logout_token");
   const head = partOf(token, 0);
   const body = partOf(token, 1);
-  check("2c2. the logout_token is typed logout+jwt and signed RS256, with " +
-        "the kid of the realm key", function () {
+  check("2c2. the logout_token is typed logout+jwt and signed ES384 (the " +
+        "ID Token's default since #3598), with the kid of the realm key",
+        function () {
     assert.strictEqual(head.typ, "logout+jwt");
-    assert.strictEqual(head.alg, "RS256");
+    assert.strictEqual(head.alg, "ES384");
     assert.ok(head.kid);
   });
   check("2c3. it names the ID Token's iss, sub and sid, is addressed to the " +

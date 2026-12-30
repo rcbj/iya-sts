@@ -204,7 +204,8 @@ first. With none registered, no grant is accepted. Then a request needs:
 * `iss`, `sub`, `aud`, `iat`, `exp` and `jti` in the grant. `aud` is this
   realm's issuer identifier and nothing else, and the grant is good once;
 * a DPoP proof or a client certificate. The token is bound to that key. A
-  grant with a `cnf` names the key that has to be used;
+  grant with a `cnf` names the key that has to be used. The registration's
+  [binding](agents.md#agent-platforms) can require a `cnf`, or need no key;
 * one `resource`, unless the grant or the registration names exactly one.
 
 No client is needed, and with none the permissions the registration lists are
@@ -220,8 +221,8 @@ agents at their first use. One it creates gets a delegation from the sponsor,
 within the registration's limits and what the sponsor holds. A grant that
 would be refused makes no agent.
 
-The token's scopes are those the request, the grant, the registration and the
-delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
+The token's scopes are those the request, the grant, the registration with its
+[claim rules](agents.md#agent-platforms) and the delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
 decides last. A grant with no delegation behind it is refused, and so is one
 whose delegation lists no operations.
 
@@ -235,7 +236,70 @@ An ordinary client's token, for another issuer's assertion about a person,
 does not say `sts_origin`. An agent's token exchanged from it does, for as
 long as the realm still has the record of that ordinary token.
 
+### When a workload grant is refused
+
+The refusal's `error_description` says what is wrong, and its `error_uri`
+is this section. Who has to act:
+
+| What is wrong | Who changes it |
+|---|---|
+| No platform is registered, or its keys do not verify the grant | This realm's Security Administrator, on the [registration](agents.md#agent-platforms) |
+| A claim is missing, `aud` is not this realm's issuer, or the grant is expired or already used | The platform, which issues a new grant |
+| The grant has no `cnf` and the registration requires one | The platform, or the Security Administrator, who can change the binding |
+| No key is proved, or another than the one in `cnf` | The agent, which sends a DPoP proof or its client certificate |
+| No claim rule holds for the agent | The Security Administrator, or the platform where a claim is missing |
+| The agent is not known here, or nobody delegated to it | An administrator of this realm, and the sponsor |
+| A scope or a resource is not allowed | The sponsor, whose delegation it is outside, or the Security Administrator |
+
+### Issuing a workload grant for another service
+
+An agent of this realm can get a workload grant of its own, to use at an
+authorization server elsewhere that registered this realm as a platform. It
+says who the agent is. What the agent may do there is the other server's
+decision.
+
+List that server's issuer identifier in `oauthWorkloadGrantAudience` on the
+application of the agent's client. With nothing listed, none is issued. Then
+the agent's client sends a [token exchange](#token-exchange):
+
+```
+POST /oauth2/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+requested_token_type=urn:ietf:params:oauth:token-type:wag
+subject_token=<the agent's own access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
+audience=https://as.partner.example
+resource=https://records.partner.example
+scope=records.read
+```
+
+* The `subject_token` is the agent's own: an access token it got with
+  `client_credentials`, or a JWT-SVID of its workload, sent as
+  `urn:ietf:params:oauth:token-type:jwt`. A token about a person is refused,
+  and so is an `actor_token`.
+* `audience` is one listed server. `resource` and `scope` are optional, and
+  the grant repeats what the policy allows of them.
+* An agent that may [run with nobody present](agents.md) is held to that
+  delegation, which has to cover the resource, or the audience when no
+  resource is named. A delegation that needs an approval is refused.
+* The grant's `sub` is the agent's `urn:uuid:` identifier, and `nickname` its
+  display name. It does not say whom the agent belongs to. The other server
+  sees that name, so leave a person's name out of it if that server should not
+  learn it.
+* It lasts at most five minutes, and never longer than the `subject_token`.
+* A DPoP proof or a client certificate on the request puts that key in `cnf`,
+  and only its holder can then use the grant. Send one.
+
+The answer has the grant in `access_token`, with `token_type` `N_A` and
+`issued_token_type` `urn:ietf:params:oauth:token-type:wag`. The agent presents
+it to the other server as the `assertion` of a `jwt-bearer` request, with a
+DPoP proof from the same key where the grant names one.
+
 ## A person from an outside identity provider
+
+What is on this page is one assertion for one other authorization server. For
+who acts, work that goes on to a third server, and which issuers to believe,
+see [Cross-domain agent delegation](cross-domain-agents.md).
 
 With the
 [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
@@ -253,6 +317,15 @@ refresh token lets the client ask again without another sign-in. The answer
 has `token_type` `N_A` and no refresh token. An assertion lives for at most
 five minutes, and no longer than the token it was made from.
 
+The client proves a key when it asks, with a DPoP proof or a client
+certificate, and the assertion names that key in `cnf`. Only that key redeems
+it. An assertion bound to a DPoP key is redeemed with
+`grant_type=urn:ietf:params:oauth:grant-type:jwt-dpop` and a proof, and any
+other with `urn:ietf:params:oauth:grant-type:jwt-bearer`; each is refused
+under the other's name. The client's application lists the ones it uses.
+Product mode refuses a request with no key; development mode issues an unbound
+assertion. `oauth2.identityAssertionBinding` chooses.
+
 ### How it differs from an ordinary token exchange
 
 Both are a token exchange (RFC 8693) at a token endpoint, with
@@ -264,12 +337,12 @@ authorization server, not a token to use at once.
 |---|---|---|
 | **Asked of** | The authorization server the resource trusts | The person's identity provider: the realm's default authorization server |
 | **`requested_token_type`** | Usually `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:id-jag` |
-| **`subject_token`** | A token that server accepts, often an access token | An ID Token or a refresh token the identity provider issued to the client |
+| **`subject_token`** | A token that server accepts, often an access token | An ID Token, a refresh token or a SAML assertion the identity provider issued to the client |
 | **`audience`** | The resource, or what the server understands | One Resource Authorization Server's issuer |
 | **`resource`, `scope`** | What the issued token is good for | What the Resource Authorization Server is asked to grant |
 | **The answer** | A token used at once: `token_type` `Bearer` or `DPoP` | A signed JWT with header `typ` `oauth-id-jag+jwt`, `issued_token_type` `urn:ietf:params:oauth:token-type:id-jag` and `token_type` `N_A`. It is no access token, and comes with no refresh token |
 | **Its claims** | The server's access token claims | `iss` (the identity provider), `sub`, `aud` (the Resource Authorization Server), `client_id` (the client's id **at that server**), `jti`, `iat`, `exp`, and where asked `resource`, `scope` and `authorization_details` |
-| **Next** | Nothing: the token goes to the resource | It is **redeemed** at the Resource Authorization Server with the JWT bearer grant (RFC 7523), which issues the access token, bound to the client's DPoP key where it sends a proof |
+| **Next** | Nothing: the token goes to the resource | It is **redeemed** at the Resource Authorization Server, which issues the access token: with `jwt-dpop` where it names a DPoP key, and with the JWT bearer grant (RFC 7523) otherwise |
 
 In the [agentgateway tutorial](agentgateway-tutorial-video.md) the assistant
 makes the ID-JAG exchange: its ID Token in, an identity assertion out,
@@ -382,8 +455,10 @@ operations, is refused with `access_denied`. Identity is not authority.
 
 An identity assertion this service issues always carries `iss`, `sub`,
 `aud`, `client_id`, `iat`, `exp` and `jti`. `sub` is copied from the
-subject token. A pairwise subject is not computed. `client_id` is the
-client that authenticated for the request. `jti` is a new identifier.
+subject token, unless the record of that authorization server
+([Who may be asked for](cross-domain-agents.md#who-may-be-asked-for)) names
+the application whose pairwise identifiers it knows people by. `client_id` is
+the client that authenticated, or what the record says that server calls it. `jti` is a new identifier.
 The header's `typ` is `oauth-id-jag+jwt`.
 
 Of the draft's optional claims, these are the ones this service copies:
@@ -396,8 +471,15 @@ Of the draft's optional claims, these are the ones this service copies:
 | `resource` | The request named one. A string, or an array |
 | `authorization_details` | An agent's client asked for one transaction its delegation covers ([below](#an-assertion-that-carries-one-transaction)) |
 
-Mail, name and `preferred_username` are not copied. Neither are `email`,
-`acr`, `act`, `tenant`, `aud_tenant`, `aud_sub` and `sub_id`.
+`acr` is copied as `auth_time` is, and `cnf` names the key the client proved.
+Everything else is told only where it was turned on:
+
+| Claim | Present when |
+|---|---|
+| `act` | `oauth2.actorProfile` is on and the request named an actor |
+| `tenant`, `aud_tenant`, `aud_sub`, `email` | The record of that authorization server says so |
+| `sub_id` | The record names a SAML service provider, whose name for the person it is |
+| Mail, name and any other attribute | The record lists it in `claims` |
 
 ### The deployment section 4.1 assumes
 
@@ -408,8 +490,8 @@ for it.
 
 The client is a relying party of the identity provider: it authenticates,
 and the subject token is an ID Token or a refresh token this server
-issued to that same client. An access token is not a subject. A SAML
-assertion is not accepted as one.
+issued to that same client, or a SAML 2.0 assertion it issued to that
+client's application. An access token is not a subject.
 
 For each identity provider a Resource Authorization Server trusts, that
 server recognizes the issuer, resolves the assertion's `sub` to the one
@@ -462,24 +544,27 @@ of the same draft is what this service acts on here.
 The client can read the assertion. This service copies `sub`, copies
 `auth_time` and `amr` when the subject token has them, and copies
 `scope` and `resource` when the request asked. It does not copy mail,
-name, `preferred_username` or `email`. It does not compute a pairwise
-`sub`, and it does not set `aud_sub` or `sub_id`.
+name, `preferred_username` or `email`, unless the record of that
+authorization server asks for them.
 
 Redeeming an assertion does not provision an account. The person is the
 one already linked. A name or a mail address in the assertion links
 nobody.
 
 Which identity providers a Resource Authorization Server trusts is not
-published in its discovery document.
+published in its discovery document. A client that authenticates may ask
+about itself, with `POST /oauth2/identity-assertion-issuer`.
 
 A refusal is `invalid_grant`, `invalid_request`, `invalid_target` or
 `access_denied`. The sentence does not add a mail address, a name, or
 whether someone holds a license.
 
-Issuance is an audit record. The used-assertion history keeps the spent
+Issuing and accepting one are audit records
+(`agent.identity-assertion.issued` and `agent.identity-assertion.accepted`),
+which join on the `jti`. The used-assertion history keeps the spent
 `jti` until the assertion expires and does not keep the assertion.
-Cross-app access is the delegation that already has to exist. Retiring
-that delegation is how the access ends.
+The person-to-agent delegation already has to exist. Retiring it is how the
+access ends.
 
 Alice's own sign-in is a different set of tokens. The application she
 signed in to holds her access token, her ID token, her refresh token and
@@ -518,6 +603,31 @@ resource. Nobody is asked then, and anything else is refused with
 | Not exactly one `agent_transaction` entry | `STS-AGENT-0909` |
 | From a client that is no agent's own | `STS-AGENT-0910` |
 | A transaction the person's delegation does not cover | `STS-AGENT-0911` |
+
+The operation's class can ask for the approval where the delegation does not.
+A scope that names such an operation is then put in the assertion only where
+the assertion carries a transaction that needs an approval, and only where it
+names that transaction's operation at its resource's service, as at a token
+exchange. Every other one is left out, and the rest is issued. Where nothing
+asked for is left, or nobody may approve the operation
+(`agents.neverOperations`), the request is refused with `access_denied`
+(`STS-AGENT-0942`).
+
+An agent that calls a service through a gateway asks for the gateway's scope,
+while the transaction is at the service. The gateway's scope for that
+operation is carried when the gateway's application lists the service's
+application in `appAllowedToDelegateTo`, the transaction's resource is at that
+service, and both applications define a permission with the operation's name.
+The gateway's other permissions are left out, reading ones too, except that a
+scope asked for by its bare name is kept where the realm classes that operation
+only as `read`. One approval is for one place: a request that names the scopes
+of two such gateways, or the service's own scope beside a gateway's, is issued
+no gateway's scope for the operation.
+
+**A gateway must honour `authorization_details`.** Its scope names the
+operation and not the service. Where two services behind it have an operation
+of that name, only the transaction in `authorization_details` says which one
+the person approved, on which resource and with what terms.
 
 The person is asked when the Resource Authorization Server redeems the
 assertion, because the approval is of the one token that server issues, in
@@ -583,6 +693,11 @@ sets or changes it, and a self-signed subject token that has one is refused.
 The policy's `outsideIssuers` names the issuers whose work may have a
 Transaction Token. `any`, the default, is every issuer the realm accepted an
 assertion from, and `none` is none. An empty value is the default.
+
+**With `oauth2.actorProfile` on, it names the actors.** A Transaction Token
+made from an access token with `act` carries that chain with the service that
+asked for it outermost, and a replacement adds the next. One made from a token
+that names no actor names none.
 
 ### What a tool checks
 

@@ -428,12 +428,36 @@
     "text": "partial: utfärdas och ersätts vid tokenslutpunkten för en autentiserad klient som sfärens policy tillåter, från en åtkomsttoken i den här sfären eller en Transaction Token. En uppdateringstoken, en ID Token, en SAML-försäkran och unsigned_json avvisas som subjekt. Förtroendedomänen är sfärens utfärdare."
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial: identitetsleverantören utfärdar en identitetsassertion (typ oauth-id-jag+jwt) genom tokenutbyte med requested_token_type id-jag, från en ID Token eller en uppdateringstoken som den har utfärdat till den autentiserade klienten, för en resursauktoriseringsserver, i högst fem minuter. En namngiven resursauktoriseringsserver löser in en sådan som ett jwt-bearer-beviljande för en agents klient, och utfärdar ingen uppdateringstoken."
+    "en": "8db5476dcc2c7841",
+    "text": "partial: identitetsleverantören utfärdar ett identitetsintyg (typ oauth-id-jag+jwt) genom tokenutbyte, från en ID Token, en uppdateringstoken eller ett SAML 2.0-intyg för den autentiserade klienten, för en enda auktoriseringsserver, i högst fem minuter, bundet till klientens nyckel. En namngiven Resource Authorization Server löser in ett för en agents klient eller en vanlig klient, och utfärdar ingen uppdateringstoken."
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full: ett JWT-auktoriseringsbeviljande som anger en DPoP-nyckel i cnf.jkt löses in med beviljandet jwt-dpop med ett bevis för den nyckeln, och avvisas med jwt-bearer."
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial: av som standard (oauth2.actorProfile). En actor_token anger vem som handlar i ett identitetsintyg, och kedjan behålls hel i åtkomsttoken, i introspektionen och i en Transaction Token. Ingen aktör utelämnas någonsin ur en kedja, eftersom ingen förtroendeöverenskommelse här tillåter det."
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial: med Actor Profile på säger sub_profile och client_profile vad ett subjekt, en aktör och en klient är, och metadatan listar värdena. Ett värde som den här tjänsten inte känner till behålls."
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial: av som standard (oauth2.identityContinuation). Båda ändarna: en Resource Authorization Server intygar att den godtagit ett identitetsintyg, och identitetsleverantören utfärdar nästa under den första auktoriseringen. En administratör listar, avslutar och återkallar stegen."
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial: av som standard (oauth2.identityAssertionTrustPolicy). En Resource Authorization Server tror på de utfärdare den listar, eller på dem som en adress domän, eller OpenID Federation, går i god för. En policy som inte kan läsas avvisar."
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full: en klient byter en åtkomsttoken, en ID Token eller en uppdateringstoken mot ett JWT-auktoriseringsbeviljande som auktoriseringsservern i en enda annan domän löser in enligt RFC 7523. Endast för de servrar dess applikation listar, och aldrig för ett scope som åtkomsttoken saknar."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: en registrerad agentplattforms beviljande (typ oauth-wag+jwt) som visas upp som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, bundet till en DPoP- eller certifikatnyckel, för en resurs. Ingen uppdateringstoken, och token lever inte längre än beviljandet. Ingen plattform registrerad, inget beviljande accepteras."
+    "en": "6a82b3beead92603",
+    "text": "partial: utfärdas för en agent om den själv, genom tokenutbyte med requested_token_type wag, för en auktoriseringsserver som klientens applikation anger och för högst fem minuter. En registrerad agentplattforms beviljande (typ oauth-wag+jwt) löses in som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, för en resurs, och bundet till en DPoP- eller certifikatnyckel om registreringen inte klarar sig utan. Ingen uppdateringstoken, och token lever inte längre än beviljandet. aud_tenant och tokenslutpunkten som aud stöds inte. Ingen plattform registrerad, inget beviljande accepteras."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
@@ -628,8 +652,8 @@
     "text": "partial (#127, 2026-09-23): verified_claims i ID Token och vid UserInfo via claims-förfrågan, besvarade från de verifieringar som registrerats på personens post — av en administratör (konsolen och /admin-api), och automatiskt av en plånboksinloggning (electronic_record, vcrypt) och en inloggning med klientcertifikat (electronic_signature). Alla fyra bevistyper, med schemats vokabulärer för dokument, kontrollmetod och elektronisk post. Avsnitt 6:s förfrågningsregler tillämpas: verification och ett icke-tomt claims krävs, purpose 3 till 300 tecken, value/values och time.max_age på verifieringen och varje begärt filter för bevisdelar, en delmängd som inte uppfylls utelämnas, och endast de medlemmar som efterfrågats returneras. Ett anspråk lämnas ut som verifierat endast så länge posten fortfarande har det värde som verifierades. Avsnitt 7:s upptäcktsmedlemmar publiceras. SAKNAS: aggregerade och distribuerade verifierade anspråk (#147), bilagor (attachments_supported är tom), och value/values på anspråken inuti verified_claims, som rapporteras och inte tillämpas, som för varje annat anspråk. Utvecklingsläge besvarar en person utan post med en påhittad verifiering under urn:sts:demo; produktläge lämnar endast ut registrerade verifieringar."
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "3d2035ca4f3f263c",
-    "text": "partial: de tre flödena (code, implicit, hybrid) vid en auktoriseringsslutpunkt som tar GET och POST; en ID Token med nonce, auth_time endast när den är känd, amr, acr, sid, och at_hash och c_hash hashade med hashen för ID Tokens egen alg (SHA-384 för RS384 och så vidare; där specifikationen inte namnger någon — EdDSA, ML-DSA, SLH-DSA, de sammansatta — hashen med samma säkerhetsnivå, dokumenterad i common/crypto.js). openid krävs för varje svar som returnerar en ID Token; prompt none, login, consent och select_account (none ensam); id_token_hint verifierad och respekterad; max_age, acr_values och en essential acr-claims-förfrågan som krav (RFC 9470); nonce KRÄVS för implicit-flödet i varje läge; fel returneras i fragmentet för implicit- och hybridförfrågningar. Avsnitt 5.4:s fyra scopes (profile, email, address, phone) vid UserInfo-slutpunkten, som också tar åtkomsttoken i en formulärkropp, och i ID Token endast för response_type id_token. Avsnitt 5.5:s claims-förfrågan med språktaggar enligt avsnitt 5.2; claims_locales och ui_locales accepteras, besvaras på engelska. Avsnitt 8:s parvisa subjektidentifierare med en validerad sector_identifier_uri. Avsnitt 9:s klientautentisering med token_endpoint_auth_signing_alg tillämpad; en kod bunden till sin klient och redirect_uri och exakt matchning av redirect_uri för en registrerad klient i varje läge. Avsnitt 10.2:s krypterade ID Token. Avsnitt 11:s offline_access: ignoreras utan en code och utan prompt=consent eller ett registrerat samtycke, och en uppdateringstoken utan den upphör med inloggningssessionen. Avsnitt 12:s uppdatering behåller auth_time, amr och acr. Avsnitt 6:s förfrågningsobjekt är RFC 9101:s rad. Avsnitt 5.6.2:s aggregerade och distribuerade anspråk är raden oidc-claims-aggregation (#147). INTE täckt: en Self-Issued OP (avsnitt 7, #129), `value`/`values` i en claims-förfrågan annan än acr, och en klient i utvecklingsläge som inte registrerat någon omdirigerings-URI hålls inte till någon."
+    "en": "d16f35c3b6ba6386",
+    "text": "partial: de tre flödena (code, implicit, hybrid) vid en auktoriseringsslutpunkt som tar GET och POST; en ID Token med nonce, auth_time endast när den är känd, amr, acr, sid, och at_hash och c_hash hashade med hashen för ID Tokens egen alg (SHA-384 för RS384 och så vidare; där specifikationen inte namnger någon — EdDSA, ML-DSA, SLH-DSA, de sammansatta — hashen med samma säkerhetsnivå, dokumenterad i common/crypto.js). openid krävs för varje svar som returnerar en ID Token; prompt none, login, consent och select_account (none ensam); id_token_hint verifierad och respekterad; max_age, acr_values och en essential acr-claims-förfrågan som krav (RFC 9470); nonce KRÄVS för implicit-flödet i varje läge; fel returneras i fragmentet för implicit- och hybridförfrågningar. Avsnitt 5.4:s fyra scopes (profile, email, address, phone) vid UserInfo-slutpunkten, som också tar åtkomsttoken i en formulärkropp, och i ID Token endast för response_type id_token. Avsnitt 5.5:s claims-förfrågan med språktaggar enligt avsnitt 5.2; claims_locales och ui_locales accepteras, besvaras på engelska. Avsnitt 8:s parvisa subjektidentifierare med en validerad sector_identifier_uri. Avsnitt 9:s klientautentisering med token_endpoint_auth_signing_alg tillämpad; en kod bunden till sin klient och redirect_uri och exakt matchning av redirect_uri för en registrerad klient i varje läge. Avsnitt 10.2:s krypterade ID Token. En ID Token vars klient inte registrerat något id_token_signed_response_alg signeras med ES384 (oauth2.idTokenSigningAlg, #3598), en avsiktlig avvikelse från RS256 i avsnitt 3.1.3.7 och Registration; att sätta den till RS256 återställer specifikationens standardvärde. Avsnitt 11:s offline_access: ignoreras utan en code och utan prompt=consent eller ett registrerat samtycke, och en uppdateringstoken utan den upphör med inloggningssessionen. Avsnitt 12:s uppdatering behåller auth_time, amr och acr. Avsnitt 6:s förfrågningsobjekt är RFC 9101:s rad. Avsnitt 5.6.2:s aggregerade och distribuerade anspråk är raden oidc-claims-aggregation (#147). INTE täckt: en Self-Issued OP (avsnitt 7, #129), `value`/`values` i en claims-förfrågan annan än acr, och en klient i utvecklingsläge som inte registrerat någon omdirigerings-URI hålls inte till någon."
   },
   "stsmetadata.specs.oidc-session.coverage": {
     "en": "11b962874a4d1f30",
@@ -648,8 +672,8 @@
     "text": "partial: leverantörskonfigurationsdokumentet med varje OBLIGATORISK medlem i avsnitt 3, byggt genom att utöka RFC 8414-dokumentet så att de två inte kan vara oense om de tjugo medlemmar de delar. Betjänas på den välkända sökvägen, i avsnitt 4:s form med utfärdare med sökväg, och i RFC 8414:s form med infogad sökväg. Sedan #118 publicerar det subject_types_supported public och pairwise, alla fyra prompt-värden, display_values_supported, claims_locales_supported, scopes address och phone och varje anspråk de namnger. WebFinger (avsnitt 2, #119) löser upp en acct:-, e-post- eller värdresurs via den sfär vars DNS-domän det är och en https-URL via dess sökväg /realm/<id>, och slår aldrig upp personen; de infogade och tillagda upptäcktsformerna läser båda [realm/<id>][/<server>] och ger 404 för allt annat, så att varje dokument namnger en utfärdare som något utfärdar från. check_session_iframe saknas (#121)."
   },
   "stsmetadata.specs.oidc-registration.coverage": {
-    "en": "f938f6e1a6211dd2",
-    "text": "partial: /oauth2/register och hantering enligt RFC 7592 accepterar och respekterar den OpenID Connect-klientmetadata som den här tjänsten implementerar — subject_type och sector_identifier_uri (hämtad och krävd att lista varje redirect_uri; avsnitt 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg och dess krypteringsmedlemmar, förfrågningsobjektets medlemmar, och medlemmarna för front- och back-channel logout; och (#120) application_type (web, native) med sina regler för omdirigerings-URI, grant_types och response_types tillämpade, default_max_age och default_acr_values tillämpade på en förfrågan som inte namnger någon av dem, require_auth_time (auth_time bärs närhelst den är känd), jwks_uri hämtad, och initiate_login_uri startad från användarportalen med iss och login_hint (Core avsnitt 4); och (#1300) logo_uri, policy_uri och tos_uri som sparas och visas på inloggnings- och samtyckesskärmarna, där logotypen läses in av personens webbläsare och aldrig hämtas av den här tjänsten. Inte täckt: en språkmärkt logo_uri, policy_uri eller tos_uri (avsnitt 2.1) sparas som den skickades och ritas inte."
+    "en": "87ea4a69ff4edbeb",
+    "text": "partial: /oauth2/register och hantering enligt RFC 7592 accepterar och respekterar den OpenID Connect-klientmetadata som den här tjänsten implementerar — subject_type och sector_identifier_uri (hämtad och krävd att lista varje redirect_uri; avsnitt 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg och dess krypteringsmedlemmar, förfrågningsobjektets medlemmar, och medlemmarna för front- och back-channel logout; och (#120) application_type (web, native) med sina regler för omdirigerings-URI, grant_types och response_types tillämpade, default_max_age och default_acr_values tillämpade på en förfrågan som inte namnger någon av dem, require_auth_time (auth_time bärs närhelst den är känd), jwks_uri hämtad, och initiate_login_uri startad från användarportalen med iss och login_hint (Core avsnitt 4); och (#1300) logo_uri, policy_uri och tos_uri som sparas och visas på inloggnings- och samtyckesskärmarna, där logotypen läses in av personens webbläsare och aldrig hämtas av den här tjänsten. Inte täckt: en språkmärkt logo_uri, policy_uri eller tos_uri (avsnitt 2.1) sparas som den skickades och ritas inte. AVVIKER avsiktligt från avsnitt 2: en klient som utelämnar id_token_signed_response_alg signeras med ES384, inte RS256, om inte oauth2.idTokenSigningAlg sätts tillbaka till RS256 (#3598); RS256 stöds och listas fortfarande."
   },
   "stsmetadata.specs.oidc-logout.coverage": {
     "en": "762ca8fb1eb8c94b",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "avslutar en körningssession"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC (#3513). Arbete som en agent påbörjat för en person och som andra fortsätter, vart och ett med sina steg, en sida i taget. Inget handtag returneras. Speglar GET /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "läser det arbete som agenter för vidare från varandra"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC (#3513). Token som en annan auktoriseringsserver redan har utfärdat tas inte tillbaka. Speglar POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "stoppar ytterligare identitetsintyg för ett och samma arbete"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC (#3513). Arbetets övriga steg fortsätter. Speglar POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "stoppar ett steg, och varje steg efter det"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028). Ett beslut efter dess id, eller de nyaste för en agent, en session eller sfären: frågan, delegeringen, sessionen, fakta, policyn med dess revision och hashsumma, och skälet. Varje beslut behålls i agents.decisionRetentionDays dagar, 30 om inget annat är inställt. Speglar GET /admin/agent-decisions."
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "Signeringsnyckeln som en enda RS256-JWK med dess x5c. Genereras på nytt vid varje start, så den serveras med no-store."
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Talar om för en klient som autentiserar sig om den här auktoriseringsservern skulle godta ett identitetsintyg från en viss utfärdare från den. Den finns bara där servern godtar dem."
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "Vad en identitetsleverantör måste uppfylla innan den här auktoriseringsservern godtar dess identitetsintyg. Den finns bara där servern har en förtroendepolicy, och de utfärdare den listar står inte i den."
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET, eller POST med begäran formulärserialiserad (OIDC Core avsnitt 3.1.2.1, sedan #118). Omdirigerar till autentiseringstjänsten när det inte finns någon session — eller, sedan RFC 9470, när sessionen inte uppfyller begärans acr_values eller max_age, och vägrar med unmet_authentication_requirements om inloggningen inte heller uppfyllde dem — och anropas en andra gång när personen kommer tillbaka inloggad — samma begäran igen, vilket är varför den här slutpunkten inte behåller något tillstånd mellan de två. Utfärdar sedan en code, token och/eller id_token enligt response_type. Hanterar PKCE, nonce, authorization_details och OID4VCI issuer_state, response_mode (query, fragment och form_post — det sista svarar med ett formulär som skickar sig självt så att svaret inte finns i någon URL, någon historikpost eller någon Referer, fel inräknade; ett läge som den här auktoriseringsservern inte annonserar VÄGRAS i stället för att besvaras med en omdirigering, eftersom `web_message` som tyst besvaras med en 302 lämnar en klient väntande på ett postMessage som aldrig kommer), och RFC 8707 `resource` — som blir åtkomsttokenets målgrupp, kan upprepas för en liten uppsättning resursservrar, och måste vara en absolut URI utan fragment. SEDAN 2026-08-26 läser den också OIDC Core avsnitt 5.5:s `claims`-parameter — dess userinfo- och id_token-medlemmar, med essential/value/values medförda — vägrar en felformad HÄR med invalid_request (vilket är den sista punkt där man fortfarande talar med klienten), bär den på auktoriseringskoden och INUTI åtkomsttokenet, och besvarar den från personens post under ou=users. SEDAN 2026-09-13 godtar den RFC 9101-begärandeobjekt — `request` som värde, `request_uri` hämtad endast från en adress som klienten registrerat, signerade och valfritt krypterade — och verifierar ett FÖRE alla andra kontroller, så att varje kontroll nedan körs på de signerade parametrarna snarare än frågesträngens. I RFC 9700-läge (oauth2.rfc9700, av som standard) vägrar den också det som den BCP:n säger ska vägras: en redirect_uri som inte är registrerad — besvarad HÄR som 400 i stället för omdirigerad, eftersom att omdirigera ett fel till en ovaliderad URI är den öppna omdirigerare som avsnitt 2.1 förbjuder — en http-omdirigerings-URI utanför loopback, en publik klient utan PKCE, code_challenge_method=plain, en id_token utan nonce, och varje svarstyp som skulle utfärda en åtkomsttoken härifrån. Avsnitt 4.11.2 stänger resten av frågan om öppen omdirigering: en begäran som INTE namnger något client_id besvaras här i stället för att omdirigeras (RFC 6749 avsnitt 4.1.2.1), och ett fel omdirigeras AUTOMATISKT endast när någon är inloggad — annars visas personen klienten, destinationen och felet och följer en länk om den vill, eftersom en auktoriseringsserver som studsar en oautentiserad webbläsare till en legitim klients registrerade URI är ett hopp som en angripare kan skicka ett offer genom utan interaktion. prompt=none och en vägran som kommer tillbaka från inloggningsskärmen är de två undantagen, båda från specifikationen."
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "Sessionen är EN session över varje auktoriseringsserver i den här processen, eftersom det är en webbläsare och en cookie."
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Talar om för en klient som autentiserar sig om den här auktoriseringsservern skulle godta ett identitetsintyg från en viss utfärdare från den. Den finns bara där servern godtar dem."
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "Den auktoriseringsserverns förtroendepolicy, där den har en."
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

@@ -107,6 +107,8 @@ Scope: `admin:console`.
 | `navLabels.{key}` | string |  |  |
 | `persistence` | object |  |  |
 | `persistence.enabled` | boolean |  |  |
+| `persistence.keepsIssued` | boolean |  |  |
+| `persistence.keepsSigningKeys` | boolean |  |  |
 | `persistence.mode` | string |  |  |
 | `portalHref` | string |  |  |
 | `realm` | object |  |  |

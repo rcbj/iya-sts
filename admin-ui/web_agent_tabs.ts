@@ -32,6 +32,7 @@ const TABS: [string, string][] = [
   ['/admin/agent-holds', 'holds'],
   ['/admin/agent-platforms', 'platforms'],
   ['/admin/agent-standing', 'standing'],
+  ['/admin/agent-continuations', 'continuations'],
   ['/admin/agent-risk', 'risk'],
   ['/admin/agent-accountability', 'accountability']
 ];

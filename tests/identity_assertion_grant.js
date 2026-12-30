@@ -51,8 +51,9 @@ function childMain() {
 
       await w.refusedFor('0. with no registration a grant',
         'STS-AGENT-0600', jag(), mine);
-      w.register({ name: 'Login', profile: 'id-jag', issuer: issuer.issuer,
-        jwks: JSON.stringify(issuer.jwks), federation: FED });
+      const login = w.register({ name: 'Login', profile: 'id-jag',
+        issuer: issuer.issuer, jwks: JSON.stringify(issuer.jwks),
+        federation: FED });
       const row = w.delegate(w.alice, desk);
 
       // --- 1. The person.
@@ -78,6 +79,17 @@ function childMain() {
         got.scope === w.READ && !!got.act, '1. for that person, by the ' +
         'presenting client\'s agent, on their delegation, with no refresh ' +
         'token', JSON.stringify(got));
+      // A binding only a workload platform may have, already in the directory.
+      const restore = w.stored('AgentPlatform', login.id,
+        'stsAgentPlatformBinding', ['none']);
+      const unproved = Object.assign({ jkt: '' }, mine);
+      await w.refusedFor('1. where the stored registration says no key is ' +
+        'needed, a grant with none', 'STS-AGENT-0600', jag(), unproved);
+      await w.refusedFor('1. and one with a key', 'STS-AGENT-0600', jag(),
+        mine);
+      restore();
+      await w.refusedFor('1. and put back, one with no key',
+        'STS-AGENT-0617', jag(), unproved);
       link('bob', 'person-2', true);
       const before = w.delegations.list
         ? JSON.stringify(w.delegations.delegatorsOf(desk.urn)) : '';
@@ -209,6 +221,16 @@ function childMain() {
       note(narrowed && narrowed.scope === w.READ &&
         narrowed.scope.indexOf(w.WRITE) < 0,
       '7. the realm would have allowed both', JSON.stringify(narrowed));
+      await w.refusedFor('7. a server that requires a resource refuses an ' +
+        'assertion that names none', 'STS-AGENT-1000', wideJag(),
+      Object.assign({}, wideAsk, { resourceAs: Object.assign({
+        requireResource: true }, resource) }));
+      const fallback = await w.accepted('7. and one with a default resource ' +
+        'takes it', wideJag(), Object.assign({}, wideAsk, {
+        resourceAs: Object.assign({ defaultResource: w.AUDIENCE }, resource) }));
+      note(fallback && JSON.stringify(fallback.audiences ||
+        fallback.audience || '').indexOf(w.AUDIENCE) >= 0,
+      '7. which is then the token\'s audience', JSON.stringify(fallback));
       const denied = await w.refusedFor('7. and another server\'s policy ' +
         'refuses the same person', 'STS-AGENT-0904', wideJag(),
       Object.assign({}, wideAsk, { resourceAs: { issuers: resource.issuers,
@@ -267,7 +289,17 @@ function childMain() {
           resource: payroll, scopes: ['notes.read'], bearerMethods: [],
           resourceName: 'Payroll', authorizationDetailsTypes: [],
           tlsClientCertificateBoundAccessTokens: false,
-          dpopBoundAccessTokensRequired: true }] }));
+          dpopBoundAccessTokensRequired: true,
+          actorProfileRequired: true }] }));
+      const Actors = w.load('oauth-oidc/actor_profile');
+      note(Actors.requiredBy([payroll]) === true &&
+        Actors.requiredBy([payroll + '/other']) === false,
+      '7. a resource can require the actors to be named', '');
+      const both1 = Servers.setMember(serverId, 'resource_authorization',
+        Object.assign({}, base, { requireResource: true,
+          defaultResource: payroll }));
+      note(both1.ok === false, '7. a default resource and a required one ' +
+        'are not both said', JSON.stringify(both1).slice(0, 300));
       const found = Servers.findProtectedResource(payroll);
       const doc = found ? Servers.protectedResourceDocument(found.entry,
         'https://as.example/ras') : null;
@@ -286,6 +318,7 @@ function childMain() {
         doc.resource_name === 'Payroll' &&
         doc.tls_client_certificate_bound_access_tokens === false &&
         doc.dpop_bound_access_tokens_required === true &&
+        doc.actor_profile_required === true &&
         doc.bearer_methods_supported === undefined &&
         doc.authorization_details_types_supported === undefined &&
         doc.jwks_uri === undefined && doc.signed_metadata === undefined &&

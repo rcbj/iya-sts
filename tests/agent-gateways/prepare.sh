@@ -10,7 +10,8 @@
 # agentgateway watches its configuration file and has no shell to wait in, so
 # it starts on an empty one and reads the real one when its job writes it.
 # So does the second one, which asks by external authorization.
-# The others wait for a file named `ready` (wait.sh).
+# The others wait for a file named `ready` (wait.sh). ToolHive's image has no
+# shell to wait in: shell.sh puts one in its directory.
 set -eu
 own()
 {
@@ -19,18 +20,19 @@ own()
 }
 own agentgateway 65532
 own contextforge 10001
-own bifrost 0
-own obot 0
+own toolhive 65532
 own envoy 101
 own agentgatewaygrpc 65532
 cp "$(dirname "$0")/wait.sh" /gateways/contextforge/
-cp "$(dirname "$0")/wait.sh" /gateways/bifrost/
-cp "$(dirname "$0")/wait.sh" /gateways/obot/
 cp "$(dirname "$0")/wait.sh" /gateways/envoy/
+for file in wait.sh toolhive.sh shell.sh
+do
+  cp "$(dirname "$0")/${file}" /gateways/toolhive/
+  chmod 0750 "/gateways/toolhive/${file}"
+done
 for name in agentgateway agentgatewaygrpc
 do
   printf '{}\n' > "/gateways/${name}/config.yaml"
   chmod 0640 "/gateways/${name}/config.yaml"
 done
-chmod 0750 /gateways/contextforge/wait.sh /gateways/bifrost/wait.sh \
-  /gateways/obot/wait.sh /gateways/envoy/wait.sh
+chmod 0750 /gateways/contextforge/wait.sh /gateways/envoy/wait.sh

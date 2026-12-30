@@ -1505,7 +1505,7 @@ Scope: `admin:write`.
 
 **Agent hosts and their counters (#3028)**
 
-One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
+One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name, its application or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
 
 **Mirrors** `GET /admin/agent-hosts` on the admin console.
 
@@ -1544,10 +1544,13 @@ Scope: `admin:read`.
 | `filter` | object |  |  |
 | `filter.q` | string | yes |  |
 | `host` | object |  |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1557,8 +1560,11 @@ Scope: `admin:read`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `hosts` | list |  |  |
+| `hosts[].application` | string | yes | The application the host runs (#3521), as in a host's own answer. |
 | `hosts[].clientId` | string | yes |  |
 | `hosts[].displayName` | string | yes |  |
 | `hosts[].ended` | integer | yes |  |
@@ -1631,8 +1637,11 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Every host names one: omitted, the application that registers `clientId` is taken, and with neither it is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted is none. Without `application`, it names the application that registers it, and one that no application, or more than one, registers is refused (STS-AGENT-0925); with it, it has to be one of that application's (STS-AGENT-0924). A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
+| `operationClasses` | list, or string |  |  |
+| `operationClasses[]` | string |  |  |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
 | `owners` | list, or string |  |  |
@@ -1641,16 +1650,21 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was created. No session was opened.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1660,8 +1674,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing was created.
 
@@ -1690,7 +1734,7 @@ Scope: `admin:write`.
 
 **Delete an agent host (#3028)**
 
-Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.
+Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A host with a restriction hold in force at it is not deleted (STS-AGENT-0988). A field of the body is not what makes the caller an administrator.
 
 **Mirrors** `POST /admin/agent-hosts` on the admin console.
 
@@ -1778,10 +1822,13 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1791,6 +1838,8 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object | yes |  |
@@ -1832,7 +1881,7 @@ Scope: `admin:write`.
 
 **What an agent host may be created with, and which of it is required**
 
-The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
+The create's fields in `createFields`, each with `required` — `displayName`, `owners` and `application` are the three the create refuses without (STS-AGENT-0245, STS-AGENT-0249, STS-AGENT-0922); the rest are optional. `clientId` is not among them: the create still takes it, and with no `application` it names the application that registers it. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
 
 **Mirrors** `GET /admin/agent-hosts/new` on the admin console.
 
@@ -1881,10 +1930,13 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session. |
+| `application` | string |  | The application the host runs, by its registry identifier (#3521). Omitted or empty keeps the stored one, or for a host stored without one, takes the application that registers its client id; a host left with none is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). Another application is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). |
+| `clientId` | string |  | An OAuth client id of the host's application. Omitted keeps the stored id. Empty clears it, and the application stays. Without `application`, a client id names the application that registers it (STS-AGENT-0925). Another client id is refused while a restriction hold is in force at the host (STS-AGENT-0989), or when the hosts its agents ran on cannot be recorded first (STS-AGENT-1006). A client id is not a session. |
 | `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
 | `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
 | `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
+| `operationClasses` | list, or string |  |  |
+| `operationClasses[]` | string |  |  |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
 | `owners` | list, or string |  |  |
@@ -1893,16 +1945,21 @@ Scope: `admin:write`.
 | `roles[]` | string |  |  |
 | `spiffeIds` | list |  | Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent. |
 | `spiffeIds[]` | string |  |  |
+| `supervisors` | list, or string |  |  |
+| `supervisors[]` | string |  |  |
 
 **200**: The host was changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `host` | object | yes |  |
+| `host.application` | string | yes | The application the host runs, by its registry identifier (#3521). Empty only for a host stored before #3521, which is found by its client id until it names one. |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1912,8 +1969,38 @@ Scope: `admin:write`.
 | `host.roles[]` | string |  |  |
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
+| `host.supervisors` | list | yes | The host's own Agent Supervisors (#3523), as distinguished names of people and groups. Where it names any they supervise the agents on it in place of the realm's (`roles.agentSupervisorGroup`); empty keeps the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `createAgentHost`, `updateAgentHost`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -2034,6 +2121,7 @@ Scope: `admin:read`.
 | `platforms[].agentLimit` | integer | yes |  |
 | `platforms[].audiences` | list | yes |  |
 | `platforms[].audiences[]` | string |  |  |
+| `platforms[].binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platforms[].createdBy` | string | yes |  |
 | `platforms[].delegationDays` | integer | yes |  |
 | `platforms[].federation` | string | yes |  |
@@ -2041,12 +2129,20 @@ Scope: `admin:read`.
 | `platforms[].host` | string | yes |  |
 | `platforms[].id` | string | yes |  |
 | `platforms[].issuer` | string | yes |  |
-| `platforms[].jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platforms[].issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platforms[].jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platforms[].jwksUri` | string | yes |  |
 | `platforms[].name` | string | yes |  |
 | `platforms[].operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platforms[].operations[]` | string |  |  |
 | `platforms[].profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platforms[].rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platforms[].rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platforms[].rules[].audiences[]` | string |  |  |
+| `platforms[].rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platforms[].rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platforms[].rules[].scopes[]` | string |  |  |
+| `platforms[].rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platforms[].scopes` | list | yes |  |
 | `platforms[].scopes[]` | string |  |  |
 | `platforms[].sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2096,18 +2192,27 @@ Scope: `admin:security`.
 | `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
 | `audiences` | list |  | The audiences a redeemed grant may be given. |
 | `audiences[]` | string |  |  |
+| `binding` | string |  | Who may present an assertion. `assertion`: only the holder of the key it names in `cnf`, so a stolen one is useless. `request`, which is also what omitting it means: whoever proves a key, to which the token is bound. `none`: anybody, and the token is a bearer token; for wag only. An assertion that names a key is its holder's whatever this says. |
 | `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
 | `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
 | `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
 | `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
 | `id` | string |  | The registration to change. Ignored when one is registered. |
 | `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
-| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `issuerMetadata` | boolean |  | Find the keys from the metadata the issuer publishes at its identifier (RFC 8414, or else OpenID Connect Discovery), whose `issuer` has to be this one exactly. In place of `jwks` and `jwksUri`. Off unless set. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This, `jwksUri` or `issuerMetadata`, one of the three. |
 | `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
 | `name` | string |  | The name an administrator sees. |
 | `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
 | `operations[]` | string |  |  |
 | `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `rules` | list |  | For wag, at most 32 rules that turn what the assertion says about its agent into scopes. With any rule, a scope no rule allows is not issued. |
+| `rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `rules[].audiences[]` | string |  |  |
+| `rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `rules[].scopes[]` | string |  |  |
+| `rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
@@ -2123,6 +2228,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2130,12 +2236,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2206,6 +2320,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2213,12 +2328,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2289,6 +2412,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2296,12 +2420,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2372,6 +2504,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2379,12 +2512,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2447,18 +2588,27 @@ Scope: `admin:security`.
 | `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
 | `audiences` | list |  | The audiences a redeemed grant may be given. |
 | `audiences[]` | string |  |  |
+| `binding` | string |  | Who may present an assertion. `assertion`: only the holder of the key it names in `cnf`, so a stolen one is useless. `request`, which is also what omitting it means: whoever proves a key, to which the token is bound. `none`: anybody, and the token is a bearer token; for wag only. An assertion that names a key is its holder's whatever this says. |
 | `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
 | `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
 | `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
 | `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
 | `id` | string |  | The registration to change. Ignored when one is registered. |
 | `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
-| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `issuerMetadata` | boolean |  | Find the keys from the metadata the issuer publishes at its identifier (RFC 8414, or else OpenID Connect Discovery), whose `issuer` has to be this one exactly. In place of `jwks` and `jwksUri`. Off unless set. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This, `jwksUri` or `issuerMetadata`, one of the three. |
 | `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
 | `name` | string |  | The name an administrator sees. |
 | `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
 | `operations[]` | string |  |  |
 | `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `rules` | list |  | For wag, at most 32 rules that turn what the assertion says about its agent into scopes. With any rule, a scope no rule allows is not issued. |
+| `rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `rules[].audiences[]` | string |  |  |
+| `rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `rules[].scopes[]` | string |  |  |
+| `rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
@@ -2474,6 +2624,7 @@ Scope: `admin:security`.
 | `platform.agentLimit` | integer | yes |  |
 | `platform.audiences` | list | yes |  |
 | `platform.audiences[]` | string |  |  |
+| `platform.binding` | string | yes | Who may present an assertion: assertion, request or none. |
 | `platform.createdBy` | string | yes |  |
 | `platform.delegationDays` | integer | yes |  |
 | `platform.federation` | string | yes |  |
@@ -2481,12 +2632,20 @@ Scope: `admin:security`.
 | `platform.host` | string | yes |  |
 | `platform.id` | string | yes |  |
 | `platform.issuer` | string | yes |  |
-| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.issuerMetadata` | boolean | yes | Whether its keys are found from the metadata the issuer publishes. |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri` or the issuer's metadata. |
 | `platform.jwksUri` | string | yes |  |
 | `platform.name` | string | yes |  |
 | `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
 | `platform.operations[]` | string |  |  |
 | `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.rules` | list | yes | What the claims of a wag assertion allow. Empty is no such limit. |
+| `platform.rules[].audiences` | list |  | The audiences the rule is for. Omitted, or empty, is all of the registration's. |
+| `platform.rules[].audiences[]` | string |  |  |
+| `platform.rules[].claim` | string | yes | The claim of the assertion the rule reads, such as `roles`. A claim every assertion has, or that says who it is about, is refused. |
+| `platform.rules[].scopes` | list | yes | The scopes the rule allows. It takes away and adds nothing: the registration, the delegation and the policies still have to allow each. |
+| `platform.rules[].scopes[]` | string |  |  |
+| `platform.rules[].value` | string | yes | The value the claim has to have, or to list. Compared exactly. |
 | `platform.scopes` | list | yes |  |
 | `platform.scopes[]` | string |  |  |
 | `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
@@ -2955,6 +3114,160 @@ Scope: `admin:read`.
 | `ok` | boolean | yes |  |
 
 **404**: No such session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## GET /admin-api/agent-sessions/continuations
+
+`getAgentContinuations`
+
+**Work that agents carry on from one another (#3513)**
+
+Work that one application's agent began for a person and other agents continue, with each identity assertion issued in it, a page at a time. It is this realm's own as an identity provider: what another authorization server issued for an assertion is not here.
+
+**Mirrors** `GET /admin/agent-continuations` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `after` | query | string |  | Where the page before said the next one starts. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of the list.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `continuations` | list | yes |  |
+| `continuations[].audience` | string | yes | The authorization server the first identity assertion was for. |
+| `continuations[].client` | string | yes | The client whose request began it. |
+| `continuations[].createdAt` | string | yes |  |
+| `continuations[].expiresAt` | string | yes |  |
+| `continuations[].id` | string | yes |  |
+| `continuations[].startedBy` | object | yes |  |
+| `continuations[].startedBy.iss` | string | yes |  |
+| `continuations[].startedBy.sub` | string | yes |  |
+| `continuations[].state` | one of `live`, `ended`, `expired` | yes | Whether the work may still be carried on. |
+| `continuations[].steps` | list | yes |  |
+| `continuations[].steps[].actor` | object | yes |  |
+| `continuations[].steps[].actor.iss` | string | yes |  |
+| `continuations[].steps[].actor.sub` | string | yes |  |
+| `continuations[].steps[].after` | string | yes | The step this one was continued from, or empty for the first. |
+| `continuations[].steps[].audience` | string | yes | The authorization server the identity assertion was for. |
+| `continuations[].steps[].client` | string | yes | The client that asked for the identity assertion. |
+| `continuations[].steps[].createdAt` | string | yes |  |
+| `continuations[].steps[].id` | string | yes | The step's id. It is no handle, and continues nothing. |
+| `continuations[].steps[].revoked` | boolean | yes | Whether nothing more is issued from this step or any after it. |
+| `continuations[].username` | string | yes | The person the work is done for. |
+| `next` | string | yes | What `after` is for the next page. Empty on the last. |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/end
+
+`endAgentContinuation`
+
+**End work that agents carry on (#3513)**
+
+Issues no further identity assertion in it. Tokens another authorization server issued already stay good until they expire or that server ends them.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such work, or it ended already.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/continuations/revoke
+
+`revokeAgentContinuationStep`
+
+**Revoke one step of continued work (#3513)**
+
+Issues no further identity assertion from this step or any after it. The other steps go on.
+
+**Mirrors** `POST /admin/agent-continuations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The id, as the list gives it. |
+
+**200**: It is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller may not end an agent's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: There is no such step, or it was revoked already.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

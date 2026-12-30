@@ -519,6 +519,9 @@ async function body(t) {
       personKeyOf: function (name) {
         return name;
       },
+      personNameOf: function (record) {
+        return String(record.username || '');
+      },
       holderKeyOf: function (name) {
         return name;
       },

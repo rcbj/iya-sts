@@ -222,6 +222,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
 const ProtectedFields = require('./protected_fields');
+const logInterval = require('./log_interval');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -296,6 +297,8 @@ const KINDS = [
  * The ids of the application kinds.
  */
 const KIND_IDS = KINDS.map(function (one) { return one.kind; });
+// The kinds a sighting names by a client_id.
+const CLIENT_KINDS = ['oauth2-client', 'oidc-relying-party'];
 
 // ---------------------------------------------------------------------------
 // THE PROTOCOL FAMILIES AN APPLICATION MAY BE DECLARED FOR.
@@ -1744,6 +1747,8 @@ const BOOLEAN_ATTRIBUTES = [
   'oauthRevokeRefreshOnLogout', 'appNotDelegated', 'appGroupsClaim',
   // #693: the did claim to a pairwise or ephemeral client.
   'oauthDidClaimWithPairwise',
+  // #3587: the origin list of an identity assertion, encrypted.
+  'oauthSealOriginClients',
   'krb5TrustedForDelegation',
   'saml2SignAssertion', 'saml2SignResponse', 'saml11SignAssertion',
   'saml11SignResponse', 'gnapBearerTokens', 'gnapSkipInteraction',
@@ -1827,6 +1832,8 @@ const FLOW_GRANT_TYPES = ['authorization_code', 'implicit', 'refresh_token',
   'urn:ietf:params:oauth:grant-type:token-exchange',
   'urn:ietf:params:oauth:grant-type:pre-authorized_code',
   'urn:ietf:params:oauth:grant-type:jwt-bearer',
+  // RFC 7523's grant with an assertion bound to a DPoP key (#3513).
+  'urn:ietf:params:oauth:grant-type:jwt-dpop',
   'urn:ietf:params:oauth:grant-type:saml2-bearer',
   'urn:openid:params:grant-type:ciba',
   'urn:ietf:params:oauth:grant-type:device_code',
@@ -2965,6 +2972,8 @@ const FIELD_EXAMPLES = {
   // The authorization servers this client may be issued an identity
   // assertion for (draft-ietf-oauth-identity-assertion-authz-grant).
   oauthIdentityAssertionAudience: 'https://as.example.com',
+  // And those its agent may be issued a workload grant for (#3517).
+  oauthWorkloadGrantAudience: 'https://as.example.com',
   // #1300: what the sign-in and consent screens show, https only.
   oauthLogoUri: 'https://app.example.com/logo.png',
   oauthPolicyUri: 'https://app.example.com/privacy',
@@ -3716,8 +3725,8 @@ function initiateLoginUriProblem(value) {
 }
 
 /**
- * Says what is wrong with a value for `oauthIdentityAssertionAudience`: it
- * is one authorization server's issuer identifier (RFC 8414 section 2), so
+ * Says what is wrong with a value for `oauthIdentityAssertionAudience` or
+ * `oauthWorkloadGrantAudience`: it is one authorization server's issuer identifier (RFC 8414 section 2), so
  * an absolute http(s) URL with no query, no fragment and no user
  * information, never a list, and written in its one canonical spelling.
  * `identity_assertion_issue.ts` compares a request's `audience` with these
@@ -3725,12 +3734,16 @@ function initiateLoginUriProblem(value) {
  * something else.
  *
  * @param value - the value
+ * @param name - optional; the attribute, `oauthIdentityAssertionAudience`
+ *   where it is not said
  * @returns the problem, or '' when it is usable
  */
-function identityAssertionAudienceProblem(value) {
+function identityAssertionAudienceProblem(value, name) {
   log.debug("Entering identityAssertionAudienceProblem().");
   const text = String(value == null ? '' : value).trim();
-  const plain = 'oauthIdentityAssertionAudience is one authorization ' +
+  const attribute = typeof name === 'string' ? name
+    : 'oauthIdentityAssertionAudience';
+  const plain = attribute + ' is one authorization ' +
     'server\'s issuer identifier, an absolute http(s) URL with no query ' +
     'and no fragment.';
   let problem = '';
@@ -3751,7 +3764,7 @@ function identityAssertionAudienceProblem(value) {
           text.indexOf('?') >= 0) {
         problem = plain;
       } else if (parsed.username || parsed.password) {
-        problem = 'oauthIdentityAssertionAudience may not carry user ' +
+        problem = attribute + ' may not carry user ' +
           'information: an issuer identifier is a scheme, a host and a ' +
           'path.';
       } else if (canonical !== text) {
@@ -3778,14 +3791,35 @@ function identityAssertionAudienceProblem(value) {
  */
 function identityAssertionAudiencesOf(clientId) {
   log.debug("Entering identityAssertionAudiencesOf().");
+  log.debug("Leaving identityAssertionAudiencesOf().");
+  return assertionAudiencesOf(clientId, 'oauthIdentityAssertionAudience');
+}
+
+/**
+ * The authorization servers the agent of a client may be issued a workload
+ * authorization grant for (#3517): its application's
+ * `oauthWorkloadGrantAudience`. None when the client is unknown.
+ *
+ * @param clientId - the authenticated client's id
+ * @returns the issuer identifiers
+ */
+function workloadGrantAudiencesOf(clientId) {
+  log.debug("Entering workloadGrantAudiencesOf().");
+  log.debug("Leaving workloadGrantAudiencesOf().");
+  return assertionAudiencesOf(clientId, 'oauthWorkloadGrantAudience');
+}
+
+// The usable issuer identifiers one of those two attributes lists.
+function assertionAudiencesOf(clientId, attribute) {
+  log.debug("Entering assertionAudiencesOf(). " + attribute);
   const found = clientId ? forClientId(String(clientId)) : null;
-  const out = valuesOf(((found || {}).fields || {})
-    .oauthIdentityAssertionAudience).map(function (one) {
-    return String(one || '').trim();
-  }).filter(function (one) {
-    return !!one && !identityAssertionAudienceProblem(one);
-  });
-  log.debug("Leaving identityAssertionAudiencesOf(). " + out.length);
+  const out = valuesOf(((found || {}).fields || {})[attribute])
+    .map(function (one) {
+      return String(one || '').trim();
+    }).filter(function (one) {
+      return !!one && !identityAssertionAudienceProblem(one, attribute);
+    });
+  log.debug("Leaving assertionAudiencesOf(). " + out.length);
   return out;
 }
 
@@ -6995,7 +7029,9 @@ function pushedAuthorizationAttributeProblem(attribute, value) {
     .trim();
   // FAPI 2.0 HTTP Signatures' flag (#178) is the same grammar, asked here so
   // a write of it is refused for the same reason in the same two places.
+  // And #3587's: a misspelt TRUE would leave the list readable in silence.
   if ((attribute !== 'oauthRequirePushedAuthorizationRequests' &&
+       attribute !== 'oauthSealOriginClients' &&
        attribute !== 'oauthHttpSignedRequests') || !text) {
     log.debug("Leaving pushedAuthorizationAttributeProblem(). Not asked.");
     return '';
@@ -8593,6 +8629,34 @@ function resourceServerMismatch(target, profileId) {
 // administrator should learn that the key was about to be stored.
 const PRIVATE_KEY_ARMOUR = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
 
+const NO_CLIENT_NAMES = CommonProperties.NO_CLIENT_NAMES;
+const NO_CLIENT_PREFIXES = CommonProperties.NO_CLIENT_PREFIXES;
+
+// A NAME THAT HOLDS NO CLIENT IS NEVER AN APPLICATION'S (#3426). A token whose
+// grant named no client carries one of these as its client_id, and the
+// product rule that a token of an unregistered client has ended is not asked
+// of it (`namesNoClient()` in oauth2.ts). An entry that listed one would be a
+// registration the name could be held by, so neither a create nor an edit may
+// give one as an identifier or an `oauthClientId`.
+function noClientNameProblem(attribute, values) {
+  log.debug("Entering noClientNameProblem().");
+  const held = (values || []).map(String).filter(function (one) {
+    const v = one.trim();
+    return NO_CLIENT_NAMES.indexOf(v) >= 0 ||
+      NO_CLIENT_PREFIXES.some(function (prefix) {
+        return v.indexOf(prefix) === 0;
+      });
+  });
+  if (!held.length) {
+    log.debug("Leaving noClientNameProblem().");
+    return '';
+  }
+  log.debug("Leaving noClientNameProblem(). " + held[0]);
+  return '"' + held[0] + '" cannot be given as ' + attribute + ': it is ' +
+         'the name this service puts on a token issued to no client, and no ' +
+         'application may hold it.';
+}
+
 function privateKeyPasteProblem(attribute, values) {
   log.debug("Entering privateKeyPasteProblem().");
   if (SEALED_FIELDS.indexOf(attribute) >= 0 ||
@@ -8663,6 +8727,13 @@ function normaliseFields(value) {
                   'so the alternative to refusing this is keeping one of ' +
                   'them and discarding the rest silently.');
       code = code || 'STS-REG-0008';
+      return;
+    }
+    const noClient = name === 'oauthClientId'
+      ? noClientNameProblem(name, values) : '';
+    if (noClient) {
+      errors.push(noClient);
+      code = code || 'STS-REG-0387';
       return;
     }
     const pasted = privateKeyPasteProblem(name, values);
@@ -8806,6 +8877,16 @@ function normaliseFields(value) {
       if (bad.length) {
         errors.push(bad[0]);
         code = code || 'STS-REG-0384';
+        return;
+      }
+    }
+    if (name === 'oauthWorkloadGrantAudience') {
+      const bad = values.map(function (one) {
+        return identityAssertionAudienceProblem(one, name);
+      }).filter(Boolean);
+      if (bad.length) {
+        errors.push(bad[0]);
+        code = code || 'STS-REG-0390';
         return;
       }
     }
@@ -9804,14 +9885,20 @@ function refusedWrite() {
  * The refusal of an act whose write was not stored.
  *
  * @param identifier - the application
+ * @param withdrawal - true for a withdrawn registration, whose tokens ended
+ *   before the write was refused (#3426, forgetRegistration()), so it is
+ *   not "nothing was changed"
  * @returns `ok: false` with `errors`, carrying its code
  */
-function notStored(identifier) {
+function notStored(identifier, withdrawal) {
   log.debug("Entering notStored().");
   log.debug("Leaving notStored().");
   return refusedWrite() || errorCodes.mark({ ok: false, errors: [
-    'The directory would not write "' + identifier + '". Nothing was ' +
-    'changed.'] }, 'STS-REG-0020');
+    withdrawal
+      ? 'The directory would not write "' + identifier + '", so its ' +
+        'registration is kept; the tokens issued under it have ended.'
+      : 'The directory would not write "' + identifier + '". Nothing was ' +
+        'changed.'] }, 'STS-REG-0020');
 }
 
 // ---------------------------------------------------------------------------
@@ -10570,8 +10657,8 @@ function acceptsSightedAddresses() {
 function seen(detail) {
   log.debug("Entering seen().");
   const info = detail || {};
-  const identifier = String(info.identifier == null ? '' :
-                            info.identifier).trim();
+  let identifier = String(info.identifier == null ? '' :
+                          info.identifier).trim();
   // Normalised ONCE, because three lines below print it and a bare `info.kind`
   // renders a list as "a,b" in one of them and not in the others.
   const statedKinds = (Array.isArray(info.kind) ? info.kind : [info.kind])
@@ -10583,6 +10670,11 @@ function seen(detail) {
   if (!identifier) {
     log.debug("Leaving seen(). There was no identifier to record.");
     log.debug("Leaving seen().");
+    return null;
+  }
+  // Nothing is filed under a name that holds no client (#3426).
+  if (noClientNameProblem('an identifier', [identifier])) {
+    log.debug("Leaving seen(). A name that holds no client.");
     return null;
   }
   // A CLIENT_ID ALREADY LISTED ON ONE ENTRY IS THAT ENTRY (2026-12-27).
@@ -10603,7 +10695,14 @@ function seen(detail) {
         identifier: String(listed.identifier) }));
     }
   }
-  const loaded = load(identifier);
+  let loaded = load(identifier);
+  if (loaded.known && statedKinds.some(function (kind) {
+    return CLIENT_KINDS.indexOf(kind) >= 0;
+  })) {
+    // Of a client_id two entries list, the one that answers for it is seen.
+    loaded = loadClient(identifier);
+    identifier = loaded.record.identifier;
+  }
   const record = loaded.record;
   const known = loaded.known;
   // **PRODUCT MODE RECORDS A SIGHTING AND CREATES NOTHING** (2026-09-06). An
@@ -10708,6 +10807,12 @@ function seen(detail) {
                '" ' +
                'did not write ' + name + ' — a return address is registered, ' +
                'never learnt from the request it would be checked against.');
+      return;
+    }
+    // Which client_ids a registered entry is for is declared (#3426), so a
+    // sighting adds none to the ones it lists: `loadClient()` reads them.
+    if (name === 'oauthClientId' && known && registeredByOf(record) &&
+        valuesOf(record.fields.oauthClientId).length) {
       return;
     }
     const isAddress = RETURN_ADDRESS_ATTRIBUTES.indexOf(name) >= 0;
@@ -11159,6 +11264,14 @@ function applyRegistrationFields(record, registration, statement, options) {
   log.debug("Leaving applyRegistrationFields().");
 }
 
+// The attributes client metadata carries that `applyRegistrationFields()`
+// leaves alone where a document does not name them, and the marks beside them.
+const CARRIED_BY_METADATA = ['oauthRedirectUri', 'appRedirectUriObserved',
+  'oauthPostLogoutRedirectUri', 'oauthFrontchannelLogoutUri',
+  'oauthFrontchannelLogoutSessionRequired', 'oauthBackchannelLogoutUri',
+  'oauthBackchannelLogoutSessionRequired', 'oauthJwks', 'oauthJwksUri',
+  'appHomePageUrl'];
+
 // `options.softwareStatement` is `software_statement.resolve()`'s account of a
 // statement the registration carried — see applyRegistrationFields().
 /**
@@ -11204,8 +11317,35 @@ function register(clientId, registration, options) {
   // and writes no `appRegisteredBy`. A registration turning that into a
   // registered client is its creation for the response modes below; an
   // entry an administrator, a seed or an earlier registration made is not.
+  // A withdrawn registration leaves an entry nobody registered, the same.
   const sightingOnly = loaded.known && !record.registered &&
-    !valuesOf(record.fields.appRegisteredBy).length;
+    !registeredByOf(record);
+  // Registered before this call: a renewal, which ends nothing and starts
+  // nothing (#3426, tokensEnded()).
+  const registeredBefore = loaded.known && !!registeredByOf(record);
+  // AN ENTRY SOMEBODY ELSE REGISTERED IS NEVER REPLACED THROUGH A TRUST
+  // CHAIN (#3426): asked here as well as by the endpoint, in the same turn as
+  // the write.
+  if ((options || {}).federation &&
+      federationStandingOf(clientId) === 'other') {
+    log.warn(errorCodes.tag('STS-OIDFED-0068') + 'applications: client "' +
+             clientId + '" was not registered through its Trust Chain: it ' +
+             'is registered some other way.');
+    log.debug("Leaving register(). Registered some other way.");
+    return null;
+  }
+  if (sightingOnly) {
+    // Nobody registered it, so no value says who did.
+    delete record.fields.appRegisteredBy;
+  }
+  if (sightingOnly && (options || {}).federation) {
+    // What client metadata carries is what this registration says, as on a
+    // new entry (#3426). `applyRegistrationFields()` replaces the rest of it;
+    // what only an administrator sets stays.
+    CARRIED_BY_METADATA.forEach(function (name) {
+      delete record.fields[name];
+    });
+  }
   record.registered = true;
   // Only when nobody registered it first: an administrator's entry that later
   // registers through RFC 7591 was still put here by the administrator.
@@ -11251,6 +11391,10 @@ function register(clientId, registration, options) {
              'entry.');
     log.debug("Leaving register(). It was not stored.");
     return null;
+  }
+  if (!registeredBefore) {
+    noteRegisteredAgain(tokenNamesOf(clientId, record)
+      .concat(audienceEndNamesOf(record)), now);
   }
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
@@ -11311,14 +11455,418 @@ function updateRegistration(clientId, registration, options) {
   return record;
 }
 
+// ---------------------------------------------------------------------------
+// A WITHDRAWN OR DELETED APPLICATION'S TOKENS END (#3426, rcbj's decision of
+// 2026-12-28; RFC 7592 section 2.3). Withdrawing a registration
+// (forgetRegistration()) or deleting the entry (deleteApplication()) ends
+// every grant the client holds from before, and the refresh tokens, access
+// tokens and authorization codes that carry them. Registering again under the
+// same client_id does not bring them back. A renewal ends nothing: an update
+// of the registration (updateRegistration()), a registration of an entry that
+// is still registered, a federation's expiry moved. In EVERY MODE, because it
+// is what an administrator asked for: `oauth2.revokeOnAuthorizationChange`
+// governs an authorization narrowed, not a client gone.
+//
+// TWO HALVES, the two consent withdrawal (#172) has:
+//
+//   * AT THE ACT the client's tokens are revoked through the register's `c:`
+//     index (`admin_stats.revokeWhere()`, into the one revocation set that
+//     introspection, UserInfo, the refresh grant and every resource server
+//     here read). The index answers a bounded number of rows a key, so this
+//     half alone may not reach every token;
+//   * AT USE, `tokensEnded()`: the instant the client's tokens ended is a row
+//     of `tokenEnds`, and everything that would honour or renew what was
+//     issued before it refuses it, on every node, however many tokens there
+//     are and whether or not the walk found them: the refresh grant (by the
+//     instant the grant descends from, `origin_at` or `grant_at`, which every
+//     refresh hands on), a code's redemption (by the code's `granted_at`), a
+//     device code's and a CIBA request's (by when it was made), a pushed
+//     request_uri (likewise), a token exchange's and Native SSO's
+//     subject_token and actor_token, introspection, and every resource
+//     server, through `dpop.presentedAccessToken()`'s slot (by `iat`). What
+//     an exchange, a device code or a CIBA request mints carries the instant
+//     it descends from as `origin_at`, so it ends with what it came from.
+//
+// THE MARGIN, `TOKEN_END_MARGIN_MS` (a minute), is the one
+// `oauth-oidc/authorization_revocation.ts` argues: a token request that found
+// the client registered just before the end and signed just after it carries
+// an instant after the end, so a token counts as issued before when its
+// instant is earlier than the end plus the margin. A REGISTRATION AGAIN after
+// the end is the exception (`registeredAt`): what is issued from then on is
+// the new registration's, so a client that registers again within the minute
+// is not refused for it, and nor is a client_id that another registration
+// still answers for at the withdrawal (an administrator's entry, or another
+// entry that lists it). A development realm, which still serves a withdrawn
+// client as one it has only seen, refuses what it issues to that client in
+// the minute after the end.
+//
+// CONCURRENCY. A row is `{ endedAt, registeredAt }`, each the latest instant,
+// merged field by field under the store's lock (`mergeRow`) and as another
+// process's row is applied (`mergeOnApply`), so two administrators
+// withdrawing at once, a withdrawal beside a registration, and several nodes
+// all converge on the latest of each, whichever is flushed first. The end is
+// written BEFORE the entry, in the same request and the same operation unit
+// where the door opened one: no reader sees the registration gone and the
+// tokens still good, and an act rolled back takes the end back with it. A
+// store row and not an attribute of the entry, because a deleted entry takes
+// its attributes with it and its tokens still have to end. Global, so a token
+// used in another cell is refused there too (`persistence/tiers.js`): the
+// walk reaches the tokens this cell minted, and the check at use is what ends
+// another cell's. EVERY NAME THE ENTRY ANSWERS TO ENDS (`endedNamesOf()`),
+// a client_id another entry also lists included, whichever entry answers
+// for it: which one answers is a rule that changes, and an end does not
+// rest on it.
+//
+// HOW LONG A ROW IS KEPT: `tokenEndKeepMs()`, below, and the scheduler job
+// `applications.token-ends-sweep` that removes it after.
+// ---------------------------------------------------------------------------
+const TOKEN_END_MARGIN_MS = CommonProperties.TOKEN_END_MARGIN_MS;
+// The kinds of token record the act revokes; an ID Token is not presented.
+const ENDED_TOKEN_KINDS = ['access_token', 'refresh_token'];
+
+// The later of two instants, ms.
+function laterOf(a, b) {
+  log.debug("Entering laterOf().");
+  log.debug("Leaving laterOf().");
+  return Math.max(Number(a) || 0, Number(b) || 0);
+}
+
+// A row of `tokenEnds` merged with another copy of it: the latest of each
+// instant. Pure, and it converges whichever side is older.
+function mergeTokenEnd(mine, theirs) {
+  log.debug("Entering mergeTokenEnd().");
+  if (!mine || !theirs || typeof mine !== 'object' ||
+      typeof theirs !== 'object') {
+    log.debug("Leaving mergeTokenEnd(). One side.");
+    return mine || theirs;
+  }
+  log.debug("Leaving mergeTokenEnd().");
+  return { endedAt: laterOf(mine.endedAt, theirs.endedAt),
+           registeredAt: laterOf(mine.registeredAt, theirs.registeredAt) };
+}
+
+// client_id -> { endedAt, registeredAt }, ms. Removed by the scheduler job
+// `applications.token-ends-sweep` once nothing issued before the end can
+// still be good (`tokenEndKeepMs()`).
+const tokenEnds = realms.map({ persist: 'applications.tokenEnds',
+                               mergeRow: mergeTokenEnd, mergeOnApply: true });
+
+// HOW LONG A ROW IS KEPT. Nothing issued from the client's grants before the
+// end is renewed after it: the refresh grant, a code, a device code, a CIBA
+// request, a pushed request, an UMA persisted claims token and an exchange
+// of them are all refused from the end on, judged by the grant's instant and
+// not the token's. So the longest anything from before the end stays good is
+// the longest a token or a request can live from the moment it is issued,
+// and that is bounded by the rows' own `max`, not by
+// `oauth2.refreshTokenMaxChainS`: a chain with no limit still stops at the
+// end, because its next refresh is refused. The rows' `max` and not their
+// values, because a value lowered since a token was issued does not shorten
+// that token, and a per-application override is held to the same bounds.
+// Read from the settings table, never cached: a row's bounds are fixed in
+// the source.
+const TOKEN_END_LIFETIME_KEYS = ['oauth2.refreshTokenTtlS',
+  'oauth2.accessTokenTtlS', 'oauth2.idTokenTtlS',
+  'oauth2.authorizationCodeTtlS', 'oauth2.deviceCodeLifetimeS',
+  'oauth2.cibaMaxExpiryS', 'oauth2.parRequestUriLifetimeS',
+  'uma.pctLifetimeS'];
+// The scheduler job that removes them.
+const TOKEN_ENDS_SWEEP_JOB = 'applications.token-ends-sweep';
+
+// The longest a row has to be kept after its end, ms: the margin and the
+// longest lifetime any of those rows allows. A row not in the table (an
+// older line) counts as a year, which keeps rather than drops.
+function tokenEndKeepMs() {
+  log.debug("Entering tokenEndKeepMs().");
+  let longestS = 0;
+  TOKEN_END_LIFETIME_KEYS.forEach(function (key) {
+    const row = (config.SETTINGS || []).find(function (one) {
+      return one && one.key === key;
+    });
+    const max = row && Number(row.max) > 0 ? Number(row.max)
+                                            : 365 * 24 * 3600;
+    longestS = Math.max(longestS, max);
+  });
+  log.debug("Leaving tokenEndKeepMs(). " + longestS + " s.");
+  return TOKEN_END_MARGIN_MS + longestS * 1000;
+}
+
+// THE SWEEP, the job's body for the realm it runs in: every row whose end is
+// longer ago than tokenEndKeepMs() is removed; nothing else is. A row of
+// a client registered again since is removed the same way: what its new
+// registration issued was never ended by it.
+function sweepTokenEnds(nowMs) {
+  log.debug("Entering sweepTokenEnds().");
+  const now = Number(nowMs) || Date.now();
+  const keep = tokenEndKeepMs();
+  const gone = [];
+  let held = 0;
+  tokenEnds.scan(function (row, key) {
+    held++;
+    const endedAt = Number(row && row.endedAt) || 0;
+    if (endedAt > 0 && now - endedAt > keep) {
+      gone.push(String(key));
+    }
+  });
+  gone.forEach(function (key) {
+    // Read again just before: a row ended again since the scan is kept.
+    const row = tokenEnds.get(key);
+    if (row && now - (Number(row.endedAt) || 0) > keep) {
+      tokenEnds.delete(key);
+    }
+  });
+  const summary = gone.length + ' of ' + held + ' token end(s) removed';
+  log.debug("Leaving sweepTokenEnds(). " + summary);
+  return { summary: summary, removed: gone.length, held: held };
+}
+
+/**
+ * Registers `applications.token-ends-sweep` on the scheduler (#3426).
+ *
+ * @param schedulerInstance - the scheduler; the service's where omitted
+ * @returns true when this call registered the job
+ */
+function installTokenEndSweep(schedulerInstance) {
+  log.debug("Entering installTokenEndSweep().");
+  const scheduler = schedulerInstance || require('../cluster/scheduler');
+  if (scheduler.job(TOKEN_ENDS_SWEEP_JOB)) {
+    log.debug("Leaving installTokenEndSweep(). Already.");
+    return false;
+  }
+  scheduler.register({
+    id: TOKEN_ENDS_SWEEP_JOB,
+    title: 'Ended application tokens sweep',
+    describe: 'Removes the record that an application\'s tokens ended ' +
+      '(its registration withdrawn or its entry deleted) once nothing ' +
+      'issued before the end can still be good: the longest a token or a ' +
+      'request may live, and a minute.',
+    owner: 'common/applications.js',
+    kind: 'cluster',
+    scope: 'realm',
+    everyMs: function () {
+      return 3600 * 1000;
+    },
+    manual: true,
+    timeoutS: 60,
+    run: function () {
+      return Promise.resolve(sweepTokenEnds());
+    }
+  });
+  log.debug("Leaving installTokenEndSweep().");
+  return true;
+}
+
+// Every name an entry's tokens are issued under: its identifier and every
+// client_id it lists.
+function tokenNamesOf(identifier, record) {
+  log.debug("Entering tokenNamesOf().");
+  const out = [String(identifier)];
+  valuesOf(record && record.fields && record.fields.oauthClientId)
+    .forEach(function (one) {
+      const name = String(one || '').trim();
+      if (name && out.indexOf(name) < 0) {
+        out.push(name);
+      }
+    });
+  log.debug("Leaving tokenNamesOf(). " + out.length);
+  return out;
+}
+
+// THE NAMES AN ASSERTION THIS REALM ISSUED AN ENTRY IS ADDRESSED TO (#3426):
+// its SAML entityID, its WS-Trust AppliesTo values and its WS-Federation
+// realms. An end is recorded under each as well, so that an assertion whose
+// audience another entry answers to later is still placed — but in a
+// keyspace of its own, `aud:<name>`: a client_id and an entityID are
+// separate namespaces nothing keeps apart, and an entityID that is another
+// live entry's client_id must not end that entry's tokens. Only
+// `audienceTokensEnded()` asks these rows; no token is walked under them
+// (`revokeEndedTokens()`), and a registration again clears them as it
+// clears the client_ids. They count against `applications.tokenEndsMax`
+// like every other row.
+const AUDIENCE_NAME_FIELDS = ['samlEntityId', 'wstrustAppliesTo',
+                              'wsfedRealm'];
+const AUDIENCE_END_PREFIX = 'aud:';
+
+function audienceEndNamesOf(record) {
+  log.debug("Entering audienceEndNamesOf().");
+  const out = [];
+  const fields = (record && record.fields) || {};
+  AUDIENCE_NAME_FIELDS.forEach(function (field) {
+    valuesOf(fields[field]).forEach(function (one) {
+      const name = String(one || '').trim();
+      if (name && out.indexOf(AUDIENCE_END_PREFIX + name) < 0) {
+        out.push(AUDIENCE_END_PREFIX + name);
+      }
+    });
+  });
+  log.debug("Leaving audienceEndNamesOf(). " + out.length);
+  return out;
+}
+
+/**
+ * Whether an assertion addressed to an audience name (an entityID, an
+ * AppliesTo or a WS-Federation realm), issued at an instant, was issued
+ * before the end of the entry that answered to that name then (#3426).
+ *
+ * @param audience - the audience name, as the assertion states it
+ * @param instantMs - when the assertion was issued, ms
+ * @returns true when it ended
+ */
+function audienceTokensEnded(audience, instantMs) {
+  log.debug("Entering audienceTokensEnded().");
+  const name = String(audience == null ? '' : audience).trim();
+  const ended = !!name &&
+    tokensEnded(AUDIENCE_END_PREFIX + name, instantMs);
+  log.debug("Leaving audienceTokensEnded(). " + ended);
+  return ended;
+}
+
+// THE NAMES WHOSE TOKENS END with an entry: every name it answers to, its
+// identifier and every client_id it lists, whichever entry answers for that
+// name now or later. Which entry answers for a client_id that two entries
+// list is a rule that changes (`loadClient()`), so an end that depended on
+// it could be undone by a change of the rule; a name ended once stays ended
+// until a registration of it is recorded (`noteRegisteredAgain()`), and a
+// token another entry's clients get under it within the margin is refused
+// with it. Failing closed costs that entry's clients a minute, and their
+// grants under that name from before the end end too.
+function endedNamesOf(identifier, record) {
+  log.debug("Entering endedNamesOf().");
+  const out = tokenNamesOf(identifier, record);
+  log.debug("Leaving endedNamesOf(). " + out.length);
+  return out;
+}
+
+// THE END, WRITTEN: the instant is the latest of what the row held and now.
+function writeTokenEnd(names, at) {
+  log.debug("Entering writeTokenEnd(). " + names.join(', '));
+  names.forEach(function (name) {
+    const held = tokenEnds.get(name) || {};
+    tokenEnds.set(name, { endedAt: laterOf(held.endedAt, at),
+                          registeredAt: Number(held.registeredAt) || 0 });
+  });
+  log.debug("Leaving writeTokenEnd().");
+}
+
+// A REGISTRATION AGAIN, after an end: what is issued from `at` on is the new
+// registration's. Nothing is written for a client whose tokens never ended.
+function noteRegisteredAgain(names, at) {
+  log.debug("Entering noteRegisteredAgain().");
+  names.forEach(function (name) {
+    const held = tokenEnds.get(name);
+    if (held && Number(held.endedAt) > 0) {
+      tokenEnds.set(name, { endedAt: Number(held.endedAt),
+                            registeredAt: laterOf(held.registeredAt, at) });
+    }
+  });
+  log.debug("Leaving noteRegisteredAgain().");
+}
+
+// THE WALK: the tokens the register files under each name, revoked. What it
+// cannot read is logged and left to the check at use, which refuses it all
+// the same; the act goes on.
+function revokeEndedTokens(names, why) {
+  log.debug("Entering revokeEndedTokens(). " + names.join(', '));
+  let count = 0;
+  if (!names.length) {
+    log.debug("Leaving revokeEndedTokens(). No name.");
+    return count;
+  }
+  try {
+    count = require('./admin_stats').revokeWhere(function (record) {
+      return ENDED_TOKEN_KINDS.indexOf(String(record.kind)) >= 0 &&
+        names.indexOf(String(record.client_id || '')) >= 0;
+    }, why, { initiatingEntity: 'admin' }, names.map(function (name) {
+      return 'c:' + name;
+    }));
+  } catch (e) {
+    log.debug("Caught in revokeEndedTokens(): " + ((e && e.message) || e));
+    count = Number(e && e.revoked) || 0;
+    log.error(errorCodes.tag('STS-OAUTH-1061') + 'applications: not every ' +
+              'token of "' + names[0] + '" could be read to be revoked (' +
+              ((e && e.message) || e) + '); ' + count + ' were. The rest ' +
+              'are refused where they are used.');
+  }
+  log.info('applications: ' + count + ' token(s) of "' + names.join('", "') +
+           '" revoked: ' + why + '.');
+  log.debug("Leaving revokeEndedTokens(). " + count);
+  return count;
+}
+
+// A BOUND ON THE RECORD OF ENDS, AND WHAT PAYS FOR IT (#3426). A row is
+// written by a withdrawal or a deletion and kept until nothing it ended can
+// still be good (tokenEndKeepMs()), and a client that registers itself and
+// then withdraws or is deleted writes one each time round. So the bound is
+// put on the door a caller can turn without anybody's say: a registration a
+// client makes for itself (RFC 7591, an OpenID Federation's) is refused while
+// `applications.tokenEndsMax` rows are held. A withdrawal and a deletion are
+// never refused, and no row is dropped early to make room, because either
+// would leave something that was ended good again. The caller marks the
+// refusal; there is no log line per refusal.
+/**
+ * Whether this realm holds as many records of ends as it may.
+ *
+ * @returns true when a registration a client makes for itself is refused
+ */
+function tokenEndsFull() {
+  log.debug("Entering tokenEndsFull().");
+  const max = Number(config.value('applications.tokenEndsMax'));
+  const full = max > 0 && tokenEnds.size >= max;
+  log.debug("Leaving tokenEndsFull(). " + full);
+  return full;
+}
+
+/**
+ * Whether a token or a code was issued to a client before the client's
+ * tokens ended: its registration withdrawn or its entry deleted (#3426).
+ *
+ * @param clientId - the client_id it was issued to
+ * @param instantMs - when its grant was made, or it was issued, in ms; 0 or
+ *   absent where it does not say, which counts as before
+ * @param preciseOf - for an instant read off a token's `iat`, which is the
+ *   last millisecond of its second: the millisecond it was issued, asked
+ *   only when the client registered again within that second; 0 where it
+ *   cannot be told, which counts as before
+ * @returns true when it has ended
+ */
+function tokensEnded(clientId, instantMs, preciseOf) {
+  log.debug("Entering tokensEnded().");
+  const id = String(clientId == null ? '' : clientId);
+  const row = id ? tokenEnds.get(id) : null;
+  const endedAt = Number(row && row.endedAt) || 0;
+  if (!endedAt) {
+    log.debug("Leaving tokensEnded(). Nothing ended.");
+    return false;
+  }
+  let at = Number(instantMs) || 0;
+  const again = Number(row.registeredAt) || 0;
+  // A SECOND THAT HOLDS THE REGISTRATION AGAIN: a token signed in it may be
+  // the old registration's or the new one's, and `iat` cannot say which.
+  if (typeof preciseOf === 'function' && again >= endedAt && at >= again &&
+      at - 999 <= again) {
+    at = Number(preciseOf()) || 0;
+  }
+  if (again >= endedAt && at >= again) {
+    log.debug("Leaving tokensEnded(). Issued under a registration since.");
+    return false;
+  }
+  const ended = at < endedAt + TOKEN_END_MARGIN_MS;
+  log.debug("Leaving tokensEnded(). " + ended);
+  return ended;
+}
+
 // RFC 7592's delete. The REGISTRATION goes; the application entry stays, with
 // `appRegistered` back to FALSE. That is not a half-measure — this registry
 // records what this service has SEEN, and deleting the history of an
 // application because its registration was withdrawn would lose the fact that
-// it was ever here. What RFC 9700 mode reads afterwards is the ATTRIBUTES, not
-// this flag: the redirect URIs the registration wrote stay on the entry and
-// are still what the client is judged against, and with the secret gone an
-// entry declaring a confidential method has nothing on file to check.
+// it was ever here.
+//
+// IN PRODUCT THE CLIENT IS THEN NOT REGISTERED, and every endpoint that asks
+// (`IssuerNames.registeredApplication()`) refuses it. IN DEVELOPMENT it is an
+// entry like one a sighting filed, and what RFC 9700 mode reads is the
+// ATTRIBUTES: the redirect URIs and the public keys the registration wrote
+// stay on the entry. A key is a client's own and is not taken away here, so a
+// request it signs still verifies; being registered is the question that
+// decides (#3426).
 //
 // The secret and the registration access token are REMOVED with it rather than
 // left on the entry: they are credentials for a registration that no longer
@@ -11328,7 +11876,9 @@ function updateRegistration(clientId, registration, options) {
  * Deletes a client's registration (RFC 7592), removing its secret and
  * registration access token with it.
  *
- * The redirect URIs the registration wrote stay on the entry.
+ * It ends any registration a client made for itself: RFC 7591's and an OpenID
+ * Federation's, automatic or explicit. The
+ * redirect URIs and the public keys the registration wrote stay on the entry.
  *
  * @param clientId - the client id
  * @returns true when a registration was forgotten
@@ -11342,9 +11892,16 @@ function forgetRegistration(clientId) {
   }
   const record = loaded.record;
   record.registered = false;
-  if (record.fields.appRegisteredBy === 'rfc7591') {
+  // EVERY REGISTRATION A CLIENT MADE FOR ITSELF ENDS HERE, whichever way it
+  // was made (#3426): RFC 7591's and both of an OpenID Federation's, with
+  // what the federation said about it. An entry somebody else put here — an
+  // administrator, an LDAP client, the seeding — is still registered by them.
+  if (isSelfRegistration(record.fields.appRegisteredBy)) {
     delete record.fields.appRegisteredBy;
   }
+  delete record.fields.appFederationRegistration;
+  delete record.fields.appFederationExpiresAt;
+  delete record.fields.appFederationTrustAnchor;
   delete record.fields.appRegistrationJson;
   delete record.fields.appRegistrationAccessToken;
   delete record.fields.oauthClientSecret;
@@ -11359,12 +11916,24 @@ function forgetRegistration(clientId) {
   // left as the registration wrote it; what changes is `registered`, which
   // is what an empty method list is read against.
   recordOauthConfidential(record);
-  noteDescription(record, 'its RFC 7592 registration was deleted');
+  noteDescription(record, 'its registration was withdrawn');
   record.lastAt = Date.now();
+  // ITS TOKENS END WITH IT (#3426): the end is written first, so nothing
+  // reads the registration gone and the tokens good; see tokensEnded().
+  // Every name the entry answers to ends, whichever entry answers for it
+  // (endedNamesOf()).
+  const names = endedNamesOf(clientId, record);
+  // The audience names' rows too, never walked (audienceEndNamesOf()).
+  writeTokenEnd(names.concat(audienceEndNamesOf(record)), record.lastAt);
   if (!save(record)) {
     log.debug("Leaving forgetRegistration(). It was not stored.");
     return false;
   }
+  revokeEndedTokens(names, 'the registration of its client was withdrawn');
+  // NO NAME IS NOTED REGISTERED AGAIN HERE, even one another entry answers
+  // for from now on: which entry answers is not what an end may rest on
+  // (endedNamesOf()). What that entry's clients are issued after the margin
+  // is good; a registration act records the way back.
   log.debug("Leaving forgetRegistration(). The registration is gone; the " +
             "entry stays.");
   return true;
@@ -11415,6 +11984,87 @@ function softwareStatementFactsOf(clientId) {
            publisher: one(app.softwareStatementPublisher) };
 }
 
+// WHO REGISTERED AN APPLICATION, for every reader (#3426). `appRegisteredBy`
+// says so. A value that only a client's own federation registration writes
+// counts only while `appRegistered` is TRUE. An administrator's, LDAP's and
+// the seeding's count whatever that flag says: an entry an administrator made
+// has it FALSE.
+const FEDERATED_BY = ['oidfed-automatic', 'oidfed-explicit'];
+
+// Is `by` a registration the client made for itself?
+function isSelfRegistration(by) {
+  log.debug("Entering isSelfRegistration().");
+  log.debug("Leaving isSelfRegistration().");
+  return by === 'rfc7591' || FEDERATED_BY.indexOf(String(by || '')) >= 0;
+}
+
+/**
+ * Says who registered an application.
+ *
+ * @param record - the record
+ * @returns `appRegisteredBy`'s value, `rfc7591` for a registration from before
+ *   the attribute existed, or '' for an entry nobody registered or whose
+ *   registration was withdrawn
+ */
+function registeredByOf(record) {
+  log.debug("Entering registeredByOf().");
+  const by = String(record.fields.appRegisteredBy || '');
+  if (!record.registered && FEDERATED_BY.indexOf(by) >= 0) {
+    log.debug("Leaving registeredByOf(). Withdrawn.");
+    return '';
+  }
+  log.debug("Leaving registeredByOf().");
+  return by || (record.registered ? 'rfc7591' : '');
+}
+
+/**
+ * Lists the registered applications of another name that list a client_id.
+ *
+ * @param clientId - the client id
+ * @returns their identifiers
+ */
+function listedElsewhere(clientId) {
+  log.debug("Entering listedElsewhere().");
+  const out = everyForClientId(clientId).filter(function (view) {
+    return !!view.registeredBy && view.identifier !== clientId;
+  }).map(function (view) {
+    return view.identifier;
+  });
+  log.debug("Leaving listedElsewhere(). " + out.length);
+  return out;
+}
+
+/**
+ * Says where a client_id stands for a registration through an OpenID
+ * Federation (OpenID Federation for OpenID Connect 1.1, section 12).
+ *
+ * @param clientId - the client's Entity Identifier
+ * @returns `absent` (no entry, or a registration that ended), `unregistered`
+ *   (an entry nobody registered, a withdrawn one included), `federated`, or
+ *   `other` (an administrator, an LDAP client or the seeding registered it,
+ *   on the entry of that name or by listing it on another)
+ */
+function federationStandingOf(clientId) {
+  log.debug("Entering federationStandingOf().");
+  const loaded = load(clientId);
+  const by = loaded.known ? registeredByOf(loaded.record) : '';
+  let out = 'other';
+  if (!loaded.known || (FEDERATED_BY.indexOf(by) >= 0 &&
+                        federationExpired(loaded.record.fields))) {
+    out = 'absent';
+  } else if (!by) {
+    out = 'unregistered';
+  } else if (FEDERATED_BY.indexOf(by) >= 0) {
+    out = 'federated';
+  }
+  if ((out === 'absent' || out === 'unregistered') &&
+      listedElsewhere(clientId).length) {
+    out = 'other';
+  }
+  log.debug("Leaving federationStandingOf(). " + out);
+  return out;
+}
+
 // Has a federation registration ended (#134, 12.3)? Its expiry is checked
 // at the read, whenever the job that removes it last ran.
 /**
@@ -11446,9 +12096,10 @@ function federationExpired(fields) {
  */
 function federationRegistrationTypeOf(clientId) {
   log.debug("Entering federationRegistrationTypeOf().");
-  const loaded = load(clientId);
+  const loaded = loadClient(clientId);
   const fields = (loaded.known && loaded.record && loaded.record.fields) || {};
-  const out = fields.appFederationRegistration && !federationExpired(fields)
+  const out = fields.appFederationRegistration &&
+    loaded.record.registered && !federationExpired(fields)
     ? String(fields.appFederationRegistration) : '';
   log.debug("Leaving federationRegistrationTypeOf(). " + (out || 'none'));
   return out;
@@ -11473,7 +12124,7 @@ function federatedRegistrations() {
   backing.allApplications().forEach(function (entry) {
     const record = recordFromAttributes(entry.attributes);
     const f = record.fields;
-    if (f.appFederationRegistration) {
+    if (f.appFederationRegistration && record.registered) {
       out.push({ identifier: String(record.identifier || f.oauthClientId ||
                                     ''),
                  type: String(f.appFederationRegistration),
@@ -11730,6 +12381,84 @@ function declaredClient(record, fields, redirectCount) {
   return declared;
 }
 
+// THE ENTRY THAT ANSWERS FOR A client_id (#3426). It is the one that decides
+// whether the client is registered, so its credentials and its metadata are
+// the ones read, and never those of another entry that names the client too:
+// the entry of that name where somebody registered it for that client_id (it
+// lists the name on `oauthClientId`, or lists none), and otherwise the
+// registered one that lists the client_id (`forClientId()`). With neither, it
+// is the entry of that name.
+//
+// ONLY A REQUEST THAT PRESENTS A client_id READS IT THIS WAY. An entityID, a
+// realm, an AppliesTo, a service principal and a registry identifier name the
+// entry of that identifier, which `load()` and `get()` read: `settingFor()`,
+// `requiredRolesOf()` and `declaredFamiliesFor()` do, and a caller holding a
+// client_id resolves it first (`clientIdentifierOf()`).
+function loadClient(clientId) {
+  log.debug("Entering loadClient().");
+  const id = String(clientId == null ? '' : clientId);
+  const own = load(id);
+  const lists = own.known
+    ? valuesOf(own.record.fields.oauthClientId).map(String) : [];
+  if (own.known && registeredByOf(own.record) &&
+      (!lists.length || lists.indexOf(id) >= 0)) {
+    log.debug("Leaving loadClient(). Its own.");
+    return own;
+  }
+  const found = id.trim() ? forClientId(id) : null;
+  if (found && found.registeredBy && found.identifier !== id) {
+    log.debug("Leaving loadClient(). " + found.identifier + ".");
+    return load(found.identifier);
+  }
+  log.debug("Leaving loadClient(). The one of that name.");
+  return own;
+}
+
+/**
+ * Returns the application that answers for a client_id, or the one of that
+ * name.
+ *
+ * @param clientId - the client id
+ * @returns its view, or null
+ */
+function clientOf(clientId) {
+  log.debug("Entering clientOf().");
+  const loaded = loadClient(clientId);
+  log.debug("Leaving clientOf().");
+  return loaded.known ? view(loaded.record, loaded.entry) : null;
+}
+
+/**
+ * Returns the identifier of the application that answers for a name a
+ * protocol presented, for a caller that compares identifiers.
+ *
+ * @param clientId - a client_id, or any identifier
+ * @returns the identifier; the name itself where no entry answers for it
+ */
+function clientIdentifierOf(clientId) {
+  log.debug("Entering clientIdentifierOf().");
+  const loaded = loadClient(clientId);
+  const out = String((loaded.known && loaded.record.identifier) ||
+                     (clientId == null ? '' : clientId));
+  log.debug("Leaving clientIdentifierOf(). " + out);
+  return out;
+}
+
+/**
+ * Returns the name a client registered, which the device and CIBA approval
+ * pages show: the `client_name` of the entry that answers for the client_id.
+ * `registrationOf()` stays the entry's own, which RFC 7592 manages.
+ *
+ * @param clientId - the client id
+ * @returns the name, or '' where none was registered
+ */
+function registeredNameOf(clientId) {
+  log.debug("Entering registeredNameOf().");
+  const document = registrationOf(clientIdentifierOf(clientId)) || {};
+  log.debug("Leaving registeredNameOf().");
+  return String(document.client_name || '');
+}
+
 /**
  * Returns what a client is allowed to do, as the security checks read it:
  * redirect URIs (confirmed ones only in product), authentication method, logout
@@ -11741,7 +12470,7 @@ function declaredClient(record, fields, redirectCount) {
  */
 function clientConfigOf(identifier) {
   log.debug("Entering clientConfigOf(). identifier=" + identifier);
-  const loaded = load(identifier);
+  const loaded = loadClient(identifier);
   // A FEDERATION REGISTRATION PAST ITS CHAIN (#134, 12.3) is no registration:
   // the client is answered as unknown everywhere until it registers again.
   if (!loaded.known || federationExpired(loaded.record.fields)) {
@@ -12044,6 +12773,11 @@ function identifierProblem(identifier) {
   if (/[\r\n\0]/.test(text)) {
     log.debug("Leaving identifierProblem().");
     return 'An identifier cannot contain a line break or a NUL.';
+  }
+  const noClient = noClientNameProblem('an identifier', [text]);
+  if (noClient) {
+    log.debug("Leaving identifierProblem(). A name that holds no client.");
+    return noClient;
   }
   log.debug("Leaving identifierProblem().");
   return null;
@@ -12456,6 +13190,10 @@ function createApplication(detail) {
                                  'the directory is. Nothing was ' +
                                  'created.'] }, 'STS-REG-0020');
   }
+  // An entry made again under a name whose tokens ended is registered again
+  // (#3426): what is issued from now on is its own.
+  noteRegisteredAgain(tokenNamesOf(identifier, record)
+    .concat(audienceEndNamesOf(record)), now);
   audit.audit({
     action: 'application.create', actor: info.actor || '', protocol: 'console',
     channel: 'internal', target: identifier,
@@ -12715,6 +13453,12 @@ function updateApplication(identifier, change) {
   // A REMOVE is not checked: it may be taking off a value stored before.
   const pasted = mode === 'remove' ? ''
     : privateKeyPasteProblem(attribute, [value]);
+  const noClient = mode !== 'remove' && attribute === 'oauthClientId'
+    ? noClientNameProblem(attribute, [value]) : '';
+  if (noClient) {
+    log.debug("Leaving updateApplication(). A name that holds no client.");
+    return errorCodes.mark({ ok: false, errors: [noClient] }, 'STS-REG-0387');
+  }
   if (pasted) {
     log.debug("Leaving updateApplication(). A private key.");
     return errorCodes.mark({ ok: false, errors: [pasted] }, 'STS-REG-0382');
@@ -13171,6 +13915,14 @@ function updateApplication(identifier, change) {
     if (problem) {
       log.debug("Leaving updateApplication(). Not an issuer identifier.");
       return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0384');
+    }
+  }
+  if (attribute === 'oauthWorkloadGrantAudience' &&
+      (mode === 'set' || mode === 'add')) {
+    const problem = identityAssertionAudienceProblem(value, attribute);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not an issuer identifier.");
+      return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0390');
     }
   }
   if (attribute === 'oauthInitiateLoginUri' && mode === 'set' && value) {
@@ -15920,13 +16672,22 @@ function deleteApplication(identifier, options) {
   // Read BEFORE the entry goes: the retirement below needs the reference.
   const fgaPolicy = String(valuesOf(loaded.record.fields.appFgaPolicy)[0] ||
                            '');
+  // ITS TOKENS END WITH IT (#3426), written before the entry goes and kept
+  // after it, so an entry made again under the name does not bring them back.
+  const tokenNames = endedNamesOf(identifier, loaded.record);
+  const endedAt = Date.now();
+  // The audience names' rows too, never walked (audienceEndNamesOf()).
+  writeTokenEnd(tokenNames.concat(audienceEndNamesOf(loaded.record)),
+                endedAt);
   const gone = backing.deleteApplication(String(identifier));
   if (!gone) {
     log.debug("Leaving deleteApplication().");
     return refusedWrite() ||
       errorCodes.mark({ ok: false, errors: ['The directory would not ' +
-                                                 'delete ' +
-                                                 '"' + identifier + '".'] },
+                                                 'delete "' + identifier +
+                                                 '", so the entry is kept; ' +
+                                                 'the tokens issued under ' +
+                                                 'it have ended.'] },
                            'STS-REG-0022');
   }
   // An UNDONE create is marked as the compensation it is (#1590's smaller
@@ -15949,6 +16710,9 @@ function deleteApplication(identifier, options) {
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
       'left.');
   endGnapGrants(String(identifier), false, opts.actor || '');
+  revokeEndedTokens(tokenNames, 'its client\'s application entry was deleted');
+  // No name is noted registered again here, as at a withdrawal
+  // (forgetRegistration()).
   // ITS FINE-GRAINED POLICY IS RETIRED, NOT DELETED (#564, decision 3):
   // disabled and marked orphaned, kept for audit until an administrator
   // removes it.
@@ -16671,9 +17435,9 @@ function view(record, entry) {
     // unstated" beside that declaration read as the create having lost it.
     declaredKinds: declaredKindsOf(record.fields),
     // How it was registered, or '' for one that merely turned up. An RFC 7591
-    // registration from before the attribute existed still answers.
-    registeredBy: String(record.fields.appRegisteredBy ||
-                         (record.registered ? 'rfc7591' : '')),
+    // registration from before the attribute existed still answers, and a
+    // withdrawn one does not.
+    registeredBy: registeredByOf(record),
     // THE RETURN ADDRESSES A DEVELOPMENT-MODE REQUEST PUT HERE AND NOBODY HAS
     // CONFIRMED (2026-09-12), lifted out of `fields` for the reason
     // `allowedProtocols` is: a caller should not have to parse
@@ -16770,7 +17534,7 @@ function fieldsWithDescription(fields, record) {
  */
 function allowedResponseModesOf(clientId) {
   log.debug("Entering allowedResponseModesOf().");
-  const loaded = load(String(clientId || ''));
+  const loaded = loadClient(String(clientId || ''));
   if (!loaded.known) {
     log.debug("Leaving allowedResponseModesOf(). Not known.");
     return null;
@@ -16952,7 +17716,7 @@ function followDerivedResponseModes(record, typesBefore) {
  */
 function derivedResponseModesOf(clientId) {
   log.debug("Entering derivedResponseModesOf().");
-  const loaded = load(String(clientId || ''));
+  const loaded = loadClient(String(clientId || ''));
   if (!loaded.known) {
     log.debug("Leaving derivedResponseModesOf(). Not known.");
     return null;
@@ -17026,7 +17790,7 @@ function responseModesForFields(fields) {
  */
 function declaredFlowsOf(clientId) {
   log.debug("Entering declaredFlowsOf().");
-  const loaded = load(String(clientId || ''));
+  const loaded = loadClient(String(clientId || ''));
   if (!loaded.known) {
     log.debug("Leaving declaredFlowsOf(). Not known.");
     return null;
@@ -17070,7 +17834,7 @@ function declaredFlowsOf(clientId) {
  */
 function allowedTokenResponseTypesOf(clientId) {
   log.debug("Entering allowedTokenResponseTypesOf().");
-  const loaded = load(String(clientId || ''));
+  const loaded = loadClient(String(clientId || ''));
   if (!loaded.known || federationExpired(loaded.record.fields)) {
     log.debug("Leaving allowedTokenResponseTypesOf(). Not known.");
     return [];
@@ -17624,7 +18388,8 @@ function settingFor(identifier, settingKey, config) {
               " is not per-application.");
     return fallback;
   }
-  const record = get(identifier);
+  const loaded = load(identifier);
+  const record = loaded.known ? loaded.record : null;
   if (!record) {
     log.debug("Leaving settingFor(). No entry for it; the setting decides.");
     return fallback;
@@ -17650,6 +18415,22 @@ function settingFor(identifier, settingKey, config) {
   log.debug("Leaving settingFor(). " + identifier + " overrides " + settingKey +
             ".");
   return mode.inForce(settingKey, parsed.value, attribute);
+}
+
+/**
+ * Returns a setting's value for the client a request presents: the override of
+ * the entry that answers for the client_id (#3426), else the setting's own.
+ *
+ * @param clientId - the client_id
+ * @param settingKey - the setting's key
+ * @param config - the settings module
+ * @returns the value in force
+ */
+function settingForClient(clientId, settingKey, config) {
+  log.debug("Entering settingForClient().");
+  log.debug("Leaving settingForClient().");
+  return settingFor(clientId ? clientIdentifierOf(clientId) : '', settingKey,
+                    config);
 }
 
 // THE FORMAT OF AN OAUTH ACCESS TOKEN, PER APPLICATION (#3236): the resource
@@ -17882,7 +18663,7 @@ function hostedEffective(identifier, settingKey, settings) {
   const use = settings || config;
   if (!isHostedSessionClient(identifier) ||
       !Object.prototype.hasOwnProperty.call(HOSTED_REALM_CAP, settingKey)) {
-    const plain = settingFor(identifier, settingKey, use);
+    const plain = settingForClient(identifier, settingKey, use);
     log.debug("Leaving hostedEffective(). The setting decides.");
     return plain;
   }
@@ -19191,6 +19972,25 @@ function didClaimWithPairwiseOf(clientId) {
   return on;
 }
 
+/**
+ * Says whether an application has the origin list of an identity assertion
+ * encrypted for an authorization server outside the realm (#3587,
+ * `oauthSealOriginClients`).
+ *
+ * @param clientId - the client id
+ * @returns true only for TRUE on a known client
+ */
+function sealsOriginClients(clientId) {
+  log.debug("Entering sealsOriginClients().");
+  const who = String(clientId == null ? '' : clientId).trim();
+  const found = who ? (forClientId(who) || get(who)) : null;
+  const fields = (found && found.fields) || {};
+  const on = String(valuesOf(fields.oauthSealOriginClients)[0] || '')
+    .trim().toUpperCase() === 'TRUE';
+  log.debug("Leaving sealsOriginClients(). " + on);
+  return on;
+}
+
 // AN API AS A RESOURCE, NEVER A CLIENT (#1139): whether the entry a client_id
 // (or registry identifier) names is an `oauth2-resource-server` and NOT an
 // OAuth client as well. `oauth-oidc/oauth2.ts` refuses such a client_id at
@@ -19250,7 +20050,7 @@ function forClientId(clientId) {
     log.debug("Leaving forClientId(). Nothing was asked for.");
     return null;
   }
-  const found = lookedUp('byClientId', wanted);
+  const found = byStanding(lookedUp('byClientId', wanted), wanted);
   if (!found.length) {
     log.debug("Leaving forClientId(). No application has registered it.");
     return null;
@@ -19261,28 +20061,52 @@ function forClientId(clientId) {
     // audience, and with a sharper consequence: a client_id is what a Token
     // Request authenticates as, so two entries answering to one mean two sets
     // of registration facts for one caller.
-    log.warn(errorCodes.tag('STS-REG-0026') +
-             'applications: ' + found.length + ' applications have ' +
-             'registered the client_id "' + wanted + '" (' +
-             found.map(function (row) { return row.identifier; }).join(', ') +
-             '). The first is the one anything looking a client up by id ' +
-             'will find. A client_id names one client; remove it from the ' +
-             'others.');
+    // Asked for every request of the client, and logged once a minute.
+    const more = logInterval.due('STS-REG-0026');
+    if (more !== null) {
+      log.warn(errorCodes.tag('STS-REG-0026') +
+               'applications: ' + found.length + ' applications have ' +
+               'registered the client_id "' + wanted + '" (' +
+               found.map(function (row) {
+                 return row.identifier;
+               }).join(', ') +
+               '). The first is the one anything looking a client up by id ' +
+               'will find. A client_id names one client; remove it from the ' +
+               'others.' + more);
+    }
   }
   log.debug("Leaving forClientId(). " + found[0].identifier + ".");
   return found[0];
+}
+
+// THE ORDER OF THE ENTRIES THAT LIST ONE client_id (#3426): one somebody
+// registered before one nobody did, then the one named like the client_id,
+// then by identifier. All three are read off the stored entries, so every
+// node answers the same; when an entry was last used is not part of it.
+function byStanding(views, clientId) {
+  log.debug("Entering byStanding(). " + views.length);
+  if (views.length > 1) {
+    // No Entering/Leaving pair: a comparison of a sort asks it, for every
+    // request of the client, and it would drown the log.
+    const rank = function (view) {
+      return (view.registeredBy ? 0 : 2) +
+             (view.identifier === clientId ? 0 : 1);
+    };
+    views.sort(function (a, b) {
+      return rank(a) - rank(b) || (a.identifier < b.identifier ? -1 : 1);
+    });
+  }
+  log.debug("Leaving byStanding().");
+  return views;
 }
 
 // EVERY APPLICATION THAT REGISTERS A client_id, in `forClientId()`'s order,
 // for a caller that has to choose among them by something the client_id does
 // not say. Development's token endpoint files a sighting under the bare
 // client_id (`seen()`), so a client_id an administrator put on an entry named
-// otherwise — a Kerberos service's `SPN@REALM`, say — is registered twice
-// once the client has asked for a token, and which of the two
-// `forClientId()` answers is decided by `list()`'s order: the newest
-// activity first, at one-second resolution. The token exchange's Kerberos
-// output asks this for the one that is a Kerberos service, and until it did
-// it named the sighting in the PAC on a second boundary (kerberos_tokens X2).
+// otherwise — a Kerberos service's `SPN@REALM`, say — is listed twice once the
+// client has asked for a token. The token exchange's Kerberos output asks this
+// for the one that is a Kerberos service (kerberos_tokens X2).
 /**
  * Lists every application whose `oauthClientId` lists a value, matched
  * exactly, in `forClientId()`'s order.
@@ -19297,7 +20121,7 @@ function everyForClientId(clientId) {
     log.debug("Leaving everyForClientId(). Nothing was asked for.");
     return [];
   }
-  const found = lookedUp('byClientId', wanted);
+  const found = byStanding(lookedUp('byClientId', wanted), wanted);
   log.debug("Leaving everyForClientId(). " + found.length + ".");
   return found;
 }
@@ -21641,6 +22465,7 @@ module.exports = {
   initiateLoginUriProblem: initiateLoginUriProblem,
   identityAssertionAudienceProblem: identityAssertionAudienceProblem,
   identityAssertionAudiencesOf: identityAssertionAudiencesOf,
+  workloadGrantAudiencesOf: workloadGrantAudiencesOf,
   LAUNCH_PROTOCOLS: LAUNCH_PROTOCOLS,
   homePageProblem: homePageProblem,
   ownerLookupUriProblem: ownerLookupUriProblem,
@@ -21688,6 +22513,14 @@ module.exports = {
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,
   forgetRegistration: forgetRegistration,
+  tokensEnded: tokensEnded,
+  audienceTokensEnded: audienceTokensEnded,
+  tokenEndsFull: tokenEndsFull,
+  // The scheduler job that removes the rows behind it, and its body (#3426).
+  installTokenEndSweep: installTokenEndSweep,
+  sweepTokenEnds: sweepTokenEnds,
+  tokenEndKeepMs: tokenEndKeepMs,
+  TOKEN_ENDS_SWEEP_JOB: TOKEN_ENDS_SWEEP_JOB,
   registrationOf: registrationOf,
   clientConfigOf: clientConfigOf,
   registrationUriProblem: registrationUriProblem,
@@ -21791,6 +22624,7 @@ module.exports = {
   nativeSsoOf: nativeSsoOf,
   httpSignaturesOf: httpSignaturesOf,
   didClaimWithPairwiseOf: didClaimWithPairwiseOf,
+  sealsOriginClients: sealsOriginClients,
   recordFromAttributes: recordFromAttributes,
   labelFor: labelFor,
   editableAttributes: editableAttributes,
@@ -21906,8 +22740,14 @@ module.exports = {
   federatedRegistrations: federatedRegistrations,
   federationExpired: federationExpired,
   federationRegistrationTypeOf: federationRegistrationTypeOf,
+  federationStandingOf: federationStandingOf,
+  clientOf: clientOf,
+  clientIdentifierOf: clientIdentifierOf,
+  registeredNameOf: registeredNameOf,
+  listedElsewhere: listedElsewhere,
   get: get,
   settingFor: settingFor,
+  settingForClient: settingForClient,
   accessTokenFormatFor: accessTokenFormatFor,
   anyOpaqueFormat: anyOpaqueFormat,
   largestSetting: largestSetting,

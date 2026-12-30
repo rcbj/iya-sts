@@ -34,6 +34,12 @@ const WebKit = require('../admin-ui/web_kit');
 const HttpStatus = require('../common/http_status');
 const templates = require('../xacml/xacml_templates');
 const XacmlPage = require('../xacml/web_xacml');
+// THE TRANSLATOR A CONTEXT GETS WHEN IT IS GIVEN NONE is English once
+// `common/i18n` is loaded, which sets it when it is required, and draws each
+// key before. Whether a test file that ran earlier in the same process had
+// loaded it decided what these pages read, so the file loads it itself and
+// reads English alone or after `agent_console_fields.js`.
+require('../common/i18n');
 
 const log = require('bunyan').createLogger({ name: 'xacml_console_fields',
   level: process.env.LOG_LEVEL || 'info' });
@@ -483,7 +489,7 @@ async function names(t) {
     log.debug('Leaving said().');
     return [box.line.textContent, rt.asked.length];
   };
-  const NONE = 'consoleKit.find.unnamed';
+  const NONE = 'Nothing in this realm has this id.';
   same(t, [await said('xCaller.scope', 'uid=ann,ou=users,dc=x'),
            await said('xCaller.scope', 'ann'),
            await said('xCaller.scope', 'cn=client-1,ou=applications,dc=x'),

@@ -313,12 +313,12 @@ async function make(root, spec, gateway, state) {
   };
 
   /** One request to the token endpoint, as a client whose secret is here. */
-  w.token = function (identifier, form) {
+  w.token = function (identifier, form, headers) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
     return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
       Object.assign({ client_id: identifier,
-        client_secret: secrets[identifier] }, form)));
+        client_secret: secrets[identifier] }, form)), headers);
   };
 
   w.secretOf = function (identifier) {
@@ -522,7 +522,8 @@ async function make(root, spec, gateway, state) {
     return (spec.agents || []).indexOf(name) >= 0;
   }
   const ACTS = { oauthGrantType: [EXCHANGE, 'client_credentials',
-    'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+    'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    'urn:ietf:params:oauth:grant-type:jwt-dpop'],
   appDelegationSemantics: ['delegation'],
   appAllowedToDelegateTo: receivers };
   Object.keys(w.services).filter(isAgent).forEach(function (name) {

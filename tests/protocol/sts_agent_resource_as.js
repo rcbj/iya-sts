@@ -131,11 +131,12 @@ function redeem(aud, server, claims, client) {
   const target = BASE + path;
   log.debug('Leaving redeem().');
   return state.world.token(client || state.agent.client, {
-    grant_type: platforms.GRANT, scope: state.both,
+    grant_type: platforms.DPOP_GRANT, scope: state.both,
     resource: state.world.audience,
     assertion: state.outside.sign(Object.assign({ aud: aud, sub: SUBJECT,
       client_id: state.agent.client, scope: state.both,
-      email: state.mail, name: state.display }, claims || {}),
+      cnf: { jkt: state.holder.jkt }, email: state.mail,
+      name: state.display }, claims || {}),
     { typ: platforms.ID_JAG })
   }, path, { DPoP: state.holder.proof(target) });
 }
@@ -159,7 +160,7 @@ async function setUp() {
   // allowed the same grant so a presentation by it reaches the client
   // check rather than a grant-type refusal.
   await kit.admin(BASE, '/applications/add', { application: world.web,
-    attribute: 'oauthGrantType', value: platforms.GRANT });
+    attribute: 'oauthGrantType', value: platforms.DPOP_GRANT });
   await kit.admin(BASE, '/federation/create', { id: LOGIN_P,
     role: 'service-provider', protocol: 'oidc',
     peer: state.outside.issuer });
@@ -279,16 +280,22 @@ async function subjects() {
 
 async function audiences() {
   log.debug('Entering audiences().');
+  // The resource is mapped to the server that is asked, each time, so that
+  // what refuses is the assertion's audience and not the mapping, which is
+  // asked first.
+  await mapTool('default');
   await kit.refusedAs(BASE, 'STS-AGENT-0615', function () {
     return redeem(state.a, '');
   }, refused('invalid_grant'));
   job.check('1. an assertion for Resource Authorization Server A is ' +
     'refused at the identity provider', function () {});
+  await mapTool(SERVER_B);
   await kit.refusedAs(BASE, 'STS-AGENT-0615', function () {
     return redeem(state.a, SERVER_B);
   }, refused('invalid_grant'));
   job.check('1. and at Resource Authorization Server B, before B\'s policy',
     function () {});
+  await mapTool(SERVER_A);
   const kept = await redeem(state.a, SERVER_A);
   job.check('2. redeemed at A, A\'s policy keeps one scope of the two the ' +
     'realm would allow', function () {

@@ -692,7 +692,8 @@ function childMain() {
     const enc = (postsTo('/bc/enc')[0] || {}).token;
     const encHeader = partOf(enc, 0);
     const inner = decrypt(enc, encRsa.privateKey);
-    const innerClaims = await verifyWith(inner, 'RS256');
+    // No alg registered: the ID Token's default, ES384 since #3598.
+    const innerClaims = await verifyWith(inner, 'ES384');
     note(String(enc).split('.').length === 5 &&
          encHeader.alg === 'RSA-OAEP-256' && encHeader.enc === 'A256GCM' &&
          encHeader.cty === 'JWT' && encHeader.typ === 'logout+jwt' &&
@@ -718,7 +719,7 @@ function childMain() {
          JSON.stringify(rows[0]));
     const kemLt = (postsTo('/bc/mlkem')[0] || {}).token;
     const kemInner = decrypt(kemLt, kemRp.privateJwk);
-    const kemClaims = await verifyWith(kemInner, 'RS256');
+    const kemClaims = await verifyWith(kemInner, 'ES384');
     note(partOf(kemLt, 0).alg === 'ML-KEM-768' &&
          partOf(kemLt, 0).enc === 'A256GCM' &&
          typeof partOf(kemLt, 0).ek === 'string' &&
@@ -729,7 +730,7 @@ function childMain() {
          JSON.stringify([partOf(kemLt, 0).alg, kemClaims]).slice(0, 300));
     const xwLt = (postsTo('/bc/xwing')[0] || {}).token;
     const xwInner = decrypt(xwLt, xwingRp.privateJwk);
-    const xwClaims = await verifyWith(xwInner, 'RS256');
+    const xwClaims = await verifyWith(xwInner, 'ES384');
     note(partOf(xwLt, 0).alg === 'HPKE-10' &&
          partOf(xwLt, 0).enc === undefined &&
          String(xwLt).split('.')[2] === '' && xwClaims.sid === 'bd-h7',
@@ -787,7 +788,7 @@ function childMain() {
     const idt = String(r.json.id_token || '');
     const idHeader = partOf(idt, 0);
     const idInner = decrypt(idt, encRsa.privateKey);
-    const idClaims = await verifyWith(idInner, 'RS256');
+    const idClaims = await verifyWith(idInner, 'ES384');
     note(r.status === HttpStatus.OK && idt.split('.').length === 5 &&
          idHeader.alg === 'RSA-OAEP' && idHeader.enc === 'A128CBC-HS256' &&
          idHeader.cty === 'JWT' && idClaims.aud === regClient &&
@@ -856,7 +857,7 @@ function childMain() {
       const token = String(got.json.id_token || '');
       const inside = decrypt(token, pair.privateJwk);
       return { header: partOf(token, 0), parts: token.split('.').length,
-               claims: await verifyWith(inside, 'RS256'),
+               claims: await verifyWith(inside, 'ES384'),
                client: made.json.client_id };
     };
     const viaKem = await tryIdToken('ML-KEM-768', 'A256GCM', kem768,

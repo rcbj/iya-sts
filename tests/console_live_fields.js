@@ -35,14 +35,30 @@ const SsfPage = require('../ssf/web_ssf');
 const WebAnswers = require('../admin-ui/web_answers');
 const WebKit = require('../admin-ui/web_kit');
 const config = require('../common/config');
+// THE TRANSLATOR A CONTEXT GETS WHEN IT IS GIVEN NONE is English once
+// `common/i18n` is loaded, which sets it when it is required, and draws each
+// key before. Whether a test file that ran earlier in the same process had
+// loaded it decided what these pages read, so the file loads it itself and
+// reads English alone or after `agent_console_fields.js`.
+require('../common/i18n');
 
 const log = require('bunyan').createLogger({ name: 'console_live_fields',
   level: process.env.LOG_LEVEL || 'info' });
 
 const SETTINGS = ['delegation.protectedGroups', 'delegation.actorRole',
   'xacml.accessPolicy', 'xacml.issuancePolicy', 'xacml.riskResponsePolicy',
-  'xacml.signalResponsePolicy'];
+  'xacml.signalResponsePolicy',
+  // A group by its name (#3524).
+  'roles.agentSupervisorGroup', 'roles.remotePepGroup',
+  'roles.xacmlUserGroup', 'roles.authzenPepGroup',
+  'roles.pivKeyRecoveryGroup', 'admin.readGroup', 'admin.writeGroup',
+  'admin.securityGroup', 'selfService.defaultGroups',
+  'pki.sshGroupPrincipals', 'selfService.defaultRoles',
+  'agents.accountablePerson', 'agents.registrationSponsor',
+  'oid4vci.offerUsername'];
 const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555555';
+// What a name that is nobody's is said to be.
+const NONE = 'Nothing in this realm has this id.';
 const writer = Object.assign({}, WebKit.context({}, true),
                              { security: true });
 const T = writer.t;
@@ -193,8 +209,11 @@ async function values(t) {
   };
   same(t, [await offered('sProtected'), await offered('sActorRole'),
            await offered('sAccess'), await offered('sSignal'),
-           await offered('lUser'), await offered('lSubject.one')],
-       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann'],
+           await offered('lUser'), await offered('lSubject.one'),
+           await offered('sSshPrincipals'), await offered('sDefaultRoles'),
+           await offered('sSponsor'), await offered('eRotate.entry.2.key')],
+       ['Payers', 'readers', 'own-policy', 'own-policy', 'ann ghost', 'ann',
+        'Payers', 'readers', 'ann ghost', 'client-1'],
        'B. each field is offered what it is compared with');
   const at = cellOf('sProtected', 'typed');
   const rt = runtimeOf(lists);
@@ -203,6 +222,15 @@ async function values(t) {
        'B. a group is added to the list in the box');
   await pressed(rt, at, 'sProtected', { fgadd: 'sProtected|payers' });
   same(t, at.box.value.match(/payers/gi).length, 1, 'B. once');
+  const pair = cellOf('eRotate.entry.2.key', 'typed');
+  await pressed(rt, pair, 'eRotate.entry.2.key',
+                { fgadd: 'eRotate.entry.2.key|client-1' });
+  same(t, [pair.box.value, AgentPeople.nameOf('eRotate.entry.2.key'),
+           Fields.ofEntryKey('oauth2.clientSecretAutoRotate', 2),
+           Fields.ofEntryKey('risk.signalFactors', 1)],
+       ['client-1', 'oauth2.clientSecretAutoRotate.entry.2.key',
+        'eRotate.entry.2.key', ''],
+       'B. a pair\'s key is the client chosen, in that line\'s box alone');
   log.debug('Leaving values().');
 }
 
@@ -293,10 +321,14 @@ async function names(t) {
            await said('xMatch-subjectid.p', SUBJECT, nobody),
            await said('xMatch-subjectid.p', 'client-1', lists),
            await said('lUser', 'ann', lists)],
-       ['ann', 'ann', 'consoleKit.find.unnamed', 'Orders', 'Ann Ames'],
+       ['ann', 'ann', NONE, 'Orders', 'Ann Ames'],
        'E. a subject has a name beside it, or is said to be nobody\'s');
   same(t, [await said('lSubject.one', '{"format":', lists)].map((one) =>
     one === 'ann'), [false], 'E. and a text that is not finished names no one');
+  same(t, [await said('sAccountable', 'ann', lists),
+           await said('eRotate.entry.1.key', 'client-1', lists)],
+       ['Ann Ames', 'Orders'],
+       'E. and so has a setting\'s person, and a pair\'s client (#3524)');
   log.debug('Leaving names().');
 }
 

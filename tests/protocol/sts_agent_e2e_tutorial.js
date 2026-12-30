@@ -84,6 +84,8 @@ const ID_JAG = TYPE + 'id-jag';
 const ACCESS_TOKEN = TYPE + 'access_token';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+// An assertion bound to a DPoP key is presented under this one.
+const JWT_DPOP = 'urn:ietf:params:oauth:grant-type:jwt-dpop';
 const MCP_LATEST = '2026-07-28';
 // draft-ietf-oauth-identity-assertion-authz-grant: at most five minutes.
 const ID_JAG_LIFE_S = 300;
@@ -337,10 +339,17 @@ async function identityAssertion(s, ras, jwks) {
   await w.signIn('alice');
   const idToken = w.rawIdToken;
   const id = decoded(idToken);
+  // Each is asked for with a proof of the application's key, and is bound to
+  // it, which product mode requires (#3513).
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const proven = function () {
+    return { DPoP: dpopProof(pair, s.base + '/oauth2/token') };
+  };
   const ask = function (form) {
     return w.token(w.web, Object.assign({ grant_type: EXCHANGE,
       requested_token_type: ID_JAG, subject_token: idToken,
-      subject_token_type: ID_TOKEN, audience: ras.issuer }, form || {}));
+      subject_token_type: ID_TOKEN, audience: ras.issuer }, form || {}),
+    proven());
   };
   const got = await ask();
   s.check('4. the sign-in application is issued an identity assertion ' +
@@ -368,6 +377,7 @@ async function identityAssertion(s, ras, jwks) {
     assert.ok(c.exp <= id.claims.exp, 'it outlives the ID Token');
     assert.strictEqual(c.nonce, undefined, 'the sign-in\'s nonce');
     assert.strictEqual(c.act, undefined, 'it names no actor');
+    assert.ok(c.cnf && c.cnf.jkt, 'it is bound to the application\'s key');
   });
   const again = await ask();
   s.check('4. a second assertion is another one', function () {
@@ -385,7 +395,8 @@ async function identityAssertion(s, ras, jwks) {
     requested_token_type: ID_JAG, subject_token: idToken,
     subject_token_type: ID_TOKEN, audience: ras.issuer });
   two.append('audience', w.metadata.issuer);
-  const twoServers = await kit.call('POST', s.base + '/oauth2/token', two);
+  const twoServers = await kit.call('POST', s.base + '/oauth2/token', two,
+    proven());
   const joined = await ask({ audience: ras.issuer + ',' +
     w.metadata.issuer });
   // Checked at the end of the job, so that the scenes after this one run
@@ -396,7 +407,7 @@ async function identityAssertion(s, ras, jwks) {
   const unauthenticated = await kit.call('POST', s.base + '/oauth2/token',
     new URLSearchParams({ client_id: w.web, grant_type: EXCHANGE,
       requested_token_type: ID_JAG, subject_token: idToken,
-      subject_token_type: ID_TOKEN, audience: ras.issuer }));
+      subject_token_type: ID_TOKEN, audience: ras.issuer }), proven());
   s.check('4. an assertion is not an ID Token, an access token is not its ' +
     'subject, it has one audience, and the client authenticates', function () {
     assert.strictEqual(asIdToken.status, HttpStatus.BAD_REQUEST,
@@ -576,15 +587,16 @@ async function assistantToken(s, ras) {
       subject_token: w.rawIdToken, subject_token_type: ID_TOKEN,
       resource: w.audience, scope: scope });
   }
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jag = await w.token(w.web, { grant_type: EXCHANGE,
     requested_token_type: ID_JAG, subject_token: w.rawIdToken,
     subject_token_type: ID_TOKEN, audience: ras.issuer,
-    resource: w.audience, scope: scope });
+    resource: w.audience, scope: scope },
+  { DPoP: dpopProof(pair, s.base + '/oauth2/token') });
   assert.ok(jag.json.access_token, 'the assertion: ' + jag.text.slice(0, 300));
-  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const out = await kit.call('POST', ras.token, new URLSearchParams({
     client_id: w.web, client_secret: w.secretOf(w.web),
-    grant_type: JWT_BEARER, assertion: jag.json.access_token }),
+    grant_type: JWT_DPOP, assertion: jag.json.access_token }),
   { DPoP: dpopProof(pair, ras.token) });
   log.debug('Leaving assistantToken(). Redeemed.');
   return out;

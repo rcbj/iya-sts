@@ -972,8 +972,8 @@
     "text": "票据或 PCT 存储所用的摘要"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "每个访问令牌和刷新令牌，以及 ID 令牌，用领域的 RSA 密钥以 RS256 签名。注册了 `id_token_signed_response_alg` 的客户端会改为得到该算法，其 ID 令牌和后端通道 Logout Token 均如此（第 2.4 节：与 ID 令牌使用相同的密钥），算法取自共享 JWS 表——所有曲线、两种 Edwards 曲线，以及后量子和复合算法。已签名的 UserInfo 响应同理，另外还有 HMAC 系列（用该客户端自己的 `client_secret` 签名，因此不需要发布的密钥）和 `none`。**还有 RFC 9701 JWT 内省响应**（2026-09-13），类型为 `token-introspection+jwt`，使用 RS256 或资源服务器注册的 `introspection_signed_response_alg`——同一张表加上 HMAC 系列，绝不使用 `none`。**还有资源响应**（#178）：标记为 `fapi-2-response` 的 RFC 9421 HTTP 消息签名，使用 `oauth2.httpSignatureResponseAlg` 所指定的领域密钥（默认 ES256；提供 ML-DSA），覆盖响应以及通过 `;req` 覆盖其所应答的请求。"
+    "en": "b6fb12e185c4a4ff",
+    "text": "每个访问令牌和刷新令牌用 `oauth2.accessTokenSigningAlg` 签名，ID 令牌用 `oauth2.idTokenSigningAlg` 签名（两者默认均为 ES384；设为 RS256 即恢复 OpenID Connect 自身的 ID 令牌默认值）。注册了 `id_token_signed_response_alg` 的客户端会改为得到该算法，其 ID 令牌和后端通道 Logout Token 均如此（第 2.4 节：与 ID 令牌使用相同的密钥），算法取自共享 JWS 表——所有曲线、两种 Edwards 曲线，以及后量子和复合算法。已签名的 UserInfo 响应同理，另外还有 HMAC 系列（用该客户端自己的 `client_secret` 签名，因此不需要发布的密钥）和 `none`。**还有 RFC 9701 JWT 内省响应**（2026-09-13），类型为 `token-introspection+jwt`，使用 RS256 或资源服务器注册的 `introspection_signed_response_alg`——同一张表加上 HMAC 系列，绝不使用 `none`。**还有资源响应**（#178）：标记为 `fapi-2-response` 的 RFC 9421 HTTP 消息签名，使用 `oauth2.httpSignatureResponseAlg` 所指定的领域密钥（默认 ES256；提供 ML-DSA），覆盖响应以及通过 `;req` 覆盖其所应答的请求。"
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "ID 令牌"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "由客户端选择，通过注册 `id_token_signed_response_alg`；未指定的客户端会得到 RS256 签名，这是 OpenID Connect Discovery 所要求的。本领域可用来签名的每一种后量子和组合算法都会被公布并可被注册。"
+    "en": "2d6c3f2b60526c48",
+    "text": "由客户端通过注册 `id_token_signed_response_alg` 来选择；未指定的客户端用 `oauth2.idTokenSigningAlg` 签名（默认 ES384；OpenID Connect Discovery 要求的 RS256 始终提供）。本领域可用于签名的每种后量子和复合算法都会公布，并可注册。"
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

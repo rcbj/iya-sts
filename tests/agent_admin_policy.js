@@ -49,7 +49,8 @@ const TABLES = [
   require('../mgmt-api/agent_risk_api'),
   require('../mgmt-api/agent_platforms_api'),
   require('../mgmt-api/agent_sessions_api'),
-  require('../mgmt-api/agent_standing_api')
+  require('../mgmt-api/agent_standing_api'),
+  require('../mgmt-api/agent_continuations_api')
 ];
 const PAGES = [
   require('../portal/portal_agent_approvals'),
@@ -89,8 +90,13 @@ const REGISTRANT = caller('registrant', 'application',
   { door: 'registration', dn: '', keys: [] });
 const PERSON = caller('person', 'person', { door: 'portal' });
 // An Agent Supervisor (#3271), and one who asks where the role is not used.
-const WATCH = caller(['person', 'supervisor'], 'person', { door: 'portal' });
-const WATCH_API = caller(['none', 'supervisor'], 'person');
+// What they supervise is a relation to the object (#3523): `ask()` adds
+// `supervisor` to the question for a caller marked `supervises`.
+const WATCH = caller('person', 'person', { door: 'portal', supervises: true });
+const WATCH_API = caller('none', 'person', { supervises: true });
+// The standing the role was until #3523, which permits nothing now.
+const STANDING_ONLY = caller(['person', 'supervisor'], 'person',
+  { door: 'portal' });
 const OWN = 'STS-AGENT-0880';
 const within = (who) => Object.assign({}, who, { within: 'review' });
 
@@ -111,8 +117,12 @@ function asker(policy, builtIn) {
       return answer;
     } }));
   const ask = function (kind, act, who, facts) {
-    const refused = one.decide(Object.assign({ kind: kind, id: '1',
-      act: act, caller: who, relations: [], state: [] }, facts || {}));
+    const asked = Object.assign({ kind: kind, id: '1',
+      act: act, caller: who, relations: [], state: [] }, facts || {});
+    if (who.supervises) {
+      asked.relations = asked.relations.concat('supervisor');
+    }
+    const refused = one.decide(asked);
     return refused ? errorCodes.codeOf(refused) : 'Permit';
   };
   log.debug('Leaving asker().');
@@ -408,12 +418,18 @@ const RULES = [
   ['agent', 'suspend', WATCH, {}, 'Permit'],
   ['agent', 'suspend', PERSON, {}, WRITE],
   ['agent', 'suspend', WATCH_API, {}, WRITE],
-  ['agent', 'suspend', caller(['person', 'supervisor'], 'agent',
-    { door: 'portal' }), {}, 'STS-AGENT-0004'],
-  ['agent', 'suspend', caller(['person', 'supervisor'], 'delegated',
-    { door: 'portal' }), {}, 'STS-AGENT-0004'],
-  ['agent', 'suspend', caller(['person', 'supervisor'], 'person-elsewhere',
-    { door: 'portal' }), {}, WRITE],
+  // A supervisor of something else is not this agent's (#3523): the policy
+  // is told the relation, and a standing alone is nothing.
+  ['agent', 'suspend', STANDING_ONLY, {}, WRITE],
+  ['agent', 'read', STANDING_ONLY, {}, WRITE],
+  ['agent-hold', 'place', STANDING_ONLY, {}, WRITE],
+  ['agent-delegation', 'suspend', STANDING_ONLY, {}, 'STS-AGENT-0411'],
+  ['agent', 'suspend', caller('person', 'agent',
+    { door: 'portal', supervises: true }), {}, 'STS-AGENT-0004'],
+  ['agent', 'suspend', caller('person', 'delegated',
+    { door: 'portal', supervises: true }), {}, 'STS-AGENT-0004'],
+  ['agent', 'suspend', caller('person', 'person-elsewhere',
+    { door: 'portal', supervises: true }), {}, WRITE],
   ['agent', 'resume', WATCH, {}, 'Permit'],
   ['agent', 'quarantine', WATCH, {}, 'Permit'],
   ['agent', 'releaseQuarantine', WATCH, { state: ['quarantined'] },
@@ -436,6 +452,23 @@ const RULES = [
   ['agent', 'setApprovalPolicy', WATCH, {}, WRITE],
   ['agent', 'terminate', WATCH, {}, WRITE],
   ['agent-host', 'update', WATCH, {}, 'STS-AGENT-0248'],
+  // A host's own supervisors (#3523): an administrator names them, and
+  // nobody names themselves among those of a host they own or operate.
+  ['agent-host', 'update', PERSON, { relations: ['owner'],
+    attributes: ['supervisors'] }, 'STS-AGENT-0928', 'portal-supervisors'],
+  ['agent-host', 'update', ADMIN, { attributes: ['supervisors'] },
+   'Permit'],
+  ['agent-host', 'update', ADMIN, { attributes: ['supervisors'],
+    state: ['supervises-own-host'] }, 'STS-AGENT-0927',
+   'own-host-supervisor'],
+  ['agent-host', 'create', ADMIN, { attributes: ['supervisors'],
+    state: ['supervises-own-host'] }, 'STS-AGENT-0927'],
+  // A host's own operation classes (#3584): a Security Administrator's,
+  // and never an operator's.
+  ['agent-host', 'setOperationClasses', SECURITY, {}, 'Permit'],
+  ['agent-host', 'setOperationClasses', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent-host', 'update', PERSON, { relations: ['operator'],
+    attributes: ['operationClasses'] }, 'STS-AGENT-1012'],
   ['agent-risk', 'compromise', WATCH, {}, WRITE],
   ['agent-standing', 'revoke', WATCH, {}, 'STS-AGENT-0206'],
   ['agent-platform', 'suspend', WATCH, {}, WRITE],
@@ -710,8 +743,10 @@ async function world(t) {
     sponsor: owner.name, purpose: 'policy ' + STAMP }, ROOT);
   const id = agent.ok ? agent.agent.id : '';
   agents.act('activate', { id: id }, ROOT);
+  // A host names its application (#3521); `run()` installs the register in
+  // which each identifier is one.
   const host = hosts.create(ROOT, { displayName: 'policy ' + STAMP,
-    owners: [owner.dn, other.dn] });
+    owners: [owner.dn, other.dn], application: 'policy-' + STAMP });
   const hostId = host.ok ? host.host.id : '';
   const hold = await holds.place({ userId: other.dn, hostId: hostId,
     hosts: [{ id: hostId }] }, 'the-admin');
@@ -901,7 +936,13 @@ async function run(t) {
   rules(t);
   deputies(t);
   changed(t);
-  await doors(t, await world(t));
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    await doors(t, await world(t));
+  } finally {
+    hosts.deps.applications = register;
+  }
   log.debug('Leaving run().');
 }
 

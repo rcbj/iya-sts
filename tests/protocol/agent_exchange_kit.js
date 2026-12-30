@@ -101,7 +101,7 @@ async function world(base, more, resource) {
     await application(identifier, {
       oauthAudience: ['https://' + identifier + '.example.com'],
       oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token',
-        platforms.GRANT],
+        platforms.GRANT, platforms.DPOP_GRANT],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
     await kit.admin(base, '/applications/add', { application: tool,

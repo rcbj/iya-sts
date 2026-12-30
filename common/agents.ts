@@ -403,6 +403,11 @@ const PLATFORM_SLOT = 'platform';
 // What an agent runs through: its OAuth client, or its outside platform.
 const RUNS_SLOT = 'runs';
 
+// What waits, by what it runs through (#3523): one key for each word it is
+// waiting under and each client or platform, so the agents of the hosts one
+// Agent Supervisor supervises are a page of an index and never a walk.
+const WAITING_RUNS_SLOT = 'waiting-runs';
+
 // The states of a credential an agent runs with, or would again.
 const STANDING = ['active', 'suspended'];
 
@@ -1619,6 +1624,16 @@ class Agents {
       log.debug("Leaving Agents.recordedSlots(). Unreadable.");
       return { slots: null, raw: held.records, until: until };
     }
+    const runs = bundle.credentials.filter(function (cred: Cred): boolean {
+      return STANDING.indexOf(cred.status) >= 0 &&
+        (cred.kind === 'oauth-client' || cred.kind === OUTSIDE);
+    }).map(function (cred: Cred): string {
+      return cred.kind === OUTSIDE
+        ? Agents.platformRef(cred.issuer, cred.tenant)
+        : Agents.clientRef(cred.ref);
+    });
+    const filed = governance.filedUnder(held);
+    const waits = filed.filter((one) => one[0] === 'waiting');
     const slots = bundle.credentials.map(function (cred: Cred): string {
       return Agents.slotOf(cred.kind, cred.ref);
     }).concat(bundle.attestations.map(function (att: Attestation): string {
@@ -1631,18 +1646,14 @@ class Agents {
       return cred.kind === OUTSIDE;
     }).map(function (cred: Cred): string {
       return Agents.slotOf(SUBJECT_SLOT, String(cred.subject));
-    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
-      return STANDING.indexOf(cred.status) >= 0 &&
-        (cred.kind === 'oauth-client' || cred.kind === OUTSIDE);
-    }).map(function (cred: Cred): string {
-      return Agents.slotOf(RUNS_SLOT, cred.kind === OUTSIDE
-        ? Agents.platformRef(cred.issuer, cred.tenant)
-        : Agents.clientRef(cred.ref));
+    })).concat(runs.map(function (ref: string): string {
+      return Agents.slotOf(RUNS_SLOT, ref);
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
-    })).concat(governance.filedUnder(held).map(function (one): string {
+    })).concat(filed.map(function (one): string {
       return Agents.slotOf(one[0], one[1]);
-    }));
+    })).concat(...waits.map((one) => runs.map((ref) =>
+      Agents.waitingRunsSlot(one[1], ref))));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
     return { slots: slots, until: until };
   }
@@ -1989,6 +2000,67 @@ class Agents {
       .filter((held: Held | null) => !!held) as Held[];
     log.debug("Leaving Agents.waiting(). " + answer.total);
     return { rows: rows, total: Number(answer.total) || 0 };
+  }
+
+  /**
+   * The index's key for what waits under a word and runs through a client
+   * or a platform (#3523).
+   *
+   * @param word - a word of `AgentGovernance.WAITING`
+   * @param ref - `clientRef()` or `platformRef()`
+   * @returns the slot
+   */
+  static waitingRunsSlot(word: string, ref: string): string {
+    // Asked of every entry the index files: no Entering/Leaving pair, which
+    // would drown the log.
+    return Agents.slotOf(WAITING_RUNS_SLOT, JSON.stringify([word, ref]));
+  }
+
+  /**
+   * A page of the agents that wait under a word and run through one of
+   * these clients or platforms (#3523), from the directory's index: only
+   * the page's entries are read, one slot after another. An agent that runs
+   * through two of them is counted under each, and shown once on a page.
+   *
+   * @param word - a word of `AgentGovernance.WAITING`
+   * @param refs - `clientRef()` and `platformRef()` of each
+   * @param offset - the first one
+   * @param limit - the most to read, at least 1
+   * @returns the agents, and how many there are
+   */
+  waitingOn(word: string, refs: string[], offset: number, limit: number):
+      { rows: Held[], total: number } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.waitingOn(). " + word + ' ' + refs.length);
+    const rows: Held[] = [];
+    const seen = new Set<string>();
+    let skip = offset;
+    let total = 0;
+    refs.forEach((ref) => {
+      const room = limit - rows.length;
+      const answer = credentials.agentStore('agentEntriesBySlot', [
+        Agents.waitingRunsSlot(word, ref), '\u0000',
+        (row: Json): Json => this.recordedSlots(row), Math.max(1, room),
+        skip]);
+      if (!answer) {
+        const problem = new Error(REGISTER_UNREADABLE);
+        this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+        log.debug("Leaving Agents.waitingOn(). Not known.");
+        throw problem;
+      }
+      answer.rows.slice(0, Math.max(0, room)).forEach((row: Json): void => {
+        const held = this.heldOf(row);
+        if (held && !seen.has(held.identifier)) {
+          seen.add(held.identifier);
+          rows.push(held);
+        }
+      });
+      const here = Number(answer.total) || 0;
+      skip = Math.max(0, skip - here);
+      total += here;
+    });
+    log.debug("Leaving Agents.waitingOn(). " + total);
+    return { rows: rows, total: total };
   }
 
   /**
@@ -6580,6 +6652,7 @@ export = {
   clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
   waiting: slot.forward('waiting'),
+  waitingOn: slot.forward('waitingOn'),
   running: slot.forward('running'),
   clientRef: Agents.clientRef,
   platformRef: Agents.platformRef,

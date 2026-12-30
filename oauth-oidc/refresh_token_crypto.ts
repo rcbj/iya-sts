@@ -363,14 +363,65 @@ class RefreshTokenCrypto {
    * @throws an Error marked STS-OAUTH-0240 when the token cannot be sealed
    */
   seal(jws: string, keySet?: Json, choice?: Choice): string {
-    const { log, refreshTokenKeysFor, stsCrypto, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug('Entering RefreshTokenCrypto.seal().');
+    log.debug('Leaving RefreshTokenCrypto.seal().');
+    return this.sealAs(jws, 'JWT', 'a refresh token', keySet, choice);
+  }
+
+  // THE SAME SEAL FOR ANOTHER VALUE (#3426): a token's list of the clients
+  // it descends from, sealed under these keys when `oauth2.sealOriginClients`
+  // is on (`token_origins.ts`). Its own `cty` keeps a sealed list from ever
+  // being opened as a refresh token, and a refresh token as a list.
+  /**
+   * Encrypts a value other than a refresh token to the ambient realm, under
+   * the same keys and the same configured algorithm pair.
+   *
+   * @param plaintext - the value
+   * @param cty - its content type, which `openValue()` is asked for
+   * @returns the compact JWE
+   * @throws an Error marked STS-OAUTH-0240 when it cannot be sealed
+   */
+  sealValue(plaintext: string, cty: string): string {
+    const { log } = this.deps;
+    log.debug('Entering RefreshTokenCrypto.sealValue().');
+    log.debug('Leaving RefreshTokenCrypto.sealValue().');
+    return this.sealAs(plaintext, cty, 'a sealed value (' + cty + ')');
+  }
+
+  /**
+   * Decrypts what `sealValue()` sealed, under the realm's keys or a retired
+   * set within its grace.
+   *
+   * @param token - the compact JWE
+   * @param cty - the content type it must carry
+   * @returns the value
+   * @throws an Error with its code marked when it will not open or is not
+   *   of that content type
+   */
+  openValue(token: unknown, cty: string): string {
+    const { log } = this.deps;
+    log.debug('Entering RefreshTokenCrypto.openValue().');
+    const opened = this.openAs(String(token || '').trim());
+    if (String(opened.header.cty || '') !== cty) {
+      log.debug('Leaving RefreshTokenCrypto.openValue(). Another type.');
+      throw this.refusal('STS-OAUTH-0239', 'the sealed value is not of ' +
+        'the type asked for.');
+    }
+    log.debug('Leaving RefreshTokenCrypto.openValue().');
+    return String(opened.plaintext);
+  }
+
+  private sealAs(plaintext: string, cty: string, what: string,
+                 keySet?: Json, choice?: Choice): string {
+    const { log, refreshTokenKeysFor, stsCrypto, errorCodes } = this.deps;
+    log.debug('Entering RefreshTokenCrypto.sealAs().');
     const pair = choice || this.configured();
     try {
       const keys: Json = refreshTokenKeysFor(keySet);
       const kind = this.kindOf(pair.alg);
       const options: Json = { alg: pair.alg, enc: pair.enc, typ: 'JWT',
-                              cty: 'JWT' };
+                              cty: cty };
       if (kind === 'secret') {
         options.secret = this.symmetricKeyFor(keys.secret, pair.alg,
                                               pair.enc);
@@ -384,18 +435,18 @@ class RefreshTokenCrypto {
       } else {
         options.jwk = keys[kind].publicJwk;
       }
-      const compact = stsCrypto.encryptJweCompact(jws, options);
-      log.debug('Leaving RefreshTokenCrypto.seal(). ' + pair.alg + ' / ' +
+      const compact = stsCrypto.encryptJweCompact(plaintext, options);
+      log.debug('Leaving RefreshTokenCrypto.sealAs(). ' + pair.alg + ' / ' +
                 pair.enc);
       return compact;
     } catch (e) {
-      log.debug("Caught in RefreshTokenCrypto.seal(): " +
+      log.debug("Caught in RefreshTokenCrypto.sealAs(): " +
                 ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-OAUTH-0240') + 'a refresh token could ' +
+      log.error(errorCodes.tag('STS-OAUTH-0240') + what + ' could ' +
                 'not be encrypted ' +
                 'with ' + pair.alg + ' / ' + pair.enc + ', so none ' +
                 'was issued: ' + e.message);
-      log.debug('Leaving RefreshTokenCrypto.seal(). It failed.');
+      log.debug('Leaving RefreshTokenCrypto.sealAs(). It failed.');
       throw errorCodes.mark(e, 'STS-OAUTH-0240');
     }
   }
@@ -421,18 +472,35 @@ class RefreshTokenCrypto {
    *   not open
    */
   open(token: unknown, keySet?: Json): string {
-    const { log, refreshTokenKeysFor, stsCrypto, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug('Entering RefreshTokenCrypto.open().');
     const text = String(token || '').trim();
-    const parts = text.split('.');
-    if (parts.length === 3) {
+    if (text.split('.').length === 3) {
       log.debug('Leaving RefreshTokenCrypto.open(). An unencrypted JWT.');
       throw this.refusal('STS-OAUTH-0237', 'refresh tokens issued by this ' +
         'service are encrypted, and this one is not; sign in again to get a ' +
         'new one.');
     }
+    const opened = this.openAs(text, keySet);
+    if (String(opened.header.cty || '').toUpperCase() !== 'JWT' ||
+        String(opened.plaintext).split('.').length !== 3) {
+      log.debug('Leaving RefreshTokenCrypto.open(). Not a nested JWT.');
+      throw this.refusal('STS-OAUTH-0239', 'the refresh token decrypted to ' +
+        'something that is not a signed JWT.');
+    }
+    log.debug('Leaving RefreshTokenCrypto.open(). ' +
+              String(opened.header.alg) + ' / ' + String(opened.header.enc));
+    return String(opened.plaintext);
+  }
+
+  // The decryption both `open()` and `openValue()` stand on: the header's
+  // kid names the current key set or a retired one within its grace.
+  private openAs(text: string, keySet?: Json): Json {
+    const { log, refreshTokenKeysFor, stsCrypto, errorCodes } = this.deps;
+    log.debug('Entering RefreshTokenCrypto.openAs().');
+    const parts = text.split('.');
     if (parts.length !== 5) {
-      log.debug('Leaving RefreshTokenCrypto.open(). Not a JWE.');
+      log.debug('Leaving RefreshTokenCrypto.openAs(). Not a JWE.');
       throw this.refusal('STS-OAUTH-0238', 'the refresh token is not a ' +
         'token this service issued.');
     }
@@ -441,9 +509,10 @@ class RefreshTokenCrypto {
       header = JSON.parse(Buffer.from(parts[0], 'base64url')
                                 .toString('utf8'));
     } catch (e) {
-      log.debug("Caught in RefreshTokenCrypto.open(): " +
+      log.debug("Caught in RefreshTokenCrypto.openAs(): " +
                 ((e && e.message) || e));
-      log.debug('Leaving RefreshTokenCrypto.open(). The header is not JSON.');
+      log.debug('Leaving RefreshTokenCrypto.openAs(). The header is not ' +
+                'JSON.');
       throw this.refusal('STS-OAUTH-0238', 'the refresh token is not a ' +
         'token this service issued.');
     }
@@ -453,11 +522,11 @@ class RefreshTokenCrypto {
     try {
       keys = refreshTokenKeysFor(keySet);
     } catch (e) {
-      log.debug("Caught in RefreshTokenCrypto.open(): " +
+      log.debug("Caught in RefreshTokenCrypto.openAs(): " +
                 ((e && e.message) || e));
       log.error(errorCodes.tag('STS-OAUTH-0240') + 'the refresh-token ' +
                 'encryption keys could not be read: ' + e.message);
-      log.debug('Leaving RefreshTokenCrypto.open(). No keys.');
+      log.debug('Leaving RefreshTokenCrypto.openAs(). No keys.');
       throw errorCodes.mark(e, 'STS-OAUTH-0240');
     }
     const kind = this.kindOf(alg);
@@ -479,7 +548,7 @@ class RefreshTokenCrypto {
       try {
         retired = this.deps.retiredRefreshTokenKeysFor(keySet);
       } catch (e) {
-        log.debug("Caught in RefreshTokenCrypto.open(): " +
+        log.debug("Caught in RefreshTokenCrypto.openAs(): " +
                   ((e && e.message) || e));
         retired = [];
       }
@@ -496,7 +565,7 @@ class RefreshTokenCrypto {
     // this realm's keys were rotated and past its grace — so it gets its own
     // sentence rather than the tag failure the decrypt would otherwise report.
     if (header.kid !== expectedKid) {
-      log.debug('Leaving RefreshTokenCrypto.open(). Another key.');
+      log.debug('Leaving RefreshTokenCrypto.openAs(). Another key.');
       throw this.refusal('STS-OAUTH-0238', 'the refresh token was not ' +
         'issued by this realm, or was issued under keys that have since ' +
         'been rotated.');
@@ -513,21 +582,15 @@ class RefreshTokenCrypto {
       }
       opened = stsCrypto.decryptJweCompact(text, options);
     } catch (e) {
-      log.debug("Caught in RefreshTokenCrypto.open(): " +
+      log.debug("Caught in RefreshTokenCrypto.openAs(): " +
                 ((e && e.message) || e));
-      log.debug('Leaving RefreshTokenCrypto.open(). It did not decrypt: ' +
+      log.debug('Leaving RefreshTokenCrypto.openAs(). It did not decrypt: ' +
                 e.message);
       throw this.refusal('STS-OAUTH-0238', 'the refresh token could not be ' +
         'decrypted; it has been altered, or was not issued by this realm.');
     }
-    if (String(opened.header.cty || '').toUpperCase() !== 'JWT' ||
-        String(opened.plaintext).split('.').length !== 3) {
-      log.debug('Leaving RefreshTokenCrypto.open(). Not a nested JWT.');
-      throw this.refusal('STS-OAUTH-0239', 'the refresh token decrypted to ' +
-        'something that is not a signed JWT.');
-    }
-    log.debug('Leaving RefreshTokenCrypto.open(). ' + alg + ' / ' + enc);
-    return String(opened.plaintext);
+    log.debug('Leaving RefreshTokenCrypto.openAs(). ' + alg + ' / ' + enc);
+    return opened;
   }
 
   // -------------------------------------------------------------------------
@@ -648,6 +711,8 @@ export = {
   isEncrypted: slot.forward('isEncrypted'),
   seal: slot.forward('seal'),
   open: slot.forward('open'),
+  sealValue: slot.forward('sealValue'),
+  openValue: slot.forward('openValue'),
   claimsOfIssued: slot.forward('claimsOfIssued'),
   describe: slot.forward('describe')
 };

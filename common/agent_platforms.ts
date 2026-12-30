@@ -36,6 +36,21 @@
 // FIRST USE IS OFF. Where it is on, a workload nobody registered becomes an
 // agent the first time it presents a grant, up to `agentLimit` of them.
 //
+// WHERE ITS KEYS ARE is one of three (#3517): written on the registration, an
+// https URL, or what the issuer itself publishes, which `issuerMetadata` asks
+// for (`oauth-oidc/issuer_metadata.ts`).
+//
+// WHO MAY PRESENT AN ASSERTION is `binding`. `assertion`: only the holder of
+// the key the assertion names, so a stolen one is useless. `request`: whoever
+// proves a key of their own, which the token is then bound to, and which is
+// what a registration that says nothing means. `none`: anybody, for a
+// platform whose agents hold no key; only a `wag` registration may say it.
+//
+// `rules` turn what a `wag` assertion says about its agent into scopes. Each
+// is a claim, the value it has, the scopes, and the audiences they are for
+// where not all of them. They are one more limit, never a grant: no rule adds
+// a scope the registration, the delegation or a policy leaves out.
+//
 // A realm holds at most `MAX` registrations, so reading them all is bounded.
 // ---------------------------------------------------------------------------
 
@@ -54,6 +69,10 @@ const TEXT_MAX = 1024;
 const NAME_MAX = 256;
 const LIST_MAX = 64;
 const JWKS_MAX = 65536;
+const RULES_MAX = 32;
+const RULES_TEXT_MAX = 65536;
+const BINDINGS = ['assertion', 'request', 'none'];
+const RULE_KEYS = ['claim', 'value', 'scopes', 'audiences'];
 const DAYS_MAX = 365;
 const DAYS_DEFAULT = 90;
 
@@ -75,6 +94,15 @@ const ACTION_CODE = 'STS-AGENT-0612';
 const UNREADABLE = 'The platform register could not be read.';
 const NOT_STORED = 'The registration could not be stored.';
 const NO_SUCH = 'No such registration.';
+const NOT_KEPT = 'Where this registration\'s agents ran could not be ' +
+  'recorded, so it was not changed. Try again.';
+
+interface Rule {
+  claim: string;
+  value: string;
+  scopes: string[];
+  audiences: string[];
+}
 
 interface Platform {
   id: string;
@@ -85,6 +113,9 @@ interface Platform {
   tenantValue: string;
   jwks: string;
   jwksUri: string;
+  issuerMetadata: boolean;
+  binding: string;
+  rules: Rule[];
   sponsor: string;
   scopes: string[];
   audiences: string[];
@@ -201,6 +232,16 @@ class AgentPlatforms {
       return typeof value === 'number' && value > 0
         ? Math.min(value, most) : 0;
     };
+    // A rule or a binding that cannot be read, or a binding this profile may
+    // not have, is a limit nobody can apply, so the registration matches
+    // nothing. `shaped()` refuses each; an entry can be written without it.
+    const rules = AgentPlatforms.rulesOf(list(c.rules));
+    if (typeof rules === 'string' || (c.binding !== undefined &&
+        BINDINGS.indexOf(c.binding) < 0) ||
+        (c.binding === 'none' && c.profile !== 'wag')) {
+      log.debug("Leaving AgentPlatforms.rowFrom(). Not whole.");
+      return null;
+    }
     const out: Platform = {
       id: String(c.identifier),
       name: text(c.name),
@@ -210,6 +251,9 @@ class AgentPlatforms {
       tenantValue: text(c.tenantValue),
       jwks: text(c.jwks),
       jwksUri: text(c.jwksUri),
+      issuerMetadata: c.issuerMetadata === true,
+      binding: c.binding === undefined ? 'request' : text(c.binding),
+      rules: rules,
       sponsor: text(c.sponsor),
       scopes: list(c.scopes),
       audiences: list(c.audiences),
@@ -239,6 +283,11 @@ class AgentPlatforms {
       Name: [p.name], Profile: [p.profile], Issuer: [p.issuer],
       TenantClaim: [p.tenantClaim], TenantValue: [p.tenantValue],
       Jwks: [p.jwks], JwksUri: [p.jwksUri], Sponsor: [p.sponsor],
+      IssuerMetadata: [p.issuerMetadata ? 'TRUE' : ''],
+      Binding: [p.binding],
+      Rule: p.rules.map(function (one: Rule): string {
+        return JSON.stringify(one);
+      }),
       Scope: p.scopes, Audience: p.audiences, Operation: p.operations,
       Host: [p.host],
       FirstUse: [p.firstUse ? 'TRUE' : ''],
@@ -474,6 +523,10 @@ class AgentPlatforms {
         return unanswered;
       }
     }
+    if (held && !this.keptHost(held, action === 'remove' ? null : next)) {
+      log.debug("Leaving AgentPlatforms.perform(). Not kept.");
+      return this.refuse('STS-AGENT-1007', NOT_KEPT);
+    }
     const stored = action === 'remove'
       ? this.deps.store('deleteAgentPlatformEntry', [id])
       : this.deps.store('writeAgentPlatformEntry',
@@ -495,6 +548,36 @@ class AgentPlatforms {
   }
 
   /**
+   * Keeps the host a registration names before it names another, or another
+   * issuer or tenant, or goes, so a hold there still stops what its agents
+   * were issued there (`agent_bound_hosts.ts`).
+   *
+   * @param held - the registration as it is
+   * @param next - what it becomes, or null when it is removed
+   * @returns false when that could not be recorded
+   */
+  private keptHost(held: Platform, next: Platform | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatforms.keptHost().");
+    const same = !!next && next.host === held.host &&
+      next.issuer === held.issuer &&
+      String(next.tenantValue || '') === String(held.tenantValue || '');
+    let ok = true;
+    if (held.host && !same) {
+      try {
+        require('./agent_bound_hosts').keepPlatform(held.issuer,
+          String(held.tenantValue || ''), held.host);
+      } catch (e) {
+        log.debug("Caught in AgentPlatforms.keptHost(): " +
+          ((e && (e as Error).message) || e));
+        ok = false;
+      }
+    }
+    log.debug("Leaving AgentPlatforms.keptHost(). " + ok);
+    return ok;
+  }
+
+  /**
    * The registration a body describes, over the one it changes.
    *
    * @param body - the fields
@@ -507,7 +590,8 @@ class AgentPlatforms {
     log.debug("Entering AgentPlatforms.shaped().");
     const was: Json = held || { id: require('./crypto').randomUuid(), name: '',
       profile: '', issuer: '', tenantClaim: '', tenantValue: '', jwks: '',
-      jwksUri: '', sponsor: '', scopes: [], audiences: [],
+      jwksUri: '', issuerMetadata: false, binding: 'request', rules: [],
+      sponsor: '', scopes: [], audiences: [],
       operations: [], host: '', firstUse: false, agentLimit: 0,
       delegationDays: DAYS_DEFAULT, federation: '', status: 'active', createdBy: actor };
     const p: Platform = Object.assign({}, was);
@@ -532,11 +616,33 @@ class AgentPlatforms {
       'federation'].forEach(function (key: string): void {
       takeText(key, TEXT_MAX);
     });
-    // One key set replaces the other. Both sent is refused below.
-    if (sent('jwks') && !sent('jwksUri')) {
-      p.jwksUri = '';
-    } else if (sent('jwksUri') && !sent('jwks')) {
-      p.jwks = '';
+    if (sent('issuerMetadata')) {
+      p.issuerMetadata = body.issuerMetadata === true ||
+        body.issuerMetadata === 'true';
+    }
+    // One place for the keys replaces the others. Two sent is refused below.
+    // An empty one says nothing: the console sends every box of its form.
+    const named = [['jwks', p.jwks], ['jwksUri', p.jwksUri],
+      ['issuerMetadata', p.issuerMetadata]].filter(function (one): boolean {
+      return sent(String(one[0])) && !!one[1];
+    }).map(function (one): string {
+      return String(one[0]);
+    });
+    if (named.length) {
+      p.jwks = named.indexOf('jwks') >= 0 ? p.jwks : '';
+      p.jwksUri = named.indexOf('jwksUri') >= 0 ? p.jwksUri : '';
+      p.issuerMetadata = named.indexOf('issuerMetadata') >= 0;
+    }
+    if (sent('binding')) {
+      p.binding = String(body.binding);
+    }
+    if (sent('rules')) {
+      const read = AgentPlatforms.rulesOf(body.rules);
+      if (typeof read === 'string') {
+        problems.push(read);
+      } else {
+        p.rules = read;
+      }
     }
     ['scopes', 'audiences', 'operations'].forEach(function (key: string): void {
       if (sent(key)) {
@@ -625,7 +731,10 @@ class AgentPlatforms {
       problems.push('A tenant is a claim and the value it must have. The ' +
         'claim is one the issuer uses for its tenants.');
     }
-    const keys = this.deps.keysProblem({ jwks: p.jwks, jwksUri: p.jwksUri });
+    const keys = p.issuerMetadata
+      ? (p.jwks || p.jwksUri ? 'they are written here, at a URL, or read ' +
+        'from the issuer\'s metadata, one of the three' : '')
+      : this.deps.keysProblem({ jwks: p.jwks, jwksUri: p.jwksUri });
     if (keys || (p.jwksUri && !/^https:/i.test(p.jwksUri))) {
       problems.push('The keys were rejected: ' +
         (keys || 'a jwks_uri is an https URL') + '.');
@@ -636,6 +745,9 @@ class AgentPlatforms {
     }
     if (p.host && !this.deps.hostExists(p.host)) {
       problems.push('No such agent host.');
+    }
+    if (BINDINGS.indexOf(p.binding) < 0) {
+      problems.push('The binding is assertion, request or none.');
     }
     if (p.profile === 'wag') {
       if (!p.host) {
@@ -656,6 +768,13 @@ class AgentPlatforms {
       if (!link) {
         problems.push('Name the federation relationship whose links say ' +
           'which person a subject is.');
+      }
+      if (p.binding === 'none') {
+        problems.push('An id-jag registration always needs a proven key.');
+      }
+      if (p.rules.length) {
+        problems.push('An id-jag registration has no rules: its assertions ' +
+          'are about a person, and the delegation says what they may ask.');
       }
       if (p.firstUse || p.sponsor || p.host || p.operations.length) {
         problems.push('An id-jag registration has no sponsor, no host, no ' +
@@ -728,6 +847,100 @@ class AgentPlatforms {
   }
 
   /**
+   * The rules of a registration: a list of them, their JSON, or the JSON of
+   * the list. A member nobody knows is refused rather than dropped, because
+   * it was written to mean something.
+   *
+   * @param value - what was sent, or what the directory holds
+   * @returns the rules, or the sentence of what is wrong
+   */
+  private static rulesOf(value: unknown): Rule[] | string {
+    helpers.log.debug("Entering AgentPlatforms.rulesOf().");
+    const text = function (one: unknown): boolean {
+      return typeof one === 'string' && !!one && one.length <= TEXT_MAX &&
+        !CONTROL.test(one);
+    };
+    let list: Json = value;
+    try {
+      const read = function (one: Json): Json {
+        if (typeof one !== 'string') {
+          return one;
+        }
+        if (one.length > RULES_TEXT_MAX) {
+          throw new Error('too long');
+        }
+        return one.trim() ? JSON.parse(one) : [];
+      };
+      list = read(list);
+      list = Array.isArray(list) ? list.flatMap(read) : null;
+    } catch (e) {
+      helpers.log.debug("Caught in AgentPlatforms.rulesOf(): " +
+        ((e && (e as Error).message) || e));
+      list = null;
+    }
+    if (!list || list.length > RULES_MAX) {
+      helpers.log.debug("Leaving AgentPlatforms.rulesOf(). Not a list.");
+      return 'The rules are a JSON list of at most ' + RULES_MAX + '.';
+    }
+    const out: Rule[] = [];
+    for (const one of list) {
+      const whole = !!one && typeof one === 'object' &&
+        Object.keys(one).every(function (key: string): boolean {
+          return RULE_KEYS.indexOf(key) >= 0;
+        });
+      const scopes = whole ? AgentPlatforms.listOf(one.scopes) : null;
+      const audiences = whole
+        ? AgentPlatforms.listOf(one.audiences || []) : null;
+      if (!scopes || !scopes.length || !audiences || !text(one.claim) ||
+          !text(one.value)) {
+        helpers.log.debug("Leaving AgentPlatforms.rulesOf(). Not a rule.");
+        return 'A rule is a claim, the value it has, the scopes it allows, ' +
+          'and the audiences they are for where not all of them.';
+      }
+      if (NOT_A_TENANT.indexOf(one.claim) >= 0) {
+        helpers.log.debug("Leaving AgentPlatforms.rulesOf(). The claim.");
+        return 'A rule cannot read ' + one.claim + '. It reads a claim the ' +
+          'issuer states about its agent, such as its roles.';
+      }
+      out.push({ claim: one.claim, value: one.value, scopes: scopes,
+                 audiences: audiences });
+    }
+    helpers.log.debug("Leaving AgentPlatforms.rulesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The scopes a registration's rules allow an assertion for one audience, or
+   * null where it has no rules. A claim that is a list has each of its
+   * members. Everything is compared as an exact string.
+   *
+   * @param p - the registration
+   * @param claims - the assertion's verified claims
+   * @param target - the one audience
+   * @returns the scopes, none of them where no rule holds
+   */
+  static ruled(p: { rules?: Rule[] }, claims: Json, target: string):
+      string[] | null {
+    helpers.log.debug("Entering AgentPlatforms.ruled().");
+    const rules = p.rules || [];
+    if (!rules.length) {
+      helpers.log.debug("Leaving AgentPlatforms.ruled(). No rules.");
+      return null;
+    }
+    const out = rules.filter(function (one: Rule): boolean {
+      const said = Object.prototype.hasOwnProperty.call(claims, one.claim)
+        ? claims[one.claim] : undefined;
+      return (said === one.value || (Array.isArray(said) &&
+        said.indexOf(one.value) >= 0)) &&
+        (!one.audiences.length || one.audiences.indexOf(target) >= 0);
+    }).flatMap(function (one: Rule): string[] {
+      return one.scopes;
+    });
+    helpers.log.debug("Leaving AgentPlatforms.ruled(). " + out.length);
+    return Array.from(new Set(out));
+  }
+
+  /**
    * A registration as an answer sends it. The keys are public.
    *
    * @param p - the registration
@@ -737,7 +950,9 @@ class AgentPlatforms {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.view().");
     log.debug("Leaving AgentPlatforms.view().");
-    return Object.assign({}, p, { scopes: p.scopes.slice(),
+    return Object.assign({}, p, { rules: p.rules.map(function (one: Rule) {
+      return Object.assign({}, one);
+    }), scopes: p.scopes.slice(),
                                   audiences: p.audiences.slice(),
                                   operations: p.operations.slice() });
   }
@@ -785,5 +1000,6 @@ export = {
   profiles: slot.forward('profiles'),
   act: slot.forward('act'),
   view: slot.forward('view'),
+  ruled: AgentPlatforms.ruled,
   SCHEMA: AgentPlatforms.SCHEMA
 };

@@ -17,6 +17,8 @@
 //   T. a pushed claim_token: this realm's ID Token for the client names
 //      the person; one for another client names nobody (need_info), and so
 //      does any other token this realm signed
+//   W. what is issued from another client's ID Token: an RPT and a PCT
+//      from a claim token issued to another client end with that client
 //   S. visits at once make one new ticket of one; two nodes' changes to one
 //      owner run one after the other
 //   A. "ask me each time": request_submitted with a rotated ticket and an
@@ -359,6 +361,77 @@ async function childBody() {
             r.json.error === 'need_info',
             'T3. ' + one[0] + ' is no ID Token, and names nobody', brief(r));
   }
+
+  // --- W. what is issued from another client's ID Token ends with it -------
+  // (#3426): a claim token audienced to this client and issued to
+  // `uc-origin` (its azp) names the person; the RPT and the PCT descend from
+  // uc-origin, and once uc-origin's entry is deleted the RPT is not active
+  // and the PCT is refused.
+  const ORIGIN = 'uc-origin';
+  const originMade = inRealm(function () {
+    return applications.createApplication({ identifier: ORIGIN,
+      protocols: ['oauth2'], fields: { oauthClientId: ORIGIN } });
+  });
+  const fromOrigin = inRealm(function () {
+    const now = Math.floor(Date.now() / 1000);
+    return helpers.signJwt({ iss: oauth2.issuerOf(base), sub: bob,
+      aud: ['uc-client', ORIGIN], azp: ORIGIN, jti: helpers.randomId(8),
+      iat: now, exp: now + 300 },
+      { kind: 'id_token' });
+  });
+  r = await ask({ ticket: await ticketFor(['view']), claim_token: fromOrigin,
+    claim_token_format: 'http://openid.net/specs/openid-connect-core-1_0.' +
+                        'html#IDToken' });
+  const originRpt = (r.json && r.json.access_token) || '';
+  const originPct = (r.json && r.json.pct) || '';
+  const originsOf = function (value) {
+    log.debug("Entering originsOf().");
+    let held = [];
+    try {
+      held = inRealm(function () {
+        // Read as every door reads it (`TokenOrigins.of()`).
+        return require(ROOT + '/oauth-oidc/token_origins')
+          .of(helpers.verifyOwnJws(value));
+      }) || [];
+    } catch (e) {
+      // Not a token of this realm: the row that asks says so.
+      log.debug("Caught in originsOf(): " + ((e && e.message) || e));
+      held = [];
+    }
+    log.debug("Leaving originsOf().");
+    return held.map(function (one) {
+      return one.client_id;
+    });
+  };
+  const introspected = async function (value) {
+    log.debug("Entering introspected().");
+    const said = await request(port, 'POST', PREFIX + '/oauth2/introspect',
+      form({ token: value }),
+      { 'content-type': 'application/x-www-form-urlencoded',
+        authorization: 'Basic ' + Buffer.from('uc-client:' + SECRET)
+          .toString('base64') });
+    log.debug("Leaving introspected().");
+    return said.status === HttpStatus.OK && !!said.json &&
+      said.json.active === true;
+  };
+  const rptBefore = await introspected(originRpt);
+  t.check(!!(originMade && originMade.ok) && !!originRpt && !!originPct &&
+          originsOf(originRpt).indexOf(ORIGIN) >= 0 && rptBefore,
+          'W1. an RPT and a PCT from a claim token issued to another client ' +
+          'name that client and are served', brief(r));
+  const originGone = inRealm(function () {
+    return applications.deleteApplication(ORIGIN);
+  });
+  const rptAfter = await introspected(originRpt);
+  since = marks.length;
+  r = await ask({ ticket: await ticketFor(['view']), pct: originPct });
+  t.check(!!originGone && originGone.ok !== false && !rptAfter &&
+          r.status === HttpStatus.BAD_REQUEST && !!r.json &&
+          r.json.error === 'invalid_grant' &&
+          markedSince(since, 'STS-OAUTH-1060'),
+          'W2. once that client\'s entry is deleted the RPT is not active ' +
+          'and the PCT is refused (STS-OAUTH-1060)',
+          String(rptAfter) + ' ' + brief(r));
 
   // --- S. one ticket, and one owner, at a time ------------------------------
   const shareable = (await ask({ ticket: await ticketFor(['view']) })).json

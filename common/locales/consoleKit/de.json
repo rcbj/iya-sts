@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693): ein Token, eingetauscht gegen ein anderes, zur Delegierung oder zum Identitätswechsel.",
   "grant.preAuthorizedCode": "Die Pre-Authorized-Code-Gewährung von OpenID4VCI: eine Wallet löst den Code ein, den ein Credential Offer mitgeführt hat.",
   "grant.jwtBearer": "Ein JWT als Autorisierungsgewährung (RFC 7523 Abschnitt 2.1). Aus, wo oauth2.jwtBearerGrant aus ist.",
+  "grant.jwtDpop": "Dieselbe Assertion, vorgelegt mit einem DPoP-Nachweis des Schlüssels, an den sie gebunden ist (draft-parecki-oauth-jwt-dpop-grant). Aus, wo oauth2.jwtBearerGrant aus ist.",
   "grant.saml2Bearer": "Eine SAML-2.0-Assertion als Autorisierungsgewährung (RFC 7522 Abschnitt 2.1). Aus, wo oauth2.saml2BearerGrant aus ist.",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA): die Person genehmigt auf einem anderen Gerät. Aus, sofern oauth2.ciba nicht an ist.",
   "grant.deviceCode": "Die Geräteautorisierungsgewährung (RFC 8628): ein Gerät ohne Browser zeigt einen Code, den die Person anderswo eingibt. Aus, sofern oauth2.deviceAuthorization nicht an ist.",

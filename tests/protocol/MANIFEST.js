@@ -453,6 +453,9 @@ const JOBS = [
   // names a local agent. `local: true`: the registration is ours. The realm
   // is removed.
   { file: 'sts_agent_platform.js',       browser: false, local: true },
+  // A WORKLOAD GRANT FROM ONE REALM, REDEEMED IN ANOTHER (#3517).
+  // `local: true`: both ends are ours. The realms are removed.
+  { file: 'sts_agent_wag.js',            browser: false, local: true },
   // AN AGENT REGISTERS ITSELF (#3309): RFC 7591 and one extension member.
   // `local: true`: the extension is ours. The realm is removed.
   { file: 'sts_agent_registration.js',   browser: false, local: true },
@@ -463,8 +466,20 @@ const JOBS = [
   // one realm do not share an allow. `local: true`: the profile is ours.
   // The realm is removed.
   { file: 'sts_agent_resource_as.js',    browser: false, local: true },
+  // A GATEWAY THAT ASKS FOR THE ID-JAG ITSELF, registered as an application
+  // and as an agent (#3028, 2026-12-29), between two realms.
+  { file: 'sts_agent_gateway_idjag.js',  browser: false, local: true },
   // The same between two realms, one of which trusts the other's keys.
   { file: 'sts_agent_federation.js',     browser: false, local: true },
+  // An agent's work across three realms as three trust domains (#3513).
+  // `local: true`: the profiles are ours.
+  { file: 'sts_cross_domain_agents.js',  browser: false, local: true },
+  // A SAML sign-in becomes a refresh token and an ID-JAG (#3513).
+  // `local: true`.
+  { file: 'sts_identity_assertion_saml.js', browser: false, local: true },
+  // RFC 10092's grant between two realms that share no identity provider
+  // (#3513). `local: true`.
+  { file: 'sts_identity_chaining.js', browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
@@ -2160,7 +2175,7 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
-  // THE MCP GATEWAYS (#3028, section 19): four gateways nobody here wrote,
+  // THE MCP GATEWAYS (#3028, section 19): three gateways nobody here wrote,
   // unmodified, in front of tools, with this service issuing every token and
   // making every decision. `agentGateway` is the exclusion `samlPeer` is,
   // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
@@ -2168,10 +2183,8 @@ const JOBS = [
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
     agentGateway: 'contextforge', timeoutMs: 900000 },
-  { file: 'sts_agent_gateway_bifrost.js', browser: false, local: true,
-    agentGateway: 'bifrost', timeoutMs: 900000 },
-  { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
-    agentGateway: 'obot', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_toolhive.js', browser: false, local: true,
+    agentGateway: 'toolhive', timeoutMs: 600000 },
   // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured
   // as the documentation says, in front of one MCP server.
   { file: 'sts_ext_authz_envoy.js', browser: false, local: true,
@@ -2181,9 +2194,9 @@ const JOBS = [
   // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
   // real pages in a browser, agents, services and a model provider in the
   // companion, and this service, over the companion's own gateway and each
-  // of the four above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
-  // The watchdog covers all five, one after another: a realm of its own
-  // each, and Obot and ContextForge a minute to start.
+  // of the two above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
+  // The watchdog covers all three, one after another: a realm of its own
+  // each, and ContextForge a minute to start.
   { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
     timeoutMs: 1200000 },
   // The agentgateway tutorial video, scene by scene, with every token's

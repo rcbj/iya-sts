@@ -428,12 +428,36 @@
     "text": "partial: am Token-Endpunkt für einen authentifizierten Client, den die Richtlinie des Vertrauensbereichs zulässt, ausgestellt und ersetzt, aus einem Zugriffstoken dieses Vertrauensbereichs oder einem Transaction Token. Ein Aktualisierungstoken, ein ID Token, eine SAML-Assertion und unsigned_json werden als Subjekt abgelehnt. Die Vertrauensdomäne ist der Aussteller des Vertrauensbereichs."
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial: der Identitätsanbieter stellt per Token-Austausch mit requested_token_type id-jag eine Identitätsassertion (typ oauth-id-jag+jwt) aus, aus einem ID Token oder einem Refresh-Token, das er dem authentifizierten Client ausgestellt hat, für einen Ressourcen-Autorisierungsserver, für höchstens fünf Minuten. Ein benannter Ressourcen-Autorisierungsserver löst eine solche als jwt-bearer-Grant für den Client eines Agenten ein und stellt kein Refresh-Token aus."
+    "en": "8db5476dcc2c7841",
+    "text": "partial: Der Identitätsanbieter stellt per Token-Austausch eine Identitäts-Assertion (typ oauth-id-jag+jwt) aus, aus einem ID Token, einem Refresh-Token oder einer SAML-2.0-Assertion des authentifizierten Clients, für einen einzigen Autorisierungsserver, für höchstens fünf Minuten, gebunden an den Schlüssel des Clients. Ein benannter Resource Authorization Server löst eine für den Client eines Agenten oder einen gewöhnlichen ein und stellt kein Refresh-Token aus."
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full: Ein JWT-Autorisierungs-Grant, der in cnf.jkt einen DPoP-Schlüssel nennt, wird unter dem Grant jwt-dpop mit einem Proof dieses Schlüssels eingelöst und unter jwt-bearer abgelehnt."
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial: standardmäßig aus (oauth2.actorProfile). Ein actor_token benennt, wer in einer Identitäts-Assertion handelt, und die Kette bleibt im Zugriffstoken, in der Introspection und in einem Transaction Token vollständig erhalten. Nie wird ein Akteur aus einer Kette weggelassen, weil keine Vertrauensvereinbarung hier das erlaubt."
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial: Mit eingeschaltetem Actor Profile sagen sub_profile und client_profile, was ein Subjekt, ein Akteur und ein Client sind, und die Metadaten führen die Werte auf. Ein Wert, den dieser Dienst nicht kennt, bleibt erhalten."
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial: standardmäßig aus (oauth2.identityContinuation). Beide Enden: Ein Resource Authorization Server bescheinigt, dass er eine Identitäts-Assertion angenommen hat, und der Identitätsanbieter stellt die nächste unter der ersten Autorisierung aus. Ein Administrator listet die Schritte auf, beendet und widerruft sie."
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial: standardmäßig aus (oauth2.identityAssertionTrustPolicy). Ein Resource Authorization Server glaubt den Ausstellern, die er aufführt, oder denen, für die die Domain einer Adresse oder OpenID Federation bürgt. Eine Richtlinie, die nicht gelesen werden kann, lehnt ab."
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full: Ein Client tauscht ein Zugriffstoken, ein ID Token oder ein Refresh-Token gegen einen JWT-Autorisierungs-Grant, den der Autorisierungsserver einer einzigen anderen Domain gemäß RFC 7523 einlöst. Nur für die Server, die seine Anwendung aufführt, und nie für einen Scope, der dem Zugriffstoken fehlt."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt), am Token-Endpunkt als Assertion nach RFC 7523 vorgelegt, einmal gültig, an einen DPoP- oder Zertifikatsschlüssel gebunden, für eine Ressource. Kein Refresh-Token, und das Token überdauert den Grant nicht. Ist keine Plattform registriert, wird kein Grant akzeptiert."
+    "en": "6a82b3beead92603",
+    "text": "partial: ausgestellt für einen Agenten über sich selbst, durch Token Exchange mit requested_token_type wag, für einen Autorisierungsserver, den die Anwendung seines Clients aufführt, und für höchstens fünf Minuten. Der Grant einer registrierten Agentenplattform (typ oauth-wag+jwt) wird am Token-Endpunkt als Assertion nach RFC 7523 eingelöst, einmal gültig, für eine Ressource und an einen DPoP- oder Zertifikatsschlüssel gebunden, sofern ihre Registrierung nicht ohne auskommt. Kein Refresh-Token, und das Token überdauert den Grant nicht. aud_tenant und der Token-Endpunkt als aud werden nicht unterstützt. Ist keine Plattform registriert, wird kein Grant akzeptiert."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
@@ -628,8 +652,8 @@
     "text": "partial (#127, 2026-09-23): verified_claims im ID Token und bei UserInfo über die Claims-Anfrage, beantwortet aus den Verifikationen, die am Eintrag der Person verzeichnet sind — durch einen Administrator (Konsole und /admin-api) und automatisch durch eine Wallet-Anmeldung (electronic_record, vcrypt) und eine Anmeldung mit einem Client-Zertifikat (electronic_signature). Alle vier Evidence-Typen, mit den Vokabularen document, check-method und electronic-record des Schemas. Die Anfrageregeln aus Abschnitt 6 werden erzwungen: verification und ein nicht leeres claims sind erforderlich, purpose von 3 bis 300 Zeichen, value/values und time.max_age filtern die Verifikation und jedes angeforderte Evidence-Element, ein nicht erfülltes Element wird weggelassen, und nur die angeforderten Member werden zurückgegeben. Ein Claim wird nur so lange als verifiziert freigegeben, wie der Eintrag noch den Wert hält, der verifiziert wurde. Die Discovery-Member aus Abschnitt 7 werden veröffentlicht. FEHLT: aggregierte und verteilte verifizierte Claims (#147), Anhänge (attachments_supported ist leer) sowie value/values an den Claims innerhalb von verified_claims, die gemeldet und nicht erzwungen werden, wie bei jedem anderen Claim. Entwicklung beantwortet eine Person ohne Aufzeichnung mit einer erfundenen Verifikation unter urn:sts:demo; Produkt gibt nur verzeichnete Verifikationen frei."
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "3d2035ca4f3f263c",
-    "text": "partial: die drei Flows (code, implicit, hybrid) an einem Autorisierungsendpunkt, der GET und POST annimmt; ein ID Token mit nonce, auth_time nur, wenn er bekannt ist, amr, acr, sid sowie at_hash und c_hash, gehasht mit dem Hash des eigenen alg des ID Tokens (SHA-384 für RS384 und so weiter; wo die Spezifikation keinen nennt — EdDSA, ML-DSA, SLH-DSA, die Komposita — der Hash derselben Sicherheitsstufe, dokumentiert in common/crypto.js). openid ist für jede Antwort erforderlich, die ein ID Token zurückgibt; prompt none, login, consent und select_account (none allein); id_token_hint geprüft und beachtet; max_age, acr_values und eine essential acr-Claims-Anfrage als Anforderungen (RFC 9470); nonce für den Implicit Flow in jedem Modus ERFORDERLICH; Fehler für Implicit- und Hybrid-Anfragen im Fragment zurückgegeben. Die vier Scopes aus Abschnitt 5.4 (profile, email, address, phone) am UserInfo-Endpunkt, der das Access Token auch in einem Formular-Body annimmt, und im ID Token nur bei response_type id_token. Die Claims-Anfrage aus Abschnitt 5.5 mit den Sprach-Tags aus Abschnitt 5.2; claims_locales und ui_locales werden angenommen und auf Englisch beantwortet. Die paarweisen Subject-Kennungen aus Abschnitt 8 mit einer geprüften sector_identifier_uri. Die Client-Authentifizierung aus Abschnitt 9 mit erzwungenem token_endpoint_auth_signing_alg; ein an seinen Client und seine redirect_uri gebundener Code und ein exakter Abgleich der redirect_uri für einen registrierten Client in jedem Modus. Das verschlüsselte ID Token aus Abschnitt 10.2. offline_access aus Abschnitt 11: ignoriert ohne einen Code und ohne prompt=consent oder eine verzeichnete Einwilligung, und ein Refresh Token ohne offline_access endet mit der Anmeldungssitzung. Der Refresh aus Abschnitt 12 behält auth_time, amr und acr. Das Request Object aus Abschnitt 6 ist die Zeile zu RFC 9101. Die aggregierten und verteilten Claims aus Abschnitt 5.6.2 sind die Zeile oidc-claims-aggregation (#147). NICHT abgedeckt: ein Self-Issued OP (Abschnitt 7, #129), `value`/`values` an einer Claims-Anfrage außer bei acr, und ein Client im Entwicklungsmodus, der keine Redirect-URI registriert hat, wird nicht auf eine festgelegt."
+    "en": "d16f35c3b6ba6386",
+    "text": "partial: die drei Flows (code, implicit, hybrid) an einem Autorisierungsendpunkt, der GET und POST annimmt; ein ID Token mit nonce, auth_time nur, wenn er bekannt ist, amr, acr, sid sowie at_hash und c_hash, gehasht mit dem Hash des eigenen alg des ID Tokens (SHA-384 für RS384 und so weiter; wo die Spezifikation keinen nennt — EdDSA, ML-DSA, SLH-DSA, die Komposita — der Hash derselben Sicherheitsstufe, dokumentiert in common/crypto.js). openid ist für jede Antwort erforderlich, die ein ID Token zurückgibt; prompt none, login, consent und select_account (none allein); id_token_hint geprüft und beachtet; max_age, acr_values und eine essential acr-Claims-Anfrage als Anforderungen (RFC 9470); nonce für den Implicit Flow in jedem Modus ERFORDERLICH; Fehler für Implicit- und Hybrid-Anfragen im Fragment zurückgegeben. Die vier Scopes aus Abschnitt 5.4 (profile, email, address, phone) am UserInfo-Endpunkt, der das Access Token auch in einem Formular-Body annimmt, und im ID Token nur bei response_type id_token. Die Claims-Anfrage aus Abschnitt 5.5 mit den Sprach-Tags aus Abschnitt 5.2; claims_locales und ui_locales werden angenommen und auf Englisch beantwortet. Die paarweisen Subject-Kennungen aus Abschnitt 8 mit einer geprüften sector_identifier_uri. Die Client-Authentifizierung aus Abschnitt 9 mit erzwungenem token_endpoint_auth_signing_alg; ein an seinen Client und seine redirect_uri gebundener Code und ein exakter Abgleich der redirect_uri für einen registrierten Client in jedem Modus. Das verschlüsselte ID Token aus Abschnitt 10.2. Ein ID Token, dessen Client kein id_token_signed_response_alg registriert hat, wird mit ES384 signiert (oauth2.idTokenSigningAlg, #3598), eine bewusste Abweichung vom RS256 aus Abschnitt 3.1.3.7 und Registration; die Einstellung auf RS256 stellt den Standard der Spezifikation wieder her. offline_access aus Abschnitt 11: ignoriert ohne einen Code und ohne prompt=consent oder eine verzeichnete Einwilligung, und ein Refresh Token ohne offline_access endet mit der Anmeldungssitzung. Der Refresh aus Abschnitt 12 behält auth_time, amr und acr. Das Request Object aus Abschnitt 6 ist die Zeile zu RFC 9101. Die aggregierten und verteilten Claims aus Abschnitt 5.6.2 sind die Zeile oidc-claims-aggregation (#147). NICHT abgedeckt: ein Self-Issued OP (Abschnitt 7, #129), `value`/`values` an einer Claims-Anfrage außer bei acr, und ein Client im Entwicklungsmodus, der keine Redirect-URI registriert hat, wird nicht auf eine festgelegt."
   },
   "stsmetadata.specs.oidc-session.coverage": {
     "en": "11b962874a4d1f30",
@@ -648,8 +672,8 @@
     "text": "partial: das Konfigurationsdokument des Providers mit jedem ERFORDERLICHEN Member von Abschnitt 3, gebaut durch Erweitern des Dokuments nach RFC 8414, sodass die beiden sich über die zwanzig Member, die sie teilen, nicht widersprechen können. Ausgeliefert am Well-Known-Pfad, in der Form Issuer-mit-Pfad aus Abschnitt 4 und in der Form mit eingefügtem Pfad nach RFC 8414. Seit #118 veröffentlicht es subject_types_supported mit public und pairwise, alle vier Werte von prompt, display_values_supported, claims_locales_supported, die Scopes address und phone und jeden Claim, den sie nennen. WebFinger (Abschnitt 2, #119) löst eine Ressource acct:, eine E-Mail oder einen Host über den Vertrauensbereich auf, dessen DNS-Domain sie ist, und eine https-URL über ihren Pfad /realm/<id>, ohne die Person nachzuschlagen; die eingefügte und die angehängte Discovery-Form lesen beide [realm/<id>][/<server>] und antworten auf alles andere mit 404, sodass jedes Dokument einen Issuer nennt, von dem auch etwas ausgestellt wird. check_session_iframe fehlt (#121)."
   },
   "stsmetadata.specs.oidc-registration.coverage": {
-    "en": "f938f6e1a6211dd2",
-    "text": "partial: /oauth2/register und die Verwaltung nach RFC 7592 nehmen die Client-Metadaten von OpenID Connect an, die dieser Dienst implementiert, und beachten sie — subject_type und sector_identifier_uri (abgerufen und verpflichtet, jede redirect_uri aufzuführen; Abschnitt 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg und seine Verschlüsselungs-Member, die Member des Request Object sowie die Member für Front- und Back-Channel Logout; und (#120) application_type (web, native) mit seinen Regeln für die Redirect-URI, grant_types und response_types erzwungen, default_max_age und default_acr_values auf eine Anfrage angewandt, die keines von beiden nennt, require_auth_time (auth_time wird mitgeführt, wann immer es bekannt ist), jwks_uri abgerufen und initiate_login_uri vom Benutzerportal aus gestartet, mit iss und login_hint (Core Abschnitt 4); und (#1300) logo_uri, policy_uri und tos_uri behalten und auf dem Anmeldungs- und dem Einwilligungsbildschirm gezeigt, wobei das Logo vom Browser der Person geladen und von diesem Dienst nie abgerufen wird. Nicht abgedeckt: eine mit einem Sprach-Tag versehene logo_uri, policy_uri oder tos_uri (Abschnitt 2.1) wird so behalten, wie sie gesendet wurde, und nicht dargestellt."
+    "en": "87ea4a69ff4edbeb",
+    "text": "partial: /oauth2/register und die Verwaltung nach RFC 7592 nehmen die Client-Metadaten von OpenID Connect an, die dieser Dienst implementiert, und beachten sie — subject_type und sector_identifier_uri (abgerufen und verpflichtet, jede redirect_uri aufzuführen; Abschnitt 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg und seine Verschlüsselungs-Member, die Member des Request Object sowie die Member für Front- und Back-Channel Logout; und (#120) application_type (web, native) mit seinen Regeln für die Redirect-URI, grant_types und response_types erzwungen, default_max_age und default_acr_values auf eine Anfrage angewandt, die keines von beiden nennt, require_auth_time (auth_time wird mitgeführt, wann immer es bekannt ist), jwks_uri abgerufen und initiate_login_uri vom Benutzerportal aus gestartet, mit iss und login_hint (Core Abschnitt 4); und (#1300) logo_uri, policy_uri und tos_uri behalten und auf dem Anmeldungs- und dem Einwilligungsbildschirm gezeigt, wobei das Logo vom Browser der Person geladen und von diesem Dienst nie abgerufen wird. Nicht abgedeckt: eine mit einem Sprach-Tag versehene logo_uri, policy_uri oder tos_uri (Abschnitt 2.1) wird so behalten, wie sie gesendet wurde, und nicht dargestellt. WEICHT bewusst von Abschnitt 2 AB: Ein Client, der id_token_signed_response_alg weglässt, wird mit ES384 signiert, nicht mit RS256, sofern oauth2.idTokenSigningAlg nicht auf RS256 zurückgesetzt wird (#3598); RS256 bleibt unterstützt und aufgeführt."
   },
   "stsmetadata.specs.oidc-logout.coverage": {
     "en": "762ca8fb1eb8c94b",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "beendet eine Ausführungssitzung"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC (#3513). Arbeit, die ein Agent für eine Person begonnen hat und die andere fortführen, jede mit ihren Schritten, seitenweise. Es wird kein Handle zurückgegeben. Spiegelt GET /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "liest die Arbeit, die Agenten voneinander fortführen"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC (#3513). Tokens, die ein anderer Autorisierungsserver bereits ausgestellt hat, werden nicht zurückgenommen. Spiegelt POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "stoppt weitere Identitäts-Assertions eines Arbeitsvorgangs"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC (#3513). Die anderen Schritte der Arbeit laufen weiter. Spiegelt POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "stoppt einen Schritt und jeden Schritt danach"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028). Eine Entscheidung anhand ihrer ID oder die neuesten eines Agenten, einer Sitzung oder des Vertrauensbereichs: die Frage, die Delegierung, die Sitzung, die Fakten, die Richtlinie mit ihrer Revision und ihrem Digest und der Grund. Jede wird agents.decisionRetentionDays Tage lang aufbewahrt, 30, sofern nichts anderes eingestellt ist. Spiegelt GET /admin/agent-decisions."
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "Der Signierschlüssel als einzelnes RS256-JWK mit seinem x5c. Bei jedem Start neu erzeugt und daher mit no-store ausgeliefert."
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Teilt einem Client, der sich authentifiziert, mit, ob dieser Autorisierungsserver von ihm eine Identitäts-Assertion eines Ausstellers annehmen würde. Es gibt ihn nur dort, wo der Server sie annimmt."
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "Was ein Identitätsanbieter erfüllen muss, bevor dieser Autorisierungsserver seine Identitäts-Assertions annimmt. Es gibt ihn nur dort, wo der Server eine Vertrauensrichtlinie hat, und die Aussteller, die er aufführt, stehen nicht darin."
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET oder POST mit dem Request in Formularserialisierung (OIDC Core Abschnitt 3.1.2.1, seit #118). Leitet zum Authentifizierungsdienst weiter, wenn keine Sitzung besteht — oder, seit RFC 9470, wenn die Sitzung die acr_values oder max_age der Anfrage nicht erfüllt, und lehnt mit unmet_authentication_requirements ab, falls die Anmeldung sie ebenfalls nicht erfüllt hat — und wird ein zweites Mal betreten, wenn die Person angemeldet zurückkehrt — dieselbe Anfrage noch einmal, weshalb dieser Endpunkt zwischen den beiden keinen Zustand hält. Stellt danach je response_type einen code, ein token und/oder ein id_token aus. Trägt PKCE, nonce, authorization_details und den issuer_state von OID4VCI, response_mode (query, fragment und form_post — Letzteres antwortet mit einem sich selbst absendenden Formular, sodass die Antwort in keiner URL, keinem Historieneintrag und keinem Referer steht, Fehler eingeschlossen; ein Modus, den dieser Authorization Server nicht ankündigt, wird ABGELEHNT, statt mit einer Weiterleitung beantwortet zu werden, weil ein still mit 302 beantwortetes `web_message` einen Client auf eine postMessage warten lässt, die nie kommt) sowie RFC 8707 `resource` — das zur Audience des Access Tokens wird, für eine kleine Menge von Resource Servern wiederholt werden darf und eine absolute URI ohne Fragment sein muss. SEIT 2026-08-26 liest es außerdem den Parameter `claims` aus OIDC Core Abschnitt 5.5 — seine Member userinfo und id_token, mitgeführte essential/value/values — lehnt ein fehlerhaftes HIER mit invalid_request ab (das ist der letzte Punkt, an dem noch mit dem Client gesprochen wird), trägt ihn auf dem Authorization Code und IM Access Token und beantwortet ihn aus dem Eintrag der Person unter ou=users. SEIT 2026-09-13 akzeptiert es Request Objects nach RFC 9101 — `request` als Wert, `request_uri`, nur von einer Adresse abgerufen, die der Client registriert hat, signiert und optional verschlüsselt — und prüft eines, BEVOR irgendeine andere Prüfung läuft, sodass jede nachfolgende Prüfung auf den signierten Parametern läuft und nicht auf denen der Query. Im Modus RFC 9700 (oauth2.rfc9700, standardmäßig aus) lehnt es außerdem ab, was dieses BCP abzulehnen verlangt: eine redirect_uri, die nicht registriert ist — HIER als 400 beantwortet statt weitergeleitet, weil das Weiterleiten eines Fehlers an eine ungeprüfte URI der offene Redirector ist, den Abschnitt 2.1 verbietet — eine http-Weiterleitungs-URI außerhalb des Loopbacks, einen öffentlichen Client ohne PKCE, code_challenge_method=plain, ein id_token ohne nonce und jeden Antworttyp, der von hier ein Access Token ausstellen würde. Abschnitt 4.11.2 schließt den Rest der Frage des offenen Redirectors: Eine Anfrage, die KEINE client_id nennt, wird hier beantwortet statt weitergeleitet (RFC 6749 Abschnitt 4.1.2.1), und ein Fehler wird nur dann AUTOMATISCH weitergeleitet, wenn jemand angemeldet ist — andernfalls werden der Person der Client, das Ziel und der Fehler gezeigt, und sie folgt einem Link, wenn sie das wählt, weil ein Authorization Server, der einen nicht authentifizierten Browser zur registrierten URI eines legitimen Clients springen lässt, ein Hop ist, durch den ein Angreifer ein Opfer ohne Interaktion schicken kann. prompt=none und eine Ablehnung, die vom Anmeldebildschirm zurückkommt, sind die beiden Ausnahmen, beide aus der Spezifikation."
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "Die Sitzung ist EINE Sitzung über alle Autorisierungsserver in diesem Prozess, weil es ein Browser und ein Cookie ist."
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Teilt einem Client, der sich authentifiziert, mit, ob dieser Autorisierungsserver von ihm eine Identitäts-Assertion eines Ausstellers annehmen würde. Es gibt ihn nur dort, wo der Server sie annimmt."
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "Die Vertrauensrichtlinie dieses Autorisierungsservers, wo er eine hat."
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

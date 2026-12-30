@@ -139,6 +139,8 @@ model AgentPortalHost {
   `owners`?: string[];
   `operators`?: string[];
   `roles`?: string[];
+  @js(#{`description`:"The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's."})
+  `supervisors`?: string[];
   `live`?: integer;
   `unique`?: integer;
   `role`?: "" | "owner" | "operator" | "both";
@@ -818,7 +820,7 @@ op `findAgentApproverGroups`(@js(#{`maxLength`:256}) `parameters/0/schema`: stri
     `operationId`:"findAgentPeople",
     `tags`:#["Agent hosts"],
     `summary`:"Finds people for a form about agents, by part of their username",
-    `description`:"The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor of the realm. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.",
+    `description`:"The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor, of the realm or of a host. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.",
     `parameters`:#[
       #{
         `name`:"q",

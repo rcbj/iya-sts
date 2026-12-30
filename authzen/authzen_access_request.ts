@@ -4294,7 +4294,7 @@ class AccessRequests {
       claims = null;
     }
     const audiences = claims ? [].concat(claims.aud || []) : [];
-    const ok = !!claims &&
+    const ok = !!claims && !this.applicationEnded(claims) &&
       claims.typ === 'authzen-access-request-denial' &&
       claims.iss === base && audiences.indexOf(base + REQUESTS_PATH) >= 0 &&
       ['azp', 'nonce', 'auth_time', 'amr', 'client_id'].every(
@@ -6151,8 +6151,38 @@ class AccessRequests {
                 "Unverifiable.");
       return null;
     }
+    if (this.applicationEnded(claims)) {
+      log.debug("Leaving AccessRequests.verifyApprovalState(). Its " +
+                "application's tokens ended.");
+      return null;
+    }
     log.debug("Leaving AccessRequests.verifyApprovalState(). Verified.");
     return claims;
+  }
+
+  // A BINDING TOKEN OR AN APPROVAL STATE OF AN APPLICATION WHOSE TOKENS
+  // ENDED (#3426): its registration was withdrawn or its entry deleted
+  // after the token was signed. What it binds is that application's, and
+  // it is read as one that does not verify. Judged by `iat`, else the
+  // approval's `approved_at`, through `applications.tokensEnded()`; within
+  // the second the application registered again in, by `approved_at`'s
+  // millisecond where there is one, and otherwise as before the end, since
+  // a second cannot place it.
+  private applicationEnded(claims: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.applicationEnded().");
+    const application = String((claims && claims.application) || '');
+    const approvedAt = Date.parse(String((claims && claims.approved_at) ||
+                                         '')) || 0;
+    const signedAt = Number(claims && claims.iat) > 0
+      ? Number(claims.iat) * 1000 + 999 : approvedAt;
+    const ended = !!application &&
+      require('../common/applications').tokensEnded(application, signedAt,
+        function (): number {
+          return approvedAt;
+        });
+    log.debug("Leaving AccessRequests.applicationEnded(). " + ended);
+    return ended;
   }
 
   // Marks a task approved: the approval, its lifetime and its index row.

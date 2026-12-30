@@ -428,12 +428,36 @@
     "text": "partial: iniisyu at pinapalitan sa token endpoint para sa isang na-authenticate na client na pinapayagan ng patakaran ng realm, mula sa access token ng realm na ito o sa isang Transaction Token. Tinatanggihan bilang subject ang refresh token, ID Token, SAML assertion at unsigned_json. Ang trust domain ay ang issuer ng realm."
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial: nag-iissue ang identity provider ng identity assertion (typ oauth-id-jag+jwt) sa pamamagitan ng token exchange na may requested_token_type id-jag, mula sa ID Token o refresh token na inissue nito sa authenticated na client, para sa isang Resource Authorization Server, nang hanggang limang minuto. Nire-redeem ito ng isang pinangalanang Resource Authorization Server bilang jwt-bearer grant para sa client ng isang ahente, at hindi ito nag-iissue ng refresh token."
+    "en": "8db5476dcc2c7841",
+    "text": "partial: naglalabas ang identity provider ng identity assertion (typ oauth-id-jag+jwt) sa pamamagitan ng token exchange, mula sa isang ID Token, refresh token o SAML 2.0 assertion ng na-authenticate na client, para sa iisang authorization server, nang hindi lalampas sa limang minuto, na nakatali sa key ng client. Tinutubos ito ng isang pinangalanang Resource Authorization Server para sa client ng isang ahente o sa isang karaniwang client, at hindi ito naglalabas ng refresh token."
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full: ang JWT authorization grant na nagpapangalan ng DPoP key sa cnf.jkt ay tinutubos sa ilalim ng jwt-dpop grant na may proof ng key na iyon, at tinatanggihan sa ilalim ng jwt-bearer."
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial: naka-off bilang default (oauth2.actorProfile). Pinapangalanan ng actor_token kung sino ang kumikilos sa isang identity assertion, at buong pinananatili ang chain sa access token, sa introspection at sa isang Transaction Token. Walang actor na kailanman inaalis sa chain, dahil walang trust agreement dito na nagpapahintulot nito."
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial: kapag naka-on ang Actor Profile, sinasabi ng sub_profile at client_profile kung ano ang isang subject, actor at client, at inililista ng metadata ang mga value. Pinananatili ang value na hindi kilala ng serbisyong ito."
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial: naka-off bilang default (oauth2.identityContinuation). Sa magkabilang dulo: pinatutunayan ng isang Resource Authorization Server na tinanggap nito ang isang identity assertion, at inilalabas ng identity provider ang kasunod sa ilalim ng unang authorization. Inililista, tinatapos at binabawi ng isang administrator ang mga hakbang."
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial: naka-off bilang default (oauth2.identityAssertionTrustPolicy). Pinaniniwalaan ng isang Resource Authorization Server ang mga issuer na inililista nito, o ang mga pinananagutan ng domain ng isang address, o ng OpenID Federation. Tumatanggi ang policy na hindi mabasa."
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full: ipinapalit ng isang client ang access token, ID Token o refresh token sa isang JWT authorization grant na tinutubos ng authorization server ng iisang ibang domain ayon sa RFC 7523. Para lang sa mga server na inililista ng application nito, at hindi kailanman para sa scope na wala sa access token."
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial: ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) na ipinapakita bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, naka-bind sa DPoP o certificate key, para sa isang resource. Walang refresh token, at hindi lumalampas ang token sa grant. Kapag walang rehistradong platform, walang tinatanggap na grant."
+    "en": "6a82b3beead92603",
+    "text": "partial: iniisyu sa isang ahente tungkol sa sarili nito, sa pamamagitan ng token exchange na may requested_token_type wag, para sa isang authorization server na nakalista sa application ng client nito at sa loob ng hindi hihigit sa limang minuto. Ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) ay tinutubos bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, para sa isang resource, at naka-bind sa DPoP o certificate key maliban kung hindi ito kailangan ng rehistrasyon nito. Walang refresh token, at hindi lumalampas ang token sa grant. Hindi suportado ang aud_tenant at ang token endpoint bilang aud. Kapag walang rehistradong platform, walang tinatanggap na grant."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
@@ -628,8 +652,8 @@
     "text": "partial (#127, 2026-09-23): verified_claims sa ID Token at sa UserInfo sa pamamagitan ng claims request, sinasagot mula sa mga verification na nakatala sa entry ng tao — ng isang administrator (console at /admin-api), at awtomatiko ng isang wallet sign-in (electronic_record, vcrypt) at ng isang client certificate sign-in (electronic_signature). Lahat ng apat na evidence type, kasama ang mga bokabularyo ng schema para sa document, check-method at electronic-record. Ipinapatupad ang mga request rule ng section 6: kinakailangan ang verification at hindi walang lamang claims, purpose na 3 hanggang 300 character, ang value/values at time.max_age sa verification at sa bawat hinihinging evidence element ay nagfi-filter, inaalis ang element na hindi natugunan, at ang mga member lang na hiningi ang ibinabalik. Inilalabas ang isang claim bilang verified habang hawak pa ng entry ang halagang na-verify. Inilalathala ang mga discovery member ng section 7. KULANG: mga aggregated at distributed verified claim (#147), mga attachment (walang laman ang attachments_supported), at ang value/values sa mga claim sa loob ng verified_claims, na iniuulat at hindi ipinapatupad gaya ng sa bawat ibang claim. Sinasagot ng development ang taong walang record ng isang inimbentong verification sa ilalim ng urn:sts:demo; mga nakatalang verification lang ang inilalabas ng product."
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "3d2035ca4f3f263c",
-    "text": "partial: ang tatlong flow (code, implicit, hybrid) sa isang authorization endpoint na tumatanggap ng GET at POST; isang ID Token na may nonce, auth_time kapag alam lang, amr, acr, sid, at at_hash at c_hash na hina-hash gamit ang hash ng sariling alg ng ID Token (SHA-384 para sa RS384 at iba pa; kung saan walang pinangangalanan ang specification — EdDSA, ML-DSA, SLH-DSA, ang mga composite — ang hash ng parehong security level, dokumentado sa common/crypto.js). Kinakailangan ang openid para sa anumang response na nagbabalik ng ID Token; prompt none, login, consent at select_account (none nang mag-isa); vine-verify at kinikilala ang id_token_hint; ang max_age, acr_values at isang essential acr claims request bilang mga requirement (RFC 9470); KINAKAILANGAN ang nonce para sa implicit flow sa bawat mode; ibinabalik ang mga error sa fragment para sa mga implicit at hybrid request. Ang apat na scope ng section 5.4 (profile, email, address, phone) sa UserInfo endpoint, na tumatanggap din ng access token sa form body, at sa ID Token lang para sa response_type id_token. Ang claims request ng section 5.5 na may mga language tag ng section 5.2; tinatanggap ang claims_locales at ui_locales, sinasagot sa English. Ang mga pairwise subject identifier ng section 8 na may na-validate na sector_identifier_uri. Ang client authentication ng section 9 na ipinapatupad ang token_endpoint_auth_signing_alg; isang code na naka-bind sa client at redirect_uri nito at eksaktong pagtutugma ng redirect_uri para sa nakarehistrong client sa bawat mode. Ang encrypted ID Token ng section 10.2. Ang offline_access ng section 11: binabalewala kapag walang code at walang prompt=consent o nakatalang consent, at ang refresh token na wala nito ay natatapos kasabay ng sign-on session. Pinananatili ng refresh ng section 12 ang auth_time, amr at acr. Ang request object ng section 6 ay ang row ng RFC 9101. Ang mga aggregated at distributed claim ng section 5.6.2 ay ang row ng oidc-claims-aggregation (#147). HINDI saklaw: isang Self-Issued OP (section 7, #129), ang `value`/`values` sa claims request maliban sa acr, at ang client sa development mode na walang inirehistrong redirect URI ay hindi itinatali sa isa."
+    "en": "d16f35c3b6ba6386",
+    "text": "partial: ang tatlong flow (code, implicit, hybrid) sa isang authorization endpoint na tumatanggap ng GET at POST; isang ID Token na may nonce, auth_time kapag alam lang, amr, acr, sid, at at_hash at c_hash na hina-hash gamit ang hash ng sariling alg ng ID Token (SHA-384 para sa RS384 at iba pa; kung saan walang pinangangalanan ang specification — EdDSA, ML-DSA, SLH-DSA, ang mga composite — ang hash ng parehong security level, dokumentado sa common/crypto.js). Kinakailangan ang openid para sa anumang response na nagbabalik ng ID Token; prompt none, login, consent at select_account (none nang mag-isa); vine-verify at kinikilala ang id_token_hint; ang max_age, acr_values at isang essential acr claims request bilang mga requirement (RFC 9470); KINAKAILANGAN ang nonce para sa implicit flow sa bawat mode; ibinabalik ang mga error sa fragment para sa mga implicit at hybrid request. Ang apat na scope ng section 5.4 (profile, email, address, phone) sa UserInfo endpoint, na tumatanggap din ng access token sa form body, at sa ID Token lang para sa response_type id_token. Ang claims request ng section 5.5 na may mga language tag ng section 5.2; tinatanggap ang claims_locales at ui_locales, sinasagot sa English. Ang mga pairwise subject identifier ng section 8 na may na-validate na sector_identifier_uri. Ang client authentication ng section 9 na ipinapatupad ang token_endpoint_auth_signing_alg; isang code na naka-bind sa client at redirect_uri nito at eksaktong pagtutugma ng redirect_uri para sa nakarehistrong client sa bawat mode. Ang encrypted ID Token ng section 10.2. Ang ID Token na ang client ay walang ni-register na id_token_signed_response_alg ay pinipirmahan ng ES384 (oauth2.idTokenSigningAlg, #3598), isang sadyang paglihis mula sa RS256 ng section 3.1.3.7 at ng Registration; ang pagtatakda nito sa RS256 ay nagbabalik sa default ng specification. Ang offline_access ng section 11: binabalewala kapag walang code at walang prompt=consent o nakatalang consent, at ang refresh token na wala nito ay natatapos kasabay ng sign-on session. Pinananatili ng refresh ng section 12 ang auth_time, amr at acr. Ang request object ng section 6 ay ang row ng RFC 9101. Ang mga aggregated at distributed claim ng section 5.6.2 ay ang row ng oidc-claims-aggregation (#147). HINDI saklaw: isang Self-Issued OP (section 7, #129), ang `value`/`values` sa claims request maliban sa acr, at ang client sa development mode na walang inirehistrong redirect URI ay hindi itinatali sa isa."
   },
   "stsmetadata.specs.oidc-session.coverage": {
     "en": "11b962874a4d1f30",
@@ -648,8 +672,8 @@
     "text": "partial: ang provider configuration document na may bawat KINAKAILANGANG member ng section 3, binuo sa pamamagitan ng pagpapalawak sa RFC 8414 document para hindi magkasalungat ang dalawa tungkol sa dalawampung member na pinagsasaluhan nila. Inihahain sa well-known path, sa anyong issuer-with-path ng section 4, at sa anyong inserted-path ng RFC 8414. Mula #118, inilalathala nito ang subject_types_supported na public at pairwise, lahat ng apat na prompt value, display_values_supported, claims_locales_supported, ang mga scope na address at phone at bawat claim na pinangangalanan nila. Nire-resolve ng WebFinger (section 2, #119) ang isang acct:, e-mail o host resource ayon sa realm na may-ari ng DNS domain nito at ang isang https URL ayon sa /realm/<id> path nito, nang hindi hinahanap ang tao; ang mga anyong inserted at appended ng discovery ay parehong bumabasa ng [realm/<id>][/<server>] at 404 sa iba pa, kaya bawat dokumento ay nagpapangalan ng issuer na may tunay na nag-iissue. Wala ang check_session_iframe (#121)."
   },
   "stsmetadata.specs.oidc-registration.coverage": {
-    "en": "f938f6e1a6211dd2",
-    "text": "partial: tinatanggap at kinikilala ng /oauth2/register at ng RFC 7592 management ang OpenID Connect client metadata na ipinapatupad ng serbisyong ito — subject_type at sector_identifier_uri (kinukuha at kinakailangang ilista ang bawat redirect_uri; section 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg at ang mga encryption member nito, ang mga request object member, at ang mga front- at back-channel logout member; at (#120) application_type (web, native) kasama ang mga patakaran nito sa redirect URI, ipinapatupad ang grant_types at response_types, inilalapat ang default_max_age at default_acr_values sa request na hindi nagpapangalan ng alinman, require_auth_time (dinadala ang auth_time tuwing alam), kinukuha ang jwks_uri, at inilulunsad ang initiate_login_uri mula sa user portal na may iss at login_hint (Core section 4); at (#1300) iniingatan ang logo_uri, policy_uri at tos_uri at ipinapakita sa sign-in at consent screen, ang logo ay nilo-load ng browser ng tao at hindi kailanman kinukuha ng serbisyong ito. Hindi saklaw: ang logo_uri, policy_uri o tos_uri na may language tag (section 2.1) ay iniingatan nang gaya ng ipinadala at hindi iginuguhit."
+    "en": "87ea4a69ff4edbeb",
+    "text": "partial: tinatanggap at kinikilala ng /oauth2/register at ng RFC 7592 management ang OpenID Connect client metadata na ipinapatupad ng serbisyong ito — subject_type at sector_identifier_uri (kinukuha at kinakailangang ilista ang bawat redirect_uri; section 5), token_endpoint_auth_signing_alg, id_token_signed_response_alg, id_token_encrypted_response_alg/enc, userinfo_signed_response_alg at ang mga encryption member nito, ang mga request object member, at ang mga front- at back-channel logout member; at (#120) application_type (web, native) kasama ang mga patakaran nito sa redirect URI, ipinapatupad ang grant_types at response_types, inilalapat ang default_max_age at default_acr_values sa request na hindi nagpapangalan ng alinman, require_auth_time (dinadala ang auth_time tuwing alam), kinukuha ang jwks_uri, at inilulunsad ang initiate_login_uri mula sa user portal na may iss at login_hint (Core section 4); at (#1300) iniingatan ang logo_uri, policy_uri at tos_uri at ipinapakita sa sign-in at consent screen, ang logo ay nilo-load ng browser ng tao at hindi kailanman kinukuha ng serbisyong ito. Hindi saklaw: ang logo_uri, policy_uri o tos_uri na may language tag (section 2.1) ay iniingatan nang gaya ng ipinadala at hindi iginuguhit. SADYANG LUMILIHIS sa section 2: ang client na hindi naglagay ng id_token_signed_response_alg ay pinipirmahan ng ES384, hindi RS256, maliban kung ibalik sa RS256 ang oauth2.idTokenSigningAlg (#3598); suportado at nakalista pa rin ang RS256."
   },
   "stsmetadata.specs.oidc-logout.coverage": {
     "en": "762ca8fb1eb8c94b",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "tinatapos ang isang execution session"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC (#3513). Gawaing sinimulan ng isang ahente para sa isang tao at ipinagpapatuloy ng iba, bawat isa kasama ang mga hakbang nito, isang pahina sa bawat pagkakataon. Walang handle na isinasagot. Sinasalamin ang GET /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "binabasa ang gawaing ipinagpapatuloy ng mga ahente mula sa isa't isa"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC (#3513). Hindi binabawi ang mga token na nailabas na ng ibang authorization server. Sinasalamin ang POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "pinahihinto ang karagdagang identity assertion ng isang gawain"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC (#3513). Nagpapatuloy ang iba pang mga hakbang ng gawain. Sinasalamin ang POST /admin/agent-continuations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "pinahihinto ang isang hakbang, at ang bawat hakbang pagkatapos nito"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028). Isang pasya ayon sa id nito, o ang mga pinakabago ng isang ahente, ng isang session o ng realm: ang tanong, ang delegasyon, ang session, ang mga katotohanan, ang patakaran kasama ang rebisyon at digest nito, at ang dahilan. Iniingatan ang bawat isa nang agents.decisionRetentionDays na araw, 30 kung hindi ito itinakda. Sinasalamin ang GET /admin/agent-decisions."
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "Ang signing key bilang iisang RS256 JWK kasama ang x5c nito. Nire-regenerate sa bawat pag-start, kaya inihahain itong no-store."
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Sinasabi sa isang client na nag-a-authenticate kung tatanggapin ng authorization server na ito mula rito ang identity assertion ng isang issuer. Narito lang ito kung tumatanggap ang server ng mga iyon."
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "Kung ano ang kailangang matugunan ng isang identity provider bago tanggapin ng authorization server na ito ang mga identity assertion nito. Narito lang ito kung may trust policy ang server, at wala rito ang mga issuer na nakalista sa server."
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET, o POST na form-serialized ang request (OIDC Core section 3.1.2.1, mula noong #118). Nagre-redirect sa authentication service kapag walang session — o, mula sa RFC 9470, kapag hindi natutugunan ng session ang acr_values o max_age ng request, at tumatanggi ng unmet_authentication_requirements kung hindi rin natugunan ng sign-in ang mga iyon — at muling pinapasok kapag bumalik ang tao na naka-sign in na — ang parehong request muli, kaya walang state na pinananatili ang endpoint na ito sa pagitan ng dalawa. Pagkatapos ay nag-iisyu ng code, token at/o id_token ayon sa response_type. Dala ang PKCE, nonce, authorization_details at OID4VCI issuer_state, response_mode (query, fragment at form_post — sumasagot ang huli ng self-submitting form kaya wala ang response sa anumang URL, history entry o Referer, kasama ang mga error; ang mode na hindi ina-advertise ng authorization server na ito ay TINATANGGIHAN sa halip na sagutin ng redirect, dahil ang `web_message` na tahimik na sinagot ng 302 ay nag-iiwan sa client na naghihintay ng postMessage na hindi darating), at ang RFC 8707 `resource` — na nagiging audience ng access token, maaaring ulitin para sa maliit na set ng mga resource server, at dapat absolute URI na walang fragment. MULA 2026-08-26 binabasa rin nito ang `claims` parameter ng OIDC Core section 5.5 — ang mga userinfo at id_token member nito, kasama ang dalang essential/value/values — tinatanggihan DITO ang malformed na isa nang may invalid_request (na siyang huling pagkakataon na kinakausap pa ang client), dinadala ito sa authorization code at SA LOOB ng access token, at sinasagot ito mula sa entry ng tao sa ilalim ng ou=users. MULA 2026-09-13 tumatanggap ito ng mga RFC 9101 request object — `request` by value, `request_uri` na kinukuha lamang mula sa address na inirehistro ng client, signed at opsyonal na encrypted — at vine-verify ang isa BAGO ang anumang ibang check, kaya bawat check sa ibaba ay tumatakbo sa mga signed na parameter sa halip na sa mga nasa query. Sa RFC 9700 mode (oauth2.rfc9700, naka-off bilang default) tinatanggihan din nito ang sinasabi ng BCP na iyon na tanggihan: ang redirect_uri na hindi rehistrado — sinasagot DITO bilang 400 sa halip na i-redirect, dahil ang pag-redirect ng error sa hindi na-validate na URI ay ang open redirector na ipinagbabawal ng section 2.1 — ang http redirect URI na wala sa loopback, ang public client na walang PKCE, code_challenge_method=plain, ang id_token na walang nonce, at anumang response type na mag-iisyu ng access token mula rito. Isinasara ng section 4.11.2 ang natitirang bahagi ng tanong sa open redirector: ang request na WALANG pinangangalanang client_id ay sinasagot dito sa halip na i-redirect (RFC 6749 section 4.1.2.1), at AWTOMATIKONG nire-redirect lamang ang error kapag may naka-sign in — kung hindi ay ipinapakita sa tao ang client, ang destinasyon at ang error at sumusunod siya sa link kung gusto niya, dahil ang authorization server na nagtatalbog ng unauthenticated na browser sa rehistradong URI ng lehitimong client ay isang hop na mapagdadaanan ng attacker sa biktima nang walang interaksyon. Ang prompt=none at ang pagtangging bumabalik mula sa sign-in screen ang dalawang eksepsyon, parehong mula sa specification."
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "ISANG session ang session sa lahat ng authorization server sa process na ito, dahil iisang browser at iisang cookie ito."
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "Sinasabi sa isang client na nag-a-authenticate kung tatanggapin ng authorization server na ito mula rito ang identity assertion ng isang issuer. Narito lang ito kung tumatanggap ang server ng mga iyon."
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "Ang trust policy ng authorization server na iyon, kung mayroon ito."
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

@@ -488,8 +488,8 @@
     "text": "TRUE عندما مر هذا التطبيق بتسجيل عميل ديناميكي هنا، وFALSE عندما يكون مجرد client_id ظهر. يسجّل كيف وصل التطبيق إلى هنا لا ما يُحتسب: يحكم وضع RFC 9700 على العميل مقابل oauthRedirectUri الخاص به كلما حمل المدخل واحدًا، كيفما وصل، ومقابل إعداد oauth2.redirectUris فقط عندما لا يحمل شيئًا — وهو ما يرفضه وضع OAuth 2.1 بدل ذلك. غياب token_endpoint_auth_method يعني client_secret_basic لعميل مسجَّل ولا شيء لواحد صُنع يدويًا."
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "كيف سُجِّل هذا التطبيق، حين سُجِّل: \"administrator\" (أُنشئ في /admin/applications/new أو عبر واجهة API الإدارة)، \"rfc7591\" (POST /oauth2/register)، \"ldap:<bound DN>\" (إضافة LDAP تحت ou=applications، #504؛ \"ldap\" لمن لم يُربَط) أو \"startup\" (أحد عملاء هذه الخدمة المبذورين). غائب عن تطبيق ظهر فحسب. يكتبه هذا السجل وإضافة LDAP، التي تبقي قيمة أعطاها كاتبها؛ وتعديل LDAP لا يختمها أبدًا. في المنتج هو ما يجعل التطبيق مخدومًا (#496): مدخل بدونه — واحد دوّنته مشاهدة في التطوير — يُجاب عنه كأنه لا تطبيق عند كل باب بروتوكول."
+    "en": "e8985fb6274b4bb2",
+    "text": "كيف سُجِّل هذا التطبيق، حين سُجِّل: \"administrator\" (أُنشئ في /admin/applications/new أو عبر واجهة API الإدارة)، \"rfc7591\" (POST /oauth2/register)، \"ldap:<bound DN>\" (إضافة LDAP تحت ou=applications، #504؛ \"ldap\" لمن لم يُربَط) أو \"startup\" (أحد عملاء هذه الخدمة المبذورين)، أو \"oidfed-automatic\" أو \"oidfed-explicit\" (تسجيل عبر OpenID Federation، لا يُحتسب إلا ما دام appRegistered هو TRUE). غائب عن تطبيق ظهر فحسب. يكتبه هذا السجل وإضافة LDAP، التي تبقي قيمة أعطاها كاتبها؛ وتعديل LDAP لا يختمها أبدًا. في المنتج هو ما يجعل التطبيق مخدومًا (#496): مدخل بدونه — واحد دوّنته مشاهدة في التطوير — يُجاب عنه كأنه لا تطبيق عند كل باب بروتوكول."
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",
@@ -586,6 +586,14 @@
   "applications.schema.attributes.oauthIdentityAssertionAudience.what": {
     "en": "c4a7f41a9e284e12",
     "text": "خوادم التفويض التي يجوز أن يُصدَر لهذا العميل تأكيد هوية لها (draft-ietf-oauth-identity-assertion-authz-grant): معرّف مُصدِر واحد لكل قيمة، عنوان URL مطلق بنظام http(s) بلا استعلام ولا جزء ولا معلومات مستخدم، بتهجئته القانونية (مضيف بأحرف صغيرة، بلا منفذ افتراضي، بلا مقطع نقطي، بلا شرطة مائلة وحدها عند الجذر؛ وإلا STS-REG-0384)، يُقارَن تمامًا مع `audience` في تبادل رموز يطلب urn:ietf:params:oauth:token-type:id-jag. يُرفض الجمهور غير المدرج هنا بـ invalid_target (STS-AGENT-0908)، وتُرفض القيمة التي تحتوي على فاصلة أو مسافة بيضاء بوصفها قائمة (STS-AGENT-0906). ويجب أن يكون خادم هذا النطاق (مُصدِره، أو مسار تحته) أيضًا Resource Authorization Server يثق بمُصدِر الخادم المُصدِر (STS-AGENT-0907). ويُعلَن عن الخادم الخارجي بإدراجه. وإذا كانت فارغة، لا يُصدَر للعميل أي تأكيد."
+  },
+  "applications.schema.attributes.oauthSealOriginClients.what": {
+    "en": "773e28788c02b2e8",
+    "text": "TRUE: تُشفَّر قائمة التطبيقات التي صدر منها تأكيد الهوية (`sts_oc`)، فلا يستطيع قراءتها إلا هذه الخدمة، في التأكيد الصادر لهذا التطبيق، أو الذي يَرِد هذا التطبيق في قائمته، والموجَّه إلى خادم تفويض خارج نطاق الثقة هذا. أي قيمة أخرى: تكون القائمة هي المطالبة المكشوفة `sts_origin_clients` التي يستطيع ذلك الخادم قراءتها، ما لم يشفّرها oauth2.sealOriginClients في كل رمز من رموز النطاق. وينتهي التأكيد بانتهاء تلك التطبيقات في الحالتين. لا يمكن للتسجيل تعيينه."
+  },
+  "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
+    "en": "254bf570b8680b29",
+    "text": "خوادم التفويض التي يجوز أن يُصدَر لوكيل هذا العميل Workload Authorization Grant لها (draft-carleton-workload-authz-grant): معرّف مُصدِر واحد لكل قيمة، يُكتب كما في `oauthIdentityAssertionAudience` (وإلا STS-REG-0390) ويُقارَن تمامًا مع `audience` في تبادل رموز يطلب urn:ietf:params:oauth:token-type:wag. يُرفض الجمهور غير المدرج هنا بـ invalid_target (STS-AGENT-0972). يسجّل الخادم الآخر هذا النطاق بوصفه منصة وكلاء، ويقرر ما يجوز للوكيل فعله هناك. وإذا كانت فارغة، أو كان العميل لا يخص أي وكيل، لا تُصدَر أي منحة."
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",

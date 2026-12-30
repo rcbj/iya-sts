@@ -17,7 +17,8 @@
 //                                     and it MUST NOT be registered alone
 //
 // and an ID Token issued to it is then a NESTED JWT: signed exactly as it
-// would have been (`id_token_signed_response_alg`, RS256 by default, the whole
+// would have been (`id_token_signed_response_alg`, `oauth2.idTokenSigningAlg`
+// — ES384 — by default, the whole
 // post-quantum table included), and that JWS encrypted to the client's own
 // key, with `cty: "JWT"` on the outer header (Core section 10.2: "signed and
 // then encrypted ... the result is a Nested JWT, as defined in [JWT]").

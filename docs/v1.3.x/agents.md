@@ -686,7 +686,7 @@ question is about:
 |---|---|
 | `session` | An agent session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
-| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [behind the gateway](agent-gateways.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover
@@ -853,11 +853,42 @@ A registration is for one of two grants:
 | Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
 | Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is. On a Resource Authorization Server, that relationship is the one the server configured for the assertion's issuer, not the registration's |
 
-Each one has the issuer, its public keys (a JWKS or an https URL of one), and
-the scopes and audiences its agents may be given at most. When one issuer
+Each one has the issuer, its public keys, and the scopes and audiences its
+agents may be given at most. The keys are a JWKS, an https URL of one, or are
+found from the metadata the issuer publishes at its own identifier (RFC 8414,
+or else OpenID Connect Discovery). The `issuer` in that metadata has to be the
+registered one exactly. When one issuer
 serves several tenants, each tenant is a registration of its own, told apart
 by a claim and its value. The sponsor is a person of the realm. A group cannot
 be one.
+
+**Who may present an assertion** is the registration's binding:
+
+| Binding | Who may present an assertion |
+|---|---|
+| `assertion` | Only the holder of the key the assertion names in `cnf`. A stolen assertion is useless, so choose this where the platform can do it. The console proposes it for a new registration |
+| `request` | Whoever proves a key with a DPoP proof or a client certificate. The token is bound to that key. This is what a registration made through `/admin-api` has when it does not say |
+| `none` | Anybody, and the token is a bearer token. For a `wag` platform whose agents hold no key |
+
+An assertion that names a key can only be used by its holder, whatever the
+binding is.
+
+**Claim rules** let what a `wag` platform says about its agent decide which of
+the registration's scopes it gets. Each rule is a claim, the value it has or
+lists, the scopes, and the audiences they are for if not all of them:
+
+```json
+[
+  { "claim": "roles", "value": "reader", "scopes": ["records.read"] },
+  { "claim": "roles", "value": "editor", "scopes": ["records.write"],
+    "audiences": ["https://records.example.com"] }
+]
+```
+
+With any rule, a scope no rule allows is not issued, and a grant for which no
+rule holds is refused. A rule never adds to what the registration, the
+delegation and the policies allow. With none, a platform's claims change
+nothing.
 
 A `wag` registration may also create an agent the first time the platform
 names it. That is off by default, and needs a limit of 1 to 100 agents
@@ -877,16 +908,28 @@ registration is refused while its sponsor is not a person who can sign in.
 An agent host is where an agent's client runs: an agent runtime, a laptop
 fleet, a build system. A gateway the agent calls through is not its host,
 and has no host of its own: a gateway is an application, never an agent.
-**An agent whose host is not known is refused.** The host is found
-from the OAuth client that asks for the token: exactly one host in the realm
-has to store that client id. A client on no host, or on two, is an agent
-with no host, and no token is issued about it. The same is asked of an
+**An agent whose host is not known is refused.**
+
+**Every host names one application**, the same application object every
+protocol uses, by its identifier. The host is found from that application:
+the OAuth client that asks for the token belongs to an application, and
+exactly one host in the realm has to name it. A client whose application is
+on no host, or a client id two applications register with a host each, is an
+agent with no host, and no token is issued about it. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
-`owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
+`owners` and `application`, and optionally `operators`, `roles`,
+`spiffeIds`, `supervisors`, the host's
+[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors), and
+`operationClasses`, the host's
+[own operation classes](agent-governance.md#a-hosts-own-operation-classes),
+which a Security Administrator names. In place of `application` it takes a `clientId`, and the host
+names the one application that registers that client id; a client id no
+application registers, or two do, is refused. The application has to be in
+the realm's register.
 An owner or an operator is a person or a group in the realm's directory, by
 name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
@@ -894,17 +937,22 @@ three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
 group that owns the host, changes its owners and operators there, and sees its
 roles. The owner changes the roles through `POST /account-api/agent-hosts/host`.
-An operator sees the host and changes none of the three. A client id belongs to
-one host: a second host that names it is refused, on any node, and so is one
-that names it at the same moment. The client can be named again once its host
-lets go of it or is deleted.
+An operator sees the host and changes none of the three. An application belongs
+to one host: a second host that names it is refused, on any node, and so is one
+that names it at the same moment. The application can be named again once its
+host lets go of it or is deleted.
+
+**A host made before every host named an application** keeps working by its
+client id. It shows the client id where the application would be, and its next
+change names an application: the one that registers its client id, where
+exactly one does, or the one the change names.
 
 `GET /admin-api/agent-hosts` answers a page of the hosts with their session
 counters: `live` now, and `unique` over the host's life. A page has 50 rows
 unless `per` asks for another number, 300 at most, and `page` is which one.
-`q` finds a host by the beginnings of words of its name or its client id, all
-of which have to match, or by its whole id. It does not find the middle of a
-word.
+`q` finds a host by the beginnings of words of its name, its application or
+its client id, all of which have to match, or by its whole id. It does not
+find the middle of a word.
 
 `?host=<id>` is one host, with a page of its live `sessions` and one of the
 `agents` that run on it: those with an active or suspended credential of the
@@ -1061,6 +1109,29 @@ directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
+**The hosts of an agent include every host it was issued a token on, and
+every host its client ids and platforms were on before they moved**, so a
+hold there still stops it after its application is deleted or renamed,
+after its client id is taken off the application, after its host names
+another application, or after a platform names another host or is removed,
+whether the hold was placed before or after that change. Where that cannot
+be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at
+`/admin-api`, in the console and over LDAP alike. A deleted host that holds
+nobody leaves that record an hour after it is first seen gone.
+**A hold also stops every agent below it on its delegation chain**, for the
+same person, wherever that agent runs: a gateway registered as an agent
+below the calling agent's delegation, and the token it already holds, are
+stopped with the calling agent. The chain is the one the realm stored for the
+delegation a token was issued on, never one a request presents. Every host
+the agent above has a credential for counts, whatever that credential's
+status. So while a revoked client ref of one agent stands, and the same
+client is bound to another agent, a hold at the other agent's host also stops
+every chain through the first. An agent above it that is marked as
+compromised stops it too. **A host with a hold in force at it, for anybody,
+is not deleted, and is not given another application or client id**
+(`STS-AGENT-0988`, `STS-AGENT-0989`), at `/admin-api` and in the console
+alike; once every hold at it is lifted, it may be. A hold placed at the
+moment its host is deleted stays in force and is lifted where it stands.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
 once one succeeds. `check` answers whether an agent may proceed on the host
@@ -1097,8 +1168,9 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and the realm's Agent Supervisors, or every administrator where it
-has none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
+The person and the host's Agent Supervisors (its
+[own](agent-governance.md#a-hosts-own-agent-supervisors), or else the
+realm's), or every administrator where there are none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
 portal. Placing a hold that is already in place, and a refused request to lift
 one, tell nobody. A message that cannot be sent is recorded in the audit log
 as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
@@ -1308,8 +1380,8 @@ refuses without it, and the create is `POST /admin-api/agents/create`.
 **Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
 search, and says of each whether it reports: a session of its client is live,
 one was, or none has been opened yet. The page of one host has a tab for its
-settings, the agents that run on it, its live sessions, its owners and
-operators, and its removal.
+settings and its own operation classes, the agents that run on it, its live
+sessions, its owners, operators and Agent Supervisors, and its removal.
 
 **End** ends one session and revokes the tokens issued in it. **Delete the
 host** ends all of them and removes the holds at the host, and its agents are
@@ -1319,10 +1391,10 @@ to be ticked. A reader who may not write sees the hosts and no form.
 ### Registering a host — `/admin/agent-hosts/new`
 
 **New agent host**, above the list, opens the page. The **name** and one
-**owner** are required. The OAuth client, the operators, the SPIFFE IDs and the
-roles can wait, but the agents of a client run on no host until a host names
-it. The page of an agent whose host is not registered leads here with the
-client filled in. `GET /admin-api/agent-hosts/new` answers the same fields,
+**owner** and the **application** are required. The operators, the
+supervisors, the SPIFFE IDs and the roles can wait. The page of an agent whose host is not registered
+leads here with its client filled in as the application, and the search
+beside the field finds the application when it is named otherwise. `GET /admin-api/agent-hosts/new` answers the same fields,
 each with whether the create refuses without it, and the create is `POST
 /admin-api/agent-hosts/create`.
 

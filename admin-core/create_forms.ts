@@ -113,13 +113,16 @@ const FORMS: Record<string, CreateField[]> = {
     { name: 'deputy', required: false },
     { name: 'expiresAt', required: false }
   ],
-  // `AgentHosts.create()`: a host with no name is STS-AGENT-0245 and one with
-  // no owner STS-AGENT-0249.
+  // `AgentHosts.create()`: a host with no name is STS-AGENT-0245, one with
+  // no owner STS-AGENT-0249, and one with no application STS-AGENT-0922
+  // (#3521). The form chooses the application with a search, so it has no
+  // client id box: the create still takes `clientId`, for the application
+  // that registers it, and the settings name one.
   agentHosts: [
     { name: 'displayName', required: true },
     { name: 'owners', required: true },
+    { name: 'application', required: true },
     { name: 'operators', required: false },
-    { name: 'clientId', required: false },
     { name: 'spiffeIds', required: false },
     { name: 'roles', required: false }
   ],

@@ -145,8 +145,31 @@ async function agent(base, owner, client, purpose, displayName) {
            credential: credential.id };
 }
 
+// The application one host names (#3521), by its identifier, which it
+// also registers as its OAuth client id: a host is found by a client id
+// its application registers (`hostForClient`), and a host names one
+// application, never another host's. Made where the realm has none of
+// that name; a GNAP party's, which registers no client id of its own, is
+// given its identifier as one. Nothing else about it changes.
+async function hostApplication(base, identifier) {
+  log.debug('Entering hostApplication(). ' + identifier);
+  const entry = await registry.entryOf(base, identifier);
+  if (!entry) {
+    await admin(base, '/applications/create', { identifier: identifier,
+      name: identifier, protocols: ['oauth2'],
+      fields: { oauthClientId: [identifier] } });
+  } else if ([].concat((entry.fields || {}).oauthClientId || [])
+    .map(String).indexOf(identifier) < 0) {
+    await admin(base, '/applications/add', { application: identifier,
+      attribute: 'oauthClientId', value: identifier });
+  }
+  log.debug('Leaving hostApplication().');
+  return identifier;
+}
+
 // The host an agent's client runs on. Nothing is issued to an agent whose
-// host the service does not know.
+// host the service does not know. It names the one application that
+// registers `client` (#3521); `hostApplication()` makes one that does.
 async function host(base, ownerDn, client) {
   log.debug('Entering host(). ' + client);
   const made = await admin(base, '/agent-hosts/create', {
@@ -419,8 +442,14 @@ function stamp() {
 
 // The operations these jobs' agents run with nobody asked. The realm says what
 // an operation does, and one it does not list needs a person's approval
-// (`xacml/agent_class_rule.ts`).
-const CLASSES = 'read=read,list=read';
+// (`xacml/agent_class_rule.ts`). A scope that is an application's permission
+// is the operation of that name, so the permissions the jobs make for an agent
+// to use unasked are here too, with this service's own that an agent's client
+// administers it by. One that needs an approval, `pay` say, is not.
+const CLASSES = ['read', 'list', 'agw.read', 'agw.write', 'notes', 'provision',
+  'agx.read', 'agx.write', 'ses.read', 'chain.read', 'payroll.read',
+  'admin:read', 'admin:write', 'admin:security', 'scim:read', 'scim:write']
+  .map((one) => one + '=read').join(',');
 
 /**
  * Classifies the operations a job uses, in the realm it uses them in. The two
@@ -465,6 +494,7 @@ async function classified(base, run) {
 
 module.exports = {
   claimConsole: claimConsole,
+  CLASSES: CLASSES,
   classify: classify,
   classified: classified,
   leaveGroup: leaveGroup,
@@ -475,6 +505,7 @@ module.exports = {
   auditRows: auditRows,
   agent: agent,
   host: host,
+  hostApplication: hostApplication,
   delegate: delegate,
   addresses: addresses,
   permissions: permissions,

@@ -44,6 +44,13 @@ type Json = any;
 
 const NUMBER = /^\d+(\.\d+)?$/;
 
+// DRAWS A LINE'S KEY WITH A SEARCH, for a list of pairs whose key names
+// something (#3524): given the line's number, the key and ` disabled` or
+// nothing, the key's half as HTML. `SettingsForms.row()` hands one over for
+// the settings `XacmlFields.ofEntryKey()` names; this file draws no search
+// itself, so any list of pairs can be given one.
+type KeyCell = (n: number, key: string, off: string) => string;
+
 /**
  * Draws, wires and folds the settings that are lists.
  */
@@ -163,10 +170,11 @@ class SettingEntries {
    * @param setting - the described setting
    * @param idle - whether the entry has no effect
    * @param t - the page's translator
+   * @param keyCell - optional; draws the key with its search
    * @returns the line as HTML
    */
   static line(key: string, n: number, entry: Json, setting: Json,
-              idle: boolean, t: Json): string {
+              idle: boolean, t: Json, keyCell?: KeyCell): string {
     const decl = setting.entries;
     const off = setting.editable ? '' : ' disabled';
     const name = key + '.entry.' + n + '.';
@@ -183,11 +191,12 @@ class SettingEntries {
         '<span class="note">' + t.html('consoleSettings.entries.unread') +
         '</span>';
     } else {
-      halves = field(decl.key.label, '<input type="text" name="' +
-        kit.esc(name + 'key') + '" value="' + kit.esc(entry.key) + '"' +
-        (Array.isArray(decl.key.suggestions)
-          ? ' list="' + kit.esc(listId) + '"' : '') +
-        ' autocomplete="off"' + off + '>') +
+      halves = (keyCell ? keyCell(n, String(entry.key), off)
+        : field(decl.key.label, '<input type="text" name="' +
+          kit.esc(name + 'key') + '" value="' + kit.esc(entry.key) + '"' +
+          (Array.isArray(decl.key.suggestions)
+            ? ' list="' + kit.esc(listId) + '"' : '') +
+          ' autocomplete="off"' + off + '>')) +
         SettingEntries.valueControl(name, entry, decl.value, off, field, t) +
         (idle ? '<span class="note cfg-idle">' +
           (decl.repeated === 'first'
@@ -264,9 +273,11 @@ class SettingEntries {
    * @param id - the id its label names: the Add button's, which is always
    *   there
    * @param t - the page's translator
+   * @param keyCell - optional; draws each line's key with its search
    * @returns the control as HTML
    */
-  static pairsControl(setting: Json, id: string, t: Json): string {
+  static pairsControl(setting: Json, id: string, t: Json,
+                      keyCell?: KeyCell): string {
     const key = String(setting.key);
     const decl = setting.entries;
     const entries = SettingEntries.split(setting.text, decl.separator)
@@ -277,7 +288,7 @@ class SettingEntries {
     const off = setting.editable ? '' : ' disabled';
     const blank = setting.editable
       ? SettingEntries.line(key, entries.length + 1, { key: '', value: '' },
-        Object.assign({}, setting, { editable: false }), false, t)
+        Object.assign({}, setting, { editable: false }), false, t, keyCell)
         .replace('<li ', '<li hidden data-entry-blank="1" ') : '';
     return '<div class="cfg-entries" data-entries="' + kit.esc(key) + '">' +
       '<input type="hidden" name="' + kit.esc(key + '.entries') +
@@ -286,7 +297,8 @@ class SettingEntries {
       (entries.length ? ' hidden' : '') + '>' +
       t.html('consoleSettings.entries.none') + '</p><ol>' +
       entries.map(function (one, n) {
-        return SettingEntries.line(key, n + 1, one, setting, idle[n], t);
+        return SettingEntries.line(key, n + 1, one, setting, idle[n], t,
+                                   keyCell);
       }).join('') + blank + '</ol>' +
       (Array.isArray(decl.key.suggestions)
         ? '<datalist id="' + kit.esc('cfg-list-' + key.replace(/\./g, '-')) +
@@ -515,6 +527,31 @@ class SettingEntries {
     }
   }
 
+  // EVERY ATTRIBUTE THAT NAMES THE LINE, not its fields' names alone: a key
+  // with a search (#3524) carries the line's number in its ids, its label's
+  // `for`, its buttons' values and the address they post to as well.
+  /**
+   * Gives the blank line the next number.
+   *
+   * @param blank - the blank line
+   * @param from - `.entry.<n>.`
+   * @param to - `.entry.<n + 1>.`
+   * @returns nothing
+   */
+  private static renumbered(blank: Json, from: string, to: string): void {
+    const all = [blank].concat(Array.prototype.slice.call(
+      blank.querySelectorAll('*')));
+    all.forEach(function (one: Json) {
+      const attributes = one.attributes || [];
+      for (let i = attributes.length - 1; i >= 0; i--) {
+        const value = String(attributes[i].value);
+        if (value.indexOf(from) >= 0) {
+          one.setAttribute(attributes[i].name, value.split(from).join(to));
+        }
+      }
+    });
+  }
+
   private static wireOne(place: Json, t: Json,
                          changed: (form: Json) => void): void {
     const list = place.querySelector('ol');
@@ -549,12 +586,8 @@ class SettingEntries {
       }
       const fields = line.querySelectorAll('[name]');
       const number = Number(blank.getAttribute('data-entry')) || 1;
-      const waiting = blank.querySelectorAll('[name]');
-      for (let i = 0; i < waiting.length; i++) {
-        waiting[i].setAttribute('name',
-          String(waiting[i].getAttribute('name')).replace(
-            '.entry.' + number + '.', '.entry.' + (number + 1) + '.'));
-      }
+      SettingEntries.renumbered(blank, '.entry.' + number + '.',
+                                '.entry.' + (number + 1) + '.');
       blank.setAttribute('data-entry', String(number + 1));
       list.insertBefore(line, blank);
       renumber();

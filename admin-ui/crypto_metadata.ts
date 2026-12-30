@@ -936,7 +936,9 @@ const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
     { key: 'idToken', surface: 'ID Tokens',
       how: 'The client chooses, by registering ' +
            '`id_token_signed_response_alg`; one that names nothing is ' +
-           'signed RS256, which OpenID Connect Discovery requires. Every ' +
+           'signed with `oauth2.idTokenSigningAlg` (ES384 by default; RS256, ' +
+           'which OpenID Connect Discovery requires, is always offered). ' +
+           'Every ' +
            'post-quantum and composite algorithm this realm may sign with ' +
            'is advertised and may be registered.' },
     { key: 'userInfo', surface: 'Signed UserInfo responses',
@@ -2177,8 +2179,11 @@ class CryptoMetadata {
           ];
         } },
       { name: 'OAuth2 / OIDC',
-        signs: 'Every access token and refresh token, and the ID Token, with ' +
-               'the realm\'s RSA key as RS256. A client that registers ' +
+        signs: 'Every access token and refresh token with ' +
+               '`oauth2.accessTokenSigningAlg`, and the ID Token with ' +
+               '`oauth2.idTokenSigningAlg` (both ES384 by default; RS256 ' +
+               'restores OpenID Connect\'s own ID Token default). A client ' +
+               'that registers ' +
                '`id_token_signed_response_alg` gets that algorithm instead, ' +
                'for its ID Token and its back-channel Logout Token alike ' +
                '(section 2.4: the same keys as ID Tokens), ' +

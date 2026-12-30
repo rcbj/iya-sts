@@ -306,7 +306,7 @@ async function run(t) {
     const one = hosts.create(ADMIN, { displayName: 'Gateway',
       owners: [cast.omar], operators: [cast.opal], clientId: 'gw-' + STAMP });
     const two = hosts.create(ADMIN, { displayName: 'Other',
-      owners: [cast.sven] });
+      owners: [cast.sven], application: 'other-' + STAMP });
     const agent = agents.act('create', { owner: 'hal', sponsor: 'hal',
       purpose: 'operators ' + STAMP }, ADMIN);
     t.check(one.ok && two.ok && agent.ok, 'fixture: two hosts and an agent',
@@ -323,10 +323,25 @@ async function run(t) {
   log.debug('Leaving run().');
 }
 
+// Every host here names the application of its client id (#3521): the
+// shared register of hosts reads the one in which each identifier is an
+// application whose client id is the same string, until the test ends.
+async function hosted(t) {
+  log.debug('Entering hosted().');
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    await run(t);
+  } finally {
+    hosts.deps.applications = register;
+  }
+  log.debug('Leaving hosted().');
+}
+
 module.exports = {
   name: 'agent_hold_operators',
   describe: 'a hold is placed and restored by an administrator or the ' +
     'host\'s owners and operators, never by an agent, and an operator ' +
     'does not restore their own (#3028)',
-  run: run
+  run: hosted
 };

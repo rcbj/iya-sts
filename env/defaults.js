@@ -130,6 +130,7 @@ var config = {
     fapi: "off",                                   // FAPI profile; restart to apply
     fapiRequireMtls: false,                        // FAPI Advanced: require mutual TLS
     accessTokenSigningAlg: "ES384",                // Access token signing algorithm
+    idTokenSigningAlg: "ES384",                    // Default ID Token signing algorithm
     accessTokenFormat: "jwt",                      // Access token format
     jarmResponseLifetimeS: 600,                    // JARM response lifetime (s)
     consentRequired: true,                         // Ask for consent
@@ -148,6 +149,18 @@ var config = {
     launchWindowS: 300,                            // Launch window (seconds)
     eddsaCurve: "Ed25519",                         // EdDSA curve
     jwtBearerGrant: true,                          // JWT bearer authorization grant (RFC 7523 section 2.1)
+    actorChainDepth: 4,                            // Most actors in one chain
+    actorProfile: "off",                           // Actors in identity assertions
+    identityContinuation: "off",                   // Continue work at a further authorization server
+    continuationHops: 16,                          // Most steps in a chain of continued work
+    continuationFanOut: 0,                         // Most branches from one step of continued work
+    continuationRate: 0,                           // Most continuations a minute
+    continuationLifetimeS: 28800,                  // Longest life of a chain of continued work (seconds)
+    continuationRetryS: 60,                        // Repeat a lost continuation answer for (seconds)
+    identityAssertionTrustPolicy: "off",            // Judge the issuers of identity assertions by a policy
+    trustPolicyResolver: "",                        // DNS resolver for domain policies
+    publicSuffixListUrl: "https://publicsuffix.org/list/public_suffix_list.dat", // Public suffix list address
+    identityAssertionBinding: "auto",              // Bind identity assertions (ID-JAG) to a key
     jwtBearerRequireRegisteredIssuer: true,        // Require a registered assertion issuer
     jwtBearerMaxLifetimeS: 300,                    // Longest assertion lifetime accepted (s)
     saml2BearerGrant: true,                        // SAML 2.0 bearer authorization grant (RFC 7522 section 2.1)
@@ -262,6 +275,7 @@ var config = {
     refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
+    sealOriginClients: false,                      // Seal the clients a token was issued from
     refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
     refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
@@ -1027,8 +1041,9 @@ var config = {
 
   // --- Applications ----------------------------------------------------
   applications: {
-    max: 500,           // Applications remembered
-    seedInternal: true  // Seed the console and this API as applications; restart to apply
+    max: 500,             // Applications remembered
+    tokenEndsMax: 100000, // Records of ended tokens held
+    seedInternal: true    // Seed the console and this API as applications; restart to apply
   },
 
   // --- Applications ----------------------------------------------------

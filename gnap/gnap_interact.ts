@@ -1127,6 +1127,7 @@ class GnapInteract {
                   '?step_up_honoured=1',
         protocol: 'GNAP',
         application: grant.client.identifier,
+        presentsClientId: false,
         hint: session.user.username,
         forceMfa: !!assessed.forceMfa, forceKey: !!assessed.forceKey,
         phishingClass: assessed.phishingClass || '',
@@ -1716,6 +1717,7 @@ class GnapInteract {
         const signIn: any = {
           returnTo: '/gnap/approve/' + grant.interaction.approvalId,
           protocol: 'GNAP',
+          presentsClientId: false,
           application: grant.client.identifier,
           hint: grant.userHint || '',
           phishingClass: demand.phishingClass || '',

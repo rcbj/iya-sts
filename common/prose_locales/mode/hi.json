@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "चालू (pki.paranoid=auto): common/certificate_trust.ts हर प्रमाणपत्र को — किसी भी दिशा के TLS हैंडशेक पर, किसी हस्ताक्षर के नीचे, एन्क्रिप्शन प्राप्तकर्ता के रूप में, किसी अटेस्टेशन में — उस एंकर तक के पथ पर रखता है जिसके बारे में इस सेवा को बताया गया था (क्लाइंट या signer ट्रस्टस्टोर, विश्वास क्षेत्र का CA, किसी परिवार की अपनी सेटिंग), अभी की वैधता पर, निरस्तीकरण पर, और basicConstraints, keyUsage तथा extendedKeyUsage पर जिनकी उसकी उपयोग-स्थिति माँग करे; जिस जाँच को उपयोग-स्थिति ने कभी नहीं चलाया वह अस्वीकृति है। प्रति उपयोग-स्थिति एक pki.paranoid<UseCase> पंक्ति, off होने पर, उस उपयोग-स्थिति का पूर्व व्यवहार बहाल करती है, और /admin/pki/trust पर लाल दर्शाई जाती है (STS-PKI-0239)।"
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "पहचान अभिकथन (ID-JAG) उस क्लाइंट को जारी किया जाता है, और उसी के द्वारा भुनाया जाता है, जो एक कुंजी सिद्ध करता है, और वह उससे बँधा होता है"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "बंद (oauth2.identityAssertionBinding=auto): वह बिना कुंजी के जारी किया और भुनाया जाता है। जो क्लाइंट कुंजी सिद्ध करता है उसे वह बँधा हुआ मिलता है। यहाँ नियम आज़माने के लिए इसे required पर सेट करें।"
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "चालू (oauth2.identityAssertionBinding=auto): बिना DPoP प्रमाण और बिना क्लाइंट प्रमाणपत्र वाला अनुरोध अस्वीकार किया जाता है (STS-AGENT-0940), और वैसा ही वह अभिकथन भी जो किसी कुंजी का नाम नहीं लेता (STS-AGENT-0948)। दोनों को स्वीकार करने के लिए इसे optional पर सेट करें।"
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "प्रशासनिक सतह (कंसोल, admin:* स्कोप) के लिए किसी व्यक्ति के क्रेडेंशियल को एक अनुपालक पंजीकृत डिवाइस चाहिए"

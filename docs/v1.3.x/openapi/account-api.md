@@ -3084,6 +3084,8 @@ Scope: `account:manage`.
 | `rows[].role` | one of empty, `owner`, `operator`, `both` |  |  |
 | `rows[].roles` | list |  |  |
 | `rows[].roles[]` | string |  |  |
+| `rows[].supervisors` | list |  | The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's. |
+| `rows[].supervisors[]` | string |  |  |
 | `rows[].unique` | integer |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
@@ -3175,6 +3177,8 @@ Scope: `account:manage`.
 | `host.role` | one of empty, `owner`, `operator`, `both` |  |  |
 | `host.roles` | list |  |  |
 | `host.roles[]` | string |  |  |
+| `host.supervisors` | list |  | The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's. |
+| `host.supervisors[]` | string |  |  |
 | `host.unique` | integer |  |  |
 | `kind` | one of `host` |  |  |
 | `role` | one of empty, `owner`, `operator`, `both` |  |  |
@@ -3304,6 +3308,8 @@ Scope: `account:manage`.
 | `view.host.role` | one of empty, `owner`, `operator`, `both` |  |  |
 | `view.host.roles` | list |  |  |
 | `view.host.roles[]` | string |  |  |
+| `view.host.supervisors` | list |  | The host's own Agent Supervisors (#3523), as distinguished names, shown to its owners and operators. An administrator changes them. Empty is the realm's. |
+| `view.host.supervisors[]` | string |  |  |
 | `view.host.unique` | integer |  |  |
 | `view.kind` | one of `host` |  |  |
 | `view.role` | one of empty, `owner`, `operator`, `both` |  |  |
@@ -3478,7 +3484,7 @@ Scope: `account:manage`.
 
 **Finds people for a form about agents, by part of their username**
 
-The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor of the realm. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.
+The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor, of the realm or of a host. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.
 
 Scope: `account:manage`.
 

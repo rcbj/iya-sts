@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "L’annuaire intégré, les domaines de confiance et les paramètres modifiés ici sont enregistrés (",
   "shell.persisted.after": ") et reviennent au prochain démarrage. Tout ce que ce service ÉMET reste en mémoire et disparaît avec le processus — les sessions, les jetons, les artefacts et les tickets — comme la clé de signature qu’il régénère à chaque démarrage, car un jeton qui survivrait à la clé qui l’a signé ne se vérifierait contre rien.",
+  "shell.persisted.afterKeys": ") et reviennent au prochain démarrage, de même que les clés avec lesquelles ce service signe. Ce qu’il émet reste en mémoire : son enregistrement des sessions et des jetons est perdu à l’arrêt du processus.",
+  "shell.persisted.afterIssued": ") et reviennent au prochain démarrage. Il en va de même des sessions, des jetons et des autres enregistrements de ce que ce service a émis, jusqu’à l’expiration de chacun, ainsi que des clés avec lesquelles il signe.",
   "shell.memory.before": "Tout ce qui figure sur ces pages est conservé en mémoire et disparaît avec le processus, comme la clé de signature que ce service régénère à chaque démarrage. Un fichier de statistiques qui survivrait à la clé ayant signé les jetons qu’il décrit serait pire que rien — même si l’annuaire, les domaines de confiance et les paramètres modifiés ici PEUVENT être conservés : c’est la fonction ",
   "shell.memory.link": "Persistance",
   "shell.memory.after": " (désactivée par défaut).",

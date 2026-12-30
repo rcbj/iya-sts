@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "存取權杖（以及在 oauth2.refreshTokenSigningAlg 為 access-token 時的重新整理權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "預設 ID Token 簽署演算法"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "用戶端未註冊 id_token_signed_response_alg 時，ID Token 所用的 JWS 簽署演算法。預設為 ES384。OpenID Connect 本身的預設值是 RS256（Dynamic Client Registration 1.0 第 2 節），將此項設為 RS256 即可恢復。已註冊演算法的用戶端保留其演算法，RS256 仍列於 id_token_signing_alg_values_supported。Back-Channel Logout Token、Command Token 與群組端點的回應遵循相同的預設值。無論此項如何設定，FAPI 1.0 Advanced 與 FAPI 2.0 預設以 PS256 簽署。領域不得用以簽署的演算法（keys.signingAlgorithms、keys.pqcOnly、keys.postQuantumSigning、keys.eddsaSigning）改以 RS256 簽署。"
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "存取權杖格式"
@@ -3278,6 +3286,102 @@
   "oauth2.jwtBearerGrant|description": {
     "en": "4ad57b3cfaf91b71",
     "text": "權杖端點是否執行 grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer——受信任的一方簽署一個指名某人的斷言，此授權伺服器為其簽發存取權杖。它預設為「開啟」，且只在開啟時才在中繼資料中公告此授權類型：grant_types_supported 成員是一項承諾。關閉它，是用戶端作者測試其程式碼面對不提供此授權類型之伺服器時表現的方式。它「不」影響 RFC 7523 第 2.2 節——以斷言進行用戶端驗證——那是共用文件格式的另一項功能。"
+  },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "將身分斷言（ID-JAG）繫結至金鑰"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "身分斷言（ID-JAG）是否必須繫結至用戶端以 DPoP 證明或用戶端憑證證明持有的金鑰。`required` 拒絕在沒有金鑰時簽發斷言，也拒絕兌換未指名任何金鑰的斷言。`optional` 兩者都接受，且只要用戶端證明持有金鑰仍會繫結。`auto` 在產品模式下為 required，在開發模式下為 optional。"
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "身分斷言中的行為者"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "身分斷言（ID-JAG）是否依 OAuth Actor Profile for Delegation 指明哪個代理程式代表該人行事。`00` 是該草案的修訂版本，與本伺服器交換斷言的每個授權伺服器都必須遵循相同版本。開啟時，代理程式在請求斷言時以 actor_token 表明自己，為該斷言簽發的權杖帶有相同的行為者。由此類權杖產生的 Transaction Token 也會指名這些行為者，請求它的用戶端位於最外層。關閉時，為身分斷言傳送的 actor_token 不會被讀取。"
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "一條鏈中行為者的最大數量"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "oauth2.actorProfile 開啟時，身分斷言最多可指名多少個逐層代為行事的行為者。會再增加一個行為者的請求會被拒絕，送達時超過此數量的斷言亦同。鏈絕不會被截短。"
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "在更遠的授權伺服器上接續工作"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "以某人的存取權杖被呼叫的服務，是否可依 Identity Continuation Assertion for ID-JAG 在更遠的授權伺服器上接續該工作。`02` 是該草案的修訂版本，鏈中的每個伺服器都必須遵循相同版本。它對雙方皆開啟：本服務作為身分提供者發起並接續鏈，並作為某個 API 的授權伺服器為其接受的內容作證。在某個授權伺服器的記錄指明誰可以接續以及接續到何處之前，開啟它並不允許任何事。"
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "接續工作鏈中步驟的最大數量"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "一條鏈中（所有分支合計，含第一個）最多可簽發多少個身分斷言（ID-JAG）。同一用戶端針對同一伺服器、自同一次登入或同一重新整理權杖重新發起的鏈，會與其合併計算。"
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "接續工作中單一步驟的最大分支數"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "從鏈中的一個步驟可接續工作多少次。0 表示本身不設限制，鏈的步驟限制仍然適用。"
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "每分鐘接續次數上限"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "一條鏈在一分鐘內最多可簽發多少個身分斷言。0 表示不設限制。被拒絕的請求不計入。"
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "接續工作鏈的最長存留期（秒）"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "在第一個身分斷言之後多久內仍可接續工作。當發起該鏈的登入或授權結束時，鏈會提早結束。"
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "遺失的接續回應可重複取得的時間（秒）"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "對於遺失第一個回應的用戶端，附同一 Identity Continuation Assertion 再次傳送的相同請求，在多久內會取得同一身分斷言。0 表示拒絕任何第二次使用。回應以加密形式保存，只有該斷言能解密。"
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "依政策評斷身分斷言的簽發者"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "接受其他身分提供者之身分斷言（ID-JAG）的授權伺服器，是否可依 OAuth Trust Framework for JWT Authorization Grants 設定信任政策。`01` 是該草案的修訂版本。沒有政策的伺服器照舊接受其列出的簽發者。有政策的伺服器只接受符合政策的內容，且在此項關閉時不接受任何內容。"
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "網域政策的 DNS 解析器"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "DNS over HTTPS 解析器（RFC 8484）的 https 位址，用以詢問電子郵件網域的擁有者是否允許某個身分提供者代表其人員發言。它必須以 DNSSEC 驗證每個回應：未被其標記為已驗證的回應，視為來自未簽署的網域。未設定時，無法讀取任何網域的政策，需要網域政策的信任政策不接受任何內容。"
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "公共後綴清單位址"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "公共後綴清單的擷取來源，該清單指明電子郵件位址屬於誰的網域。僅在信任政策詢問某個網域時擷取，每個處理程序每天最多一次，存放滿 30 天後即不再使用。"
   },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
@@ -3716,8 +3820,8 @@
     "text": "ID Token 憑證標頭"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "「ID Token」是否指名簽署它之金鑰的憑證鏈，無論是 RS256 或用戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是憑證鏈在本服務上的位址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的憑證鏈，葉憑證在前、服務根憑證在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張憑證之 CRL 發佈點、OCSP 回應程式與 caIssuers 位址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時位址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
+    "en": "9fd950299f964d1f",
+    "text": "「ID Token」是否指名簽署它之金鑰的憑證鏈，無論是預設演算法（oauth2.idTokenSigningAlg）或用戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是憑證鏈在本服務上的位址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的憑證鏈，葉憑證在前、服務根憑證在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張憑證之 CRL 發佈點、OCSP 回應程式與 caIssuers 位址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時位址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -5619,6 +5723,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "重新整理權杖的 JWE 內容加密演算法。預設值 A256GCM 即 AES-256，為 CNSA 1.0 所要求；128 位元與 192 位元選項低於該標準。具名授權伺服器可以有自己的設定（refresh_token_encryption_enc）。與上方的 alg 相同，每次簽發時讀取，變更不會使任何已簽發的權杖失效。"
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "封裝權杖所源自的用戶端"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "從另一個應用程式的權杖簽發的存取權杖、ID 權杖或身分斷言會列出其所源自的應用程式，因此當其中任何一個被撤回或刪除時，它即告終止。關閉（預設）時，該清單是明文宣告 sts_origin_clients，持有該權杖的資源伺服器或信賴方可以讀取。開啟時，改為宣告 sts_oc，即在信任領域的重新整理權杖加密金鑰下加密為 JWE 的清單，只有本服務能夠讀取。無論此設定如何，兩種形式都會被讀取，因此變更它不會使任何已簽發的權杖失效。"
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "重新整理權杖加密：RSA 金鑰大小（位元）"
@@ -6238,6 +6350,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "ou=applications 下可存在多少個項目——OAuth client_id、WS-Federation wtrealm、SAML entityID、WS-Trust AppliesTo、Kerberos SPN。登錄「就是」該容器，因此這是目錄限制，行為也與目錄限制相同：超過時新的應用程式會被「拒絕」並發出警告，而不是逐出舊的應用程式，因為默默捨棄項目的目錄會是最糟糕的事實來源。它與限制整棵樹的 ldap.maxEntries 是分開的，因此失控的 client_id 產生器無法塞滿目錄而使人員無法建立。"
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "保留的已終止權杖紀錄"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "一個領域最多可保留多少筆已終止權杖的紀錄。當應用程式的註冊遭撤回或其項目遭刪除時寫入一筆紀錄，並保留到此前簽發的任何內容都不再可能有效為止。保留數量達到此值時，用戶端為自己進行的註冊（RFC 7591，或透過 OpenID Federation）會以 temporarily_unavailable（STS-REG-0386）遭拒絕。撤回或刪除從不遭拒絕，也不會為騰出空間而捨棄任何紀錄。在開放 RFC 7591 註冊時，一個反覆註冊又刪除自身的用戶端可能將其填滿，此後用戶端為自己進行的每一次註冊（包括透過 OpenID Federation 的註冊）都會遭拒絕，直到有紀錄過期；補救辦法是調高此設定。"
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11496,8 +11616,8 @@
     "text": "代理程式監督員群組"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "其成員為此 realm 代理程式監督員的目錄群組（#3271），例如 agent-supervisors。在使用者入口網站中，他們在存取控制政策允許的範圍內設定和解除扣留、暫停和恢復代理程式或委派、將代理程式隔離和解除隔離，並進行定期審查。他們無權存取管理主控台。有關扣留、隔離和到期審查的通知會傳送給他們，而不是管理員。留空（預設值）表示沒有人：由管理員執行這些操作並接收通知。"
+    "en": "48da4d3149903f34",
+    "text": "其成員為此 realm 代理程式監督員的目錄群組（#3271），例如 agent-supervisors。他們監督每個未指定自有監督員的主機上的代理程式，以及不在任何主機上的代理程式。指定了自有監督員的主機（主機頁面上的 Supervisors，或 /admin-api/agent-hosts 中的 supervisors），其代理程式由這些監督員代替本 realm 的監督員負責（#3523）。在使用者入口網站中，他們在存取控制政策允許的範圍內設定和解除扣留、暫停和恢復代理程式或委派、將代理程式隔離和解除隔離，並進行定期審查。他們無權存取管理主控台。有關扣留、隔離和到期審查的通知傳送給主機的監督員，否則傳送給本 realm 的監督員，再否則傳送給管理員。留空（預設值）表示沒有人：若主機也未指定，則由管理員執行這些操作並接收通知。"
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15012,8 +15132,8 @@
     "text": "操作類別"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。只有安全管理員可以變更。"
+    "en": "83a95900be15fae0",
+    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。代理程式主機可以指定自己的類別（主機頁面上的 Operation classes，或 /admin-api/agent-hosts 中的 operationClasses，#3584）：每一項為該主機上的代理程式取代此處該操作的類別，主機未指定的操作保留此處的類別。委派鏈中的代理程式在多個主機上執行或不在任何主機上時，以其主機和此設定中最嚴格的類別為準。只有安全管理員可以變更此設定或主機的類別。"
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

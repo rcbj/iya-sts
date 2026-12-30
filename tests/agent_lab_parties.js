@@ -192,6 +192,25 @@ async function refusals(t, w) {
   const none = await call(w, good, 'nothing');
   t.equal(JSON.stringify(none.json.error), JSON.stringify(no.json.error),
           '2e. in the same words as a tool there is not');
+  // The one no a person can change is said as the tool's error, for a gateway
+  // that asks nobody to hand on.
+  w.realm.answer = function () {
+    return { decision: false, context: { obligations: [{ type: 'custom',
+      properties: { xacml_obligation:
+        'urn:sts:xacml:obligation:agent-approval' } }] } };
+  };
+  const seen = (await arrived(w)).last;
+  const due = await call(w, good, 'add', { id: '9' });
+  const body = JSON.parse(due.json.result.content[0].text);
+  t.check(due.json.result.isError === true &&
+    body.error === 'approval_required' &&
+    JSON.stringify(body.approval.actions) === JSON.stringify([
+      w.realm.questions[w.realm.questions.length - 1].asked.action.name]) &&
+    body.approval.identifier === own &&
+    (await arrived(w, { after: seen })).rows[0].why === 'approval-needed',
+  '2f. where a person has to approve, it says so, and does nothing',
+  due.text);
+  w.realm.reset();
   const names = [];
   for (const more of [{}, { application: 'files-app' }]) {
     await setup(w, { services: [Object.assign({ asks: true }, SERVICES[0],
@@ -201,7 +220,7 @@ async function refusals(t, w) {
     names.push(w.realm.questions[0].asked.context.application);
   }
   t.check(names[0] && names[0] !== 'files-app' && names[1] === 'files-app',
-          '2f. it asks as its own application where it is given one, and as ' +
+          '2g. it asks as its own application where it is given one, and as ' +
           'the gateway\'s otherwise', names.join(' '));
   w.realm.reset();
   await w.at('/_fault', { party: 'service:files', fault: 'down' });

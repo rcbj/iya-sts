@@ -227,6 +227,28 @@ function world(note) {
       write(had);
     };
   };
+  // Writes one attribute of a stored entry as it is, past the register's own
+  // checks, as a directory client or an import could. Answers how to put the
+  // entry back.
+  const stored = function (kind, id, attribute, values) {
+    const store = load('common/credentials').agentPlatformStore;
+    const had = store('list' + kind + 'Entries', []).filter(function (one) {
+      return String(one.attributes.cn) === id;
+    })[0].attributes;
+    const write = function (attributes) {
+      return store('write' + kind + 'Entry', [id, attributes]);
+    };
+    const others = Object.keys(had).filter(function (name) {
+      return name.toLowerCase() !== attribute.toLowerCase();
+    }).reduce(function (out, name) {
+      return Object.assign(out, { [name]: had[name] });
+    }, {});
+    note(write(Object.assign(others, { [attribute]: values })) !== false,
+      'fixture: ' + id + ' is written with that ' + attribute);
+    return function () {
+      write(had);
+    };
+  };
   log.debug('Leaving world().');
   return { note: note, must: must, load: load, outside: outside,
            stamp: stamp, AUDIENCE: AUDIENCE, READ: READ, WRITE: WRITE,
@@ -234,6 +256,7 @@ function world(note) {
            agent: agent, delegate: delegate, register: register, ask: ask,
            refusedFor: refusedFor, accepted: accepted, agents: agents,
            policy: policy, hosts: hosts, unlisted: unlisted,
+           stored: stored,
            revive: revive,
            delegations: delegations, platforms: platforms,
            federation: federation };

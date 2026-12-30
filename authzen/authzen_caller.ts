@@ -616,6 +616,17 @@ class AuthzenCaller {
       log.debug("Leaving AuthzenCaller.byToken(). Revoked.");
       return invalid('That access token has been revoked.');
     }
+    // A token whose client's tokens ended (#3426), the question every
+    // resource server asks (`dpop.endedTokenCode()`).
+    const endedCode = oauth.dpop.endedTokenCode(claims);
+    if (endedCode) {
+      log.debug("Leaving AuthzenCaller.byToken(). Its client's tokens ended.");
+      // error-code: none — unauthenticated() marks endedCode, the slot's code
+      return self.unauthenticated(req, res, endedCode, 'invalid_token',
+        'That access token was issued to a client whose registration was ' +
+        'withdrawn or whose entry was deleted since, or that is not ' +
+        'registered.');
+    }
     const problem = mtls.checkBinding(claims, req, true);
     if (problem) {
       log.debug("Leaving AuthzenCaller.byToken(). Certificate binding.");
@@ -1190,6 +1201,25 @@ class AuthzenCaller {
   }
 
   /**
+   * The names a caller's own application is known by, whatever it may ask
+   * about.
+   *
+   * @param caller - the caller
+   * @returns its identifiers and client_id; empty when it is no application
+   */
+  ownNames(caller: Caller): string[] {
+    const { log, pip } = this.deps;
+    log.debug("Entering AuthzenCaller.ownNames().");
+    const stored = caller.kind === 'entry'
+      ? pip.locateSubject(caller.name) : null;
+    const out = [caller.identifier, caller.clientId].concat(stored
+      ? pip.rawAttribute(stored.attributes, 'appIdentifier') || [] : [])
+      .filter(Boolean).map(String);
+    log.debug("Leaving AuthzenCaller.ownNames(). " + out.length);
+    return out;
+  }
+
+  /**
    * The application a gateway's external authorization check is about
    * (#3257). A gateway that is an application is scoped to itself as well, so
    * where it names none it means the only other one.
@@ -1199,14 +1229,11 @@ class AuthzenCaller {
    * @returns `{ application }`, or `{ status, code, message }`
    */
   gatewayApplicationOf(caller: Caller, asked: string): Scoped {
-    const { log, pip } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AuthzenCaller.gatewayApplicationOf().");
     let named = asked;
     if (!named) {
-      const stored = caller.kind === 'entry'
-        ? pip.locateSubject(caller.name) : null;
-      const own = [caller.identifier, caller.clientId].concat(stored
-        ? pip.rawAttribute(stored.attributes, 'appIdentifier') || [] : []);
+      const own = this.ownNames(caller);
       const others = this.scopeOf(caller).filter(function (one) {
         return own.indexOf(one) < 0;
       });

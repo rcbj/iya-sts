@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Jusqu’à ce que quoi que ce soit change sous ou=applications du domaine ; la lecture suivante la reconstruit alors."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Politiques d’autorisation d’émetteurs des domaines"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Ce que le propriétaire d’un domaine de messagerie a publié sur les fournisseurs d’identité qui peuvent parler au nom de ses personnes, et le fait qu’un domaine n’a rien publié."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Appliquée : 1000 domaines par domaine de confiance, le plus ancien étant supprimé puis recherché de nouveau lorsqu’il est de nouveau nécessaire."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "ce que le DNS et l’hôte de la politique autorisent, au plus un jour ; une heure de plus lorsqu’aucun des deux ne peut être interrogé."
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Métadonnées d’émetteur récupérées"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Le document de métadonnées qu’une plateforme d’agents enregistrée publie à son émetteur (RFC 8414 ou OpenID Connect Discovery), afin que ses clés soient trouvées sans une récupération par assertion (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Appliquée : 128 documents par domaine, le plus ancien étant supprimé puis récupéré à nouveau lorsqu’il est de nouveau nécessaire."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Jetons d’accès opaques"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Parties de confiance OpenID Federation refusées"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Les parties de confiance dont l’enregistrement automatique a été refusé il y a un instant, afin qu’une partie qui continue de demander ne soit pas résolue et auditée à chaque requête."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Appliquée : 1000 par domaine, la plus ancienne étant évincée en premier."
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

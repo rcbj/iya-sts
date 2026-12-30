@@ -937,6 +937,8 @@ class SpnegoAuthn {
                                          // Which credential answered (#62).
                                          credential: { kind: 'kerberos' },
                                          application: application,
+                                         presentsClientId: !!record &&
+                                           record.presentsClientId === true,
                                          risk: assessed || undefined
                                        }, detail));
     // THE ISSUANCE POLICY CAN REFUSE THE SESSION (2026-09-06). A null is how

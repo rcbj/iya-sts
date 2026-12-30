@@ -66,6 +66,7 @@ Scope: `admin:read`.
 | `endpoints` | object |  | The realm's RFC 8414 authorization server metadata as this service builds it, with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. An authorization server profile's overrides are not in it (#2671): they move no endpoint, and /admin-api/authorization-servers carries them. GET /.well-known/uma2-configuration is the document as published. |
 | `endpoints.acr_values_supported` | list |  |  |
 | `endpoints.acr_values_supported[]` | string |  |  |
+| `endpoints.actor_profile_token_exchange` | any JSON |  |  |
 | `endpoints.agent_registration_versions_supported` | list |  |  |
 | `endpoints.agent_registration_versions_supported[]` | string |  |  |
 | `endpoints.assertion_encryption_alg_values_supported` | list |  |  |
@@ -100,13 +101,19 @@ Scope: `admin:read`.
 | `endpoints.device_authorization_endpoint` | string |  |  |
 | `endpoints.dpop_signing_alg_values_supported` | list |  |  |
 | `endpoints.dpop_signing_alg_values_supported[]` | string |  |  |
+| `endpoints.entity_profiles_supported` | list |  |  |
+| `endpoints.entity_profiles_supported[]` | string |  |  |
+| `endpoints.grant_issuer_trust_policy_uri` | string |  |  |
 | `endpoints.grant_management_actions_supported` | list |  |  |
 | `endpoints.grant_management_actions_supported[]` | string |  |  |
 | `endpoints.grant_management_endpoint` | string |  |  |
 | `endpoints.grant_types_supported` | list |  |  |
 | `endpoints.grant_types_supported[]` | string |  |  |
+| `endpoints.id_jag_signing_alg_values_supported` | list |  |  |
+| `endpoints.id_jag_signing_alg_values_supported[]` | string |  |  |
 | `endpoints.identity_chaining_requested_token_types_supported` | list |  |  |
 | `endpoints.identity_chaining_requested_token_types_supported[]` | string |  |  |
+| `endpoints.identity_continuation_supported` | boolean |  |  |
 | `endpoints.introspection_encryption_alg_values_supported` | list |  |  |
 | `endpoints.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_enc_values_supported` | list |  |  |

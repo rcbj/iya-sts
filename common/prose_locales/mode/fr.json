@@ -1451,6 +1451,18 @@
     "en": "1ddc02b9b0701d2a",
     "text": "ACTIVÉ (pki.paranoid=auto) : common/certificate_trust.ts soumet chaque certificat — lors d’une négociation TLS dans un sens comme dans l’autre, sous une signature, comme destinataire de chiffrement, dans une attestation — à un chemin vers une ancre que ce service connaît (le magasin de confiance des clients ou des signataires, l’AC du domaine, le réglage propre à une famille), à la validité à l’instant présent, à la révocation, et aux basicConstraints, keyUsage et extendedKeyUsage que son cas d’usage demande ; un contrôle que le cas d’usage n’a jamais exécuté est un refus. Une ligne pki.paranoid<UseCase> par cas d’usage rétablit le comportement antérieur de ce cas d’usage lorsqu’elle est désactivée, et s’affiche en rouge sur /admin/pki/trust (STS-PKI-0239)."
   },
+  "mode.requirements.identity-assertion-binding.what": {
+    "en": "35f6a35f68592cdc",
+    "text": "Une assertion d’identité (ID-JAG) est émise à un client qui prouve une clé, et utilisée par lui, et elle est liée à cette clé"
+  },
+  "mode.requirements.identity-assertion-binding.development": {
+    "en": "0fa358f5d57840d9",
+    "text": "DÉSACTIVÉ (oauth2.identityAssertionBinding=auto) : une assertion est émise et utilisée sans clé. Un client qui prouve une clé la reçoit liée à celle-ci. Mettez-le à required pour exercer la règle ici."
+  },
+  "mode.requirements.identity-assertion-binding.product": {
+    "en": "054609ecd6989cb3",
+    "text": "ACTIVÉ (oauth2.identityAssertionBinding=auto) : une requête sans preuve DPoP ni certificat client est refusée (STS-AGENT-0940), de même qu’une assertion qui ne nomme aucune clé (STS-AGENT-0948). Mettez-le à optional pour accepter les deux."
+  },
   "mode.requirements.admin-compliant-device.what": {
     "en": "850f26f2fdf7e76b",
     "text": "Le justificatif d'une personne pour la surface d'administration (la console, une portée admin:*) exige un appareil enregistré conforme"

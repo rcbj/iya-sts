@@ -743,6 +743,15 @@ model AgentPlatform {
   @fromAttr(#{attr: "stsAgentPlatformJwksUri"})
   jwksUri?: string;
 
+  @fromAttr(#{attr: "stsAgentPlatformIssuerMetadata"})
+  issuerMetadata?: boolean;
+
+  @fromAttr(#{attr: "stsAgentPlatformBinding"})
+  binding?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformRule"})
+  rules?: string[];
+
   @fromAttr(#{attr: "stsAgentPlatformSponsor"})
   sponsor?: string;
 

@@ -2686,6 +2686,49 @@ class FederationSp {
              create: !person && create, confirm: how === 'confirm' };
   }
 
+  /**
+   * Creates the person a verified identity assertion (ID-JAG) names, where
+   * a sign-in through the relationship would have created them (#3513):
+   * the same decision, cap, attribute policy and link. Nobody is signed in.
+   * A relationship that would ask the person to confirm creates nobody.
+   *
+   * @param fedId - the relationship
+   * @param claims - the assertion's verified claims
+   * @returns whether the person was created
+   */
+  provisionAsserted(fedId: string, claims: any): boolean {
+    const { federation, fedMap, log } = this.deps;
+    log.debug("Entering FederationSp.provisionAsserted().");
+    const record = federation.get(fedId);
+    const result = { subject: claims.sub, issuer: claims.iss, bag: claims };
+    const mapped = record && federation.signsIn(record)
+      ? fedMap.mapIncoming(record, claims, claims.sub) : null;
+    const decision = mapped
+      ? this.subjectDecision(record, result, mapped) : null;
+    if (!decision || !decision.ok || decision.create !== true ||
+        !decision.link) {
+      log.debug("Leaving FederationSp.provisionAsserted(). Nobody.");
+      return false;
+    }
+    const told: any = { id: record.fedId, peer: record.fedPeer || '',
+      protocol: record.fedProtocol, subject: claims.sub,
+      link: decision.link, create: true, policy: decision.policy || '',
+      how: decision.how || '', updateAttributes: false,
+      attributes: mapped.attributes,
+      mailVerified: !this.partnerDisownsMail(claims),
+      mapped: mapped.mapped.length, unmapped: [] };
+    require('../common/admin_stats').recordAuthentication({
+      presented: decision.username, protocol: 'OAuth 2.0',
+      method: 'identity assertion (ID-JAG) from ' + claims.iss,
+      federation: told,
+      note: 'No credential was checked here. The identity provider signed ' +
+            'the assertion, and this service verified its signature.' });
+    const made = !told.refusedWith &&
+      !!federation.federatedPerson(decision.username);
+    log.debug("Leaving FederationSp.provisionAsserted(). " + made);
+    return made;
+  }
+
   // Whether this relationship creates an entry for an unlinked subject.
   // A stored TRUE or FALSE wins. A missing value is development's on and
   // product's off (`mode.defaultsFederatedAutocreate()`), never a literal.
@@ -12403,6 +12446,10 @@ export = {
    * Forwards to `FederationSp.verifyForeignJwt()`.
    */
   verifyForeignJwt: slot.forward('verifyForeignJwt'),
+  /**
+   * Forwards to `FederationSp.provisionAsserted()` (#3513).
+   */
+  provisionAsserted: slot.forward('provisionAsserted'),
   /**
    * Forwards to `FederationSp.checkPartner()` (#930).
    */

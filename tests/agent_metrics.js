@@ -429,8 +429,8 @@ function clientCases(t) {
   const moved = one.hosts.update(ADMIN, other.host.id,
                                  { clientId: 'gateway' });
   const same = one.hosts.update(ADMIN, one.id, { clientId: 'gateway' });
-  t.check(errorCodes.codeOf(taken) === 'STS-AGENT-0580' &&
-          errorCodes.codeOf(moved) === 'STS-AGENT-0580' && same.ok === true &&
+  t.check(errorCodes.codeOf(taken) === 'STS-AGENT-0926' &&
+          errorCodes.codeOf(moved) === 'STS-AGENT-0926' && same.ok === true &&
           one.hosts.hostForClient('gateway') === one.id,
           '8. a second host cannot name the first one\'s client',
           JSON.stringify([taken, moved, same]));

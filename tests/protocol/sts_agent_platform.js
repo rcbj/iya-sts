@@ -206,8 +206,6 @@ async function exchanged() {
     ['STS-AGENT-0604', 'a workload grant as the subject_token',
       { subject_token: signed({}, platforms.WAG),
         subject_token_type: JWT }],
-    ['STS-AGENT-0603', 'a request for a workload grant',
-      { requested_token_type: exchanges.TYPE + 'wag' }],
     ['STS-AGENT-0902', 'a request for an identity assertion made from ' +
       'an access token',
       { requested_token_type: exchanges.TYPE + 'id-jag' }]
@@ -218,6 +216,11 @@ async function exchanged() {
     }, refused('invalid_request'));
     job.check('4. an exchange refuses ' + one[1], function () {});
   }
+  await kit.refusedAs(BASE, 'STS-AGENT-0973', function () {
+    return swap({ requested_token_type: exchanges.TYPE + 'wag' });
+  }, refused('unauthorized_client'));
+  job.check('4. an ordinary client is issued no workload grant',
+    function () {});
   // The agent's own client holds a live delegation from this person.
   await kit.refusedAs(BASE, 'STS-AGENT-0602', function () {
     return state.world.exchange(state.agent.client, signed({}),
@@ -303,7 +306,9 @@ async function firstUse() {
     '.example.com');
   const holder = platforms.issuer('holder');
   const dn = await kit.personDn(BASE, state.world.username);
-  const machine = await kit.host(BASE, dn, state.agent.client + '-first');
+  // The host runs an application of its own (#3521).
+  const machine = await kit.host(BASE, dn, await kit.hostApplication(BASE,
+    state.agent.client + '-first'));
   const body = { name: 'First use', profile: 'wag',
     issuer: platform.issuer, jwks: JSON.stringify(platform.jwks),
     sponsor: state.world.username, host: machine.id,
@@ -396,7 +401,8 @@ async function registered() {
   const holder = platforms.issuer('holder');
   const target = BASE + '/oauth2/token';
   const dn = await kit.personDn(BASE, state.world.username);
-  const machine = await kit.host(BASE, dn, state.agent.client + '-platform');
+  const machine = await kit.host(BASE, dn, await kit.hostApplication(BASE,
+    state.agent.client + '-platform'));
   const wrong = await kit.call('POST', BASE +
     '/admin-api/agent-platforms/register', { name: 'none' });
   job.check('5. an incomplete registration is refused', function () {

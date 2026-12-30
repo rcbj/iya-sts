@@ -43,7 +43,7 @@ const CLIENT = 'sts-agent-gateway';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const ADMIN_CREATE = 'Only an administrator can create a host.';
 const NO_HOST = 'No such host.';
-const CLIENT_TAKEN = 'Another agent host already has that client.';
+const CLIENT_TAKEN = 'Another agent host already has that application.';
 const LAST_OWNER = 'The last owner cannot be removed.';
 const NO_CONFIGURE = 'You cannot configure this host.';
 
@@ -55,10 +55,16 @@ const LIST = '/admin-api/agent-hosts';
 
 const WRITE = 'STS-AGENT-0071';
 const MISSING = 'STS-AGENT-0248';
-const TAKEN_CODE = 'STS-AGENT-0580';
+const TAKEN_CODE = 'STS-AGENT-0926';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
 const CREATE_CODE = 'STS-AGENT-0246';
+const HELD_DELETE_CODE = 'STS-AGENT-0988';
+const HELD_MOVE_CODE = 'STS-AGENT-0989';
+const HELD_DELETE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host is deleted.';
+const HELD_MOVE = 'A restriction hold is in force at this host. Lift it ' +
+  'before the host names another application or client.';
 
 const NOBODY = 'uid=nobody,ou=users,dc=example,dc=com';
 const forgotten = [];
@@ -433,8 +439,9 @@ async function configuration(t, store, table, id) {
     body: { host: id, owners: [NOBODY] }
   });
   refused(t, unknown, HttpStatus.BAD_REQUEST, 'STS-AGENT-0313',
-    'An owner or an operator has to be a person or a group in this ' +
-    'directory.', '4c. an owner the directory does not hold is refused');
+    'An owner, an operator or a supervisor has to be a person or a group ' +
+    'in this directory.',
+    '4c. an owner the directory does not hold is refused');
   t.check(JSON.stringify(store.get(id).host) === before,
     '4d. none of them changed the host',
     JSON.stringify(store.get(id).host));
@@ -473,7 +480,7 @@ async function lastOwner(t, store, table) {
   log.debug('Entering lastOwner().');
   const made = await call(handler(table, 'POST', CREATE), {
     caller: adminCaller(),
-    body: { displayName: 'Solo', owners: [ALICE] }
+    body: { displayName: 'Solo', owners: [ALICE], application: 'solo' }
   });
   const id = made.body && made.body.host && made.body.host.id;
   t.check(made.body && made.body.ok === true && !!id,
@@ -529,6 +536,7 @@ async function pages(t) {
   for (let i = 0; i < 60; i += 1) {
     ids.push(store.create({ administrator: true, name: 'admin' }, {
       displayName: 'Paged ' + i, owners: [ALICE],
+      application: i ? 'paged-' + i : 'paged-client',
       clientId: i ? '' : 'paged-client' }).host.id);
   }
   const get = async function (query) {
@@ -602,7 +610,7 @@ async function pages(t) {
   const form = await call(handler(table, 'GET', LIST + '/new'),
                           { method: 'GET' });
   t.check(form.body.createFields.filter((row) => row.required)
-    .map((row) => row.name).join() === 'displayName,owners' &&
+    .map((row) => row.name).join() === 'displayName,owners,application' &&
     store.find('').length === 60,
     '9g. the create form names what is required, and creates nothing',
     JSON.stringify(form.body));
@@ -615,8 +623,10 @@ async function claimed(t, store, table) {
   const claims = require('../cluster/cluster_claims');
   const take = function (client) {
     // The default realm has no instant of its own.
+    // A host holds its application's claim (#3521); here each client id
+    // is its own application's.
     return claims.claim({ scope: 'agent-host-client',
-                          value: JSON.stringify([client, 0]),
+                          value: JSON.stringify(['app:' + client, 0]),
                           ttlMs: 60000 });
   };
   await take(CLIENT + '-away');
@@ -660,6 +670,65 @@ async function claimed(t, store, table) {
     '10c. a delete is answered, and gives the client back',
     JSON.stringify([before, gone.body, after.ok]));
   log.debug('Leaving claimed().');
+}
+
+// A host with a hold in force at it is neither deleted nor given another
+// application at the door. HELD is what the hold register says.
+async function heldHost(t) {
+  log.debug('Entering heldHost().');
+  const held = { ids: new Set(), broken: false };
+  const store = new hosts.constructor(Object.assign(
+    hosts.constructor.localStores(), {
+      heldAt: function (id) {
+        if (held.broken) {
+          throw new Error('the holds could not be read');
+        }
+        return held.ids.has(id);
+      }
+    }));
+  const table = tableFor(store);
+  const made = await call(handler(table, 'POST', CREATE), {
+    caller: adminCaller(),
+    body: { displayName: 'Held', owners: [OPS], clientId: CLIENT + '-held' }
+  });
+  const id = made.body && made.body.host && made.body.host.id;
+  t.check(!!id, '11 precondition: a host', JSON.stringify(made.body));
+  held.ids.add(id);
+  const gone = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  refused(t, gone, HttpStatus.BAD_REQUEST, HELD_DELETE_CODE, HELD_DELETE,
+    '11a. a host with a hold in force at it is not deleted');
+  t.check(forgotten.indexOf(id) < 0 && store.get(id).ok === true,
+    '11b. the refused delete left the host and its holds');
+  const moved = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, clientId: CLIENT + '-moved' } });
+  refused(t, moved, HttpStatus.BAD_REQUEST, HELD_MOVE_CODE, HELD_MOVE,
+    '11c. nor given another application');
+  const named = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, displayName: 'Held still' } });
+  t.check(named.status === HttpStatus.OK && named.body.ok === true &&
+    named.body.host.clientId === CLIENT + '-held',
+  '11d. a change that keeps the application is answered',
+  JSON.stringify(named.body));
+  held.ids.delete(id);
+  held.broken = true;
+  const unread = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  refused(t, unread, HttpStatus.BAD_REQUEST, HELD_DELETE_CODE, HELD_DELETE,
+    '11e. a hold register that cannot be read keeps the host');
+  held.broken = false;
+  const movedNow = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, clientId: CLIENT + '-moved' } });
+  t.check(movedNow.status === HttpStatus.OK && movedNow.body.ok === true &&
+    movedNow.body.host.clientId === CLIENT + '-moved',
+  '11f. with no hold, the host may name another application',
+  JSON.stringify(movedNow.body));
+  const goneNow = await call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(), body: { host: id } });
+  t.check(goneNow.status === HttpStatus.OK && goneNow.body.ok === true &&
+    forgotten.indexOf(id) >= 0,
+  '11g. and may be deleted', JSON.stringify(goneNow.body));
+  log.debug('Leaving heldHost().');
 }
 
 async function body(t) {
@@ -721,6 +790,8 @@ async function body(t) {
   await pages(t);
   await deleted(t, store, made.table, id);
   await claimed(t, store, made.table);
+  t.log.info('=== 11. a held host stays ===');
+  await heldHost(t);
   log.debug('Leaving body().');
 }
 

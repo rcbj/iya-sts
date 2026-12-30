@@ -109,12 +109,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -829,12 +832,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -1569,12 +1575,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -2020,12 +2029,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -4979,7 +4991,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','password','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','password','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -5342,7 +5354,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -5416,7 +5428,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -5499,7 +5511,12 @@
          "uri": "http://<port>/status-lists/access-tokens"
         }
        },
-       "username": "mock-user"
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -7970,7 +7987,7 @@
    "path": {
     "url": "/oauth2/logout",
     "query": [
-     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-conf\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"azp\":\"wire-conf\",\"jti\":\"<jti>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
+     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-conf\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"azp\":\"wire-conf\",\"jti\":\"<jti>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
      "state=s2",
      "post_logout_redirect_uri=https://rp.wire.example/bye"
     ],
@@ -8305,12 +8322,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -9019,12 +9039,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -9753,12 +9776,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -10198,12 +10224,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -13120,7 +13149,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -13422,7 +13451,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
@@ -13488,7 +13517,12 @@
          "uri": "http://<port>/realm/wire9700/status-lists/access-tokens"
         }
        },
-       "username": "mock-user"
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -14988,12 +15022,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -15701,12 +15738,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -16434,12 +16474,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -16878,12 +16921,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -19799,7 +19845,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -20075,7 +20121,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','implicit','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
@@ -20141,7 +20187,12 @@
          "uri": "http://<port>/realm/wire21/status-lists/access-tokens"
         }
        },
-       "username": "mock-user"
+       "sts_origin_clients": [
+        {
+         "client_id": "wire-conf",
+         "at": "<epoch-ms>"
+        }
+       ]
       },
       "signed": true
      }
@@ -21614,12 +21665,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -22092,12 +22146,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -22590,12 +22647,15 @@
      "urn:ietf:params:oauth:grant-type:token-exchange",
      "urn:ietf:params:oauth:grant-type:pre-authorized_code",
      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+     "urn:ietf:params:oauth:grant-type:jwt-dpop",
      "urn:ietf:params:oauth:grant-type:saml2-bearer",
      "urn:openid:params:grant-type:ciba",
      "urn:ietf:params:oauth:grant-type:device_code"
     ],
     "identity_chaining_requested_token_types_supported": [
-     "urn:ietf:params:oauth:token-type:id-jag"
+     "urn:ietf:params:oauth:token-type:id-jag",
+     "urn:ietf:params:oauth:token-type:wag",
+     "urn:ietf:params:oauth:token-type:jwt"
     ],
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
     "pre-authorized_grant_anonymous_access_supported": true,
@@ -22867,12 +22927,15 @@
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:jwt-dpop",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
         "urn:openid:params:grant-type:ciba",
         "urn:ietf:params:oauth:grant-type:device_code"
        ],
        "identity_chaining_requested_token_types_supported": [
-        "urn:ietf:params:oauth:token-type:id-jag"
+        "urn:ietf:params:oauth:token-type:id-jag",
+        "urn:ietf:params:oauth:token-type:wag",
+        "urn:ietf:params:oauth:token-type:jwt"
        ],
        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported": true,
        "pre-authorized_grant_anonymous_access_supported": true,
@@ -25554,7 +25617,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'urn:example:nope'. What its metadata says is what it does."
    }
   },
   {
@@ -25774,7 +25837,7 @@
    },
    "body": {
     "error": "unsupported_grant_type",
-    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
+    "error_description": "The 'default' authorization server advertises grant_types_supported ['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange','urn:ietf:params:oauth:grant-type:pre-authorized_code','urn:ietf:params:oauth:grant-type:jwt-bearer','urn:ietf:params:oauth:grant-type:jwt-dpop','urn:ietf:params:oauth:grant-type:saml2-bearer','urn:openid:params:grant-type:ciba','urn:ietf:params:oauth:grant-type:device_code'] and this request asks for 'password'. What its metadata says is what it does."
    }
   },
   {
@@ -27125,7 +27188,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -27249,7 +27312,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -27348,7 +27411,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27365,7 +27428,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27404,7 +27467,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27425,7 +27488,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27463,7 +27526,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27483,7 +27546,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27517,7 +27580,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27533,7 +27596,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27696,7 +27759,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
+      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
      ],
      "in": "fragment"
     },
@@ -27710,7 +27773,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
+      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
      ],
      "in": "fragment"
     }
@@ -28268,7 +28331,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -28317,7 +28380,7 @@
    "path": {
     "url": "/oauth2/logout",
     "query": [
-     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
+     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
      "post_logout_redirect_uri=https://rp.wire.example/bye",
      "state=st-out"
     ],
@@ -28368,7 +28431,7 @@
     "logout_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "logout+jwt",
        "kid": "<kid>"
       },

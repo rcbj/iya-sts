@@ -32,7 +32,8 @@
 //   X. a PDP fault is server_error, never a permit; an undischargeable
 //      obligation refuses.
 //   R. a PCT revoked at /oauth2/revoke; the discovery document advertises
-//      the grant.
+//      the grant; a PCT issued before its client's entry was deleted is
+//      refused once the client is made again (#3426).
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -645,6 +646,40 @@ async function childBody() {
           r.json.grant_types_supported.indexOf(GRANT) >= 0 &&
           meta.json.grant_types_supported.indexOf(GRANT) >= 0,
           'R2. the grant is advertised now it is performed', brief(r));
+
+  // R3. A PCT ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the client's
+  // entry deleted and made again under the same name, the old PCT is
+  // refused and one issued since is not.
+  inRealm(function () {
+    client('ug-ended', { oauthGrantType: [GRANT] });
+  });
+  const endedPct = pctFor(bob, 'ug-ended');
+  since = marks.length;
+  const beforeEnd = await ask('ug-ended', { ticket: await ticketFor(pat,
+    { resource_id: photo, resource_scopes: ['view'] }), pct: endedPct });
+  const notBefore = !markedSince(since, 'STS-OAUTH-1060');
+  const gone = inRealm(function () {
+    return applications.deleteApplication('ug-ended');
+  });
+  inRealm(function () {
+    client('ug-ended', { oauthGrantType: [GRANT] });
+  });
+  since = marks.length;
+  const afterEnd = await ask('ug-ended', { ticket: await ticketFor(pat,
+    { resource_id: photo, resource_scopes: ['view'] }), pct: endedPct });
+  const endedMarked = markedSince(since, 'STS-OAUTH-1060');
+  const freshPct = pctFor(bob, 'ug-ended');
+  since = marks.length;
+  const fresh = await ask('ug-ended', { ticket: await ticketFor(pat,
+    { resource_id: photo, resource_scopes: ['view'] }), pct: freshPct });
+  t.check(notBefore && gone && gone.ok !== false &&
+          afterEnd.status === HttpStatus.BAD_REQUEST &&
+          afterEnd.json.error === 'invalid_grant' && endedMarked &&
+          !markedSince(since, 'STS-OAUTH-1060'),
+          'R3. a PCT issued before its client\'s entry was deleted is ' +
+          'refused once the client is made again, and one issued since is ' +
+          'not', [brief(beforeEnd), JSON.stringify(gone).slice(0, 120),
+                  brief(afterEnd), brief(fresh)].join(' / '));
 
   await new Promise(function (ok) {
     server.close(ok);

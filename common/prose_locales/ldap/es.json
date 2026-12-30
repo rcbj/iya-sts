@@ -488,8 +488,8 @@
     "text": "TRUE cuando esta aplicación pasó por el registro dinámico de clientes aquí, FALSE cuando es simplemente un client_id que apareció. Registra CÓMO llegó la aplicación aquí y no lo que cuenta: el modo RFC 9700 juzga a un cliente contra su propio oauthRedirectUri siempre que la entrada tenga uno, sin importar cómo llegó allí, y contra la configuración oauth2.redirectUris solo cuando no tiene ninguno — lo que el modo OAuth 2.1 rechaza en su lugar. Un token_endpoint_auth_method omitido significa client_secret_basic para un cliente registrado y nada para uno creado a mano."
   },
   "applications.schema.attributes.appRegisteredBy.what": {
-    "en": "7472cd23e6e908b3",
-    "text": "Cómo se registró esta aplicación, cuando se registró: \"administrator\" (creada en /admin/applications/new o mediante la API de administración), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (un add LDAP bajo ou=applications, #504; \"ldap\" para uno sin bind) o \"startup\" (uno de los clientes sembrados propios de este servicio). Ausente en una aplicación que simplemente apareció. Lo escriben este registro y un add LDAP, que conserva el valor que le dio su autor; un modify LDAP nunca lo marca. EN PRODUCTO ES LO QUE HACE QUE UNA APLICACIÓN SE ATIENDA (#496): una entrada sin él — una que archivó un avistamiento de desarrollo — se responde como ninguna aplicación en cada puerta de protocolo."
+    "en": "e8985fb6274b4bb2",
+    "text": "Cómo se registró esta aplicación, cuando se registró: \"administrator\" (creada en /admin/applications/new o mediante la API de administración), \"rfc7591\" (POST /oauth2/register), \"ldap:<bound DN>\" (un add LDAP bajo ou=applications, #504; \"ldap\" para uno sin bind) o \"startup\" (uno de los clientes sembrados propios de este servicio), o \"oidfed-automatic\" u \"oidfed-explicit\" (un registro mediante una federación OpenID, que solo cuenta mientras appRegistered es TRUE). Ausente en una aplicación que simplemente apareció. Lo escriben este registro y un add LDAP, que conserva el valor que le dio su autor; un modify LDAP nunca lo marca. EN PRODUCTO ES LO QUE HACE QUE UNA APLICACIÓN SE ATIENDA (#496): una entrada sin él — una que archivó un avistamiento de desarrollo — se responde como ninguna aplicación en cada puerta de protocolo."
   },
   "applications.schema.attributes.appFederationRegistration.what": {
     "en": "f86a04098367f409",
@@ -586,6 +586,14 @@
   "applications.schema.attributes.oauthIdentityAssertionAudience.what": {
     "en": "c4a7f41a9e284e12",
     "text": "LOS SERVIDORES DE AUTORIZACIÓN PARA LOS QUE SE PUEDE EMITIR A ESTE CLIENTE UNA ASERCIÓN DE IDENTIDAD (draft-ietf-oauth-identity-assertion-authz-grant): un identificador de emisor por valor, una URL http(s) absoluta sin consulta, sin fragmento y sin información de usuario, en su grafía canónica (un host en minúsculas, sin puerto predeterminado, sin segmento de punto, sin una barra sola en la raíz; STS-REG-0384 en caso contrario), comparada exactamente con el `audience` de un intercambio de tokens que pide urn:ietf:params:oauth:token-type:id-jag. Una audiencia que no figura aquí se rechaza con invalid_target (STS-AGENT-0908), y un valor que contiene una coma o un espacio en blanco se rechaza como lista (STS-AGENT-0906). Un servidor de este dominio (su emisor, o una ruta por debajo de él) debe ser además un Resource Authorization Server que confíe en el emisor del servidor emisor (STS-AGENT-0907). Un servidor externo se declara figurando en la lista. Vacío, al cliente no se le emite ninguna."
+  },
+  "applications.schema.attributes.oauthSealOriginClients.what": {
+    "en": "773e28788c02b2e8",
+    "text": "TRUE: la lista de aplicaciones a partir de las que se emitió una aserción de identidad se cifra (`sts_oc`), de modo que solo este servicio puede leerla, en una aserción emitida a esta aplicación, o que incluye esta aplicación en la lista, para un servidor de autorización fuera de este realm de confianza. Cualquier otro valor: la lista es la claim en claro `sts_origin_clients`, que ese servidor puede leer, salvo que oauth2.sealOriginClients la cifre en todos los tokens del realm. La aserción termina con esas aplicaciones en ambos casos. Un registro no puede establecerlo."
+  },
+  "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
+    "en": "254bf570b8680b29",
+    "text": "LOS SERVIDORES DE AUTORIZACIÓN PARA LOS QUE SE PUEDE EMITIR AL AGENTE DE ESTE CLIENTE UN WORKLOAD AUTHORIZATION GRANT (draft-carleton-workload-authz-grant): un identificador de emisor por valor, escrito como en `oauthIdentityAssertionAudience` (STS-REG-0390 en caso contrario) y comparado exactamente con el `audience` de un intercambio de tokens que pide urn:ietf:params:oauth:token-type:wag. Una audiencia que no figura aquí se rechaza con invalid_target (STS-AGENT-0972). El otro servidor registra este dominio como plataforma de agentes y decide qué puede hacer allí el agente. Vacío, o en un cliente que no es de ningún agente, no se emite ninguna."
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",

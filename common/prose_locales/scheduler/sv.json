@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "Påminner en agents ansvariga två veckor innan granskningen ska göras och rapporterar en försenad granskning (#3028)."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Rensning av avslutade applikationstoken"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Tar bort uppgiften om att en applikations token avslutades (dess registrering återkallad eller dess post borttagen) så snart inget som utfärdades före slutet fortfarande kan vara giltigt: det längsta en token eller en begäran får leva, och en minut."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Attributkällor: schemalagd uppdatering"
@@ -518,6 +526,14 @@
   "sched.jobs.oauth2.grant-management-purge.describe": {
     "en": "46dabea2677465d2",
     "text": "Tar bort varje OAuth-beviljande vars sista token har gått ut, och posten för varje token som skapats under ett beviljande när den går ut (#142)."
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Identitetsfortsättning: utgångna kedjor"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Tar bort varje kedja av fortsatt arbete när den har gått ut, med dess steg och räknare, och varje svar som sparats för ett nytt försök (#3513)."
   },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",

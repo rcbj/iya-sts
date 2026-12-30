@@ -150,7 +150,7 @@
   <text class="text" x="42" y="1092">Somebody places a hold on Alice’s agents at this gateway.</text><text class="no" x="500" y="1092">The next call is refused until the hold is lifted.</text>
   <text class="text" x="42" y="1116">A request for approval does not fit its JSON Schema.</text><text class="no" x="500" y="1116">Refused, before a person is asked.</text>
   <text class="text" x="42" y="1140">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1140">Nothing runs.</text>
-  <text class="head" x="40" y="1184">Good to know</text><text class="text" x="42" y="1210">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With the other tested gateways the tool asks.</text><text class="text" x="42" y="1234">With Bifrost and Obot, Alice’s sign-in is for the tool, so there is no exchange in steps 4 and 7.</text>
+  <text class="head" x="40" y="1184">Good to know</text><text class="text" x="42" y="1210">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With ContextForge, the other tested gateway, the tool asks.</text>
   <text class="text" x="42" y="1258">Alice keeps the tokens of her own sign-in. The agent’s token, the gateway’s and the tool’s are not given to her.</text>
   <text class="text" x="42" y="1282">The gateway in this picture is one agent host. An agent whose host is not known gets no token.</text>
 </svg>

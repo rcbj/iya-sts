@@ -1475,6 +1475,18 @@
     "en": "a7fecdb60f431ce2",
     "text": "Avsluta en agentsession"
   },
+  "endpoints.route./admin-api/agent-sessions/continuations.name": {
+    "en": "e1a9dfd6f1aad2ec",
+    "text": "Fortsatt arbete"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/end.name": {
+    "en": "5d3a7b08fdb3f3bd",
+    "text": "Avsluta fortsatt arbete"
+  },
+  "endpoints.route./admin-api/agent-sessions/continuations/revoke.name": {
+    "en": "06633c664fa56d37",
+    "text": "Återkalla ett steg i fortsatt arbete"
+  },
   "endpoints.route./admin-api/agent-decisions.name": {
     "en": "1f2bd48d796c98e2",
     "text": "Agentbeslut"
@@ -2139,6 +2151,14 @@
     "en": "846fc2797e4d73f5",
     "text": "Authorization Server Metadata (utfärdare med en sökväg)"
   },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
+  },
   "endpoints.route./.well-known/webfinger.name": {
     "en": "4ee1f8cf469f5a7d",
     "text": "Upptäckt av utfärdare via WebFinger"
@@ -2154,6 +2174,14 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID Provider Configuration (utfärdare med en sökväg)"
+  },
+  "endpoints.route./oauth2/identity-assertion-issuer.name": {
+    "en": "2b7b3fac86923c6f",
+    "text": "Kontroll av identitetsintygets utfärdare"
+  },
+  "endpoints.route./oauth2/trust-policy.name": {
+    "en": "4029c8e0298253e4",
+    "text": "Förtroendepolicy för utfärdare av beviljanden"
   },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
@@ -2574,6 +2602,14 @@
   "endpoints.route./:as/oauth2/logout.name": {
     "en": "9f3e0399c82bb2d2",
     "text": "Sessionsavslut (en namngiven auktoriseringsserver)"
+  },
+  "endpoints.route./:as/oauth2/identity-assertion-issuer.name": {
+    "en": "ddba65a2ea877a9d",
+    "text": "Kontroll av identitetsintygets utfärdare (namngiven server)"
+  },
+  "endpoints.route./:as/oauth2/trust-policy.name": {
+    "en": "bcbd1fd1c5cd3eff",
+    "text": "Förtroendepolicy för utfärdare av beviljanden (en namngiven auktoriseringsserver)"
   },
   "endpoints.route./:as/oauth2/jwks.name": {
     "en": "da3c9537b549c3a3",
@@ -3050,13 +3086,5 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS (ett klientcertifikat begärs, krävs aldrig)"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource.name": {
-    "en": "9a0f0c7bafd0e846",
-    "text": "Protected Resource Metadata"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
-    "en": "c7d7898e170bdcab",
-    "text": "Protected Resource Metadata (a resource path)"
   }
 }

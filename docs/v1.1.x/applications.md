@@ -56,6 +56,36 @@ Past that, `cn` is `app-` and the first twelve hexadecimal digits of
 the identifier's SHA-256, and `appIdentifier` stays the whole name. A
 search for the application uses `appIdentifier`.
 
+A client ID may differ from the identifier: `oauthClientId` on the entry
+lists it. An OAuth 2.0 or OpenID Connect request that names the
+application by that client ID is asked for what the entry sets:
+`appRequiredRole`, `appAuthnPolicy` and `appFederationRelationship`.
+Where another entry has that name as its identifier, it answers instead,
+unless nobody registered it or its own `oauthClientId` lists only other
+names. SAML, WS-Federation, WS-Trust, Kerberos and GNAP name an
+application by its identifier. A person without the required role is
+told so at the sign-in screen, which names the role. In a session that
+is already open the application is answered `access_denied`, and so is a
+client that asks for a token for itself. A session on a mechanism the
+policy does not allow is sent to sign in again.
+
+In product mode such an application is now served with its own redirect
+URIs, grant types and credentials, which it was not before, and these
+settings now apply to it too. Before an upgrade, list the applications
+that have a client ID, and look at those whose `oauthClientId` is not
+their `appIdentifier`. Delete the ones that should not be in use. Bind as
+a person who holds Admin Read in that realm, or as an administrator of the
+default realm. In product mode anyone else gets an empty answer, not an
+error:
+
+```
+ldapsearch -H ldaps://<host> -D "<your DN>" -W \
+  -b "ou=applications,<the realm's base>" \
+  "(oauthClientId=*)" \
+  appIdentifier oauthClientId appRequiredRole appAuthnPolicy \
+  appFederationRelationship
+```
+
 Each [trust realm](trust-realms.md) has its own applications. The same
 identifier in two realms is two entries.
 
@@ -108,7 +138,13 @@ Product mode serves an application only when it is registered.
 
 **Revoke registration** keeps the entry and its history.
 `appRegistered` becomes `FALSE`, and the client secret and the
-registration access token are removed. **Forget** removes the entry.
+registration access token are removed. It ends any registration a client made
+for itself: `rfc7591`, `oidfed-automatic` or `oidfed-explicit`.
+In product mode the client is then refused at the authorization, token,
+introspection, device authorization and CIBA endpoints; revocation still
+answers it. An OpenID Federation client can
+[register again](oidfed.md#client-registration-through-the-federation).
+**Forget** removes the entry.
 [The console page and the API](#the-console-page-and-the-api).
 
 A family the application is **declared** for is `appAllowedProtocol`.
@@ -595,7 +631,18 @@ two routes, each visible to the other immediately.
   `/oauth2/register` or the global `oauth2.redirectUris` setting. The entry
   records that it was created by hand.
 * **`revoke-registration`** keeps the entry and its history, and takes away
-  only the registration, the secret and the registration access token.
+  only the registration, the secret and the registration access token. The
+  answer names the kind of registration, how the client can come back, and
+  what keeps it out for good. An application that an administrator, an LDAP
+  client or the seeding also registered stays registered. When another
+  registered application lists the same client ID, the answer names it: that
+  application then answers for the client ID, with its own credentials,
+  required role and authentication policy.
+* **The record of an end is kept** until nothing issued before it can still
+  be good, and a realm holds at most `applications.tokenEndsMax` of them.
+  While it holds that many, a registration a client makes for itself, through
+  RFC 7591 or an OpenID Federation, is refused with `temporarily_unavailable`
+  until the oldest are removed. A withdrawal or a deletion is never refused.
 * **`forget` is the one operation that loses a fact**, which is why it is
   separate from `revoke-registration`.
 * **WS-Trust decryption key pair** (`issue-wstrust-decryption-key`,
@@ -1426,6 +1473,7 @@ The live source for every setting is its console page and
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `applications.max` | `STS_APPLICATIONS_MAX` | `500` | yes | How many entries may live under `ou=applications`. Past it a new application is refused and warned about rather than an old one evicted; separate from `ldap.maxEntries`. |
+| `applications.tokenEndsMax` | `STS_APPLICATIONS_TOKEN_ENDS_MAX` | `100000` | yes | How many records of ended tokens a realm may hold. A record is written when an application's registration is withdrawn or its entry deleted, and kept until nothing issued before can still be good. While this many are held, a registration a client makes for itself (RFC 7591, or through an OpenID Federation) is refused with `temporarily_unavailable` (`STS-REG-0386`). A withdrawal or a deletion is never refused, and no record is dropped to make room. With open RFC 7591 registration, a client that registers and deletes itself over and over can fill it, and then every registration a client makes for itself, an OpenID Federation's included, is refused until records expire; the remedy is to raise this setting. |
 | `applications.seedInternal` | `STS_APPLICATIONS_SEED_INTERNAL` | `true` | no | Seed this service's own surfaces (console, portal, management API, and the debugger's two clients) as applications at startup. |
 | `portal.applicationScanLimit` | `STS_PORTAL_APPLICATION_SCAN_LIMIT` | `1000` | yes | How many registry entries `/portal/applications` asks the issuance policy about for one person before it stops. |
 | `global.corsOrigins` | `STS_CORS_ORIGINS` | empty | yes | Origins CORS treats as this deployment's own, beside its listen addresses, `global.publicBaseUrl` and the embedded debugger. A value that is not an origin is ignored and logged. |

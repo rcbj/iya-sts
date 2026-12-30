@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "जब तक क्षेत्र के ou=applications के अंतर्गत कुछ न बदले; अगला पठन तब इसे फिर बनाता है।"
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "डोमेन की जारीकर्ता प्राधिकरण नीतियाँ"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "ईमेल डोमेन के स्वामी ने यह क्या प्रकाशित किया कि कौन-से पहचान प्रदाता उसके लोगों की ओर से बोल सकते हैं, और यह कि किसी डोमेन ने कुछ भी प्रकाशित नहीं किया।"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "प्रवर्तित: प्रति क्षेत्र 1000 डोमेन; सबसे पुराना हटा दिया जाता है और अगली आवश्यकता पर फिर खोजा जाता है।"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "जितना DNS और नीति का होस्ट अनुमति दें, अधिकतम एक दिन; जब दोनों में से किसी से पूछा न जा सके तो एक घंटा अधिक।"
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "प्राप्त जारीकर्ता मेटाडेटा"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "वह मेटाडेटा दस्तावेज़ जिसे कोई पंजीकृत एजेंट प्लेटफ़ॉर्म अपने जारीकर्ता पर प्रकाशित करता है (RFC 8414 या OpenID Connect Discovery), ताकि उसकी कुंजियाँ हर अभिकथन के लिए अलग से प्राप्त किए बिना मिल जाएँ (#3517)।"
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "प्रवर्तित: प्रति क्षेत्र 128 दस्तावेज़; सबसे पुराना हटा दिया जाता है और अगली आवश्यकता पर फिर प्राप्त होता है।"
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "अपारदर्शी एक्सेस टोकन"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "अस्वीकृत OpenID Federation रिलायिंग पार्टियाँ"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "वे रिलायिंग पार्टियाँ जिनका स्वचालित पंजीकरण अभी-अभी अस्वीकार हुआ, ताकि जो बार-बार माँगती रहे उसे हर अनुरोध पर हल और ऑडिट न किया जाए।"
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "प्रवर्तित: प्रति क्षेत्र 1000; सबसे पुराना पहले निकाला जाता है।"
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

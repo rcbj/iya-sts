@@ -71,6 +71,7 @@ import authnContext = require('./authn_context');
 import SamlModel = require('./saml_model');
 // What a signature that could not be made is thrown as (#1865). A leaf.
 import SigningFailure = require('./signing_failure');
+import cellLocator = require('../common/cell_locator');
 /**
  * The XML Encryption content ciphers, `common/crypto.js`'s table.
  */
@@ -454,7 +455,10 @@ class Saml2Assertions {
     const { genId, iso, log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Saml2Assertions.draftSamlAssertion().");
     opts = opts || {};
-    const id = genId();
+    // STAMPED WITH THE MINTING CELL, as a SAML 1.1 assertion's is: a client may
+    // exchange it at the token endpoint (#3513), and the session it names is
+    // in that cell. Single-cell mode adds nothing.
+    const id = cellLocator.stamp(genId());
     const now = iso(0);
     // The validity window, WIDENED AT BOTH ENDS by saml.clockSkewS. `now` is
     // untouched and is what IssueInstant and the default AuthnInstant carry:

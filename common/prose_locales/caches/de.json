@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Bis sich etwas unter dem ou=applications des Vertrauensbereichs ändert; das nächste Lesen baut sie dann erneut auf."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Ausstellerautorisierungsrichtlinien von Domains"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Was der Inhaber einer E-Mail-Domain darüber veröffentlicht hat, welche Identitätsanbieter für seine Personen sprechen dürfen, und dass eine Domain nichts veröffentlicht hat."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Erzwungen: 1000 Domains pro Vertrauensbereich, die älteste wird verworfen und beim nächsten Bedarf erneut nachgeschlagen."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "was DNS und der Host der Richtlinie erlauben, höchstens ein Tag; eine Stunde länger, wenn keiner von beiden befragt werden kann."
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Abgerufene Metadaten von Ausstellern"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Das Metadatendokument, das eine registrierte Agentenplattform unter ihrem Issuer veröffentlicht (RFC 8414 oder OpenID Connect Discovery), sodass ihre Schlüssel ohne einen Abruf je Assertion gefunden werden (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Erzwungen: 128 Dokumente pro Vertrauensbereich, das älteste wird verworfen und bei der nächsten Notwendigkeit erneut abgerufen."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Opake Zugriffstoken"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Abgelehnte vertrauende Parteien der OpenID Federation"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Vertrauende Parteien, deren automatische Registrierung gerade eben abgelehnt wurde, damit eine, die weiter anfragt, nicht bei jeder Anfrage aufgelöst und auditiert wird."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Erzwungen: 1000 pro Vertrauensbereich, die älteste wird zuerst verdrängt."
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

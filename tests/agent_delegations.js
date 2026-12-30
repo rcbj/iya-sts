@@ -856,6 +856,9 @@ function policyHook(t) {
       get: function () {
         return null;
       },
+      clientOf: function () {
+        return null;
+      },
       forClientId: function () {
         return null;
       },

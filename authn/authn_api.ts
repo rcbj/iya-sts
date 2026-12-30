@@ -1211,6 +1211,9 @@ class AuthnApi {
       use_webauthn: AuthnApi.flagOf(body.use_webauthn),
       webauthn_only: AuthnApi.flagOf(body.webauthn_only),
       remember_browser: AuthnApi.flagOf(body.remember_browser),
+      // Whether the box was sent at all, and how (#3610).
+      remember_choice: body.remember_browser === undefined ? ''
+        : (AuthnApi.flagOf(body.remember_browser) ? 'on' : 'off'),
       // "Choose roles for this sign-in" (#1072), beside it.
       choose_roles: AuthnApi.flagOf(body.choose_roles),
       device_fp: body.device_fp,

@@ -148,6 +148,8 @@ async function realm(id, mode, extra) {
     domain: id + ".example.net", name: "Client registration " + id },
     "created the realm " + id);
   await setting(id, "global.mode", mode);
+  // Its clients hold shared secrets, which product refuses by default.
+  await setting(id, "oauth2.requirePublicKeyClientAuthentication", "false");
   for (const key of Object.keys(extra || {})) {
     await setting(id, key, extra[key]);
   }
@@ -883,7 +885,7 @@ async function declaredMethods() {
   const one = await bare(PROD, "crs-one");
   const two = await bare(PROD, "crs-two");
   const three = await bare(PROD, "crs-three");
-  const rose = (await codeCount(PROD, "STS-OAUTH-0019")) - before;
+  const rose = await codeRose(PROD, "STS-OAUTH-0019", before);
   check("M1. PRODUCT: a single-method client that sent no secret is told " +
         "that method alone, recorded STS-OAUTH-0019", function () {
           assert.strictEqual(one.status, HttpStatus.UNAUTHORIZED, one.raw
@@ -892,7 +894,7 @@ async function declaredMethods() {
             .test(one.body.error_description) &&
             !/client_secret_post/.test(one.body.error_description),
           one.body.error_description);
-          assert.ok(rose >= 1, "STS-OAUTH-0019 rows: " + rose);
+          assert.ok(rose, "no STS-OAUTH-0019 row was recorded");
           assert.ok(!/STS-[A-Z]+-\d{4}/.test(one.raw), one.raw);
         });
   check("M2. a two-method client is told both and how each is sent, and " +

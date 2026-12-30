@@ -738,7 +738,12 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
       `keyEncryptionKey`?: string;
       `databasePassword`?: string
     };
-    `persistence`?: WithEnabledMode;
+    `persistence`?: {
+      `enabled`?: boolean;
+      `mode`?: string;
+      `keepsSigningKeys`?: boolean;
+      `keepsIssued`?: boolean
+    };
     `version`?: WithVersionStampedBuildInfo;
     `locale`?: `WithNegotiatedOfferedDescription`
   },

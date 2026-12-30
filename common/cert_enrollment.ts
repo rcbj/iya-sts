@@ -1710,7 +1710,8 @@ class CertEnrollment {
     // 1. The declaration.
     const gate = require('./issuance_gate');
     const declared = gate.check({
-      application: id, kind: gate.ISSUANCE.CERTIFICATE,
+      application: id,
+      presentsClientId: false, kind: gate.ISSUANCE.CERTIFICATE,
       protocolFamilies: [family], rolesWaived: true, deviceDeferred: true,
       subject: { kind: 'application', name: id, authenticated: true },
       claims: null

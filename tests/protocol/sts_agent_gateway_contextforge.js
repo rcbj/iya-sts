@@ -22,10 +22,12 @@
 // 2. The catalog is filled through an exchange, never with a credential of
 //    the gateway's own, and lacks the tool nobody was given.
 // 3. The tool gets the exchanged token: the tool server is its audience, and
-//    the person, both agents, the delegation and the gateway's own
-//    execution session are in it.
+//    the person, the worker with the gateway that stood in for it, the
+//    worker's delegation and an execution session are in it.
 // 4. A tool the caller sees and may not call is not run.
-// 5. A hold stops the next call; so does a revoked delegation.
+// 5. A hold stops the next call; so does a revoked delegation. Where the
+//    gateway is registered as an agent, a hold on the host of the worker
+//    above it stops a token the gateway kept as well.
 // 6. Cut off from the realm, the gateway calls with the token it already
 //    has, and with none it runs nothing. A tool that cannot ask runs nothing.
 //
@@ -49,7 +51,7 @@ const NAME = 'contextforge';
 const ROOT = chain.serviceBase();
 const ADMIN = 'admin@example.com';
 const job = jobKit.counter(log);
-const w = { gateways: {} };
+const w = {};
 
 // Its password policy wants every class.
 function secret() {
@@ -117,6 +119,7 @@ function exchange(server, tokenUrl) {
 
 async function setUp() {
   log.debug('Entering setUp().');
+  w.gateways = {};
   await gateways.realm(ROOT, w, { tag: 'cf', asks: true,
     // It knows a person by an address, which it takes from `username`.
     addressed: true });
@@ -212,7 +215,8 @@ async function catalog() {
     assert.ok(w.tools.seen.length > 0);
     w.tools.seen.forEach(function (row) {
       assert.strictEqual(row.why, '', JSON.stringify(row));
-      assert.strictEqual(row.claims.act.sub, w.realm.agents.gateway.urn);
+      assert.strictEqual(gateways.actors(row.claims)[0],
+                         w.realm.named);
     });
   });
   log.debug('Leaving catalog().');
@@ -281,8 +285,25 @@ async function stopped() {
   await refused('6. a tool that cannot ask the realm runs nothing',
                 'docs-search');
   w.tools.unreachable(false);
+  if (w.realm.agents.gateway) {
+    // Where the gateway is registered as an agent, the agent that acts is
+    // the gateway, on a host of its own. A hold on the host of the worker
+    // above it still stops the token the gateway kept for the worker's
+    // session, and the tool is not run.
+    const above = await jobKit.hold(w.realm.base, w.realm.dn,
+                                    w.realm.agents.worker.host);
+    const inbound = await w.realm.introspect(w.worker.value);
+    job.check('5. a hold on the worker\'s host stops the worker\'s token',
+      function () {
+        assert.strictEqual(inbound.active, false, JSON.stringify(inbound));
+      });
+    await refused('5. and the token a gateway that is an agent kept',
+                  'docs-search');
+    await jobKit.admin(w.realm.base, '/agent-holds/restore',
+                       { holdId: above });
+  }
   const hold = await jobKit.hold(w.realm.base, w.realm.dn,
-                                 w.realm.agents.gateway.host);
+                                 w.realm.acting.host);
   await refused('5. a hold stops the next call', 'docs-search');
   await jobKit.admin(w.realm.base, '/agent-holds/restore',
                      { holdId: hold });
@@ -315,6 +336,7 @@ async function stopped() {
 }
 
 gateways.play(NAME, log, w, async function () {
+  job.checks = 0;
   await setUp();
   await catalog();
   await doors();

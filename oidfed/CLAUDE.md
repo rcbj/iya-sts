@@ -244,6 +244,37 @@ collection wherever the fetch and list endpoints are, and the events endpoint
 also while any history is kept — a superior whose last subordinate was
 revoked still answers for it.
 
+## A registration that was withdrawn, and an entry somebody else made (#3426)
+
+**An entry is not a registration.** `forgetRegistration()` ends an automatic
+or explicit registration as it ends RFC 7591's: `appRegisteredBy` and the three
+`appFederation*` fields go, the entry and the keys stay. `wants()` therefore
+asks `applications.federationStandingOf()` and not whether an entry exists:
+
+| Standing | Automatic registration |
+|---|---|
+| `absent` (no entry, or past its expiry) | registers, or refuses without a proof |
+| `unregistered` (withdrawn, or a development sighting) | registers when the request carries a proof; without one the endpoint answers as for any client with no registration |
+| `federated` | already registered |
+| `other` (an administrator, LDAP, the seeding; on this entry or by listing the client_id on another) | never |
+
+The proof matters for `unregistered` because development answers a sighted
+client with no registration at all, and that did not change. `other` is refused
+for an explicit registration too (STS-OIDFED-0068), in
+`registerFederatedClient()` in the same turn as the write and again in
+`register()`. Two registrations at once write one entry, keyed by the
+client_id. What keeps a withdrawn client out is the trust: suspend or revoke
+the subordinate, or remove the anchor. A registration through the chain
+replaces what client metadata carries, an administrator's narrower value
+included.
+
+**A client that goes on asking is not resolved each time.** `refusals`, a cache
+of this process, remembers for `REFUSED_FOR_MS` that an entry nobody registered
+was refused: one audit row in that time, and where its own chain (not one the
+request carried) did not resolve, the same answer without a resolution. The
+expiry is checked at the read. A client with no entry is not held, so a first
+registration is tried each time.
+
 ## What is not here
 
 - **Client authentication at federation endpoints** (8.8). "none" is the

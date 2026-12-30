@@ -1941,7 +1941,8 @@ class AdminActions {
             'subject or a username.'] });
       }
       const bySubject = function (record) {
-        return record.sub === subject || record.username === subject;
+        return record.sub === subject || record.username === subject ||
+          (!!record.person && record.person === subject);
       };
       const via = 'the admin console (everything for ' + subject + ')';
       const subjectAnswer = function (count: number) {
@@ -1987,7 +1988,7 @@ class AdminActions {
             'user, as the users page names them.'] });
       }
       const byUser = function (record) {
-        return stats.holderKeyOf(record.username, record.sub) === key;
+        return stats.holderOfRecord(record) === key;
       };
       const userAnswer = function (count: number) {
         return { ok: true, revoked: count, user: key,
@@ -9071,6 +9072,52 @@ class AdminActions {
     return ' ' + parts.join(' ');
   }
 
+  // WHAT A WITHDRAWN REGISTRATION MEANS, in the words of the kind it was
+  // (#3426): which registration ended, whether the client is still
+  // registered, how it comes back, and what keeps it out for good. The
+  // effect is one for every kind; only the way back differs.
+  private withdrawnMessage(identifier: string, before: string,
+                           after: string, others: string[]): string {
+    helpers.log.debug("Entering AdminActions.withdrawnMessage(). " + before);
+    const federated = /^oidfed-/.test(before);
+    let text = 'The ' + (before === 'oidfed-automatic'
+      ? 'automatic OpenID Federation'
+      : before === 'oidfed-explicit' ? 'explicit OpenID Federation'
+        : 'RFC 7591') + ' registration of "' + identifier + '" is withdrawn, ' +
+      'along with its client_secret and its registration access token if it ' +
+      'had them. The ENTRY stays, with everything it had recorded and the ' +
+      'redirect URIs and public keys it registered. ';
+    if (after) {
+      text += 'The application is still registered, because it was also put ' +
+              'here another way (' + after + '); delete it to end that.';
+    } else if (federated) {
+      text += 'In product mode it is not a registered client now, and is ' +
+        'refused where a registered client is asked for. It can register ' +
+        'again through its Trust Chain: ' + (before === 'oidfed-automatic'
+          ? 'automatically, with its next signed request, or explicitly'
+          : 'explicitly, or automatically with a signed request') +
+        ', in the ways oidfed.clientRegistrationTypes allows. To keep it out ' +
+        'for good, end the trust as well: suspend or revoke it as a ' +
+        'subordinate, or remove the Trust Anchor it is reached through. A ' +
+        'Trust Chain it already holds is good until it expires.';
+    } else {
+      text += 'In product mode it is not a registered client now, and is ' +
+        'refused where a registered client is asked for. Registering again ' +
+        'at /oauth2/register gives it a new client_id; this one does not ' +
+        'come back by itself.';
+    }
+    text += ' A token issued to it before now is good until it expires.';
+    if (others.length) {
+      // An administrator's listing is a registration of its own.
+      text += ' The client_id "' + identifier + '" is still registered: it ' +
+        'is also a client_id of ' + others.map(function (one) {
+        return '"' + one + '"';
+      }).join(', ') + '. Remove it there to end that.';
+    }
+    helpers.log.debug("Leaving AdminActions.withdrawnMessage().");
+    return text;
+  }
+
   /**
    * Performs a `/admin/applications` action: create, edit attributes, confirm
    * or discard an observed address, manage secrets, software statements and TLS
@@ -10384,22 +10431,15 @@ class AdminActions {
         log.debug("Leaving AdminActions.applicationsAction(). The " +
                   "registration was not revoked.");
         return this.refusedBy('STS-REG-0020',
-                              applications.notStored(identifier));
+                              applications.notStored(identifier, true));
       }
       log.debug("Leaving AdminActions.applicationsAction(). The registration " +
                 "was revoked.");
       return { ok: true, application: applications.get(identifier),
-               message: 'The RFC 7591 registration for "' + identifier + '" ' +
-                        'is gone, along with its client_secret and its ' +
-                        'registration access token. The ENTRY stays, with ' +
-                        'everything it had recorded — losing that this ' +
-                        'application was ever here because its registration ' +
-                        'was withdrawn would be losing the fact rather than ' +
-                        'the configuration. The redirect URIs it registered ' +
-                        'stay on the entry and are still what a redirect_uri ' +
-                        'is matched against; with its secret gone, a ' +
-                        'confidential method on the entry has nothing to ' +
-                        'check.' };
+               message: this.withdrawnMessage(identifier,
+                 String(before.registeredBy || ''),
+                 String(applications.get(identifier).registeredBy || ''),
+                 applications.listedElsewhere(identifier)) };
     }
 
     if (action === 'forget') {
@@ -11199,7 +11239,7 @@ class AdminActions {
       // and are therefore issued nothing — is said at the moment it is created
       // rather than discovered later as a service that stopped working.
       const stillRequired = applications.list().filter(function (row) {
-        return applications.requiredRolesOf(row.identifier)
+        return applications.requiredRolesFrom(row)
           .some(function (one) { return one === name; });
       }).map(function (row) { return row.identifier; });
       // A DYNAMIC ROLE'S OWN ELIGIBILITY POLICY GOES WITH IT (#1072),

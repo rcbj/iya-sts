@@ -24,11 +24,15 @@
 //      the next replacement
 //   E  the token is in no audit row and no log line
 //   F  the verifier tells the two kinds of token apart, both ways
+//   G  with oauth2.actorProfile on, the chain a subject token names is
+//      carried with the requester outermost; nobody is named where it names
+//      nobody, and a chain that is not one is refused (#3513)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const claims = require('../cluster/cluster_claims');
+const config = require('../common/config');
 const credentials = require('../common/credentials');
 const helpers = require('../common/helpers');
 const TransactionToken = require('../oauth-oidc/transaction_token');
@@ -65,6 +69,9 @@ function setting(k, terms) {
     },
     isRevoked: function () {
       return w.revoked;
+    },
+    endedTokenCode: function () {
+      return w.ended || '';
     },
     audit: function () {
       return { record: function (row) {
@@ -160,6 +167,12 @@ async function standing(t, k) {
     ['a revoked subject token', ['0646', '0646'], function (w) {
       w.revoked = true;
     }],
+    // #3426: the replacement rests on the Transaction Token, which lives
+    // minutes and was issued before the end.
+    ['a subject whose client\'s tokens ended', ['STS-OAUTH-1060', 'issued'],
+      function (w) {
+        w.ended = 'STS-OAUTH-1060';
+      }],
     ['a revoked delegation', ['0077', '0077'], function (w) {
       k.delegations.revoke(w.relationship);
     }],
@@ -235,7 +248,8 @@ async function standing(t, k) {
     k.realms.setOnDemandReader(null);
     // A replacement reads no session: the token it replaces carries it.
     t.equal(got.join(), way[1].map(function (one) {
-      return one === 'issued' ? one : 'STS-AGENT-' + one;
+      return one === 'issued' || one.indexOf('STS-') === 0 ? one
+        : 'STS-AGENT-' + one;
     }).join(), 'A. and with it ' + (way[1][1] === 'issued'
       ? 'not issued' : 'neither issued nor replaced'));
   }
@@ -465,6 +479,16 @@ async function beginnings(t, k) {
     return [one.sts_origin, one.exp];
   })), JSON.stringify([[pair, now + 90], [pair, now + 90]]),
   'A. and so does every replacement');
+  // The clients an access token descends from (#3426), the same way.
+  const list = [{ client_id: 'txn-source', at: now * 1000 }];
+  const from = await issue(w, await access(w, { sts_origin_clients: list }));
+  t.equal(JSON.stringify([read(from), read(await replace(w,
+    from.response.access_token))].map(function (one) {
+    return one.sts_origin_clients;
+  })), JSON.stringify([list, list]), 'A. the clients its access token ' +
+    'descends from are on it and on its replacement');
+  t.check(!('sts_origin_clients' in read(good)),
+    'A. and none where it descends from none');
   // One issuer with several tenants: the subject is somebody else in each.
   const tenanted = Object.assign({ tenant: 'north' }, pair);
   const north = await issue(w, await access(w, { sts_origin: tenanted }));
@@ -682,6 +706,38 @@ async function kinds(t, k) {
   log.debug('Leaving kinds().');
 }
 
+async function actors(t, k) {
+  log.debug('Entering actors().');
+  const w = setting(k);
+  const before = { iss: 'https://other.example', sub: 'assistant' };
+  const mine = { iss: ISSUER, sub: w.agent.client, sub_profile: 'ai_agent' };
+  const plain = await access(w);
+  const chained = await access(w, { jti: 'jti-acted', act: before });
+  t.equal(read(await issue(w, chained)).act, undefined,
+          'G. with the profile off, a Transaction Token has no act');
+  config.setOverride('oauth2.actorProfile', '00');
+  try {
+    const made = await issue(w, chained);
+    t.equal(JSON.stringify(read(made).act),
+            JSON.stringify(Object.assign({}, mine, { act: before })),
+            'G. with it on, the requester is outside the chain it was given');
+    t.equal(JSON.stringify(read(await replace(w,
+      made.response.access_token)).act),
+    JSON.stringify(Object.assign({}, mine, { act: before })),
+    'G. and a replacement by the same workload adds nobody');
+    t.equal(read(await issue(w, plain)).act, undefined,
+            'G. a token that names no actor is not made a delegation');
+    const odd = await issue(w, await access(w, { jti: 'jti-odd',
+      act: { iss: 'https://other.example' } }));
+    t.equal(said(odd) + ' ' + odd.refused.error,
+            'STS-AGENT-0951 invalid_request',
+            'G. an actor with no sub is refused, not dropped');
+  } finally {
+    config.clearOverride('oauth2.actorProfile');
+  }
+  log.debug('Leaving actors().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -698,6 +754,7 @@ async function run(t) {
     await lowered(t, k);
     await written(t, k);
     await kinds(t, k);
+    await actors(t, k);
   });
   log.debug('Leaving run().');
 }

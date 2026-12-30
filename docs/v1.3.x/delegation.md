@@ -429,6 +429,17 @@ The grant type is `urn:ietf:params:oauth:grant-type:token-exchange`, at
 | `http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1#GSS_Kerberosv5_AP_REQ`, and the profile's five other ValueTypes | a Kerberos ticket for this service's own SPN in an AP-REQ, base64url: as the subject, obtained by Kerberos delegation (S4U2Proxy naming the client last, or a forwarded TGT); as the actor, the client's own. `oauth2.tokenExchangeKerberosInput` |
 | `urn:openid:params:token-type:device-secret` | as `actor_token_type` only, beside an `id_token` subject: OpenID Connect Native SSO, which is not a delegation ([OpenID Connect flows](configure-oidc-flows.md#native-sso)) |
 
+A token about a client (a client credentials token) is exchanged for a token
+about that client. It carries no `username`, and roles and issuance are decided
+for the application. UserInfo answers a token about a client with its
+subject and the application's own claims, and with no person's.
+
+A client registered for pairwise or ephemeral subjects is told a `sub` of its
+own for each person. A token that names a person that way is exchanged and
+renewed on that person's account, roles and delegation settings. What is
+issued names them the same way, and neither it nor a refusal says who they
+are.
+
 Anything else is `invalid_request` (`STS-OAUTH-0627`).
 
 **The response** is a token response with `issued_token_type`, always
@@ -1626,6 +1637,7 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
 | What happened | Error | Code |
 |---|---|---|
 | A user assertion issued to another client | `unknown_user` | `STS-GNAP-0073` |
+| A user assertion bound to a key that did not sign the request | `unknown_user` | `STS-GNAP-0074` |
 | A trusted client's impersonation refused by the policy | `request_denied` (403) | `STS-GNAP-0770` to `0775` |
 | Token derivation turned off (`gnap.tokenDerivation`) | `request_denied` (403) | `STS-GNAP-0510` |
 | `existing_access_token` malformed / not active / not issued for this resource server | `invalid_request` / `invalid_request` / `request_denied` | `STS-GNAP-0056` / `0511` / `0512` |

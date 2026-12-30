@@ -241,6 +241,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
 | Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
 | Naming the realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor) (`roles.agentSupervisorGroup`), or adding a member to their group | always |
+| Creating an agent host with [Agent Supervisors of its own](agent-governance.md#a-hosts-own-agent-supervisors), or changing a host's | always |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |

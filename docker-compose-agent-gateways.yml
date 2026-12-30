@@ -16,8 +16,7 @@ services:
     volumes:
       - sts-gateway-agentgateway:/gateways/agentgateway
       - sts-gateway-contextforge:/gateways/contextforge
-      - sts-gateway-bifrost:/gateways/bifrost
-      - sts-gateway-obot:/gateways/obot
+      - sts-gateway-toolhive:/gateways/toolhive
       - sts-gateway-envoy:/gateways/envoy
       - sts-gateway-agentgatewaygrpc:/gateways/agentgatewaygrpc
 
@@ -52,35 +51,38 @@ services:
     volumes:
       - sts-gateway-contextforge:/gateway:ro
 
-  bifrost:
-    container_name: ${STS_BIFROST_CONTAINER_NAME:-sts-docker-tests-bifrost}
-    image: docker.io/maximhq/bifrost:v2.9.2@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e
+  toolhive-shell:
+    container_name: ${STS_TOOLHIVE_SHELL_CONTAINER_NAME:-sts-docker-tests-toolhive-shell}
+    image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
     profiles: ["agent-gateways"]
-    entrypoint: ["sh", "/gateway/wait.sh"]
-    command: ["/app/docker-entrypoint.sh", "/app/main"]
+    restart: "no"
+    user: "0"
+    command: ["sh", "/gateway/shell.sh"]
     depends_on:
       agent-gateways-prepare:
         condition: service_completed_successfully
     networks:
       default:
-        ipv4_address: ${BIFROST_ADDRESS:-172.30.0.63}
+        ipv4_address: ${TOOLHIVE_SHELL_ADDRESS:-172.30.0.64}
     volumes:
-      - sts-gateway-bifrost:/gateway:ro
+      - sts-gateway-toolhive:/gateway
 
-  obot:
-    container_name: ${STS_OBOT_CONTAINER_NAME:-sts-docker-tests-obot}
-    image: ghcr.io/obot-platform/obot:v0.30.0@sha256:a23b9e2ac01bd8249bd7e9a05fe5e52cac5bdd507f7463d2cdd615175a646075
+  toolhive:
+    container_name: ${STS_TOOLHIVE_CONTAINER_NAME:-sts-docker-tests-toolhive}
+    image: ghcr.io/stacklok/toolhive/vmcp:v0.82.0@sha256:20e22df42dd744307dd1e0deef3aad0daff1c871635ff4defbcc38f0981d937d
     profiles: ["agent-gateways"]
-    entrypoint: ["sh", "/gateway/wait.sh"]
-    command: ["run.sh"]
+    entrypoint: ["/gateway/bin/sh", "/gateway/wait.sh"]
+    command: ["sh", "/gateway/toolhive.sh"]
+    environment:
+      - PATH=/gateway/bin
     depends_on:
-      agent-gateways-prepare:
+      toolhive-shell:
         condition: service_completed_successfully
     networks:
       default:
-        ipv4_address: ${OBOT_ADDRESS:-172.30.0.64}
+        ipv4_address: ${TOOLHIVE_ADDRESS:-172.30.0.63}
     volumes:
-      - sts-gateway-obot:/gateway:ro
+      - sts-gateway-toolhive:/gateway:ro
 
   envoy:
     container_name: ${STS_ENVOY_CONTAINER_NAME:-sts-docker-tests-envoy}
@@ -113,7 +115,7 @@ services:
 
   companion:
     environment:
-      - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444,http://bifrost:8080,http://obot:8080
+      - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444
 
   tests:
     environment:
@@ -121,15 +123,13 @@ services:
       - AGENT_GATEWAY_CALLBACK_HOST=tests
       - AGENT_GATEWAY_AGENTGATEWAY_URL=http://agentgateway:3000
       - AGENT_GATEWAY_CONTEXTFORGE_URL=http://contextforge:4444
-      - AGENT_GATEWAY_BIFROST_URL=http://bifrost:8080
-      - AGENT_GATEWAY_OBOT_URL=http://obot:8080
+      - AGENT_GATEWAY_TOOLHIVE_URL=http://toolhive:4483
       - AGENT_GATEWAY_ENVOY_URL=http://envoy:3000
       - AGENT_GATEWAY_AGENTGATEWAYGRPC_URL=http://agentgatewaygrpc:3000
     volumes:
       - sts-gateway-agentgateway:/run/agent-gateways/agentgateway
       - sts-gateway-contextforge:/run/agent-gateways/contextforge
-      - sts-gateway-bifrost:/run/agent-gateways/bifrost
-      - sts-gateway-obot:/run/agent-gateways/obot
+      - sts-gateway-toolhive:/run/agent-gateways/toolhive
       - sts-gateway-envoy:/run/agent-gateways/envoy
       - sts-gateway-agentgatewaygrpc:/run/agent-gateways/agentgatewaygrpc
     depends_on:
@@ -139,7 +139,6 @@ services:
 volumes:
   sts-gateway-agentgateway:
   sts-gateway-contextforge:
-  sts-gateway-bifrost:
-  sts-gateway-obot:
+  sts-gateway-toolhive:
   sts-gateway-envoy:
   sts-gateway-agentgatewaygrpc:

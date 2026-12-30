@@ -187,9 +187,12 @@ const FUNNELS = {
     'and the console\'s test message, sent outside'],
   'common/breached_passwords.ts': [{ fetchPublished: 1 }, 'read: the range ' +
     'a password\'s digest falls in'],
+  'common/dns_over_https.ts': [{ fetchPublished: 1 }, 'read: a TXT record'],
   'common/csp_reports.ts': [{ requestConfigured: 1 }, 'after: a violation ' +
     'report passed on'],
   'common/profile_photo.ts': [{ fetchPublished: 1 }, 'read: a picture'],
+  'common/public_suffix.ts': [{ fetchPublished: 1 }, 'read: the public ' +
+    'suffix list'],
   'common/secret_destinations.ts': [{ pushSecret: 1 }, 'outside: a secret ' +
     'written to an operator\'s secret store BEFORE the password it is ' +
     'changes here, which is the order #221 asks for'],
@@ -203,6 +206,12 @@ const FUNNELS = {
     'metadata, keys, a token and claims'],
   'oauth-oidc/client_jwks.js': [{ fetchPublished: 1 }, 'read: a client\'s ' +
     'keys'],
+  'oauth-oidc/domain_authorized_issuer.ts': [{ fetchPublished: 1 }, 'read: ' +
+    'a domain\'s issuer policy'],
+  'oauth-oidc/federated_issuer.ts': [{ fetchPublished: 1 }, 'read: a trust ' +
+    'mark\'s status, a POST that says it only asks'],
+  'oauth-oidc/issuer_metadata.ts': [{ fetchPublished: 1 }, 'read: the ' +
+    'metadata a registered agent platform\'s issuer publishes'],
   'oauth-oidc/outbound_delivery.ts': [{ deliverJson: 1, deliverForm: 1 },
     'after: a queued delivery (back-channel logout, CIBA ping, a provider ' +
     'command), attempted once its operation has committed'],

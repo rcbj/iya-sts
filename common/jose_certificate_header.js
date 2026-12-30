@@ -190,8 +190,9 @@ const USE_CASES = [
            'management API\'s tokens included' },
   { id: 'id-token', setting: 'oauth2.idTokenCertificateHeader',
     label: 'OpenID Connect ID Tokens',
-    where: 'oauth-oidc/oauth2.ts idToken(), in the default RS256 and in ' +
-           'whatever id_token_signed_response_alg a client registered' },
+    where: 'oauth-oidc/oauth2.ts idToken(), in the default ' +
+           '(oauth2.idTokenSigningAlg) and in whatever ' +
+           'id_token_signed_response_alg a client registered' },
   { id: 'refresh-token', setting: 'oauth2.refreshTokenCertificateHeader',
     label: 'Refresh tokens (the signed JWT inside the JWE)',
     where: 'oauth-oidc/oauth2.ts refreshToken() — the header is on the inner ' +

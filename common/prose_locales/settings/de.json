@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "Der JWS-Algorithmus, mit dem Zugriffstoken signiert werden (und Aktualisierungstoken, solange oauth2.refreshTokenSigningAlg access-token ist), mit dem Schlüssel dieses Bereichs dafür – jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver kann seinen eigenen haben (access_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Standard-Signaturalgorithmus des ID Tokens"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "Der JWS-Algorithmus, mit dem ein ID Token signiert wird, wenn sein Client kein id_token_signed_response_alg registriert hat. Standardmäßig ES384. Der eigene Standard von OpenID Connect ist RS256 (Dynamic Client Registration 1.0 Abschnitt 2), und die Einstellung auf RS256 stellt ihn wieder her. Ein Client, der einen Algorithmus registriert hat, behält ihn, und RS256 bleibt in id_token_signing_alg_values_supported aufgeführt. Back-Channel Logout Tokens, Command Tokens und die Antwort des Gruppen-Endpunkts folgen demselben Standard. FAPI 1.0 Advanced und FAPI 2.0 signieren standardmäßig mit PS256, unabhängig von dieser Einstellung. Ein Algorithmus, mit dem der Vertrauensbereich nicht signieren darf (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning), signiert stattdessen mit RS256."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format des Access-Tokens"
@@ -3278,6 +3286,102 @@
   "oauth2.jwtBearerGrant|description": {
     "en": "4ad57b3cfaf91b71",
     "text": "Ob der Token-Endpunkt grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer ausführt — eine vertrauenswürdige Partei signiert eine Assertion, die eine Person nennt, und dieser Autorisierungsserver stellt ein Access-Token für sie aus. Es ist EIN, und die Metadaten kündigen den Grant nur an, solange es das ist: Ein Member grant_types_supported ist ein Versprechen. Das Ausschalten ist, wie ein Autor eines Clients prüft, was sein Code gegen einen Server tut, der ihn nicht anbietet. Es berührt NICHT RFC 7523 Abschnitt 2.2 — Client-Authentifizierung per Assertion —, das ein anderes Merkmal ist und ein Dokumentformat teilt."
+  },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Identitäts-Assertions (ID-JAG) an einen Schlüssel binden"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Ob eine Identitäts-Assertion (ID-JAG) an einen Schlüssel gebunden sein muss, den der Client nachweist, mit einem DPoP-Proof oder einem Client-Zertifikat. `required` verweigert es, eine ohne Schlüssel auszustellen und eine einzulösen, die keinen nennt. `optional` nimmt beides an und bindet dennoch eine, wann immer der Client einen Schlüssel nachweist. `auto` bedeutet required im Produktmodus und optional in der Entwicklung."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Akteure in Identitäts-Assertions"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Ob eine Identitäts-Assertion (ID-JAG) sagt, welcher Agent für die Person handelt, gemäß OAuth Actor Profile for Delegation. `00` ist die Revision dieses Entwurfs, und jeder Autorisierungsserver, der mit diesem Assertions austauscht, muss derselben folgen. Ist dies an, benennt sich ein Agent mit einem actor_token, wenn er die Assertion anfordert, und das für die Assertion ausgestellte Token trägt dieselben Akteure. Ein aus einem solchen Token erstelltes Transaction Token nennt sie ebenfalls, mit dem anfordernden Client ganz außen. Ist es aus, wird ein für eine Identitäts-Assertion gesendetes actor_token nicht gelesen."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Akteure in einer Kette, höchstens"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Wie viele Akteure, von denen jeder für den nächsten handelt, eine Identitäts-Assertion nennen darf, solange oauth2.actorProfile an ist. Eine Anfrage, die einen weiteren hinzufügen würde, wird abgelehnt, ebenso eine Assertion, die mit mehr ankommt. Eine Kette wird nie gekürzt."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Arbeit bei einem weiteren Autorisierungsserver fortführen"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Ob ein Dienst, der mit dem Zugriffstoken einer Person aufgerufen wurde, diese Arbeit bei einem weiter entfernten Autorisierungsserver fortführen darf, gemäß Identity Continuation Assertion for ID-JAG. `02` ist die Revision dieses Entwurfs, und jeder Server in der Kette muss derselben folgen. Es ist für beide Seiten an: Dieser Dienst beginnt und führt Ketten als Identitätsanbieter fort und bescheinigt als Autorisierungsserver einer API, was er angenommen hat. Das Einschalten erlaubt nichts, bis der Eintrag eines Autorisierungsservers sagt, wer fortführen darf und wohin."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Schritte in einer Kette fortgeführter Arbeit, höchstens"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Wie viele Identitäts-Assertions (ID-JAGs) in einer Kette ausgestellt werden dürfen, auf allen ihren Zweigen zusammen und die erste eingeschlossen. Eine Kette, die aus derselben Anmeldung oder demselben Refresh-Token, vom selben Client für denselben Server, neu begonnen wird, wird mit ihr gezählt."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Zweige aus einem Schritt fortgeführter Arbeit, höchstens"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Wie oft Arbeit von einem Schritt einer Kette aus fortgeführt werden darf. 0 setzt keine eigene Grenze, und die Grenze für die Schritte einer Kette gilt weiterhin."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Fortführungen pro Minute, höchstens"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Wie viele Identitäts-Assertions in einer Kette in einer Minute ausgestellt werden dürfen. 0 setzt keine Grenze. Abgelehnte Anfragen werden nicht gezählt."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Längste Lebensdauer einer Kette fortgeführter Arbeit (Sekunden)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Wie lange nach ihrer ersten Identitäts-Assertion die Arbeit noch fortgeführt werden darf. Eine Kette endet früher, wenn die Anmeldung oder der Grant endet, aus dem sie begonnen wurde."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Eine verlorene Fortführungsantwort wiederholen für (Sekunden)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Wie lange dieselbe Anfrage, erneut mit derselben Identity Continuation Assertion gesendet, dieselbe Identitäts-Assertion erhält, für einen Client, der die erste Antwort verloren hat. 0 lehnt jede zweite Verwendung ab. Die Antwort wird verschlüsselt aufbewahrt, und nur diese Assertion entschlüsselt sie."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Die Aussteller von Identitäts-Assertions nach einer Richtlinie beurteilen"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Ob ein Autorisierungsserver, der Identitäts-Assertions (ID-JAGs) von anderen Identitätsanbietern annimmt, eine Vertrauensrichtlinie haben darf, gemäß OAuth Trust Framework for JWT Authorization Grants. `01` ist die Revision dieses Entwurfs. Ein Server ohne Richtlinie nimmt wie bisher die Aussteller an, die er aufführt. Einer mit Richtlinie nimmt nur an, was sie erfüllt, und nimmt nichts an, solange dies aus ist."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "DNS-Resolver für Domain-Richtlinien"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "Die https-Adresse eines DNS-over-HTTPS-Resolvers (RFC 8484), der gefragt wird, ob der Inhaber einer E-Mail-Domain einen Identitätsanbieter für seine Personen sprechen lässt. Er muss jede Antwort mit DNSSEC validieren: Eine Antwort, die er nicht als validiert markiert, gilt als von einer nicht signierten Domain stammend. Ohne einen kann keine Richtlinie einer Domain gelesen werden, und eine Vertrauensrichtlinie, die eine benötigt, nimmt nichts an."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Adresse der Public-Suffix-Liste"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "Von wo die Public-Suffix-Liste abgerufen wird, die angibt, in wessen Domain eine E-Mail-Adresse liegt. Sie wird nur abgerufen, wenn eine Vertrauensrichtlinie nach einer Domain fragt, höchstens einmal am Tag in jedem Prozess, und wird nicht mehr verwendet, sobald sie 30 Tage alt ist."
   },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
@@ -3716,8 +3820,8 @@
     "text": "Zertifikats-Header des ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Ob ein ID TOKEN die Zertifikatskette des Schlüssels nennt, der es signiert hat, in RS256 und in dem id_token_signed_response_alg, den ein Client registriert hat — die Post-Quantum-Schlüssel eingeschlossen, sobald sie zertifiziert sind. `x5u` — der Standard — ist die Adresse der Kette auf diesem Dienst, `/pki/chain/{scope}/{sha256}.pem`, etwa hundert Bytes; `x5c` ist die Kette inline, das Leaf zuerst und die Root dieses Dienstes zuletzt, base64-DER, mehrere Kilobyte; `both` ist beides und `none` keines. So oder so ist es das, was eine Relying Party, die nur das Token hält, braucht, um die CRL-Verteilungspunkte, den OCSP-Responder und die caIssuers-Adresse jedes Zertifikats zu erreichen. Ein Schlüssel, der noch nicht unter der JOSE Issuing CA dieses Vertrauensbereichs zertifiziert ist, und eine HMAC-Signatur erhalten keines von beiden. RFC 7515 Abschnitt 4.1.5 verlangt, dass der Abruf von `x5u` TLS verwendet: Bei ausgeschaltetem global.https ist die Adresse `http://`, und ein strenger Prüfer wird sich weigern, ihr zu folgen. JWE-Header erhalten nie einen — kein zertifizierter Schlüssel dieses Dienstes verschlüsselt irgendetwas. Pro Vertrauensbereich setzbar."
+    "en": "9fd950299f964d1f",
+    "text": "Ob ein ID TOKEN die Zertifikatskette des Schlüssels nennt, der es signiert hat, im Standardalgorithmus (oauth2.idTokenSigningAlg) und in dem id_token_signed_response_alg, den ein Client registriert hat — die Post-Quantum-Schlüssel eingeschlossen, sobald sie zertifiziert sind. `x5u` — der Standard — ist die Adresse der Kette auf diesem Dienst, `/pki/chain/{scope}/{sha256}.pem`, etwa hundert Bytes; `x5c` ist die Kette inline, das Leaf zuerst und die Root dieses Dienstes zuletzt, base64-DER, mehrere Kilobyte; `both` ist beides und `none` keines. So oder so ist es das, was eine Relying Party, die nur das Token hält, braucht, um die CRL-Verteilungspunkte, den OCSP-Responder und die caIssuers-Adresse jedes Zertifikats zu erreichen. Ein Schlüssel, der noch nicht unter der JOSE Issuing CA dieses Vertrauensbereichs zertifiziert ist, und eine HMAC-Signatur erhalten keines von beiden. RFC 7515 Abschnitt 4.1.5 verlangt, dass der Abruf von `x5u` TLS verwendet: Bei ausgeschaltetem global.https ist die Adresse `http://`, und ein strenger Prüfer wird sich weigern, ihr zu folgen. JWE-Header erhalten nie einen — kein zertifizierter Schlüssel dieses Dienstes verschlüsselt irgendetwas. Pro Vertrauensbereich setzbar."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -5619,6 +5723,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. A256GCM, der Standard, ist AES-256, wie CNSA 1.0 es verlangt; die 128- und 192-Bit-Optionen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_enc). Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Die Clients versiegeln, aus denen ein Token ausgestellt wurde"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "Ein Zugriffstoken, ein ID-Token oder eine Identitätszusicherung, die aus dem Token einer anderen Anwendung ausgestellt werden, führen die Anwendungen auf, von denen sie abstammen, sodass sie enden, wenn eine davon zurückgezogen oder gelöscht wird. Aus, die Voreinstellung, ist die Liste der Klartext-Claim sts_origin_clients, den ein Ressourcenserver oder eine vertrauende Partei, die das Token hält, lesen kann. An ist es stattdessen der Claim sts_oc, die Liste als JWE verschlüsselt unter den Verschlüsselungsschlüsseln für Aktualisierungstoken des Vertrauensbereichs, die nur dieser Dienst lesen kann. Beide Formen werden gelesen, was auch immer hier steht, sodass eine Änderung kein bereits ausgestelltes Token zurücklässt."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Verschlüsselung des Aktualisierungstokens: RSA-Schlüsselgröße (Bits)"
@@ -6238,6 +6350,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "Wie viele Einträge unter ou=applications leben dürfen — eine OAuth-client_id, ein WS-Federation-wtrealm, eine SAML-entityID, ein WS-Trust-AppliesTo, ein Kerberos-SPN. Das Register IST dieser Container, daher ist dies eine Verzeichnisgrenze und verhält sich wie eine: darüber hinaus wird eine neue Anwendung ABGELEHNT und es wird gewarnt, statt eine alte zu verdrängen, weil ein Verzeichnis, das still Einträge fallen ließe, die schlechteste mögliche Quelle der Wahrheit wäre. Es ist getrennt von ldap.maxEntries, das den ganzen Baum begrenzt, damit ein außer Kontrolle geratener Erzeuger von client_id das Verzeichnis nicht füllen und das Anlegen von Personen nicht anhalten kann."
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Gehaltene Einträge beendeter Token"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Wie viele Einträge beendeter Token ein Vertrauensbereich halten darf. Ein Eintrag wird geschrieben, wenn die Registrierung einer Anwendung zurückgezogen oder ihr Eintrag gelöscht wird, und gehalten, bis nichts zuvor Ausgestellte mehr gültig sein kann. Solange so viele gehalten werden, wird eine Registrierung, die ein Client für sich selbst vornimmt (RFC 7591 oder über eine OpenID Federation), mit temporarily_unavailable (STS-REG-0386) abgelehnt. Ein Zurückziehen oder Löschen wird nie abgelehnt, und kein Eintrag wird verworfen, um Platz zu schaffen. Bei offener RFC-7591-Registrierung kann ein Client, der sich immer wieder registriert und löscht, ihn füllen, und dann wird jede Registrierung, die ein Client für sich selbst vornimmt, die einer OpenID Federation eingeschlossen, abgelehnt, bis Einträge ablaufen; Abhilfe ist, diese Einstellung zu erhöhen."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11496,8 +11616,8 @@
     "text": "Gruppe der Agentenaufsicht"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Sie werden anstelle der Administratoren über Sperren, Quarantäne und fällige Überprüfungen benachrichtigt. Leer, die Vorgabe, ist niemand: die Administratoren tun dies und werden benachrichtigt."
+    "en": "48da4d3149903f34",
+    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Sie beaufsichtigen die Agenten auf jedem Host, der keine eigene benennt, und die Agenten auf keinem Host. Ein Host, der eine eigene Aufsicht benennt (Supervisors auf der Seite des Hosts oder supervisors in /admin-api/agent-hosts), hat sie für seine Agenten anstelle der des Realms (#3523). Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Benachrichtigungen über Sperren, Quarantäne und fällige Überprüfungen gehen an die Aufsicht des Hosts, sonst an die des Realms, sonst an die Administratoren. Leer, die Vorgabe, ist niemand: Wo auch ein Host keine benennt, tun die Administratoren dies und werden benachrichtigt."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15012,8 +15132,8 @@
     "text": "Vorgangsklassen"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Nur ein Sicherheitsadministrator darf dies ändern."
+    "en": "83a95900be15fae0",
+    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Ein Agent-Host kann eigene Klassen nennen (Operation classes auf der Seite des Hosts oder operationClasses in /admin-api/agent-hosts, #3584): Jede ersetzt für die Agenten auf dem Host diese Klasse des Vorgangs, und ein Vorgang, den er nicht nennt, behält die Klasse von hier. Laufen die Agenten einer Delegierungskette auf mehreren Hosts oder auf keinem, zählt die strengste Klasse unter ihren Hosts und dieser Einstellung. Nur ein Sicherheitsadministrator darf dies ändern, oder die eines Hosts."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

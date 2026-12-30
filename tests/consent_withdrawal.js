@@ -120,10 +120,10 @@ function statsStub(records) {
       log.debug("Leaving personKeyOf().");
       return String(value || '').toLowerCase();
     },
-    holderKeyOf: function (username) {
-      log.debug("Entering holderKeyOf().");
-      log.debug("Leaving holderKeyOf().");
-      return String(username || '').toLowerCase();
+    holderOfRecord: function (record) {
+      log.debug("Entering holderOfRecord().");
+      log.debug("Leaving holderOfRecord().");
+      return String(record.username || '').toLowerCase();
     },
     revoke: function (jti) {
       log.debug("Entering revoke().");
@@ -190,13 +190,15 @@ const FAPI_OFF = {
 function registryStub(entries) {
   log.debug("Entering registryStub().");
   log.debug("Leaving registryStub().");
+  const get = function (identifier) {
+    log.debug("Entering get().");
+    log.debug("Leaving get().");
+    return entries[identifier] ? { identifier: identifier,
+                                   fields: entries[identifier] } : null;
+  };
   return Object.assign({}, applications, {
-    get: function (identifier) {
-      log.debug("Entering get().");
-      log.debug("Leaving get().");
-      return entries[identifier] ? { identifier: identifier,
-                                     fields: entries[identifier] } : null;
-    },
+    get: get,
+    clientOf: get,
     forPermission: function () {
       log.debug("Entering forPermission().");
       log.debug("Leaving forPermission().");

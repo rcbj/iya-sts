@@ -103,6 +103,14 @@
     "en": "45abfea4c617fd17",
     "text": "En AuthZEN Policy Enforcement Point: den som är medlem i gruppen som namnges av `roles.authzenPepGroup` (standard \"authzen-peps\") — en person, ett tjänstekonto eller en applikation som anropar med sin egen åtkomsttoken. Det är vad AuthZEN Authorization API under `/access/v1` kräver, och inget annat: den läser ingen policy och ingen persons attribut, vilket är varför den varken är XACML_USER eller REMOTE_PEPS."
   },
+  "roles.builtIn.PIV_KEY_RECOVERY.what": {
+    "en": "f2c6cc9cd65c5fc0",
+    "text": "En som återställer deponerade PIV-nyckelhanteringsnycklar: den som är medlem i gruppen som anges av `roles.pivKeyRecoveryGroup` (standard \"piv-key-recovery\"). Det är vad det kräver, utöver Admin Write, att återställa en annan persons deponerade piv-key-management-nyckel via /admin-api/hardware-tokens/recover-key eller konsolen, och inget annat: den nyckeln dekrypterar innehavarens e-post. Innehavaren återställer sin egen på portalen utan den."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "e676bfe56a0e3adf",
+    "text": "En tillsynsperson för agenter: en person i gruppen som anges av `roles.agentSupervisorGroup`, som är tom tills en administratör anger en. En agentvärd kan ange egna tillsynspersoner, som för agenterna på den ersätter realmens. I användarportalen sätter och häver personen spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. Rollen ger ingen åtkomst till administrationskonsolen och ingen behörighet."
+  },
   "roles.builtIn.OWNER_READ.what": {
     "en": "ff8296bdbd88d5ad",
     "text": "En ÄGARE (#607): den som en roll, en grupp, ett tjänstekonto eller en applikation i den här sfären anger som ägare, direkt eller genom en grupp hen är medlem i. Ger behörigheten owner:read: att via /admin-api läsa de objekt hen äger och inget annat. Beräknas när ett beslut fattas."
@@ -194,13 +202,5 @@
   "roles.console.security.what": {
     "en": "238007ebd246b860",
     "text": "Ändra säkerheten: spara eller återställ en policy under Katalog → Policyer, ange en policy för ett program, en grupp eller en person, tilldela eller återkalla den här rollen och agera på kontot för en person som har den. Admin Write kan inte göra något av detta. DEN INNEFATTAR LÄSNING OCH INTE SKRIVNING, så den kan innehas av någon som annars inte är administratör."
-  },
-  "roles.builtIn.PIV_KEY_RECOVERY.what": {
-    "en": "f2c6cc9cd65c5fc0",
-    "text": "En som återställer deponerade PIV-nyckelhanteringsnycklar: den som är medlem i gruppen som anges av `roles.pivKeyRecoveryGroup` (standard \"piv-key-recovery\"). Det är vad det kräver, utöver Admin Write, att återställa en annan persons deponerade piv-key-management-nyckel via /admin-api/hardware-tokens/recover-key eller konsolen, och inget annat: den nyckeln dekrypterar innehavarens e-post. Innehavaren återställer sin egen på portalen utan den."
-  },
-  "roles.builtIn.AGENT_SUPERVISOR.what": {
-    "en": "37018cc9b9a31e56",
-    "text": "En tillsynsperson för agenter: en person i gruppen som anges av `roles.agentSupervisorGroup`, som är tom tills en administratör anger en. I användarportalen sätter och häver personen spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. Rollen ger ingen åtkomst till administrationskonsolen och ingen behörighet."
   }
 }

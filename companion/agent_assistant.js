@@ -70,6 +70,7 @@ const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
 const log = util.logger("iya-sts-companion-agent-assistant");
 
 const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+const JWT_DPOP = "urn:ietf:params:oauth:grant-type:jwt-dpop";
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ID_TOKEN = "urn:ietf:params:oauth:token-type:id_token";
 const ID_JAG = "urn:ietf:params:oauth:token-type:id-jag";
@@ -97,6 +98,15 @@ function claimsOf(token) {
   }
   log.debug("Leaving claimsOf().");
   return out;
+}
+
+// The grant an assertion is presented under: one that names a DPoP key has a
+// grant of its own.
+function grantOf(assertion) {
+  log.debug("Entering grantOf().");
+  const bound = ((claimsOf(assertion) || {}).cnf || {}).jkt;
+  log.debug("Leaving grantOf(). " + !!bound);
+  return bound ? JWT_DPOP : JWT_BEARER;
 }
 
 // The film's sign-in client is named in the ID token. A later call that
@@ -132,10 +142,14 @@ function argumentsOf(text) {
 
 // The body a gateway handed on when a person has to approve the call.
 // The published gateway returns the authorization server's JSON as the
-// HTTP body. The lab's own gateway names its reason beside that body.
-function approvalOf(error) {
+// HTTP body. The lab's own gateway names its reason beside that body. A tool
+// service that asks for itself answers it as its tool's error (`result`).
+function approvalOf(error, result) {
   log.debug("Entering approvalOf().");
-  const texts = [];
+  const texts = result && result.isError === true
+    ? [].concat(result.content || []).map(function (one) {
+      return String((one || {}).text || "");
+    }) : [];
   if (error && error.message) {
     texts.push(String(error.message));
   }
@@ -362,7 +376,7 @@ class AgentAssistant {
       const assertion = await this.assertion(run, access);
       log.debug("Leaving AgentAssistant.token(). By an assertion.");
       return assertion ? this.lab.service.token(client, Object.assign(form, {
-        grant_type: JWT_BEARER, assertion: assertion }), run.key)
+        grant_type: grantOf(assertion), assertion: assertion }), run.key)
         : { error: "no-assertion" };
     }
     log.debug("Leaving AgentAssistant.token().");
@@ -418,10 +432,19 @@ class AgentAssistant {
       resource: String(access.audience || ""),
       scope: String(access.scope || "") }, access.details ? {
       authorization_details: JSON.stringify(access.details) } : {}) : {};
+    // Bound to the assistant's own key: this server redeems an assertion
+    // only with a proof of possession, and the token it issues is bound
+    // to that key. Every call with that token proves it too. An assertion
+    // that is only shown is bound to a key of its own, so that the tokens
+    // of the run stay as they were asked for.
+    if (film.redeems && !run.key) {
+      run.key = new AgentKey();
+    }
     const issued = await this.lab.service.token(film.client, Object.assign({
       grant_type: EXCHANGE, requested_token_type: ID_JAG,
       subject_token: subject, subject_token_type: ID_TOKEN,
-      audience: film.audience }, asked), null, film.issue);
+      audience: film.audience }, asked), film.redeems ? run.key
+      : new AgentKey(), film.issue);
     const assertion = String(issued.token || "");
     run.steps.push({ step: "assertion", place: film.audience,
       ok: !!assertion, error: issued.error || "",
@@ -432,14 +455,8 @@ class AgentAssistant {
       return { error: issued.error || "no-assertion" };
     }
     if (film.redeems) {
-      // Bound to the assistant's own key: this server redeems an assertion
-      // only with a proof of possession, and the token it issues is bound
-      // to that key. Every call with that token proves it too.
-      if (!run.key) {
-        run.key = new AgentKey();
-      }
       const redeemed = await this.lab.service.token(film.client, {
-        grant_type: JWT_BEARER, assertion: assertion }, run.key,
+        grant_type: grantOf(assertion), assertion: assertion }, run.key,
       film.redeem);
       run.steps.push({ step: "redeem", place: film.redeem,
         ok: !!redeemed.token, error: redeemed.error || "",
@@ -617,7 +634,8 @@ class AgentAssistant {
    */
   async askApproval(run, tool, args, response) {
     log.debug("Entering AgentAssistant.askApproval().");
-    const body = approvalOf((response || {}).error);
+    const body = approvalOf((response || {}).error,
+                            (response || {}).result);
     if (!body) {
       log.debug("Leaving AgentAssistant.askApproval(). Not one.");
       return null;
