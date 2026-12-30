@@ -640,23 +640,25 @@ async function make(root, spec, gateway, state) {
   if (gateway.asksByEnvoy) {
     await asksByEnvoy();
   } else if (gateway.asksWithCertificate) {
-    w.pep = await credentials.mint({
-      subject: 'CN=' + pep + ',OU=agent scenarios,O=iya-sts tests' });
-    const trusted = await credentials.trustRecorded(root, w.pep.anchorPem,
-                                                    w.anchors);
-    assert.ok(trusted.ok, 'the trust anchor was refused: ' + trusted.status);
-    const through = function (method) {
-      log.debug('Entering through().');
-      log.debug('Leaving through().');
-      return async function (url, value) {
-        const r = await kit.call(method, url, value);
-        return { status: r.status, body: r.json, text: r.text };
-      };
-    };
-    await credentials.storeOnEntry({ get: through('GET'),
-      post: through('POST') }, root, '/realm/' + id, pep, w.pep.leaf.pem);
-    await kit.admin(base, '/groups/add-member',
-                    { group: 'authzen-peps', member: pep });
+    // Its certificate is one the realm issued, so a product realm, which
+    // refuses a chain whose revocation status it cannot establish, can find
+    // that status (#3028, LiteLLM's guardrail). It is scoped to the gateway's
+    // application, the one an AuthZEN question names.
+    await application(pep, null, { oauthAllowedScope: [],
+      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'] });
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' + encodeURIComponent(pep));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    const password = crypto.randomBytes(18).toString('base64url');
+    const made = await kit.admin(base,
+      '/applications/issue-tls-client-certificate', { application: pep,
+        password: password, keyAlg: 'ec-p384', label: 'gateway' });
+    w.pep = { certPem: [made.certificate.certificatePem].concat(
+      made.certificate.chainPem || []).join('\n'),
+    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+      format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                      type: 'pkcs8' })) };
     await kit.admin(base, '/xacml/authzen/set-scope',
                     { caller: pep, applications: [own] });
   } else {
