@@ -1136,7 +1136,10 @@ class AgentQuestion {
   }
 
   // Where an outside platform runs the agent: the host its registration names.
-  // `null` is every status, a revoked one included.
+  // `states` is read twice, for the credential's status and the
+  // registration's (`AgentPlatforms.hostFor()`): active only to act, active
+  // and suspended to stand. `null` is every status, a revoked credential
+  // included.
   private platformHosts(credentials: Json[],
       states: string[] | null = ['active']): string[] {
     const { log } = this.deps;
@@ -1144,7 +1147,8 @@ class AgentQuestion {
     const known = credentials.filter((one) =>
       one.kind === 'workload' && (!states || states.indexOf(one.status) >= 0));
     const out = known.length ? known.map((one) => String(
-      require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
+      require('./agent_platforms').hostFor(one.issuer, one.tenant,
+        states))) : [];
     log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
     return out;
   }
