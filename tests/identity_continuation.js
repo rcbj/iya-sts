@@ -552,7 +552,55 @@ function childMain() {
     const txnBefore = attestTxn(txn);
     note(txnBefore.ok === true, '8. fixture: a Transaction Token is ' +
       'attested', JSON.stringify(txnBefore).slice(0, 300));
+    // THE LIST ENCRYPTED PER APPLICATION (#3587): plain by default, and
+    // sealed for a server outside the realm where the client, or one it
+    // lists, asks for it. It says and ends the same.
+    const wants = function (id, value) {
+      w.must(applications.updateApplication(id, { mode: 'set',
+        attribute: 'oauthSealOriginClients', value: value }),
+      'the option of ' + id);
+    };
+    const formOf = function (claims) {
+      return [claims.sts_oc !== undefined,
+              claims.sts_origin_clients !== undefined].join();
+    };
+    const step9 = async function (extra) {
+      const got9 = await go(word(signed8.identity_continuation_handle),
+                            extra);
+      return got9.ok ? read(got9.response.access_token) : { bad: got9 };
+    };
+    note(formOf(signed8) === 'false,true' && formOf(next8) === 'false,true',
+      '8. the list is readable by default');
+    wants(app, 'FALSE');
+    note(formOf(await step9()) === 'false,true', '8. and with FALSE');
+    wants(app, 'TRUE');
+    const hidden = await step9();
+    note(formOf(hidden) === 'true,false' && JSON.stringify(Origins.of(hidden)
+      .map((one) => one.client_id).sort()) === JSON.stringify([app, source]
+      .sort()), '8. an earlier step\'s client has it encrypted on a later ' +
+        'client\'s assertion', JSON.stringify(hidden).slice(0, 300));
+    note(formOf(await root({}, from(issuedAt))) === 'true,false',
+      '8. and on its own');
+    const inside = function (realm) {
+      return { serverOf: function () {
+        return { trusts: true, realm: realm };
+      } };
+    };
+    note(formOf(await step9(inside(w.load('common/realms').currentId()))) ===
+      'false,true' && formOf(await step9(inside('another'))) ===
+      'true,false', '8. a server of this realm reads it, and one of ' +
+        'another realm does not');
+    wants(app, '');
+    wants(source, 'TRUE');
+    note(formOf(await root({}, from(issuedAt))) === 'true,false',
+      '8. nor where the application it came from asks');
+    const bad = applications.updateApplication(app, { mode: 'set',
+      attribute: 'oauthSealOriginClients', value: 'yes' });
+    note(bad.ok === false && codes.codeOf(bad) === 'STS-REG-0121',
+      '8. anything but TRUE or FALSE is refused', JSON.stringify(bad));
     w.must(applications.deleteApplication(source), 'the source is deleted');
+    note(dpop.endedTokenCode(hidden) === 'STS-OAUTH-1060',
+      '8. an encrypted list ends the assertion just the same');
     await ended('a session\'s chain that descends from a deleted client',
       signed8.identity_continuation_handle);
     await ended('a grant\'s chain that descends from it', grantHandle);

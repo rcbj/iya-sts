@@ -15132,8 +15132,8 @@
     "text": "Vorgangsklassen"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Nur ein Sicherheitsadministrator darf dies ändern."
+    "en": "83a95900be15fae0",
+    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Ein Agent-Host kann eigene Klassen nennen (Operation classes auf der Seite des Hosts oder operationClasses in /admin-api/agent-hosts, #3584): Jede ersetzt für die Agenten auf dem Host diese Klasse des Vorgangs, und ein Vorgang, den er nicht nennt, behält die Klasse von hier. Laufen die Agenten einer Delegierungskette auf mehreren Hosts oder auf keinem, zählt die strengste Klasse unter ihren Hosts und dieser Einstellung. Nur ein Sicherheitsadministrator darf dies ändern, oder die eines Hosts."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

@@ -13,7 +13,8 @@
 //    entry of another kind, an ordinary client and an operation the
 //    delegation does not cover are refused, and nothing is signed.
 //    The scope of an operation that needs an approval is carried with the
-//    transaction to be approved, and left out without one (#3593).
+//    transaction to be approved, and left out without one (#3593). The
+//    classes are those of the agent's hosts over the realm's (#3584).
 // 2. Redeeming (`AgentPlatformGrant.redeem()`): the person is asked, the
 //    grant answers `authorization_pending` until they approve, the token
 //    then names that operation alone, carries the entry, is not renewed,
@@ -173,6 +174,30 @@ function childMain() {
       '1. and one nobody may approve is refused',
       JSON.stringify(never).slice(0, 300));
       config.clearOverride('agents.neverOperations');
+      // The classes are the chain's, not the realm's alone (#3584): the
+      // agent's own host classing an operation `read` carries its scope
+      // beside the transaction's, and classing one more than `read` leaves
+      // its scope out.
+      const SECURITY = { standing: ['administrator',
+        'security-administrator'], kind: 'person', name: 'agk-security',
+      dn: 'uid=agk-security,o=test', keys: ['uid=agk-security,o=test'],
+      door: 'admin-api' };
+      const hostClasses = function (list) {
+        w.must(w.hosts.update(SECURITY, teller.host,
+          { operationClasses: list }), 'host classes');
+      };
+      hostClasses([PURGE + '=read']);
+      const hostLax = claimsOf(issue(teller.client, [writes], every));
+      note(hostLax.scope === [w.READ, w.WRITE, PURGE].join(' '),
+        '1. an operation the agent\'s host classes read is carried with ' +
+        'the transaction, though the realm says it needs an approval',
+      JSON.stringify(hostLax.scope));
+      hostClasses([w.READ + '=consequential']);
+      const hostStrict = claimsOf(issue(teller.client, [writes], every));
+      note(hostStrict.scope === w.WRITE,
+        '1. and one it classes consequential is left out, though the ' +
+        'realm says read', JSON.stringify(hostStrict.scope));
+      hostClasses([]);
       config.clearOverride('agents.operationClasses');
 
       // --- 2. Redeeming.
