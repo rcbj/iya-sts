@@ -1379,6 +1379,18 @@
     "en": "3c64430130525f3e",
     "text": "不是 https 的 publicBaseUrl 会被拒绝（STS-XACML-0188）：会话机制的登录在那里返回授权码，且其会话 Cookie 带有 Secure。"
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "另一方签名的断言，只有在其指明本服务时才被接受"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "未固定公共基础 URL 时，无论主机为何，请求到达时所用的基础地址都算作本服务自己的名称，因此一个进程会以访问它所用的每个名称作答。未固定基础地址时，不是单纯 host[:port] 的 Host 会在这些入口被拒绝（STS-OAUTH-1132、STS-FED-0276）。"
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "8f9c0f5c0c8fd655",
+    "text": "固定的基础地址（global.publicBaseUrl、某个监听器的 publicBaseUrl）和固定的 oauth2.issuer 都是本服务自己的名称。均未固定时，请求的基础地址仅在其主机为 tls.hostnames（*. 条目覆盖一级）或 tls.ips 所覆盖的主机，或为某个固定基础地址的主机，且位于本服务的某个端口上时才算数。这适用于 RFC 7523 或 RFC 7522 授权的受众（及 Recipient）、RFC 8693 断言或参与者令牌、客户端断言、Client Attestation PoP 以及 OpenID Federation 注册；合作方对没有 fedLocalEntityId 的关系所作的 SAML 或 WS-Federation 响应中的 Audience、Recipient 和 Destination，以及无论该关系包含什么，其登出消息的 Destination 和 OAuth 2.0、OpenID Connect、OpenID 2.0、Discourse 或 AT Protocol 应答返回的地址（STS-FED-0276）；还有 WS-Trust 作为受众所响应的名称。"
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "对出示的证书（参见上面的要求）以及已注册的证书在其用于验证某些内容时，都会查询吊销状态——登记簿、OCSP 响应方（包括委托响应方自身的状态）以及外部证书所指明的 CRL，通过 http、https 和 ldaps，合并增量 CRL，按颁发者读取间接 CRL，在本服务未持有其签名者时从列表的 caIssuers 地址获取。剩下的是限制而非待办工作：没有证书而注册的裸密钥（不带 x5c 的 JWK）不指明颁发者也不指明列表，因此只有将其从条目中移除才能阻止它用于验证；只有在 pki.revocationLdap 允许时才会拨号纯 ldap:；相对于其 CRL 颁发者命名的分发点，只有在设置了 pki.revocationLdapDirectory 且每个 RDN 都是单值时才会使用；LDAPS 636 不请求客户端证书，因此那里不查询任何内容。"
