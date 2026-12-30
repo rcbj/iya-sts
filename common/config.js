@@ -21484,8 +21484,9 @@ const SETTINGS = [
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
                  'itself never leaves this service. A password on the ' +
-                 'bundled list of the ten thousand most common passwords ' +
-                 'is refused without asking, so screening still works ' +
+                 'bundled lists (the ten thousand most common passwords, ' +
+                 'and the ten thousand most common of 12 characters or ' +
+                 'more) is refused without asking, so screening still works ' +
                  'with no outbound access. An unreachable API sets the ' +
                  'password unscreened rather than refusing it, unless ' +
                  'risk.breachCheckFailClosed is on. Also asked at sign-in ' +

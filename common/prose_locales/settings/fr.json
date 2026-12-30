@@ -11120,8 +11120,8 @@
     "text": "Refuser les mots de passe connus de fuites de données"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur la liste fournie des dix mille mots de passe les plus courants est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
+    "en": "8f065be1dd4950bf",
+    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur l’une des listes fournies (les dix mille mots de passe les plus courants, et les dix mille plus courants de 12 caractères ou plus) est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
