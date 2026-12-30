@@ -334,3 +334,10 @@ says, ML-DSA included.
 ## Error codes
 
 `STS-UMA-*`, listed on [Error codes](error-codes.md).
+
+## Related
+
+* [Authorization overview](authorization.md): when each authorization
+  decision is made, who asks for it, and what decides it
+* [AuthZEN](authzen.md): the current answer about a UMA resource
+* [Fine-grained authorization](fga.md)

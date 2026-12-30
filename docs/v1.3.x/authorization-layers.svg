@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1250" width="1400" height="1250"
+     font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Where Iya-STS makes an authorization decision, layer by layer</title>
+  <desc id="desc">Six layers run from top to bottom in the order a person and their applications meet them: sign-in, consent and delegation, issuance at the authorization and token endpoints, token exchange, renewal and re-checks, and runtime on each call at a resource or a gateway. Each layer names who asks and the mechanisms that decide there. The first four layers shape what a token carries and are fixed in it; the last two read the records again. Beside every layer is administration: the access-control policy over the console, the management API and the other gated surfaces, two-person approval, protected directory fields, confined realm administrators and the agent administration rules. A band at the bottom names the registers and policies that every layer reads: the realm's XACML policies, the agent delegation register, delegated permission grants and consent, UMA and GNAP records, and risk, which scores and decides nothing.</desc>
+  <style>
+    .fixed { fill: #eef4fc; stroke: #1f5fbf; stroke-width: 1.6; }
+    .live { fill: #e6f4ea; stroke: #2e7d46; stroke-width: 1.6; }
+    .admin { fill: #fdf0dc; stroke: #b9770e; stroke-width: 1.6; }
+    .base { fill: #f3f0fa; stroke: #6b4fa8; stroke-width: 1.6; }
+    .pill { fill: #ffffff; stroke: #8a9bb0; stroke-width: 1; }
+    .pill-a { fill: #ffffff; stroke: #2e7d46; stroke-width: 1.2; }
+    .h { font-weight: bold; font-size: 17px; fill: #1b2733; }
+    .when { font-size: 13px; fill: #3d4b5c; font-style: italic; }
+    .who { font-size: 13px; fill: #1b2733; }
+    .m { font-size: 12.5px; fill: #1b2733; }
+    .title { font-weight: bold; font-size: 21px; fill: #1b2733; }
+    .note { font-size: 13px; fill: #3d4b5c; }
+    .tag { font-size: 12px; font-weight: bold; }
+    .arrow { stroke: #5b6b7d; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6b7d"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="40" class="title">Where an authorization is decided</text>
+  <text x="40" y="64" class="note">Read top to bottom: the order a person, an application and an agent meet each layer.</text>
+  <rect x="760" y="50" width="16" height="16" class="fixed"/>
+  <text x="782" y="63" class="note">fixed when the token is issued</text>
+  <rect x="990" y="50" width="16" height="16" class="live"/>
+  <text x="1012" y="63" class="note">asked again on each use</text>
+  <rect x="1190" y="50" width="16" height="16" class="admin"/>
+  <text x="1212" y="63" class="note">administration</text>
+
+  <!-- 1 Sign-in -->
+  <rect x="40" y="85" width="960" height="140" rx="10" class="fixed"/>
+  <text x="60" y="112" class="h">1. Sign-in</text>
+  <text x="200" y="112" class="when">when a session starts, for an application</text>
+  <text x="60" y="134" class="who">Who asks: Iya-STS itself (the sign-in service, question start-session)</text>
+  <rect x="60" y="146" width="210" height="26" rx="6" class="pill"/><text x="70" y="164" class="m">authentication policy</text>
+  <rect x="280" y="146" width="230" height="26" rx="6" class="pill"/><text x="290" y="164" class="m">role the application requires</text>
+  <rect x="520" y="146" width="230" height="26" rx="6" class="pill"/><text x="530" y="164" class="m">conditional access (off by default)</text>
+  <rect x="760" y="146" width="220" height="26" rx="6" class="pill"/><text x="770" y="164" class="m">compliant device (off by default)</text>
+  <rect x="60" y="182" width="250" height="26" rx="6" class="pill"/><text x="70" y="200" class="m">risk facts, read by the issuance policy</text>
+  <rect x="320" y="182" width="230" height="26" rx="6" class="pill"/><text x="330" y="200" class="m">dynamic roles offered (eligibility)</text>
+  <rect x="560" y="182" width="190" height="26" rx="6" class="pill"/><text x="570" y="200" class="m">step-up, when asked for</text>
+
+  <path d="M520,225 L520,245" class="arrow"/>
+
+  <!-- 2 Consent and delegation -->
+  <rect x="40" y="247" width="960" height="120" rx="10" class="fixed"/>
+  <text x="60" y="274" class="h">2. Consent and delegation</text>
+  <text x="300" y="274" class="when">ahead of time, or on the consent screen</text>
+  <text x="60" y="296" class="who">Who asks: Iya-STS (authorization endpoint, user portal, console, /admin-api)</text>
+  <rect x="60" y="308" width="160" height="26" rx="6" class="pill"/><text x="70" y="326" class="m">consent (issue-scope)</text>
+  <rect x="230" y="308" width="220" height="26" rx="6" class="pill"/><text x="240" y="326" class="m">delegated permission grants</text>
+  <rect x="460" y="308" width="270" height="26" rx="6" class="pill"/><text x="470" y="326" class="m">a person's delegation to an agent</text>
+  <rect x="740" y="308" width="240" height="26" rx="6" class="pill"/><text x="750" y="326" class="m">onward hand-off to another agent</text>
+  <rect x="60" y="338" width="230" height="22" rx="6" class="pill"/><text x="70" y="354" class="m">UMA: an owner's sharing</text>
+  <rect x="300" y="338" width="390" height="22" rx="6" class="pill"/><text x="310" y="354" class="m">checked against what the delegator holds (agent boundary)</text>
+
+  <path d="M520,367 L520,387" class="arrow"/>
+
+  <!-- 3 Issuance -->
+  <rect x="40" y="389" width="960" height="160" rx="10" class="fixed"/>
+  <text x="60" y="416" class="h">3. Issuance</text>
+  <text x="190" y="416" class="when">authorization endpoint, then token endpoint, by grant type</text>
+  <text x="60" y="438" class="who">Who asks: Iya-STS's embedded PEPs, for every code, token, assertion and ticket</text>
+  <rect x="60" y="450" width="300" height="26" rx="6" class="pill"/><text x="70" y="468" class="m">role-issuance: issue-access-token and the rest</text>
+  <rect x="370" y="450" width="240" height="26" rx="6" class="pill"/><text x="380" y="468" class="m">scopes, allowed and role-gated</text>
+  <rect x="620" y="450" width="360" height="26" rx="6" class="pill"/><text x="630" y="468" class="m">RFC 9396 details, then the application's FGA policy</text>
+  <rect x="60" y="484" width="360" height="26" rx="6" class="pill"/><text x="70" y="502" class="m">agent boundary, then agent-authorization (agents)</text>
+  <rect x="430" y="484" width="250" height="26" rx="6" class="pill"/><text x="440" y="502" class="m">conditional access caps a token</text>
+  <rect x="690" y="484" width="290" height="26" rx="6" class="pill"/><text x="700" y="502" class="m">dynamic role eligibility, again</text>
+  <rect x="60" y="518" width="360" height="24" rx="6" class="pill"/><text x="70" y="535" class="m">UMA uma-ticket grant: four layers per permission</text>
+  <rect x="430" y="518" width="250" height="24" rx="6" class="pill"/><text x="440" y="535" class="m">GNAP: each right (issue-gnap-right)</text>
+  <rect x="690" y="518" width="290" height="24" rx="6" class="pill"/><text x="700" y="535" class="m">SAML, WS-Fed, WS-Trust, Kerberos</text>
+
+  <path d="M520,549 L520,569" class="arrow"/>
+
+  <!-- 4 Exchange -->
+  <rect x="40" y="571" width="960" height="130" rx="10" class="fixed"/>
+  <text x="60" y="598" class="h">4. Token exchange</text>
+  <text x="240" y="598" class="when">a token presented for another: RFC 8693, ID-JAG issuance and redemption, S4U, WS-Trust</text>
+  <text x="60" y="620" class="who">Who asks: Iya-STS at the token endpoint, for an agent, a gateway, an application or a Resource Authorization Server</text>
+  <rect x="60" y="632" width="310" height="26" rx="6" class="pill"/><text x="70" y="650" class="m">who may act for whom: delegation policy</text>
+  <rect x="380" y="632" width="190" height="26" rx="6" class="pill"/><text x="390" y="650" class="m">may_act in the token</text>
+  <rect x="580" y="632" width="400" height="26" rx="6" class="pill"/><text x="590" y="650" class="m">the agent's delegation, again (the gateway stands in)</text>
+  <rect x="60" y="666" width="310" height="26" rx="6" class="pill"/><text x="70" y="684" class="m">issuance policy and FGA, at stage exchange</text>
+  <rect x="380" y="666" width="290" height="26" rx="6" class="pill"/><text x="390" y="684" class="m">approval waiting for a person: spent here</text>
+  <rect x="680" y="666" width="300" height="26" rx="6" class="pill"/><text x="690" y="684" class="m">external PDP may narrow (off by default)</text>
+
+  <path d="M520,701 L520,721" class="arrow"/>
+
+  <!-- 5 Renewal -->
+  <rect x="40" y="723" width="960" height="120" rx="10" class="live"/>
+  <text x="60" y="750" class="h">5. Renewal and re-checks</text>
+  <text x="290" y="750" class="when">each refresh; each change to a role, a group, a permission or a policy</text>
+  <text x="60" y="772" class="who">Who asks: Iya-STS (refresh grant, scheduler job oauth2.authorization-revocation)</text>
+  <rect x="60" y="784" width="330" height="26" rx="6" class="pill-a"/><text x="70" y="802" class="m">refresh: issuance and FGA policy asked again</text>
+  <rect x="400" y="784" width="260" height="26" rx="6" class="pill-a"/><text x="410" y="802" class="m">roles and groups read again</text>
+  <rect x="670" y="784" width="310" height="26" rx="6" class="pill-a"/><text x="680" y="802" class="m">agent: delegation, hold, credential again</text>
+  <rect x="60" y="814" width="440" height="22" rx="6" class="pill-a"/><text x="70" y="830" class="m">product: tokens revoked when what they carry is taken away</text>
+  <rect x="510" y="814" width="470" height="22" rx="6" class="pill-a"/><text x="520" y="830" class="m">product: tokens decided again when a policy or an attribute narrows</text>
+
+  <path d="M520,843 L520,863" class="arrow"/>
+
+  <!-- 6 Runtime -->
+  <rect x="40" y="865" width="960" height="160" rx="10" class="live"/>
+  <text x="60" y="892" class="h">6. Runtime: each call</text>
+  <text x="260" y="892" class="when">a token is not a decision about the next access</text>
+  <text x="60" y="914" class="who">Who asks: a resource server, a gateway, a remote PEP, a UMA or GNAP resource server, and Iya-STS's own APIs</text>
+  <rect x="60" y="926" width="300" height="26" rx="6" class="pill-a"/><text x="70" y="944" class="m">introspection: revoked, agent still delegated</text>
+  <rect x="370" y="926" width="330" height="26" rx="6" class="pill-a"/><text x="380" y="944" class="m">AuthZEN: agent decision, then the realm's policy</text>
+  <rect x="710" y="926" width="270" height="26" rx="6" class="pill-a"/><text x="720" y="944" class="m">Envoy ext_authz: a rule, then AuthZEN</text>
+  <rect x="60" y="960" width="300" height="26" rx="6" class="pill-a"/><text x="70" y="978" class="m">remote PEP: pulled policies, decided locally</text>
+  <rect x="370" y="960" width="330" height="26" rx="6" class="pill-a"/><text x="380" y="978" class="m">FGA at access time, through AuthZEN</text>
+  <rect x="710" y="960" width="270" height="26" rx="6" class="pill-a"/><text x="720" y="978" class="m">an approved call: its one yes</text>
+  <rect x="60" y="994" width="300" height="24" rx="6" class="pill-a"/><text x="70" y="1011" class="m">UMA: RPT permissions, or AuthZEN now</text>
+  <rect x="370" y="994" width="330" height="24" rx="6" class="pill-a"/><text x="380" y="1011" class="m">GNAP: /gnap/introspect for this resource server</text>
+  <rect x="710" y="994" width="270" height="24" rx="6" class="pill-a"/><text x="720" y="1011" class="m">own APIs: access-control policy</text>
+
+  <!-- Administration -->
+  <rect x="1030" y="85" width="330" height="940" rx="10" class="admin"/>
+  <text x="1050" y="112" class="h">Administration</text>
+  <text x="1050" y="134" class="when">beside every layer: who may change</text>
+  <text x="1050" y="152" class="when">what the other layers read</text>
+  <text x="1050" y="180" class="who">Who asks: Iya-STS, on every</text>
+  <text x="1050" y="198" class="who">/admin-api, /account-api, SCIM</text>
+  <text x="1050" y="216" class="who">and LDAP write</text>
+  <rect x="1050" y="236" width="290" height="44" rx="6" class="pill"/><text x="1060" y="254" class="m">access-control policy: the APIs,</text><text x="1060" y="271" class="m">SCIM, SPIRE, /xacml, the debugger</text>
+  <rect x="1050" y="292" width="290" height="44" rx="6" class="pill"/><text x="1060" y="310" class="m">/admin-api scope, held by the</text><text x="1060" y="327" class="m">administrator's roles now</text>
+  <rect x="1050" y="348" width="290" height="44" rx="6" class="pill"/><text x="1060" y="366" class="m">security changes: admin:security</text><text x="1060" y="383" class="m">and SECURITY_ADMIN</text>
+  <rect x="1050" y="404" width="290" height="44" rx="6" class="pill"/><text x="1060" y="422" class="m">two-person approval</text><text x="1060" y="439" class="m">(off by default)</text>
+  <rect x="1050" y="460" width="290" height="44" rx="6" class="pill"/><text x="1060" y="478" class="m">a realm's administrators are</text><text x="1060" y="495" class="m">confined to their realm</text>
+  <rect x="1050" y="516" width="290" height="44" rx="6" class="pill"/><text x="1060" y="534" class="m">protected directory fields:</text><text x="1060" y="551" class="m">ADMIN_WRITE, in every mode</text>
+  <rect x="1050" y="572" width="290" height="44" rx="6" class="pill"/><text x="1060" y="590" class="m">directory reads and writes over</text><text x="1060" y="607" class="m">LDAP (product mode)</text>
+  <rect x="1050" y="628" width="290" height="44" rx="6" class="pill"/><text x="1060" y="646" class="m">agent administration rules:</text><text x="1060" y="663" class="m">owners, supervisors, holds</text>
+  <rect x="1050" y="684" width="290" height="44" rx="6" class="pill"/><text x="1060" y="702" class="m">who answers an approval, and</text><text x="1060" y="719" class="m">how recently they signed in</text>
+  <rect x="1050" y="740" width="290" height="44" rx="6" class="pill"/><text x="1060" y="758" class="m">agent-governance: what an</text><text x="1060" y="775" class="m">agent may never change</text>
+  <rect x="1050" y="796" width="290" height="44" rx="6" class="pill"/><text x="1060" y="814" class="m">a hold, a suspension, a revoked</text><text x="1060" y="831" class="m">delegation: read at each use</text>
+  <path d="M1050,880 C1020,880 1020,945 1002,945" class="arrow"/>
+  <text x="1050" y="874" class="note">a hold or a withdrawal</text>
+  <text x="1050" y="892" class="note">stops the next call,</text>
+  <text x="1050" y="910" class="note">even with an unexpired</text>
+  <text x="1050" y="928" class="note">token</text>
+
+  <!-- Base band -->
+  <rect x="40" y="1050" width="1320" height="170" rx="10" class="base"/>
+  <text x="60" y="1077" class="h">What every layer reads</text>
+  <text x="290" y="1077" class="when">the records and policies, per realm</text>
+  <rect x="60" y="1092" width="300" height="26" rx="6" class="pill"/><text x="70" y="1110" class="m">XACML: role-issuance, access-control</text>
+  <rect x="370" y="1092" width="320" height="26" rx="6" class="pill"/><text x="380" y="1110" class="m">an application's own FGA policy</text>
+  <rect x="700" y="1092" width="320" height="26" rx="6" class="pill"/><text x="710" y="1110" class="m">agent-boundary (built in, not editable)</text>
+  <rect x="1030" y="1092" width="310" height="26" rx="6" class="pill"/><text x="1040" y="1110" class="m">agent-authorization (can only refuse)</text>
+  <rect x="60" y="1126" width="300" height="26" rx="6" class="pill"/><text x="70" y="1144" class="m">agent delegation register</text>
+  <rect x="370" y="1126" width="320" height="26" rx="6" class="pill"/><text x="380" y="1144" class="m">holds, sessions, approvals, standing</text>
+  <rect x="700" y="1126" width="320" height="26" rx="6" class="pill"/><text x="710" y="1144" class="m">delegated permission grants, consent</text>
+  <rect x="1030" y="1126" width="310" height="26" rx="6" class="pill"/><text x="1040" y="1144" class="m">roles (a group grants nothing alone)</text>
+  <rect x="60" y="1160" width="300" height="26" rx="6" class="pill"/><text x="70" y="1178" class="m">UMA: resources, owners' documents</text>
+  <rect x="370" y="1160" width="320" height="26" rx="6" class="pill"/><text x="380" y="1178" class="m">GNAP: grants and access rights</text>
+  <rect x="700" y="1160" width="320" height="26" rx="6" class="pill"/><text x="710" y="1178" class="m">devices and their compliance</text>
+  <rect x="1030" y="1160" width="310" height="26" rx="6" class="pill"/><text x="1040" y="1178" class="m">risk: scores, and decides nothing</text>
+  <text x="60" y="1208" class="note">Where several of them apply to one question, each must permit: a Deny from any one refuses.</text>
+</svg>
