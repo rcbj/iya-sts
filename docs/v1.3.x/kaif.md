@@ -217,7 +217,7 @@ checksum.
 | `oauth2.kaifClockSkewS` | `10` | How many seconds a clock may be off, from 1 to 300. An application's `oauthKaifClockSkewS` is used in its place |
 
 A clock that is wrong by more than the skew makes good grants and SVIDs fail.
-Keep the hosts on reliable network time.
+[NTP and DNS](sizing.md#ntp-and-dns) says how to keep the hosts on time.
 
 ## Where Iya-STS differs from the draft
 
