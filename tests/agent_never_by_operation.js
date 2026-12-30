@@ -38,7 +38,8 @@
 //   5. barred by that identifier on the agent's own list, the same;
 //   6. where the permissions cannot be read, a question is refused;
 //   7. a token's scope one of whose spellings is barred is not good for it;
-//   8. an address's written origin is used only where a parser reads it.
+//   8. an address's written origin is used only where a parser reads it;
+//   9. two applications one folded key names are warned of.
 //
 // A resource beneath an API (`https://payroll.example/api/records/42`) is
 // asked about at every door that takes one, for three of the spellings: it
@@ -78,6 +79,14 @@ const ORIGIN = Object.freeze({ application: 'nbo-origin',
 const UPPER = Object.freeze({ application: 'nbo-upper',
   audience: 'https://Upper.example/api',
   base: 'https://Upper.example/perms/' });
+// Two APIs on one host: one at its bare origin, one at a path beneath it
+// whose host is written in capitals. An address beneath the second, its
+// host in lower case, is at the second: the nearer prefix, found with the
+// host folded, wins over the shorter one found exactly.
+const ORDA = Object.freeze({ application: 'nbo-ord-a',
+  audience: 'https://ord.example', base: 'https://ord.example/a-perms/' });
+const ORDB = Object.freeze({ application: 'nbo-ord-b',
+  audience: 'https://Ord.example/api', base: 'https://Ord.example/b-perms/' });
 
 // The ways a delegation may write one permission of one API.
 const SPELLINGS = Object.freeze({
@@ -117,7 +126,7 @@ function set(key, value) {
 function apis(k) {
   log.debug('Entering apis().');
   const classes = ['read=read', 'openid=read', 'shred=read', 'file=read'];
-  [PAYROLL, LEDGER, ORIGIN, UPPER].forEach(function (api) {
+  [PAYROLL, LEDGER, ORIGIN, UPPER, ORDA, ORDB].forEach(function (api) {
     world.must(k.applications.createApplication({
       identifier: api.application, kind: 'oauth2-client',
       name: api.application, protocols: ['oauth2'],
@@ -346,6 +355,57 @@ function origins(t) {
   log.debug('Leaving origins().');
 }
 
+// Two applications whose audiences, and two whose permission bases, differ
+// only in how the host is written: a folded lookup finds both, answers the
+// first and warns as an exact duplicate does.
+function duplicates(t, k) {
+  log.debug('Entering duplicates().');
+  const applications = require('../common/applications');
+  [['nbo-dup-1', 'https://Dup.example/api', 'https://Dup.example/p/'],
+    ['nbo-dup-2', 'https://dup.example/api', 'https://dup.example/p/']]
+    .forEach(function (one) {
+      world.must(k.applications.createApplication({
+        identifier: one[0], kind: 'oauth2-client', name: one[0],
+        protocols: ['oauth2'], fields: { oauthClientId: [one[0]],
+          oauthAudience: [one[1]], oauthPermissionBaseUri: one[2],
+          oauthPermission: ['shred|Shred a record'] } }), one[0]);
+    });
+  const proto = require('bunyan').createLogger({ name: 'probe' })
+    .constructor.prototype;
+  const warn = proto.warn;
+  const logged = [];
+  proto.warn = function (msg) {
+    logged.push(String(msg));
+    return warn.apply(this, arguments);
+  };
+  let audience = null;
+  let base = null;
+  let permission = null;
+  try {
+    audience = applications.forAudienceKey('https://DUP.EXAMPLE/api');
+    base = applications.forPermissionBaseKey('https://DUP.EXAMPLE/p/');
+    permission = applications.forPermissionKey('https://DUP.EXAMPLE/p/shred');
+  } finally {
+    proto.warn = warn;
+  }
+  const warned = (what) => logged.filter((line) =>
+    /STS-REG-0026/.test(line) && line.indexOf('the ' + what + ' "') >= 0 &&
+    /nbo-dup-1, nbo-dup-2|Dup\.example\/p\/shred, https/.test(line)).length;
+  t.check(!!audience && audience.identifier === 'nbo-dup-1' &&
+    warned('audience') === 1, '9. two audiences one folded key: the first, ' +
+    'and STS-REG-0026', JSON.stringify(logged.filter((line) =>
+      /STS-REG-0026/.test(line))));
+  t.check(!!base && base.identifier === 'nbo-dup-1' &&
+    warned('permission base') === 1, '9. two permission bases one folded ' +
+    'key: the first, and STS-REG-0026');
+  t.check(!!permission && warned('permission') === 1, '9. two permissions ' +
+    'one folded key: one, and STS-REG-0026');
+  ['nbo-dup-1', 'nbo-dup-2'].forEach(function (one) {
+    k.applications.deleteApplication(one, { actor: 'test' });
+  });
+  log.debug('Leaving duplicates().');
+}
+
 // What a register that cannot be read is refused with.
 const UNKNOWN = 'STS-AGENT-0123';
 
@@ -514,7 +574,16 @@ async function run(t) {
           ? [realm, own] : [realm], api, hosts(api));
       }
     }
+    // Beneath ORDB with its host in lower case: ORDB's identifier entry
+    // bars it there, and ORDA's does not.
+    for (const owner of [ORDB, ORDA]) {
+      for (const spelling of DEEP) {
+        await spelled(t, k, ORDB, spelling, [realm, own], owner,
+          hosts(ORDB));
+      }
+    }
     origins(t);
+    duplicates(t, k);
     await unreadable(t, k);
     await eitherSpelling(t);
   });

@@ -4666,13 +4666,15 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   (`places()`), and an address is at the application whose audience or
   permission base is it or the longest prefix of its path
   (`AgentOperations.applicationAt()`, a resource beneath an API included;
-  the bare origin is a prefix too). Every prefix is tried exactly first,
-  under the origin in the case the address wrote it (only where a URL
-  parser reads that same host) and in lower case; only then by
+  the bare origin is a prefix too). Longest first, each prefix is tried
+  exactly, under the origin in the case the address wrote it (only where a
+  URL parser reads that same host) and in lower case, and then by
   `applications.addressKey()`, the host folded with its default port and a
   trailing dot dropped, through indexes `buildListing()` keys so once
-  (`forAudienceKey()`, `forPermissionBaseKey()`, `forPermissionKey()`), so
-  the API registered as written wins.
+  (`forAudienceKey()`, `forPermissionBaseKey()`, `forPermissionKey()`),
+  before the next shorter prefix: the nearest API wins, and at one prefix
+  the API registered as written. Two applications one folded key names
+  are warned of under STS-REG-0026, as an exact duplicate is.
   So an identifier on the list bars that one API's permission however it is
   asked for, and another API's of the same name stays allowed (rcbj,
   2026-12-29). **AN ASK THAT PAIRS A BARE NAME WITH SEVERAL APIS' ADDRESSES

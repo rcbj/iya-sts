@@ -297,14 +297,14 @@ renews or approves it and at every use of a token that carries it. An entry
 written as a whole identifier names that one API's permission: it refuses the
 identifier and the bare name asked for at that API's audience, at its
 permission base or at a resource beneath either, and not a permission of the
-same name at another API. An identifier is compared as an address is, so
-one with its scheme or host in another case, a default port, a trailing dot
-on its host, a trailing `/`, a query, a fragment, user information or `//`
-in its path is the same identifier, and an API's audience is found however
-its host is written. Where the declared permissions cannot be read, the request is
-refused. A resource is refused when it is one on the list
-or begins with one. An entry with a comma cannot be written in
-the realm's setting; put it on the agent.
+same name at another API. An identifier is compared as an address is, so one
+with its scheme or host in another case, a default port, a trailing dot on its
+host, a trailing `/`, a query, a fragment, user information or `//` in its
+path is the same identifier, and an API's audience is found however its host
+is written. Where the declared permissions cannot be read, the request is
+refused. A resource is refused when it is one on the list or begins with one.
+An entry with a comma cannot be written in the realm's setting; put it on the
+agent.
 
 A token names where it is good, which can be broader than one resource.
 Where a listed resource lies beneath an address the token is good for, the

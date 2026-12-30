@@ -503,15 +503,16 @@ class AgentOperations {
    * permission base it is, or, for a resource beneath an API
    * (`https://api.example/records/42`), the one at the longest prefix of
    * its path that is either, the bare origin (`https://api.example`, no `/`)
-   * last. The address is read as `plainAddress()` writes it, and each prefix
-   * is tried with and without a trailing `/`.
+   * last; at each prefix exactly, then with its host folded, before the
+   * next shorter one. The address is read as `plainAddress()` writes it,
+   * and each prefix is tried with and without a trailing `/`.
    *
    * An audience is matched EXACTLY, as `forAudience()` matches it everywhere
    * else, so each prefix is tried under the origin as the address wrote it
    * (its host in its own case) as well as under the URL parser's (the host
    * in lower case): `https://Upper.example/api/r` is beneath an API
    * registered as `https://Upper.example/api`, and beneath one registered as
-   * `https://upper.example/api` too. Each prefix is two lookups by key, so
+   * `https://upper.example/api` too. Each prefix is four lookups by key, so
    * the cost is bounded by the number of its path segments.
    *
    * @param address - an audience, a resource or a location
@@ -522,7 +523,10 @@ class AgentOperations {
     const applications = require('./applications');
     const raw = String(address || '').trim();
     const plain = AgentOperations.plainAddress(raw);
-    const tried: string[] = [raw];
+    // The prefixes, longest first, each one a group: the address as given,
+    // then for each shorter path its spellings under the origin as written
+    // and the parser's, with and without a trailing `/`.
+    const groups: string[][] = [[raw]];
     if (plain) {
       const url = new URL(plain);
       const origins = [AgentOperations.writtenOrigin(raw), url.origin]
@@ -530,27 +534,37 @@ class AgentOperations {
       const segments = url.pathname.split('/').filter(Boolean);
       for (let n = segments.length; n >= 0; n--) {
         const path = n ? '/' + segments.slice(0, n).join('/') : '';
+        const group: string[] = [];
         origins.forEach(function (origin) {
-          tried.push(origin + path, origin + path + '/');
+          group.push(origin + path, origin + path + '/');
         });
+        groups.push(group);
       }
     }
-    // Every prefix exactly first, longest first; only then every prefix with
-    // the host folded (`applications.addressKey()`: its case, its default
-    // port and a trailing dot), so the API registered as written wins over
-    // one a folded key also names.
-    const unique = tried.filter((x, i) => !!x && tried.indexOf(x) === i);
+    // At EACH prefix, exactly first (the written case before the parser's),
+    // and then with the host folded (`applications.addressKey()`: its case,
+    // its default port and a trailing dot), before a shorter prefix is
+    // tried: the API nearest the address wins, and at one prefix the API
+    // registered as written wins over one only a folded key names.
+    const seen = new Set<string>();
     let out: Json | null = null;
-    for (const one of unique) {
-      out = applications.forAudience(one) ||
-        applications.forPermissionBase(one) || null;
-      if (out) {
-        break;
+    for (const group of groups) {
+      const fresh = group.filter((one) => !!one && !seen.has(one));
+      fresh.forEach((one) => seen.add(one));
+      for (const one of fresh) {
+        out = applications.forAudience(one) ||
+          applications.forPermissionBase(one) || null;
+        if (out) {
+          break;
+        }
       }
-    }
-    for (const one of out ? [] : unique) {
-      out = applications.forAudienceKey(one) ||
-        applications.forPermissionBaseKey(one) || null;
+      for (const one of out ? [] : fresh) {
+        out = applications.forAudienceKey(one) ||
+          applications.forPermissionBaseKey(one) || null;
+        if (out) {
+          break;
+        }
+      }
       if (out) {
         break;
       }

@@ -18117,9 +18117,13 @@ function buildListing(backing) {
       if (one.id && !listing.byPermission.has(one.id)) {
         listing.byPermission.set(one.id, { item: item, permission: one });
       }
+      // Every identifier under its key, each once, so two that differ only
+      // in how their host is written are seen as two.
       const key = one.id ? addressKey(one.id) : '';
-      if (key && !listing.byPermissionKey.has(key)) {
-        listing.byPermissionKey.set(key, one.id);
+      const ids = key ? listing.byPermissionKey.get(key) || [] : null;
+      if (ids && ids.indexOf(one.id) < 0) {
+        ids.push(one.id);
+        listing.byPermissionKey.set(key, ids);
       }
     });
     if (String(valuesOf(fields.oauthAccessTokenFormat)[0] || '').trim() ===
@@ -18341,8 +18345,36 @@ function forAudienceKey(audience) {
   log.debug("Entering forAudienceKey().");
   const key = addressKey(audience);
   const found = key ? lookedUp('byAudienceKey', key) : [];
+  if (found.length > 1) {
+    // The same configuration mistake `forAudience()` warns of, met through
+    // the folded key: two entries whose audiences differ only in how their
+    // host is written. The first is the answer, and it is said out loud.
+    keyedDuplicates('audience', key, found);
+  }
   log.debug("Leaving forAudienceKey(). " + found.length + ".");
   return found[0] || null;
+}
+
+/**
+ * Warns, under STS-REG-0026 as an exact duplicate is, that a folded key
+ * (`addressKey()`) names more than one application.
+ *
+ * @param what - what was looked up
+ * @param key - the key
+ * @param found - the applications, in `list()`'s order
+ */
+function keyedDuplicates(what, key, found) {
+  log.debug("Entering keyedDuplicates().");
+  log.warn(errorCodes.tag('STS-REG-0026') +
+           'applications: ' + found.length + ' applications have ' +
+           'registered the ' + what + ' "' + key + '", written with its ' +
+           'host in another case, with its default port or with a trailing ' +
+           'dot (' + found.map(function (row) {
+             return row.identifier;
+           }).join(', ') + '). The first is the one an address there is ' +
+           'taken to be at. An address names one resource; remove it from ' +
+           'the others.');
+  log.debug("Leaving keyedDuplicates().");
 }
 
 /**
@@ -18357,6 +18389,9 @@ function forPermissionBaseKey(base) {
   const wanted = permissionBaseOf(base);
   const key = wanted ? addressKey(wanted) : '';
   const found = key ? lookedUp('byPermissionBaseKey', key) : [];
+  if (found.length > 1) {
+    keyedDuplicates('permission base', key, found);
+  }
   log.debug("Leaving forPermissionBaseKey(). " + found.length + ".");
   return found[0] || null;
 }
@@ -18372,8 +18407,13 @@ function forPermissionKey(id) {
   log.debug("Entering forPermissionKey().");
   const key = addressKey(id);
   const kept = key ? listing() : null;
-  const named = kept ? kept.byPermissionKey.get(key) : '';
-  const answer = named ? forPermission(named) : null;
+  const ids = (kept ? kept.byPermissionKey.get(key) : null) || [];
+  if (ids.length > 1) {
+    keyedDuplicates('permission', key, ids.map(function (one) {
+      return { identifier: one };
+    }));
+  }
+  const answer = ids.length ? forPermission(ids[0]) : null;
   log.debug("Leaving forPermissionKey(). " + !!answer);
   return answer;
 }
