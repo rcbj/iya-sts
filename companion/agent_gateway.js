@@ -254,8 +254,10 @@ class AgentGateway {
    *
    * @param {object} read - the caller's token
    * @param {object} tool - the tool
-   * @param {object} [transaction] - what a person is asked to approve: the
-   *   exchange is then for that operation's scope alone
+   * @param {object} [transaction] - what a person is asked to approve, sent
+   *   as the exchange's `authorization_details`; the scope is the service's
+   *   whole list all the same, and the realm keeps of it what the approval
+   *   and the delegation allow
    * @returns {Promise<object>} as `AgentLabService.exchange()`
    */
   exchangeFor(read, tool, transaction) {
@@ -273,8 +275,7 @@ class AgentGateway {
     log.debug("Leaving AgentGateway.exchangeFor(). " + scopes.length);
     return this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, Object.assign({ audience: tool.audience,
-                                  scope: transaction ? tool.scope
-                                    : scopes.join(" ") },
+                                  scope: scopes.join(" ") },
       transaction ? { details: [transaction] } : {}, server));
   }
 
