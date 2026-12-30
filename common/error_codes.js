@@ -28829,8 +28829,8 @@ const CODES = [
   { code: 'STS-AGENT-1035',
     summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
       'domain this realm holds a bundle for, expired, without an exp, or ' +
-      'not addressed to this realm\'s token endpoint or issuer (#3597, ' +
-      'common/agent_proof.ts).',
+      'not addressed to this realm\'s configured token endpoint or issuer ' +
+      '(#3597, common/agent_proof.ts).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1036',
     summary: 'A verified JWT-SVID names no active credential of exactly one ' +
@@ -28839,13 +28839,13 @@ const CODES = [
       'between the register\'s check and its read (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1037',
-    summary: 'The agent a JWT-SVID names runs on no agent host here: none ' +
-      'of its active credentials maps to a host that names an ' +
-      'application (#3597).',
+    summary: 'The agent a JWT-SVID names runs on no agent host here: it has ' +
+      'no active binding to a client id of a host\'s application (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1038',
-    summary: 'An agent proved itself, and it does not run on the host whose ' +
-      'application is the client that authenticated (#3597).',
+    summary: 'An agent proved itself, and it has no active binding to a ' +
+      'client id of the host whose application is the client that ' +
+      'authenticated (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1039',
     summary: 'A client whose host runs several agents sent no proof of ' +
@@ -28877,6 +28877,16 @@ const CODES = [
       'agent register, a host, an entry\'s credentials or the realm did not ' +
       'answer, so nothing was decided (#3597).',
     spec: 'refused at the door that asked, as an unreadable register' },
+  { code: 'STS-AGENT-1045',
+    summary: 'A JWT-SVID was presented to a realm that pins neither its ' +
+      'public base URL (global.publicBaseUrl or its advertised listener\'s) ' +
+      'nor its issuer (oauth2.issuer), so it has no audience an SVID can be ' +
+      'addressed to (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1046',
+    summary: 'An agent\'s proof was asked about in a realm other than the ' +
+      'one the request came to (#3597).',
+    spec: 'refused at the door that asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

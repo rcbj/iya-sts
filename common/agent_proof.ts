@@ -37,23 +37,38 @@
 // THE JWT-SVID ONLY; the other three answer STS-AGENT-1042, marked
 // TRANSITIONAL below, until later rounds of #3597 fill them in.
 //
-// WHERE AN AGENT'S HOST COMES FROM, TODAY. Until a later round of #3597 has an
-// agent name its host directly, an agent is on a host through its ACTIVE
-// credentials, as `agent_question.ts` reads it: an OAuth client that the
-// host's application registers (`AgentHosts.hostsOfClient()`), or an outside
-// platform whose registration names a host (`AgentPlatforms.hostFor()`).
-// Both readings are in `hostsOfAgent()` and `agentsOnHost()` alone, marked
-// TRANSITIONAL, so the later round changes those two and nothing else here.
-// The agents a host has are counted by its application's client ids; a
-// platform's agents do not authenticate as the host's client, so they cannot
-// be mistaken for one of its agents and are not counted.
+// ONE RULE SAYS WHICH AGENTS ARE ON A HOST, FOR EVERY PATH. An agent is on a
+// host here when it holds a binding to one of the client ids of the host's
+// application (`AgentHosts.clientIdsOf()`): a proof is taken only from an
+// agent with an ACTIVE such binding, the agents a host has are counted by
+// every such binding short of revoked, and `svidAgent()`'s hosts are those its
+// active bindings reach. An outside platform's registration names a host for
+// its holds (`agent_question.ts`), and its agents are issued through the
+// platform and not through the host's client, so it places no agent here:
+// otherwise an agent nobody bound to the client could act through it.
+// TRANSITIONAL: a later round of #3597 has an agent name its hosts itself,
+// and `bindingsTo()`, `hostsOfAgent()` and `agentsOnHost()` are the three
+// methods that change then.
 //
 // THE VERIFICATION IS SPIFFE'S, NOT THIS FILE'S. The SVID is checked by
 // `spiffe/spiffe_ca.ts`'s `validateJwtSvid()`, the same call
 // `oauth-oidc/agent_workload_actor.ts` makes, against this realm's trust
-// domain or a federated one, with no leeway on `exp`, and addressed to one of
-// the audiences the realm is reached at: its token endpoint and its issuer,
-// as that file asks. All the cryptography is under it, in `crypto.js`.
+// domain or a federated one, with no leeway on `exp`. All the cryptography is
+// under it, in `crypto.js`.
+//
+// AN SVID IS ADDRESSED TO THIS REALM AS IT IS CONFIGURED, never as a request
+// names it. Its audience has to be the realm's token endpoint on the pinned
+// public base (`helpers.pinnedBaseUrl('oauth-oidc')`, `global.publicBaseUrl`
+// or the advertised listener's, with the realm's prefix) or its issuer
+// (`oauth2.issuer` where it is pinned, the same base otherwise). A `Host`
+// header chooses neither, so an SVID minted for another service's token
+// endpoint is refused whatever the request said. A realm that pins neither has
+// no audience an SVID can be addressed to, and every SVID is refused
+// (STS-AGENT-1045).
+//
+// THE REALM IS THE AMBIENT ONE. `realm.id`, where it is given, has to be it
+// (STS-AGENT-1046): every register read here is the ambient realm's, and a
+// proof is never decided in a realm the request did not come to.
 //
 // CONCURRENT ROTATION. An answer never rests on the index alone, and never
 // on two reads that disagree:
@@ -83,8 +98,8 @@
 // A LIBRARY (rule 3): it registers no route and changes nothing. It requires
 // nothing at load beyond `helpers`, `error_codes`, `realms` and
 // `instance_slot`; the registers it reads (`agents.ts`, `agent_hosts.ts`,
-// `agent_platforms.ts`, `spiffe/spiffe_ca.ts`,
-// `oauth-oidc/jwt_access_token.ts`) are required when first asked, and none
+// `spiffe/spiffe_ca.ts`, `oauth-oidc/jwt_access_token.ts`) are required when
+// first asked, and none
 // of them requires this module, so it closes no cycle and its place in the
 // require order is not a place. Nothing calls it yet but its test
 // (`tests/agent_proof.js`); the doors move onto it in later rounds.
@@ -114,15 +129,12 @@ interface AgentProofInput {
 }
 
 /**
- * The realm a proof is checked in. `id` is the realm (the ambient one when
- * left out); `base` is the authorization server's base URL the request came
- * to, whose token endpoint and issuer the SVID must be addressed to; a door
- * that is not the token endpoint names its own `audiences` instead.
+ * The realm a proof is checked in: always the ambient one. `id`, where it is
+ * given, has to name it. The SVID's audiences are the realm's configuration
+ * (THE VERIFICATION, above), never anything a request carries.
  */
 interface ProofRealm {
   id?: string;
-  base?: string;
-  audiences?: string[];
 }
 
 /** An agent, told apart. */
@@ -190,26 +202,25 @@ interface ProofDeps {
   };
   realms: {
     currentId(): string;
-    get(id: string): Json;
-    run(realm: Json, fn: () => unknown): unknown;
   };
   agents(): AgentsReader;
   hosts(): HostsReader;
-  /** The host an outside platform's registration names, or ''. */
-  platformHost(issuer: string, tenant: string): string;
   /** `SpiffeCa.validateJwtSvid()`, in the realm named. */
   validateJwtSvid(token: string, audience: string, realmId: string):
     Promise<Json>;
-  /** This authorization server's issuer at a base URL. */
-  issuerFor(base: string): string;
+  /**
+   * The ambient realm's configured token endpoint and issuer, those that
+   * are pinned, for an SVID to be addressed to.
+   */
+  configuredAudiences(): string[];
 }
 
 const NOT_VERIFIED = 'The JWT-SVID did not verify.';
 const NOT_AGENT = 'The SVID names no active credential of exactly one ' +
   'active agent.';
 const NO_HOST_OF_AGENT = 'The agent runs on no agent host here.';
-const NOT_CLIENTS = 'The agent does not run on the host whose application ' +
-  'is this client.';
+const NOT_CLIENTS = 'The agent has no active binding to the client of the ' +
+  'host whose application is this client.';
 const SEVERAL = 'Several agents run on this client\'s host, so the agent ' +
   'has to prove itself with a credential of its own.';
 const NO_AGENT_HERE = 'No agent runs on a host whose application is this ' +
@@ -220,6 +231,10 @@ const NOT_YET = 'That kind of agent proof is not supported yet: ';
 const MALFORMED = 'Name the client, and give the agent\'s proof as a kind ' +
   'and its credential.';
 const UNREADABLE = 'Which agent this is could not be read.';
+const NO_AUDIENCE = 'This realm pins neither its public base URL nor its ' +
+  'issuer, so no JWT-SVID can be addressed to it.';
+const OTHER_REALM = 'An agent\'s proof is checked only in the realm the ' +
+  'request came to.';
 
 /** Lifecycles that have ended: an agent in one is on no host. */
 const ENDED = ['expired', 'revoked', 'terminated'];
@@ -254,17 +269,19 @@ class AgentProof {
       hosts: function (): HostsReader {
         return require('./agent_hosts');
       },
-      platformHost: function (issuer: string, tenant: string): string {
-        return String(require('./agent_platforms').hostFor(issuer, tenant) ||
-          '');
-      },
       validateJwtSvid: function (token: string, audience: string,
           realmId: string): Promise<Json> {
         return require('../spiffe/spiffe_ca').validateJwtSvid(token,
           audience, { realm: realmId });
       },
-      issuerFor: function (base: string): string {
-        return require('../oauth-oidc/jwt_access_token').issuerFor(base);
+      configuredAudiences: function (): string[] {
+        // The pinned base and the realm's prefix, never a request's Host;
+        // `issuerFor()` answers a pinned `oauth2.issuer` whatever it is given.
+        const pinned = String(helpers.pinnedBaseUrl('oauth-oidc') || '');
+        const base = pinned ? pinned + realms.currentPrefix() : '';
+        const issuer = String(require('../oauth-oidc/jwt_access_token')
+          .issuerFor(base) || '');
+        return [base ? base + '/oauth2/token' : '', issuer];
       }
     };
     helpers.log.debug("Leaving AgentProof.defaultDeps().");
@@ -276,14 +293,17 @@ class AgentProof {
    * it is not asked.
    *
    * @param svid - the JWT-SVID
-   * @param realm - the realm, and where it was reached (`ProofRealm`)
+   * @param realm - the realm (`ProofRealm`): the ambient one
    * @returns the agent, its hosts and the SVID's expiry, or a refusal
    */
-  async svidAgent(svid: string, realm: ProofRealm): Promise<ProofAnswer> {
+  async svidAgent(svid: string, realm?: ProofRealm): Promise<ProofAnswer> {
     const { log } = this.deps;
     log.debug("Entering AgentProof.svidAgent().");
-    const out = await this.inRealm(realm, (): Promise<ProofAnswer> =>
-      this.bySvid(svid, realm));
+    const found = this.otherRealm(realm) || await this.bySvid(svid);
+    // An agent's answer is copied without the entry it was decided on, which
+    // stays here; a refusal goes as it is, with its code.
+    const out: ProofAnswer = found.ok === true ? Object.assign({}, found)
+      : found;
     log.debug("Leaving AgentProof.svidAgent(). " + this.outcome(out));
     return out;
   }
@@ -294,23 +314,23 @@ class AgentProof {
    *
    * @param proof - `{ kind, ... }`, or null for none
    * @param client - the client id the request authenticated as
-   * @param realm - the realm, and where it was reached (`ProofRealm`)
+   * @param realm - the realm (`ProofRealm`): the ambient one
    * @returns the agent, the client's host and how it was told apart, or a
    *   refusal
    */
   async agentOf(proof: AgentProofInput | null, client: string,
-      realm: ProofRealm): Promise<ProofAnswer> {
+      realm?: ProofRealm): Promise<ProofAnswer> {
     const { log } = this.deps;
     log.debug("Entering AgentProof.agentOf().");
-    const out = await this.inRealm(realm, (): Promise<ProofAnswer> =>
-      this.ofClient(proof, client, realm));
+    const out = this.otherRealm(realm) ||
+      await this.ofClient(proof, client);
     log.debug("Leaving AgentProof.agentOf(). " + this.outcome(out));
     return out;
   }
 
-  // agentOf(), in the realm.
-  private async ofClient(proof: AgentProofInput | null, client: string,
-      realm: ProofRealm): Promise<ProofAnswer> {
+  // agentOf(), in the ambient realm.
+  private async ofClient(proof: AgentProofInput | null, client: string):
+      Promise<ProofAnswer> {
     const { log } = this.deps;
     log.debug("Entering AgentProof.ofClient().");
     const clientId = typeof client === 'string' ? client.trim() : '';
@@ -321,17 +341,23 @@ class AgentProof {
     }
     let out: ProofAnswer;
     try {
-      const host = String(this.deps.hosts().hostForClient(clientId) || '');
+      const hostId = String(this.deps.hosts().hostForClient(clientId) || '');
+      const host = hostId ? this.liveHost(hostId) : null;
       if (!proof) {
-        out = host ? this.alone(host) :
+        out = host ? this.alone(hostId, host) :
           this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
       } else if (proof.kind === 'jwt-svid') {
-        const proved = await this.bySvid(String(proof.svid || ''), realm);
+        // Placed against the client's host below, not against every host.
+        const proved = await this.bySvid(String(proof.svid || ''), false);
+        // The same rule as the count with no proof: an ACTIVE binding of
+        // this agent to one of the host's client ids, read from the one
+        // entry `bySvid()` decided on.
         out = proved.ok !== true ? proved
           : !host ? this.refuse('STS-AGENT-1040', NO_AGENT_HERE)
-            : proved.hosts.indexOf(host) < 0
+            : !proved.view || !this.bindingsTo(proved.view, host)
+              .some((one: Json) => one.usable === true)
               ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
-              : Object.assign({}, proved, { host: host, hosts: [host] });
+              : this.answer(proved, hostId);
       } else if (['actor-token', 'mtls', 'dpop'].indexOf(proof.kind) >= 0) {
         // TRANSITIONAL (#3597): an actor_token signed with the agent's own
         // key, mutual TLS with its own certificate and its own key as the
@@ -351,14 +377,30 @@ class AgentProof {
     return out;
   }
 
-  // svidAgent(), in the realm: verified, then named, then placed.
-  private async bySvid(svid: string, realm: ProofRealm):
-      Promise<ProofAnswer> {
+  // What `agentOf()` answers for a proved agent on the client's host: the
+  // answer without the entry it was read from.
+  private answer(proved: ProvedAgent & { view?: Json }, hostId: string):
+      ProvedAgent {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.answer().");
+    const out: ProvedAgent = Object.assign({}, proved,
+      { host: hostId, hosts: [hostId] });
+    delete (out as Json).view;
+    log.debug("Leaving AgentProof.answer().");
+    return out;
+  }
+
+  // svidAgent(), in the ambient realm: verified, then named, then placed
+  // (`placed`: an agent on no host is 1037; `ofClient()` places it against
+  // the client's host itself). The answer carries the entry it was decided
+  // on as `view`, for `ofClient()`; `svidAgent()` takes it off.
+  private async bySvid(svid: string, placed: boolean = true):
+      Promise<(ProvedAgent & { view?: Json }) | ProofRefusal> {
     const { log } = this.deps;
     log.debug("Entering AgentProof.bySvid().");
-    let out: ProofAnswer;
+    let out: (ProvedAgent & { view?: Json }) | ProofRefusal;
     try {
-      const verified = await this.verified(svid, realm);
+      const verified = await this.verified(svid);
       if (verified.ok !== true) {
         log.debug("Leaving AgentProof.bySvid(). Not verified.");
         return verified;
@@ -369,11 +411,16 @@ class AgentProof {
         return named;
       }
       const hosts = this.hostsOfAgent(named.view);
-      out = !hosts.length ? this.refuse('STS-AGENT-1037', NO_HOST_OF_AGENT)
+      out = placed && !hosts.length
+        ? this.refuse('STS-AGENT-1037', NO_HOST_OF_AGENT)
         : { ok: true, agent: named.agent,
             host: hosts.length === 1 ? hosts[0] : '', hosts: hosts,
             via: 'jwt-svid', credential: named.credential,
             spiffeId: verified.spiffeId, expiresAt: verified.expiresAt };
+      if (out.ok === true) {
+        Object.defineProperty(out, 'view', { value: named.view,
+          enumerable: false });
+      }
     } catch (e) {
       // The register, a host or the trust domain could not be asked.
       log.debug("Caught in AgentProof.bySvid(): " +
@@ -385,17 +432,21 @@ class AgentProof {
   }
 
   /**
-   * The SPIFFE ID a JWT-SVID verifies to, against any one of the audiences
-   * the realm is reached at, and its `exp`.
+   * The SPIFFE ID a JWT-SVID verifies to, against any one of the realm's
+   * configured audiences, and its `exp`.
    *
    * @param svid - the JWT-SVID
-   * @param realm - where the realm was reached
    * @returns the SPIFFE ID and the expiry in seconds, or a refusal
    */
-  private async verified(svid: string, realm: ProofRealm): Promise<Verified> {
+  private async verified(svid: string): Promise<Verified> {
     const { log } = this.deps;
     log.debug("Entering AgentProof.verified().");
-    const audiences = this.audiencesOf(realm);
+    const all = this.deps.configuredAudiences().map(String);
+    const audiences = all.filter((one, i) => !!one && all.indexOf(one) === i);
+    if (!audiences.length) {
+      log.debug("Leaving AgentProof.verified(). No audience.");
+      return this.refuse('STS-AGENT-1045', NO_AUDIENCE);
+    }
     const realmId = String(this.deps.realms.currentId() || '');
     let checked: Json = null;
     for (const audience of audiences) {
@@ -417,23 +468,6 @@ class AgentProof {
     }
     log.debug("Leaving AgentProof.verified().");
     return { ok: true, spiffeId: String(checked.spiffeId), expiresAt: exp };
-  }
-
-  // The audiences an SVID may be addressed to: those a door names, or the
-  // realm's token endpoint and issuer at the base it was reached at, which
-  // are what `oauth2.ts` asks of an actor_token. Empty verifies nothing.
-  private audiencesOf(realm: ProofRealm): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentProof.audiencesOf().");
-    const given = realm && Array.isArray(realm.audiences)
-      ? realm.audiences : null;
-    const base = realm && typeof realm.base === 'string'
-      ? realm.base.replace(/\/+$/, '') : '';
-    const all = given ? given.map(String)
-      : base ? [base + '/oauth2/token', this.deps.issuerFor(base)] : [];
-    const out = all.filter((one, i) => !!one && all.indexOf(one) === i);
-    log.debug("Leaving AgentProof.audiencesOf(). " + out.length);
-    return out;
   }
 
   /**
@@ -464,7 +498,9 @@ class AgentProof {
       log.debug("Leaving AgentProof.bySpiffeId(). Not usable.");
       return this.refuse('STS-AGENT-1036', NOT_AGENT);
     }
-    // And the entry, once, which everything after this reads.
+    // And the entry, once, which everything after this reads. The credential
+    // it holds has to be the one the check passed: a rotation between the two
+    // reads leaves another, and is refused.
     const held = agents.one(id);
     const view = held && agents.Agents.bundle(held.records)
       ? agents.viewOf(held) : null;
@@ -481,10 +517,30 @@ class AgentProof {
   }
 
   /**
-   * TRANSITIONAL (#3597): the hosts an agent runs on, through its ACTIVE
-   * OAuth clients and platforms, until an agent names its hosts itself. A
-   * host the register no longer returns, or that names no application, is
-   * not one: a host deleted since the index was written runs nothing.
+   * TRANSITIONAL (#3597): an agent's bindings to a host, the one rule (ONE
+   * RULE, above): its OAuth client credentials, short of revoked, whose
+   * client id the host's application registers.
+   *
+   * @param view - the agent, as `Agents.viewOf()` gives it
+   * @param host - the host's view
+   * @returns the bindings, each with the register's `usable`
+   */
+  private bindingsTo(view: Json, host: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.bindingsTo().");
+    const clientIds = this.deps.hosts().clientIdsOf(host);
+    const out = ((view && view.credentials) || [] as Json[]).filter(
+      (one: Json) => one.kind === 'oauth-client' &&
+        one.status !== 'revoked' && clientIds.indexOf(String(one.ref)) >= 0);
+    log.debug("Leaving AgentProof.bindingsTo(). " + out.length);
+    return out;
+  }
+
+  /**
+   * TRANSITIONAL (#3597): the hosts an agent's ACTIVE bindings reach. A
+   * host the register no longer returns, or whose application registers no
+   * client id, is not one: a host deleted since the index was written runs
+   * nothing.
    *
    * @param view - the agent, as `Agents.viewOf()` gives it
    * @returns the host ids, each once
@@ -496,18 +552,18 @@ class AgentProof {
     const hosts = this.deps.hosts();
     const at: string[] = [];
     (view.credentials as Json[]).forEach((one: Json): void => {
-      if (one.status !== 'active') {
-        return;
-      }
-      if (one.kind === 'oauth-client') {
+      if (one.kind === 'oauth-client' && one.status === 'active') {
         at.push(...hosts.hostsOfClient(String(one.ref)));
-      } else if (one.kind === 'workload') {
-        at.push(this.deps.platformHost(String(one.issuer || ''),
-          String(one.tenant || '')));
       }
     });
-    const out = at.filter((id, i) => !!id && at.indexOf(id) === i &&
-      this.liveHost(id) !== null);
+    const out = at.filter((id, i) => {
+      if (!id || at.indexOf(id) !== i) {
+        return false;
+      }
+      const host = this.liveHost(id);
+      return !!host && this.bindingsTo(view, host).some((one: Json) =>
+        one.status === 'active');
+    });
     log.debug("Leaving AgentProof.hostsOfAgent(). " + out.length);
     return out;
   }
@@ -526,10 +582,9 @@ class AgentProof {
   }
 
   /**
-   * TRANSITIONAL (#3597): every agent on a host, by the client ids of its
-   * application, whatever the state of the binding short of revoked and of
-   * the agent short of ended (see CONCURRENT ROTATION above), and for each
-   * the binding that puts it there.
+   * TRANSITIONAL (#3597): every agent on a host by the one rule, whatever
+   * the state of the binding short of revoked and of the agent short of
+   * ended (see CONCURRENT ROTATION above), and for each its bindings.
    *
    * @param host - the host's view
    * @returns each agent's view with the credentials that bind it to the host
@@ -539,19 +594,16 @@ class AgentProof {
     const { log } = this.deps;
     log.debug("Entering AgentProof.agentsOnHost().");
     const agents = this.deps.agents();
-    const clientIds = this.deps.hosts().clientIdsOf(host);
     const out: Array<{ view: Json, bindings: Json[] }> = [];
     const seen: string[] = [];
-    clientIds.forEach((clientId: string): void => {
+    this.deps.hosts().clientIdsOf(host).forEach((clientId: string): void => {
       agents.holders('oauth-client', clientId).forEach((held: Json): void => {
         if (!agents.Agents.bundle(held.records)) {
           // It may be on this host, and nobody can say: not "one agent".
           throw new Error('the credentials of an agent could not be read');
         }
         const view = agents.viewOf(held);
-        const bindings = (view.credentials as Json[]).filter((one: Json) =>
-          one.kind === 'oauth-client' && one.status !== 'revoked' &&
-          clientIds.indexOf(String(one.ref)) >= 0);
+        const bindings = this.bindingsTo(view, host);
         const id = String(view.id || '');
         if (!id || !bindings.length || seen.indexOf(id) >= 0 ||
             ENDED.indexOf(String(view.effectiveLifecycle)) >= 0) {
@@ -569,14 +621,14 @@ class AgentProof {
    * With no proof: the host's only agent, if it may act now.
    *
    * @param hostId - the client's host
+   * @param host - its view
    * @returns the agent `via: 'alone'`, or a refusal
    * @throws where a register cannot say
    */
-  private alone(hostId: string): ProofAnswer {
+  private alone(hostId: string, host: Json): ProofAnswer {
     const { log } = this.deps;
     log.debug("Entering AgentProof.alone().");
-    const host = this.liveHost(hostId);
-    const on = host ? this.agentsOnHost(host) : [];
+    const on = this.agentsOnHost(host);
     if (!on.length) {
       log.debug("Leaving AgentProof.alone(). None.");
       return this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
@@ -597,30 +649,17 @@ class AgentProof {
     return out;
   }
 
-  // Runs `fn` in the realm named, or the ambient one. A realm this process
-  // does not have refuses.
-  private async inRealm(realm: ProofRealm,
-      fn: () => Promise<ProofAnswer>): Promise<ProofAnswer> {
+  // A refusal where `realm.id` names a realm that is not the ambient one;
+  // null where it names it, or nothing.
+  private otherRealm(realm?: ProofRealm): ProofRefusal | null {
     const { log, realms: register } = this.deps;
-    log.debug("Entering AgentProof.inRealm().");
-    const id = realm && typeof realm.id === 'string' ? realm.id.trim() : '';
-    if (!id || id === String(register.currentId() || '')) {
-      log.debug("Leaving AgentProof.inRealm(). Ambient.");
-      return fn();
-    }
-    let record: Json = null;
-    try {
-      record = register.get(id);
-    } catch (e) {
-      log.debug("Caught in AgentProof.inRealm(): " +
-        ((e && (e as Error).message) || e));
-    }
-    if (!record) {
-      log.debug("Leaving AgentProof.inRealm(). No such realm.");
-      return this.refuse('STS-AGENT-1044', UNREADABLE);
-    }
-    log.debug("Leaving AgentProof.inRealm(). " + id);
-    return register.run(record, fn) as Promise<ProofAnswer>;
+    log.debug("Entering AgentProof.otherRealm().");
+    const given = realm && realm.id !== undefined && realm.id !== null;
+    const named = given && typeof realm.id === 'string' ? realm.id : null;
+    const out = given && named !== String(register.currentId() || '')
+      ? this.refuse('STS-AGENT-1046', OTHER_REALM) : null;
+    log.debug("Leaving AgentProof.otherRealm(). " + !out);
+    return out;
   }
 
   // A refusal, marked with its code. Not logged above debug: the door that

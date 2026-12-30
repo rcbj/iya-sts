@@ -10,27 +10,43 @@
 // round), in process.
 //
 // `common/agent_proof.ts` over the real registers (`agent_authz_world.js`)
-// in a throwaway realm, with JWT-SVIDs minted by the realm's own SPIFFE
-// authority and addressed to its token endpoint at a base this file names.
+// in a throwaway realm that pins its public base URL and its issuer, with
+// JWT-SVIDs its own SPIFFE authority mints for the configured token endpoint.
 //
 //  1. An SVID for agent A is A and A's host, from `svidAgent()` and from
 //     `agentOf()` with A's host's client; both carry the SVID's `exp` as
-//     `expiresAt`, in seconds.
-//  2. An SVID whose SPIFFE ID is a suspended credential, or a revoked one,
-//     is refused (STS-AGENT-1036), and so is one for a suspended agent.
-//  3. An SVID for an agent whose host does not name the client is refused
-//     by `agentOf()` (STS-AGENT-1038), while `svidAgent()` still answers.
-//  4. No proof, and one agent on the client's host: that agent, `alone`.
-//  5. No proof, and two agents on the host: refused (STS-AGENT-1039), and
-//     still refused when the second one is suspended; with an SVID, each is
-//     told apart. A client on no host is STS-AGENT-1040.
-//  6. An SVID that does not verify (not a JWT, the wrong audience, a
-//     changed payload, an SVID nobody is addressed by) is STS-AGENT-1035.
-//  7. The kinds this round does not check, `actor-token`, `mtls` and
-//     `dpop`, are STS-AGENT-1042; an unknown kind and no client are 1043.
-//  8. A register that throws, and a realm that is not there, are 1044.
+//     `expiresAt`, in seconds. One addressed to the issuer verifies too.
+//  2. A suspended credential, a revoked one, a suspended agent, and an
+//     attestation the realm requires and the agent lacks: STS-AGENT-1036.
+//  3. An agent whose host is not the client's: 1038 from `agentOf()`, while
+//     `svidAgent()` still answers. An agent on no host: 1037.
+//  4. No proof and one agent: that agent, `alone`. Its binding suspended:
+//     1041, its SVID with that client 1038, and on its own 1037.
+//  5. No proof and two agents on one application of two client ids: 1039,
+//     still with the second suspended; an SVID each tells them apart. A
+//     client on no host: 1040.
+//  6. An agent placed on A's host only by a platform registration: its SVID
+//     with A's client is 1038, `svidAgent()` is 1037, and with no proof A is
+//     still alone. `AgentPlatforms.hostFor()` answers the host only while the
+//     registration is active, so `AgentQuestion.hostsOf()` does too, and a
+//     suspension keeps the host in `agent_bound_hosts.ts` for the holds.
+//  7. An agent on two hosts: `host` is '' and `hosts` both; with each
+//     client, that client's host.
+//  8. A host re-pointed at another application: the old client's agent is on
+//     no host, the new one's is alone.
+//  9. What does not verify is 1035: not a JWT, nothing, another service's
+//     token endpoint (what a forged Host would name; a `base` given is not
+//     read), a changed payload, another realm's SVID, an expired one. A
+//     realm that pins neither base nor issuer refuses every SVID (1045).
+// 10. `actor-token`, `mtls` and `dpop`: 1042. An unknown kind, a proof that
+//     is not an object, no client: 1043. A realm id not the ambient one:
+//     1046.
+// 11. With the registers wrapped: one that throws is 1044; a credential
+//     rotated between the register's check and the read is 1036; an entry
+//     that cannot be parsed on the client's host is 1044 and not `alone`; a
+//     reference filed under two agents is 1036.
 //
-// The revert pass is in this file's row of `tests/CLAUDE.md`.
+// The revert passes are in this file's row of `tests/CLAUDE.md`.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -45,8 +61,10 @@ const log = require('bunyan').createLogger({ name: 'agent_proof',
   level: process.env.LOG_LEVEL || 'info' });
 
 const ADMIN = 'the-admin';
-const BASE = 'https://proof.example/sts';
-const AUDIENCE = BASE + '/oauth2/token';
+const CALLER = { administrator: true, name: ADMIN };
+const PUBLIC_BASE = 'https://proof.example';
+const ISSUER = 'https://issuer.proof.example/as';
+const FORGED = 'https://forged.example';
 
 function refusedWith(t, got, code, what) {
   log.debug('Entering refusedWith(). ' + code);
@@ -54,6 +72,15 @@ function refusedWith(t, got, code, what) {
     errorCodes.codeOf(got) === code && Array.isArray(got.errors) &&
     got.errors.length === 1, what + ' (' + code + ')', JSON.stringify(got));
   log.debug('Leaving refusedWith().');
+}
+
+function setRealm(k, key, value) {
+  log.debug('Entering setRealm(). ' + key);
+  const id = k.realms.currentId();
+  const done = value === null ? k.realms.clearOverride(id, key)
+    : k.realms.setOverride(id, key, value);
+  world.must(done, 'realm setting ' + key);
+  log.debug('Leaving setRealm().');
 }
 
 // The `exp` an SVID carries, read off its payload.
@@ -65,12 +92,29 @@ function expOf(token) {
   return Number(payload.exp);
 }
 
+function stamp() {
+  log.debug('Entering stamp().');
+  log.debug('Leaving stamp().');
+  return nodeCrypto.randomBytes(3).toString('hex');
+}
+
+// The id of an agent's credential of a kind.
+function credentialOf(k, agent, kind) {
+  log.debug('Entering credentialOf(). ' + kind);
+  const found = k.agents.viewOf(k.agents.one(agent.id)).credentials
+    .filter(function (one) {
+      return one.kind === kind;
+    })[0];
+  log.debug('Leaving credentialOf().');
+  return found ? found.id : '';
+}
+
 // A SPIFFE ID in the realm's trust domain, bound to an agent as an active
-// credential. Returns the ID and the credential's id.
+// credential.
 function bindSpiffe(k, ca, agent, name) {
   log.debug('Entering bindSpiffe(). ' + name);
   const id = 'spiffe://' + ca.trustDomain(k.realms.currentId()) +
-    '/agent/' + name + '-' + nodeCrypto.randomBytes(3).toString('hex');
+    '/agent/' + name + '-' + stamp();
   const made = world.must(k.agents.act('issueCredential', { id: agent.id,
     kind: 'spiffe', ref: id }, ADMIN), 'spiffe credential');
   const cred = made.agent.credentials.filter(function (one) {
@@ -80,25 +124,46 @@ function bindSpiffe(k, ca, agent, name) {
   return { spiffeId: id, credential: cred.id };
 }
 
-async function mint(ca, k, spiffeId, audiences) {
+function bindClient(k, agent, client) {
+  log.debug('Entering bindClient(). ' + client);
+  world.must(k.agents.act('issueCredential', { id: agent.id,
+    kind: 'oauth-client', ref: client }, ADMIN), 'client credential');
+  log.debug('Leaving bindClient().');
+}
+
+// An application of these client ids and a host that names it.
+function hostOf(k, owner, app, clients) {
+  log.debug('Entering hostOf(). ' + app);
+  world.must(k.applications.createApplication({ identifier: app,
+    kind: 'oauth2-client', name: app, fields: { oauthClientId: clients } }),
+  'application ' + app);
+  const id = world.must(k.hosts.create(CALLER, { displayName: app,
+    owners: [owner.dn], application: app }), 'host ' + app).host.id;
+  log.debug('Leaving hostOf().');
+  return id;
+}
+
+// The SVID an agent's workload is handed for the configured token endpoint,
+// or for the audiences given.
+async function mint(w, spiffeId, audiences, options) {
   log.debug('Entering mint().');
-  const made = await ca.mintJwtSvid(spiffeId, audiences || [AUDIENCE],
-    { realm: k.realms.currentId() });
+  const made = await w.ca.mintJwtSvid(spiffeId, audiences || [w.token],
+    Object.assign({ realm: w.k.realms.currentId() }, options || {}));
   log.debug('Leaving mint().');
   return made.token;
 }
 
-// 1 and 3: the SVID of an agent with a host of its own.
-async function ownHost(t, k, ca, a, b) {
+// 1 and 3.
+async function ownHost(t, w) {
   log.debug('Entering ownHost().');
-  const sa = bindSpiffe(k, ca, a, 'a');
-  const token = await mint(ca, k, sa.spiffeId);
+  const a = w.a;
+  const token = w.aToken;
   const exp = expOf(token);
-  const got = await proofs.svidAgent(token, { base: BASE });
+  const got = await proofs.svidAgent(token);
   t.check(got.ok === true && got.agent === a.urn && got.host === a.host &&
     got.hosts.length === 1 && got.hosts[0] === a.host &&
-    got.via === 'jwt-svid' && got.credential === sa.credential &&
-    got.spiffeId === sa.spiffeId,
+    got.via === 'jwt-svid' && got.credential === w.sa.credential &&
+    got.spiffeId === w.sa.spiffeId && got.view === undefined,
   '1. an SVID for A is A, on A\'s host', JSON.stringify(got));
   t.check(got.ok === true && Number.isInteger(got.expiresAt) &&
     got.expiresAt === exp && got.expiresAt < 1e11 &&
@@ -106,211 +171,413 @@ async function ownHost(t, k, ca, a, b) {
   '1. and it carries the SVID\'s exp as expiresAt, in seconds',
   JSON.stringify({ expiresAt: got.expiresAt, exp: exp }));
   const viaClient = await proofs.agentOf({ kind: 'jwt-svid', svid: token },
-    a.client, { base: BASE });
+    a.client);
   t.check(viaClient.ok === true && viaClient.agent === a.urn &&
     viaClient.host === a.host && viaClient.via === 'jwt-svid' &&
-    viaClient.expiresAt === exp,
+    viaClient.expiresAt === exp && viaClient.view === undefined,
   '1. agentOf() with A\'s host\'s client is A, with the same expiresAt',
   JSON.stringify(viaClient));
-  const issuerToo = await proofs.svidAgent(await mint(ca, k, sa.spiffeId,
-    [BASE]), { base: BASE + '/' });
+  const issuerToo = await proofs.svidAgent(await mint(w, w.sa.spiffeId,
+    [ISSUER]));
   t.check(issuerToo.ok === true && issuerToo.agent === a.urn,
-    '1. an SVID addressed to the issuer verifies too',
+    '1. an SVID addressed to the pinned issuer verifies too',
     JSON.stringify(issuerToo));
-  const named = await proofs.svidAgent(token, { audiences: [AUDIENCE] });
+  const named = await proofs.svidAgent(token,
+    { id: w.k.realms.currentId() });
   t.check(named.ok === true && named.agent === a.urn,
-    '1. and so does one checked against audiences a door names',
+    '1. naming the ambient realm by its id is the same',
     JSON.stringify(named));
 
-  // 3. B's host does not name A's client, nor A's host B's.
-  const elsewhere = await proofs.agentOf({ kind: 'jwt-svid', svid: token },
-    b.client, { base: BASE });
-  refusedWith(t, elsewhere, 'STS-AGENT-1038',
-    '3. A\'s SVID with a client whose host A is not on is refused');
-  const still = await proofs.svidAgent(token, { base: BASE });
+  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: token },
+    w.b.client), 'STS-AGENT-1038',
+  '3. A\'s SVID with a client whose host A is not on');
+  const still = await proofs.svidAgent(token);
   t.check(still.ok === true && still.agent === a.urn,
     '3. while svidAgent() still answers A', JSON.stringify(still));
+  for (const options of [{ host: false }, { client: false }]) {
+    const n = world.agent(w.k, w.owner, options);
+    const sn = bindSpiffe(w.k, w.ca, n, 'n');
+    refusedWith(t, await proofs.svidAgent(await mint(w, sn.spiffeId)),
+      'STS-AGENT-1037', '3. an agent ' + (options.host === false
+        ? 'whose client is on no host' : 'with no client') +
+      ' is on no host');
+  }
   log.debug('Leaving ownHost().');
-  return token;
 }
 
-// 2: a credential suspended or revoked, and an agent suspended.
-async function stopped(t, k, ca, owner) {
+// 2.
+async function stopped(t, w) {
   log.debug('Entering stopped().');
-  const c = world.agent(k, owner);
-  const sc = bindSpiffe(k, ca, c, 'c');
-  const token = await mint(ca, k, sc.spiffeId);
-  const before = await proofs.svidAgent(token, { base: BASE });
+  const k = w.k;
+  const c = world.agent(k, w.owner);
+  const sc = bindSpiffe(k, w.ca, c, 'c');
+  const token = await mint(w, sc.spiffeId);
+  const before = await proofs.svidAgent(token);
   t.check(before.ok === true && before.agent === c.urn,
     '2. precondition: C\'s SVID is C', JSON.stringify(before));
   world.must(k.agents.act('suspendCredential', { id: c.id,
     credential: sc.credential }, ADMIN), 'suspend credential');
-  refusedWith(t, await proofs.svidAgent(token, { base: BASE }),
-    'STS-AGENT-1036', '2. an SVID naming a suspended credential');
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1036',
+    '2. an SVID naming a suspended credential');
   refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: token },
-    c.client, { base: BASE }), 'STS-AGENT-1036',
-  '2. and agentOf() with its own client');
+    c.client), 'STS-AGENT-1036', '2. and agentOf() with its own client');
   world.must(k.agents.act('activateCredential', { id: c.id,
     credential: sc.credential }, ADMIN), 'activate credential');
-  const again = await proofs.svidAgent(token, { base: BASE });
+  const again = await proofs.svidAgent(token);
   t.check(again.ok === true && again.agent === c.urn,
     '2. activated again, it is C again', JSON.stringify(again));
+  setRealm(k, 'agents.requireAttestation', true);
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1036',
+    '2. a realm that requires an attestation C has none of');
+  setRealm(k, 'agents.requireAttestation', null);
   world.must(k.agents.act('revokeCredential', { id: c.id,
     credential: sc.credential }, ADMIN), 'revoke credential');
-  refusedWith(t, await proofs.svidAgent(token, { base: BASE }),
-    'STS-AGENT-1036', '2. an SVID naming a revoked credential');
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1036',
+    '2. an SVID naming a revoked credential');
 
-  const d = world.agent(k, owner);
-  const sd = bindSpiffe(k, ca, d, 'd');
+  const d = world.agent(k, w.owner);
+  const sd = bindSpiffe(k, w.ca, d, 'd');
   world.must(k.agents.act('suspend', { id: d.id }, ADMIN), 'suspend agent');
-  refusedWith(t, await proofs.svidAgent(await mint(ca, k, sd.spiffeId),
-    { base: BASE }), 'STS-AGENT-1036',
-  '2. an SVID of a suspended agent');
+  refusedWith(t, await proofs.svidAgent(await mint(w, sd.spiffeId)),
+    'STS-AGENT-1036', '2. an SVID of a suspended agent');
   log.debug('Leaving stopped().');
 }
 
-// 4 and 5: no proof, with one agent on the host and with two.
-async function noProof(t, k, ca, owner, a) {
+// 4 and 5.
+async function noProof(t, w) {
   log.debug('Entering noProof().');
-  const alone = await proofs.agentOf(null, a.client, { base: BASE });
-  t.check(alone.ok === true && alone.agent === a.urn &&
-    alone.host === a.host && alone.via === 'alone' &&
+  const k = w.k;
+  const alone = await proofs.agentOf(null, w.a.client);
+  t.check(alone.ok === true && alone.agent === w.a.urn &&
+    alone.host === w.a.host && alone.via === 'alone' &&
     alone.expiresAt === undefined,
   '4. no proof, one agent on the host: that agent, alone',
   JSON.stringify(alone));
+  const l = world.agent(k, w.owner);
+  const sl = bindSpiffe(k, w.ca, l, 'l');
+  world.must(k.agents.act('suspendCredential', { id: l.id,
+    credential: credentialOf(k, l, 'oauth-client') }, ADMIN),
+  'suspend l client');
+  refusedWith(t, await proofs.agentOf(null, l.client), 'STS-AGENT-1041',
+    '4. the one agent\'s binding suspended');
+  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid',
+    svid: await mint(w, sl.spiffeId) }, l.client), 'STS-AGENT-1038',
+  '4. and its SVID with that client');
+  refusedWith(t, await proofs.svidAgent(await mint(w, sl.spiffeId)),
+    'STS-AGENT-1037', '4. and svidAgent() puts it on no host');
 
-  const run = nodeCrypto.randomBytes(3).toString('hex');
+  const run = stamp();
   const app = 'proof-app-' + run;
   const x1 = app + '-one';
   const x2 = app + '-two';
-  world.must(k.applications.createApplication({ identifier: app,
-    kind: 'oauth2-client', name: app, fields: { oauthClientId: [x1, x2] } }),
-  'application of two clients');
-  const e = world.agent(k, owner, { client: false });
-  const f = world.agent(k, owner, { client: false });
-  world.must(k.agents.act('issueCredential', { id: e.id,
-    kind: 'oauth-client', ref: x1 }, ADMIN), 'e client');
-  world.must(k.agents.act('issueCredential', { id: f.id,
-    kind: 'oauth-client', ref: x2 }, ADMIN), 'f client');
-  const host = world.must(k.hosts.create({ administrator: true, name: ADMIN },
-    { displayName: 'two', owners: [owner.dn], application: app }),
-  'host of two').host.id;
-  refusedWith(t, await proofs.agentOf(null, x1, { base: BASE }),
-    'STS-AGENT-1039', '5. no proof, two agents on the host');
-  refusedWith(t, await proofs.agentOf(null, x2, { base: BASE }),
-    'STS-AGENT-1039', '5. whichever of its client ids is used');
-  const se = bindSpiffe(k, ca, e, 'e');
-  const sf = bindSpiffe(k, ca, f, 'f');
+  const e = world.agent(k, w.owner, { client: false });
+  const f = world.agent(k, w.owner, { client: false });
+  const host = hostOf(k, w.owner, app, [x1, x2]);
+  bindClient(k, e, x1);
+  bindClient(k, f, x2);
+  refusedWith(t, await proofs.agentOf(null, x1), 'STS-AGENT-1039',
+    '5. no proof, two agents on the host');
+  refusedWith(t, await proofs.agentOf(null, x2), 'STS-AGENT-1039',
+    '5. whichever of its client ids is used');
+  const se = bindSpiffe(k, w.ca, e, 'e');
+  const sf = bindSpiffe(k, w.ca, f, 'f');
   const asE = await proofs.agentOf({ kind: 'jwt-svid',
-    svid: await mint(ca, k, se.spiffeId) }, x2, { base: BASE });
+    svid: await mint(w, se.spiffeId) }, x2);
   const asF = await proofs.agentOf({ kind: 'jwt-svid',
-    svid: await mint(ca, k, sf.spiffeId) }, x2, { base: BASE });
+    svid: await mint(w, sf.spiffeId) }, x2);
   t.check(asE.ok === true && asE.agent === e.urn && asE.host === host &&
     asF.ok === true && asF.agent === f.urn && asF.host === host,
   '5. with an SVID each, the two are told apart on one client',
   JSON.stringify([asE, asF]));
   world.must(k.agents.act('suspend', { id: f.id }, ADMIN), 'suspend f');
-  refusedWith(t, await proofs.agentOf(null, x1, { base: BASE }),
-    'STS-AGENT-1039', '5. a suspended second agent still needs E to prove ' +
-    'itself, or F\'s runtime could pass for E');
-  refusedWith(t, await proofs.agentOf(null, 'nobody-' + run,
-    { base: BASE }), 'STS-AGENT-1040', '5. a client on no host');
+  refusedWith(t, await proofs.agentOf(null, x1), 'STS-AGENT-1039',
+    '5. a suspended second agent still needs E to prove itself, or F\'s ' +
+    'runtime could pass for E');
+  refusedWith(t, await proofs.agentOf(null, 'nobody-' + run),
+    'STS-AGENT-1040', '5. a client on no host');
   log.debug('Leaving noProof().');
 }
 
-// 6: SVIDs that do not verify.
-async function unverifiable(t, k, ca, a, token) {
+// 6: an agent a platform registration places on A's host.
+async function platformPlaced(t, w) {
+  log.debug('Entering platformPlaced().');
+  const k = w.k;
+  const platforms = require('../common/agent_platforms');
+  const question = require('../common/agent_question');
+  const bound = require('../common/agent_bound_hosts');
+  const other = world.person(k, 'apf-other-' + stamp());
+  const p = world.agent(k, other, { client: false });
+  const sp = bindSpiffe(k, w.ca, p, 'p');
+  const issuer = 'https://platform-' + stamp() + '.example';
+  const jwk = Object.assign(nodeCrypto.generateKeyPairSync('ec',
+    { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }),
+  { kid: 'apf-' + stamp(), alg: 'ES256', use: 'sig' });
+  const site = world.must(platforms.act('register', { name: 'apf ' + issuer,
+    profile: 'wag', issuer: issuer, jwks: JSON.stringify({ keys: [jwk] }),
+    sponsor: other.name, host: w.a.host, scopes: ['read'],
+    audiences: [world.RESOURCE], operations: ['read'] }, ADMIN),
+  'platform').platform;
+  world.must(k.agents.act('issueCredential', { id: p.id, kind: 'workload',
+    issuer: issuer, subject: 'worker' }, ADMIN), 'workload credential');
+  t.check(platforms.hostFor(issuer, '') === w.a.host,
+    '6. precondition: the active registration places P on A\'s host',
+    platforms.hostFor(issuer, ''));
+  const placed = question.hostsOf(p.id);
+  t.check(Array.isArray(placed) && placed.indexOf(w.a.host) >= 0,
+    '6. and AgentQuestion.hostsOf() says so', JSON.stringify(placed));
+  const token = await mint(w, sp.spiffeId);
+  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: token },
+    w.a.client), 'STS-AGENT-1038',
+  '6. P\'s SVID with A\'s client: P holds no binding to it');
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1037',
+    '6. and svidAgent() puts P on no host');
+  const alone = await proofs.agentOf(null, w.a.client);
+  t.check(alone.ok === true && alone.agent === w.a.urn &&
+    alone.via === 'alone',
+  '6. with no proof A is still the host\'s one agent',
+  JSON.stringify(alone));
+
+  world.must(platforms.act('suspend', { id: site.id }, ADMIN), 'suspend');
+  t.check(platforms.hostFor(issuer, '') === '',
+    '6. a suspended registration places no agent (hostFor)',
+    platforms.hostFor(issuer, ''));
+  const after = question.hostsOf(p.id);
+  t.check(Array.isArray(after) && after.indexOf(w.a.host) < 0,
+    '6. and AgentQuestion.hostsOf() no longer puts P there',
+    JSON.stringify(after));
+  t.check(bound.platformHostsOf(issuer, '').indexOf(w.a.host) >= 0,
+    '6. the suspension kept the host under the issuer, for the holds',
+    JSON.stringify(bound.platformHostsOf(issuer, '')));
+  world.must(platforms.act('resume', { id: site.id }, ADMIN), 'resume');
+  t.check(platforms.hostFor(issuer, '') === w.a.host,
+    '6. resumed, it places P there again', platforms.hostFor(issuer, ''));
+  log.debug('Leaving platformPlaced().');
+}
+
+// 7 and 8.
+async function hostsMoving(t, w) {
+  log.debug('Entering hostsMoving().');
+  const k = w.k;
+  const run = stamp();
+  const m = world.agent(k, w.owner, { client: false });
+  const m1 = 'proof-m1-' + run;
+  const m2 = 'proof-m2-' + run;
+  const h1 = hostOf(k, w.owner, m1, [m1]);
+  const h2 = hostOf(k, w.owner, m2, [m2]);
+  bindClient(k, m, m1);
+  bindClient(k, m, m2);
+  const sm = bindSpiffe(k, w.ca, m, 'm');
+  const token = await mint(w, sm.spiffeId);
+  const both = await proofs.svidAgent(token);
+  t.check(both.ok === true && both.host === '' && both.hosts.length === 2 &&
+    both.hosts.indexOf(h1) >= 0 && both.hosts.indexOf(h2) >= 0,
+  '7. an agent on two hosts: host is \'\' and hosts names both',
+  JSON.stringify(both));
+  const on1 = await proofs.agentOf({ kind: 'jwt-svid', svid: token }, m1);
+  const on2 = await proofs.agentOf({ kind: 'jwt-svid', svid: token }, m2);
+  t.check(on1.ok === true && on1.host === h1 && on1.hosts.length === 1 &&
+    on2.ok === true && on2.host === h2,
+  '7. and with each client, that client\'s host', JSON.stringify([on1, on2]));
+
+  const r = world.agent(k, w.owner, { client: false });
+  const s = world.agent(k, w.owner, { client: false });
+  const p1 = 'proof-p1-' + run;
+  const p2 = 'proof-p2-' + run;
+  const host = hostOf(k, w.owner, p1, [p1]);
+  world.must(k.applications.createApplication({ identifier: p2,
+    kind: 'oauth2-client', name: p2, fields: { oauthClientId: [p2] } }),
+  'application ' + p2);
+  bindClient(k, r, p1);
+  bindClient(k, s, p2);
+  const sr = bindSpiffe(k, w.ca, r, 'r');
+  const ss = bindSpiffe(k, w.ca, s, 's');
+  const rToken = await mint(w, sr.spiffeId);
+  const sToken = await mint(w, ss.spiffeId);
+  const beforeR = await proofs.agentOf({ kind: 'jwt-svid', svid: rToken },
+    p1);
+  t.check(beforeR.ok === true && beforeR.agent === r.urn,
+    '8. precondition: R is on the host', JSON.stringify(beforeR));
+  world.must(k.hosts.update(CALLER, host, { application: p2 }), 're-point');
+  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: rToken },
+    p1), 'STS-AGENT-1040', '8. re-pointed: R\'s old client is on no host');
+  refusedWith(t, await proofs.svidAgent(rToken), 'STS-AGENT-1037',
+    '8. and R is on no host');
+  const sAlone = await proofs.agentOf(null, p2);
+  const sNamed = await proofs.agentOf({ kind: 'jwt-svid', svid: sToken },
+    p2);
+  t.check(sAlone.ok === true && sAlone.agent === s.urn &&
+    sAlone.host === host && sNamed.ok === true && sNamed.agent === s.urn,
+  '8. and S, whose client the host now names, is its agent',
+  JSON.stringify([sAlone, sNamed]));
+  log.debug('Leaving hostsMoving().');
+}
+
+// 9.
+async function unverifiable(t, w) {
   log.debug('Entering unverifiable().');
-  refusedWith(t, await proofs.svidAgent('not-a-jwt', { base: BASE }),
-    'STS-AGENT-1035', '6. not a JWT');
-  refusedWith(t, await proofs.svidAgent('', { base: BASE }),
-    'STS-AGENT-1035', '6. nothing');
-  const spiffeId = (await proofs.svidAgent(token, { base: BASE })).spiffeId;
-  refusedWith(t, await proofs.svidAgent(await mint(ca, k, spiffeId,
-    ['https://elsewhere.example/oauth2/token']), { base: BASE }),
-  'STS-AGENT-1035', '6. addressed to another audience');
+  const k = w.k;
+  const token = w.aToken;
+  refusedWith(t, await proofs.svidAgent('not-a-jwt'), 'STS-AGENT-1035',
+    '9. not a JWT');
+  refusedWith(t, await proofs.svidAgent(''), 'STS-AGENT-1035',
+    '9. nothing');
+  const forged = await mint(w, w.sa.spiffeId, [FORGED + k.realms
+    .currentPrefix() + '/oauth2/token']);
+  refusedWith(t, await proofs.svidAgent(forged), 'STS-AGENT-1035',
+    '9. addressed to another service\'s token endpoint, as a forged Host ' +
+    'would name it');
+  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: forged },
+    w.a.client, { base: FORGED }), 'STS-AGENT-1035',
+  '9. and a base named beside it is not read');
   const parts = token.split('.');
   const claims = JSON.parse(Buffer.from(parts[1], 'base64url')
     .toString('utf8'));
   claims.exp = claims.exp + 3600;
   const changed = [parts[0], Buffer.from(JSON.stringify(claims))
     .toString('base64url'), parts[2]].join('.');
-  refusedWith(t, await proofs.svidAgent(changed, { base: BASE }),
-    'STS-AGENT-1035', '6. a payload changed after signing');
-  refusedWith(t, await proofs.agentOf({ kind: 'jwt-svid', svid: changed },
-    a.client, { base: BASE }), 'STS-AGENT-1035',
-  '6. and through agentOf()');
-  refusedWith(t, await proofs.svidAgent(token, {}), 'STS-AGENT-1035',
-    '6. with no audience to check it against');
+  refusedWith(t, await proofs.svidAgent(changed), 'STS-AGENT-1035',
+    '9. a payload changed after signing');
+  const elsewhere = await w.ca.mintJwtSvid('spiffe://' +
+    w.ca.trustDomain(w.otherRealm) + '/agent/a', [w.token],
+  { realm: w.otherRealm });
+  refusedWith(t, await proofs.svidAgent(elsewhere.token), 'STS-AGENT-1035',
+    '9. another realm\'s SVID, for this realm\'s token endpoint');
+  const brief = await mint(w, w.sa.spiffeId, null, { ttl: 1 });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 2200);
+  });
+  refusedWith(t, await proofs.svidAgent(brief), 'STS-AGENT-1035',
+    '9. an expired SVID');
+  setRealm(k, 'global.publicBaseUrl', null);
+  const issuerOnly = await proofs.svidAgent(await mint(w, w.sa.spiffeId,
+    [ISSUER]));
+  t.check(issuerOnly.ok === true && issuerOnly.agent === w.a.urn,
+    '9. with only the issuer pinned, an SVID for it verifies',
+    JSON.stringify(issuerOnly));
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1035',
+    '9. and one for the token endpoint is no longer addressed here');
+  setRealm(k, 'oauth2.issuer', null);
+  refusedWith(t, await proofs.svidAgent(token), 'STS-AGENT-1045',
+    '9. a realm that pins neither refuses every SVID');
+  setRealm(k, 'global.publicBaseUrl', PUBLIC_BASE);
+  setRealm(k, 'oauth2.issuer', ISSUER);
   log.debug('Leaving unverifiable().');
 }
 
-// 7: the kinds a later round checks, and what is not a proof.
-async function kinds(t, a, token) {
+// 10.
+async function kinds(t, w) {
   log.debug('Entering kinds().');
+  const a = w.a;
   for (const kind of ['actor-token', 'mtls', 'dpop']) {
-    const got = await proofs.agentOf({ kind: kind, svid: token }, a.client,
-      { base: BASE });
-    refusedWith(t, got, 'STS-AGENT-1042', '7. ' + kind + ' is not yet');
+    const got = await proofs.agentOf({ kind: kind, svid: w.aToken },
+      a.client);
+    refusedWith(t, got, 'STS-AGENT-1042', '10. ' + kind + ' is not yet');
     t.check(got.ok === false && got.sentence.indexOf(kind) >= 0,
-      '7. and the sentence names ' + kind, got.sentence);
+      '10. and the sentence names ' + kind, got.sentence);
   }
-  refusedWith(t, await proofs.agentOf({ kind: 'password' }, a.client,
-    { base: BASE }), 'STS-AGENT-1043', '7. an unknown kind');
-  refusedWith(t, await proofs.agentOf('jwt-svid', a.client, { base: BASE }),
-    'STS-AGENT-1043', '7. a proof that is not an object');
-  refusedWith(t, await proofs.agentOf(null, '', { base: BASE }),
-    'STS-AGENT-1043', '7. no client');
+  refusedWith(t, await proofs.agentOf({ kind: 'password' }, a.client),
+    'STS-AGENT-1043', '10. an unknown kind');
+  refusedWith(t, await proofs.agentOf('jwt-svid', a.client),
+    'STS-AGENT-1043', '10. a proof that is not an object');
+  refusedWith(t, await proofs.agentOf(null, ''), 'STS-AGENT-1043',
+    '10. no client');
+  refusedWith(t, await proofs.svidAgent(w.aToken, { id: w.otherRealm }),
+    'STS-AGENT-1046', '10. another realm that exists');
+  refusedWith(t, await proofs.agentOf(null, a.client,
+    { id: 'no-such-realm-' + stamp() }), 'STS-AGENT-1046',
+  '10. a realm that is not there');
   log.debug('Leaving kinds().');
 }
 
-// 8: what cannot be read.
-async function unreadable(t, a, token) {
-  log.debug('Entering unreadable().');
+// 11: the registers wrapped.
+async function wrapped(t, w) {
+  log.debug('Entering wrapped().');
+  const k = w.k;
+  const a = w.a;
+  const withAgents = function (changes) {
+    log.debug('Entering withAgents().');
+    const deps = proofs.AgentProof.defaultDeps();
+    deps.agents = function () {
+      return Object.assign({}, k.agents, changes);
+    };
+    log.debug('Leaving withAgents().');
+    return new proofs.AgentProof(deps);
+  };
   const deps = proofs.AgentProof.defaultDeps();
   deps.agents = function () {
     throw new Error('the register is not there');
   };
   const broken = new proofs.AgentProof(deps);
-  refusedWith(t, await broken.svidAgent(token, { base: BASE }),
-    'STS-AGENT-1044', '8. a register that throws, for an SVID');
-  refusedWith(t, await broken.agentOf(null, a.client, { base: BASE }),
-    'STS-AGENT-1044', '8. and for no proof');
-  refusedWith(t, await proofs.svidAgent(token, { id: 'no-such-realm-' +
-    nodeCrypto.randomBytes(3).toString('hex'), base: BASE }),
-  'STS-AGENT-1044', '8. a realm that is not there');
-  log.debug('Leaving unreadable().');
+  refusedWith(t, await broken.svidAgent(w.aToken), 'STS-AGENT-1044',
+    '11. a register that throws, for an SVID');
+  refusedWith(t, await broken.agentOf(null, a.client), 'STS-AGENT-1044',
+    '11. and for no proof');
+
+  const rotated = withAgents({ workload: function (urn, ref) {
+    return Object.assign({}, k.agents.workload(urn, ref),
+      { credential: 'rotated-away-' + stamp() });
+  } });
+  refusedWith(t, await rotated.svidAgent(w.aToken), 'STS-AGENT-1036',
+    '11. a credential the check passed that the entry no longer holds');
+
+  const corrupt = Object.assign({}, k.agents.one(a.id),
+    { identifier: 'apf-corrupt', records: '{"credentials": [' });
+  const unparsable = withAgents({ holders: function (kind, ref) {
+    const out = k.agents.holders(kind, ref);
+    return ref === a.client ? out.concat([corrupt]) : out;
+  } });
+  refusedWith(t, await unparsable.agentOf(null, a.client), 'STS-AGENT-1044',
+    '11. an entry on the host that cannot be parsed, and A is not alone');
+
+  const twice = withAgents({ agentForReference: function () {
+    return { ok: false };
+  } });
+  refusedWith(t, await twice.svidAgent(w.aToken), 'STS-AGENT-1036',
+    '11. a reference the index files under two agents');
+  log.debug('Leaving wrapped().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   const ca = require('../spiffe/spiffe_ca');
+  const otherRealm = 'apfz' + stamp();
+  world.must(k.realms.create({ id: otherRealm, name: otherRealm,
+    domain: otherRealm + '.example', description: 'Created by a test' }),
+  'other realm');
+  await ca.ready(otherRealm);
   log.debug('Leaving run().');
-  return world.inRealm(k, 'apf', async function (realm) {
-    await ca.ready(realm.id);
-    const owner = world.person(k, 'apf-owner');
-    const a = world.agent(k, owner);
-    const b = world.agent(k, owner);
-    const token = await ownHost(t, k, ca, a, b);
-    const inside = await proofs.svidAgent(token, { id: realm.id,
-      base: BASE });
-    t.check(inside.ok === true && inside.agent === a.urn,
-      '1. naming the ambient realm by its id is the same',
-      JSON.stringify(inside));
-    await stopped(t, k, ca, owner);
-    await noProof(t, k, ca, owner, a);
-    await unverifiable(t, k, ca, a, token);
-    await kinds(t, a, token);
-    await unreadable(t, a, token);
-  });
+  try {
+    return await world.inRealm(k, 'apf', async function (realm) {
+      await ca.ready(realm.id);
+      setRealm(k, 'global.publicBaseUrl', PUBLIC_BASE);
+      setRealm(k, 'oauth2.issuer', ISSUER);
+      const owner = world.person(k, 'apf-owner');
+      const w = { k: k, ca: ca, owner: owner, otherRealm: otherRealm,
+        token: PUBLIC_BASE + k.realms.currentPrefix() + '/oauth2/token',
+        a: world.agent(k, owner), b: world.agent(k, owner) };
+      w.sa = bindSpiffe(k, ca, w.a, 'a');
+      w.aToken = await mint(w, w.sa.spiffeId);
+      await ownHost(t, w);
+      await stopped(t, w);
+      await noProof(t, w);
+      await platformPlaced(t, w);
+      await hostsMoving(t, w);
+      await unverifiable(t, w);
+      await kinds(t, w);
+      await wrapped(t, w);
+    });
+  } finally {
+    k.realms.remove(otherRealm);
+  }
 }
 
 module.exports = {
   name: 'agent_proof',
   describe: 'an agent is told apart on its host by a credential of its own: ' +
-            'a JWT-SVID names one active agent and its host, the host has ' +
-            'to name the client, and with no proof only a host\'s single ' +
-            'agent is taken (#3597)',
+            'a JWT-SVID for the realm\'s configured audience names one ' +
+            'active agent, which needs an active binding to the host\'s ' +
+            'client, and with no proof only a host\'s single agent is ' +
+            'taken (#3597)',
   run: run
 };
