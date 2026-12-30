@@ -4195,6 +4195,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    about a token nobody has revoked yet. It answers true only for a grant
    known to be revoked, never for one that is absent. Unfilled it would fail
    open, so `protocol_stack.ts` does not start without it.
+   **`setEndedSessionCheck()` IS THE SAME QUESTION ABOUT A SESSION**: whether
+   the token was issued on one that "End every session" ended. `authn.ts`
+   fills it and requires this file, so the case for a slot is the same cycle.
+   The instant is read before the record, so a realm that never ended every
+   session pays nothing.
 
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at

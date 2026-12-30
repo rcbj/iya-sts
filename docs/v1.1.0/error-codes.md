@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5891** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5895** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 770
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
@@ -83,7 +83,7 @@ is an ordinary outcome.
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 15
-* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 364
+* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 365
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 234
@@ -91,7 +91,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 101
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 305
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 307
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
@@ -2602,6 +2602,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
 | `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
 
@@ -4964,6 +4965,7 @@ Raised from: gnap/.
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
+| `STS-GNAP-0915` | A GNAP grant or token was not used, because the sign-on session it was approved on ended when every session in the realm was ended (authn.sessionsEndedBefore). | HTTP 400 invalid_continuation; at introspection, inactive |
 
 ## STS-DEVICE
 
@@ -6027,6 +6029,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
 
 ## STS-API
 

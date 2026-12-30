@@ -19,7 +19,7 @@
     "@digitalbazaar/ed25519-signature-2020": "^5.4.0",
     "@digitalbazaar/ed25519-verification-key-2020": "^4.2.0",
     "@digitalbazaar/security-context": "^1.0.1",
-    "@digitalbazaar/zcap": "^9.0.1",
+    "@digitalbazaar/zcap": "^9.0.3",
     "@fingerprintjs/fingerprintjs": "5.2.0",
     "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "^0.8.1",
