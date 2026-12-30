@@ -678,20 +678,28 @@ async function standsIn(s, grant, ras, first) {
       oauthClientSecret: nobodySecret,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthGrantType: [EXCHANGE] } });
-  const since = Date.now();
-  const other = await asGateway(nobody, read, nobodySecret);
   // Refused, whichever rule refuses first: the realm's delegation rule
-  // where it is enforced (product), or the act chain's (STS-AGENT-0110).
-  // The refusal is what matters, so the check reads its error and the code
-  // the audit log recorded for it, not one rule's sentence.
-  const audit = other.json.access_token ? {} : (await kit.call('GET',
-    s.base + '/admin-api/audit?per=200')).json || {};
-  const coded = (audit.rows || audit.events || []).filter(function (row) {
-    return whenOf(row) >= since - 1000 && !!row.errorCode &&
-      JSON.stringify(row).indexOf(nobody) >= 0;
-  }).map(function (row) {
-    return row.errorCode;
-  });
+  // where it is enforced (product: invalid_target, STS-OAUTH-0619), or the
+  // act chain's (STS-AGENT-0110). The refusal is what matters, so the check
+  // reads its error and the code the audit log gained, not one rule's
+  // sentence.
+  const NOT_NAMED = ['STS-OAUTH-0619', 'STS-AGENT-0110'];
+  const before = await codesRecorded(s, NOT_NAMED);
+  const other = await asGateway(nobody, read, nobodySecret);
+  // An audit row may be written just after the answer.
+  let after = {};
+  let coded = [];
+  for (let tries = 0; tries < 5 && !coded.length; tries++) {
+    if (tries) {
+      await new Promise(function (done) {
+        setTimeout(done, 1000);
+      });
+    }
+    after = await codesRecorded(s, NOT_NAMED);
+    coded = NOT_NAMED.filter(function (code) {
+      return after[code] > before[code];
+    });
+  }
   s.check('5. a client the assistant\'s application does not name cannot ' +
     'exchange its token', function () {
     assert.strictEqual(other.status, HttpStatus.BAD_REQUEST,
@@ -704,7 +712,8 @@ async function standsIn(s, grant, ras, first) {
     assert.ok(!other.json.access_token, 'it was issued a token');
     assert.ok(['invalid_request', 'invalid_target', 'invalid_grant']
       .indexOf(String(other.json.error)) >= 0, other.text.slice(0, 400));
-    assert.ok(coded.length, 'the audit log recorded no code for ' + nobody);
+    assert.ok(coded.length, 'the audit log gained none of ' +
+              NOT_NAMED.join(', ') + ': ' + JSON.stringify(after));
     log.info('The client nothing names was refused: ' + other.json.error +
              ', recorded as ' + coded.join(' '));
   });
@@ -856,6 +865,23 @@ async function mailed(s, username, subject, since, name) {
   });
   log.debug('Leaving mailed(). ' + found.length);
   return found;
+}
+
+// How many rows of the realm's audit log carry each of these codes.
+async function codesRecorded(s, codes) {
+  log.debug('Entering codesRecorded().');
+  const out = {};
+  for (const code of codes) {
+    const r = await kit.call('GET', s.base + '/admin-api/audit?' +
+      new URLSearchParams({ per: '500', q: code }).toString());
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    out[code] = ((r.json && (r.json.events || r.json.rows)) || [])
+      .filter(function (row) {
+        return row.errorCode === code;
+      }).length;
+  }
+  log.debug('Leaving codesRecorded().');
+  return out;
 }
 
 // What the realm refused since a moment, each with its code, for a failure
