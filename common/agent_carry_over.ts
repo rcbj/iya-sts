@@ -36,7 +36,8 @@
 //      issued on an approval is exchanged by, STS-AGENT-0984).
 //   5. The person who answered is the chain's principal: the person the
 //      chain begins with. A member of a backup group who answered gives no
-//      carry-over.
+//      carry-over. They are compared by SUBJECT, as a username can be given
+//      to somebody else while an approval lives.
 //
 // Holds, suspensions, revocations and compromise marks anywhere in the chain
 // are not decided here: the asking agent's own chain is the one every door
@@ -118,7 +119,7 @@ interface CarryDeps {
   approvals(): Json;
   agents(): Json;
   applications(): Json;
-  /** The username of the person the chain begins with, or ''. */
+  /** The subject of the person the chain begins with, or ''. */
   principalOf(relationshipId: string): string;
   /** Whether a resource is the service named, or under it. */
   under(resource: string, audience: string): boolean;
@@ -255,22 +256,31 @@ class AgentCarryOver {
     }
     // A request nobody answered yet has nobody to compare; the door says
     // it waits, and the answer is compared when it is used.
-    const answered = String(row.answeredBy || '');
-    if (answered) {
-      const principal = this.deps.principalOf(String(below.id));
-      if (!principal || principal.toLowerCase() !== answered.toLowerCase()) {
-        log.debug("Leaving AgentCarryOver.decide(). Another person.");
-        return AgentCarryOver.refusal(AgentCarryOver.CODE_NOT_PRINCIPAL,
-          'invalid_grant', 'The approval was not given by the person the ' +
-          'delegation begins with, so it does not carry over to the ' +
-          'gateway.');
-      }
+    if (row.answeredBy && !this.isPrincipal(row, String(below.id))) {
+      log.debug("Leaving AgentCarryOver.decide(). Another person.");
+      return AgentCarryOver.refusal(AgentCarryOver.CODE_NOT_PRINCIPAL,
+        'invalid_grant', 'The approval was not given by the person the ' +
+        'delegation begins with, so it does not carry over to the ' +
+        'gateway.');
     }
     log.debug("Leaving AgentCarryOver.decide(). It carries over.");
     return { ok: true, key: String(row.key), row: row,
              from: 'urn:uuid:' + approved.identity.replace(/^agent:/, ''),
              to: 'urn:uuid:' + gateway.identity.replace(/^agent:/, ''),
              approvedRelationshipId: String(above.id) };
+  }
+
+  // Whether the person who answered is the one the chain begins with. A row
+  // that does not say who they are, only what they were called, is nobody's:
+  // the name may be somebody else's by now.
+  private isPrincipal(row: Json, relationshipId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentCarryOver.isPrincipal().");
+    const principal = this.deps.principalOf(relationshipId).toLowerCase();
+    const yes = !!principal &&
+      principal === String(row.answeredSubject || '').toLowerCase();
+    log.debug("Leaving AgentCarryOver.isPrincipal(). " + yes);
+    return yes;
   }
 
   // A delegation as it is stored, whatever its state: whether it is live is

@@ -161,6 +161,29 @@ async function given(t) {
   log.debug('Leaving given().');
 }
 
+async function whoGave(t) {
+  log.debug('Entering whoGave().');
+  const w = world();
+  const node = w.node();
+  const first = await w.given(node, { runs: 4 });
+  // Who gave it, where the door knew who signed in, and not only a name.
+  const ran = async function (subject) {
+    node.kept.change(first.said.standing.id, function (copy) {
+      copy.signedInAs = subject;
+    });
+    const each = next();
+    const got = await node.book.settle(w.asking(each));
+    t.check(got.ok === true, 'B. a run', JSON.stringify(got));
+    return node.book.transactionRow(w.rel, each).answeredSubject;
+  };
+  const giver = 'urn:uuid:00000000-0000-4000-8000-000000000097';
+  t.equal(await ran(giver), giver,
+    'B. a run\'s row keeps who gave the standing approval');
+  t.equal(await ran(undefined), '',
+    'B. and names nobody where only a name is known');
+  log.debug('Leaving whoGave().');
+}
+
 async function repeating(t) {
   log.debug('Entering repeating().');
   const w = world();
@@ -288,6 +311,7 @@ async function run(t) {
   log.debug('Entering run().');
   await given(t);
   await repeating(t);
+  await whoGave(t);
   await nodes(t);
   await stronger(t);
   await withdrawn(t);

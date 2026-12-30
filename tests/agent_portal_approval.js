@@ -171,6 +171,9 @@ function engineOf(policy) {
     available: function () {
       return true;
     }
+  }, subjectOf: function (who) {
+    // `alice` has no entry: her name and her subject are one person's.
+    return who === 'alice' || who === 'urn:uuid:a' ? 'urn:uuid:a' : '';
   }, sessions: function () {
     return { get: function () {
       return { ok: true, session: made.session };
