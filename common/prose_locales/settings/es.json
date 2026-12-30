@@ -15343,6 +15343,14 @@
     "en": "c9990b957c40f5a4",
     "text": "Lo máximo que vive un token de acceso emitido para una transacción aprobada. No se emite ningún token de actualización junto a él."
   },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Una aprobación también vale para el agente de la pasarela"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Activado, el valor predeterminado: la aprobación de una persona de una transacción para un agente también vale para una pasarela registrada como agente directamente debajo de él, cuando la aplicación del agente nombra esa pasarela en oauthAgentGateway, la llamada es para la misma transacción y audiencia, y la persona que aprobó es aquella con la que comienza la delegación. La aprobación se sigue gastando una sola vez, por cualquiera de los dos que la use, y una retención o una suspensión en cualquier punto de la cadena sigue denegando. Desactivado, el agente de la pasarela necesita una aprobación propia."
+  },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
     "text": "Vigencia del Transaction Token (segundos)"

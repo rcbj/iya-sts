@@ -129,6 +129,23 @@ class AgentApprovers {
   }
 
   /**
+   * The person a live chain begins with: the delegator of its first link,
+   * when that is a person (#3585). A sponsor is not the principal.
+   *
+   * @param relationshipId - the relationship the last agent acts on
+   * @returns their username, or '' when the chain is not live or begins
+   *   with no person; it throws where the directory cannot be read
+   */
+  static principalOf(relationshipId: string): string {
+    log.debug("Entering AgentApprovers.principalOf().");
+    const chain = AgentApprovers.chain(relationshipId);
+    const first = chain.length ? chain[chain.length - 1] : null;
+    const out = first ? AgentApprovers.personOf(first.delegator) : '';
+    log.debug("Leaving AgentApprovers.principalOf(). " + !!out);
+    return out;
+  }
+
+  /**
    * The links from this relationship up to the one the chain begins with.
    *
    * @param relationshipId - the relationship the agent acts on

@@ -15343,6 +15343,14 @@
     "en": "c9990b957c40f5a4",
     "text": "依據已核准交易簽發的存取權杖的最長有效期。不會隨之簽發重新整理權杖。"
   },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "核准也適用於閘道的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "開啟（預設）：某人對代理的一筆交易的核准，也適用於直接在其下方註冊為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，且核准者是委派鏈起始的那個人。核准仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的核准。"
+  },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
     "text": "Transaction Token 有效期（秒）"

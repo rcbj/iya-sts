@@ -15343,6 +15343,14 @@
     "en": "c9990b957c40f5a4",
     "text": "依据已批准交易签发的访问令牌的最长有效期。不会随之签发刷新令牌。"
   },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "审批也适用于网关的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "开启（默认）：某人对代理的一笔事务的审批，也适用于直接在其下方注册为代理的网关，前提是该代理的应用在 oauthAgentGateway 中列出该网关、调用针对同一事务和受众，并且审批人是委托链起始的那个人。审批仍只被消耗一次，由两者中使用它的一方消耗；链上任何位置的冻结或暂停仍会拒绝。关闭时，网关的代理需要自己的审批。"
+  },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
     "text": "Transaction Token 有效期（秒）"
