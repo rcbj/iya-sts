@@ -448,6 +448,48 @@ class AgentOperations {
   }
 
   /**
+   * The identifiers of the application permissions a scope or an operation
+   * is: the value itself where an application declares it, and the value
+   * under the permission base of each application one of the addresses
+   * names (by its `oauthAudience`, or as its permission base, with or
+   * without the trailing `/`). An identifier names ONE API's permission, so
+   * a never list entry written as one bars that permission however it is
+   * asked for, and not another API's of the same name (rcbj, 2026-12-29).
+   *
+   * A register that cannot be read throws, and the caller refuses.
+   *
+   * @param value - one scope, or one operation
+   * @param addresses - where it is asked for
+   * @returns the identifiers, each once; none for a value that names none
+   */
+  static permissionsOf(value: string, addresses: string[]): string[] {
+    helpers.log.debug("Entering AgentOperations.permissionsOf().");
+    const wanted = String(value || '').trim();
+    const applications = require('./applications');
+    const out: string[] = [];
+    const take = function (id: string): void {
+      const found = id ? applications.forPermission(id) : null;
+      const named = found ? String(found.id || id) : '';
+      if (named && out.indexOf(named) < 0) {
+        out.push(named);
+      }
+    };
+    if (wanted) {
+      take(wanted);
+      addresses.forEach(function (address: string) {
+        const app = applications.forAudience(address) ||
+          applications.forPermissionBase(address);
+        const base = app ? applications.permissionBaseOf(
+          (app.fields || {}).oauthPermissionBaseUri) : '';
+        take(base ? base + wanted : '');
+      });
+    }
+    helpers.log.debug("Leaving AgentOperations.permissionsOf(). " +
+                      out.length);
+    return out;
+  }
+
+  /**
    * A value in every spelling it is compared in: without its case, and for
    * an address as a URL parser writes it, with the escapes of ordinary
    * characters read. `https://a.example:443/%61` is `https://a.example/a`.

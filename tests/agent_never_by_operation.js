@@ -6,26 +6,37 @@
 // File: agent_never_by_operation.js
 //
 // ===========================================================================
-// AN OPERATION BARRED BY NAME IS BARRED HOWEVER ITS SCOPE IS WRITTEN (#3028,
-// section 23), through the real registers, policies and doors.
+// AN OPERATION BARRED BY NAME IS BARRED HOWEVER ITS SCOPE IS WRITTEN, AND ONE
+// BARRED BY ITS IDENTIFIER IS THAT API'S ONLY (#3028, section 23), through
+// the real registers, policies and doors.
 //
-// An API declares two permissions, `shred` and `file`, under its base. The
-// never list (the realm's `agents.neverOperations`, or an agent's own
-// `forbiddenOperations`) names `shred`. A delegation lists the permission in
-// one of four spellings: the bare name, the whole identifier, the identifier
-// with its scheme and host in upper case, and the identifier with a trailing
-// `/`. For each spelling, at every door:
+// Two APIs each declare the permissions `shred` and `file` under a base of
+// their own. A never list (the realm's `agents.neverOperations`, or an
+// agent's own `forbiddenOperations`) names `shred`, or the payroll API's
+// `shred` by its whole identifier. A delegation lists both permissions in
+// one spelling: the bare name, the identifier, the identifier with its
+// scheme and host in upper case, with a trailing `/`, with a query, with a
+// fragment, with user information, or with `//` in its path. An identifier
+// whose `/` is escaped (`%2F`) names no permission, and nothing bars it.
+// Each is asked for at the API's audience and at its permission base (the
+// `aud` a token carries), at every door:
 //
-//   * issue: a token exchange, and the last question before an approval is
-//     spent;
-//   * approval: whether a person may be asked about it;
-//   * use: what introspection reads of a token (`agent_renewal.use()`), a
-//     refresh, an AuthZEN question and an external authorization check;
+//   * issue: a token exchange, a GNAP grant, and the last question before
+//     an approval is spent;
+//   * approval: whether a person may be asked, and an authorization detail;
+//   * use: what introspection reads of a token (`agent_renewal.use()`) and
+//     of a GNAP token, a refresh, an AuthZEN question and an external
+//     authorization check.
 //
 //   1. with nothing barred, each door answers as it would;
 //   2. barred by name, `shred` is refused in every spelling at every door,
-//      and `file` is answered as in 1;
-//   3. barred by an agent's own list, the same.
+//      at either API, and `file` is answered as in 1;
+//   3. barred by name on the agent's own list, the same;
+//   4. barred by the payroll identifier, the payroll `shred` is refused in
+//      every spelling, its bare name included, and the ledger API's `shred`
+//      is answered as in 1;
+//   5. barred by that identifier on the agent's own list, the same;
+//   6. where the permissions cannot be read, a question is refused.
 //
 // A door's answer is the code it refused with, `dropped` where it issued
 // without that scope, or '' for a yes.
@@ -39,24 +50,38 @@ const world = require('./tools/agent_authz_world');
 const log = require('bunyan').createLogger({ name: 'agent_never_by_operation',
   level: process.env.LOG_LEVEL || 'info' });
 
-const API = world.RESOURCE;
-const BASE = API + '/';
 const NEVER_OP = 'agents.neverOperations';
 const NEVER = 'STS-AGENT-0710';
-const APPLICATION = 'nbo-vault';
 const CALLER = { kind: 'application', name: 'nbo-pep', door: 'bearer',
                  identifier: 'nbo-pep', clientId: 'nbo-pep',
                  roles: ['AUTHZEN_PEPS'] };
 
-// The four ways a delegation may write one permission.
+// The two APIs: each one's audience, and its permission base.
+const PAYROLL = Object.freeze({ application: 'nbo-vault',
+  audience: world.RESOURCE, base: world.RESOURCE + '/' });
+const LEDGER = Object.freeze({ application: 'nbo-ledger',
+  audience: 'https://ledger.example/api',
+  base: 'https://ledger.example/api/' });
+
+// The ways a delegation may write one permission of one API.
 const SPELLINGS = Object.freeze({
-  bare: (name) => name,
-  identifier: (name) => BASE + name,
+  bare: (api, name) => name,
+  identifier: (api, name) => api.base + name,
   // RFC 3986 section 6.2.2.1: the scheme and the host have no case.
-  'upper case': (name) => BASE.replace(/^https:\/\/[^/]+/, (whole) =>
-    whole.toUpperCase()) + name,
-  'trailing slash': (name) => BASE + name + '/'
+  'upper case': (api, name) => api.base.replace(/^https:\/\/[^/]+/,
+    (whole) => whole.toUpperCase()) + name,
+  'trailing slash': (api, name) => api.base + name + '/',
+  query: (api, name) => api.base + name + '?v=1',
+  fragment: (api, name) => api.base + name + '#v',
+  'user information': (api, name) => api.base.replace('https://',
+    'https://u@') + name,
+  'double slash': (api, name) => api.base + '/' + name,
+  'escaped slash': (api, name) => api.base.replace(/\/$/, '%2F') + name
 });
+
+// Where `/` is escaped, the value names no permission, and is answered as
+// though nothing were barred.
+const NO_PERMISSION = Object.freeze(['escaped slash']);
 
 function set(key, value) {
   log.debug('Entering set(). ' + key);
@@ -64,37 +89,45 @@ function set(key, value) {
   log.debug('Leaving set().');
 }
 
-// The API, its two permissions, and every spelling given a class that runs
+// Both APIs, their permissions, and every spelling given a class that runs
 // alone: AuthZEN asks the class of an operation as the question writes it,
 // so only the never list can refuse here.
-function api(k) {
-  log.debug('Entering api().');
-  world.must(k.applications.createApplication({ identifier: APPLICATION,
-    kind: 'oauth2-client', name: APPLICATION, protocols: ['oauth2'],
-    fields: { oauthClientId: [APPLICATION], oauthAudience: [API],
-      oauthPermissionBaseUri: BASE,
-      oauthPermission: ['shred|Shred a record', 'file|File a record'] } }),
-  'application');
-  const classes = ['read=read', 'openid=read'];
-  Object.keys(SPELLINGS).forEach(function (spelling) {
-    ['shred', 'file'].forEach(function (name) {
-      classes.push(SPELLINGS[spelling](name) + '=read');
-    });
+function apis(k) {
+  log.debug('Entering apis().');
+  const classes = ['read=read', 'openid=read', 'shred=read', 'file=read'];
+  [PAYROLL, LEDGER].forEach(function (api) {
+    world.must(k.applications.createApplication({
+      identifier: api.application, kind: 'oauth2-client',
+      name: api.application, protocols: ['oauth2'],
+      fields: { oauthClientId: [api.application],
+        oauthAudience: [api.audience], oauthPermissionBaseUri: api.base,
+        oauthPermission: ['shred|Shred a record', 'file|File a record'] } }),
+    'application ' + api.application);
+    Object.keys(SPELLINGS).filter((one) => one !== 'bare')
+      .forEach(function (spelling) {
+        ['shred', 'file'].forEach(function (name) {
+          classes.push(SPELLINGS[spelling](api, name) + '=read');
+        });
+      });
   });
   set('agents.operationClasses', classes.join(','));
-  log.debug('Leaving api().');
+  log.debug('Leaving apis().');
 }
 
-// An agent on a delegation that lists both permissions in one spelling.
-function delegated(k, spelling) {
+// An agent on a delegation that lists both permissions of one API in one
+// spelling, at its audience and at its permission base.
+function delegated(k, api, spelling) {
   log.debug('Entering delegated(). ' + spelling);
-  const both = ['shred', 'file'].map(SPELLINGS[spelling]);
+  const both = ['shred', 'file'].map((name) =>
+    SPELLINGS[spelling](api, name));
+  const places = [api.audience, api.base];
   log.debug('Leaving delegated().');
   return world.ready(k, { scopes: ['openid'].concat(both),
-                          operations: ['read'].concat(both) });
+    operations: ['read'].concat(both), audiences: places,
+    resources: places });
 }
 
-function external() {
+function external(api) {
   log.debug('Entering external().');
   const authzen = require('../authzen/authzen');
   const ext = require('../authzen/ext_authz');
@@ -102,7 +135,7 @@ function external() {
   const surface = new authzen.AuthzenSurface(Object.assign({}, deps, {
     caller: Object.assign(Object.create(deps.caller), {
       applicationOf: function () {
-        return { application: APPLICATION };
+        return { application: api.application };
       } }) }));
   // The realm's own XACML policy says yes: the agent's verdict is what is
   // asked here.
@@ -119,65 +152,85 @@ function external() {
     } }));
 }
 
-// Each door's answer about one scope, as `w` would use it.
-function doors(k, w, scope) {
+// Each door's answer about one scope, as `w` would use it at `place`.
+function doors(k, w, api, scope, place) {
   log.debug('Entering doors().');
   const renewal = require('../oauth-oidc/agent_renewal');
   const issuance = require('../common/agent_issuance');
+  const gnap = require('../gnap/gnap_grants');
   const OAuth2 = require('../oauth-oidc/oauth2');
   const claims = { agentId: w.agent.urn, relationshipId: w.relationship,
                    sessionId: w.session };
-  const asking = Object.assign({ audience: API, audiences: [API],
+  const asking = Object.assign({ audience: place, audiences: [place],
     hostIds: [w.agent.host], door: 'oauth', grant: '' }, claims);
   const coded = function (refused) {
     return refused ? String(k.errorCodes.codeOf(refused) || 'refused') : '';
   };
+  const right = [{ type: 'api', actions: [scope], locations: [place] }];
   const out = {
     'token exchange': async function () {
-      const got = await world.exchange(w, { scope: 'openid ' + scope });
+      const got = await world.exchange(w, { scope: 'openid ' + scope,
+        audiences: [place], resources: [place] });
       return got.refused ? String(got.code)
         : (String(got.scope || '').split(' ').indexOf(scope) >= 0 ? ''
           : 'dropped');
     },
+    'GNAP grant': async function () {
+      const app = require('../common/applications').get(w.agent.client);
+      const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
+        .projectDerived({ client: { identifier: w.agent.client,
+          instanceId: w.agent.client } }, app,
+        { sub: w.owner.name, username: w.owner.name,
+          jti: 'jti-' + nodeCrypto.randomUUID() }, [{ access: right }], {},
+        '');
+      return got.ok ? ((got.kept.scopes || []).length ? '' : 'dropped')
+        : String(got.code);
+    },
     'approval spent': async function () {
       return coded(issuance.mayIssue(Object.assign({ scopes: ['openid'],
-        approval: { operation: scope, resource: API } }, asking)));
+        approval: { operation: scope, resource: place } }, asking)));
     },
     'approval asked': async function () {
       return coded(issuance.mayAsk(Object.assign({
-        transaction: { operation: scope, resource: API } }, asking)));
+        transaction: { operation: scope, resource: place } }, asking)));
     },
     'authorization details': async function () {
       // As the token endpoint asks: what a detail may ride on is judged
       // after.
       const details = [{ type: 'agent_transaction', actions: [scope],
-        identifier: API,
+        identifier: place,
         transaction_id: 'tx-' + nodeCrypto.randomBytes(5).toString('hex') }];
       const got = new OAuth2.OAuth2Server(OAuth2.OAuth2Server.defaultDeps())
-        .withoutStrayTransaction(await world.exchange(w, { details: details }),
-          details);
+        .withoutStrayTransaction(await world.exchange(w, { details: details,
+          audiences: [place], resources: [place] }), details);
       return got.refused ? String(got.code) : '';
     },
     'use': async function () {
       const got = renewal.use(Object.assign({ scope: 'openid ' + scope,
-        aud: API, sts_agent: w.agent.urn }, claims));
+        aud: place, sts_agent: w.agent.urn }, claims));
       return got.code || (got.scopes.indexOf(scope) >= 0 ? '' : 'dropped');
+    },
+    'GNAP use': async function () {
+      const got = renewal.use(Object.assign({ access: right,
+        aud: api.application, sts_agent: w.agent.urn }, claims));
+      return got.code || (got.scopes.length ? '' : 'dropped');
     },
     'refresh': async function () {
       const got = renewal.refusal(Object.assign({ renews: {
-        scopes: [scope], targets: [API] } }, claims), [w.agent.client]);
+        scopes: [scope], targets: [place] } }, claims), [w.agent.client]);
       return got ? got.code : '';
     },
     'AuthZEN': async function () {
-      return world.ask(k, w.agent.urn, { operation: scope,
-        asker: { application: APPLICATION, own: [APPLICATION] } }).code;
+      return world.ask(k, w.agent.urn, { operation: scope, resource: place,
+        asker: { application: api.application, own: [api.application] } })
+        .code;
     },
     'external authorization': async function () {
-      const got = await external().ask(scope, 'api', API, {
+      const got = await external(api).ask(scope, 'api', place, {
         subject: { type: 'agent', id: w.agent.urn },
         agent: { delegation: w.relationship, session: w.session },
         claims: { exp: Math.floor(Date.now() / 1000) + 300 } }, CALLER,
-      APPLICATION, 'request-1', null);
+      api.application, 'request-1', null);
       return got ? String(got.code || got.said) : '';
     }
   };
@@ -185,10 +238,10 @@ function doors(k, w, scope) {
   return out;
 }
 
-async function answers(k, w, scope) {
+async function answers(k, w, api, scope, place) {
   log.debug('Entering answers().');
   const out = {};
-  const all = doors(k, w, scope);
+  const all = doors(k, w, api, scope, place);
   for (const name of Object.keys(all)) {
     out[name] = await all[name]();
   }
@@ -196,18 +249,23 @@ async function answers(k, w, scope) {
   return out;
 }
 
-// What each door answers where nothing refuses: a yes, and for a detail
-// whose operation runs alone, that nobody is asked about it.
-const YES = Object.freeze({ 'token exchange': '', 'approval spent': '',
-  'approval asked': '', 'authorization details': 'STS-AGENT-0490', use: '',
+// What each door answers at an API's audience where nothing refuses: a yes,
+// and for a detail whose operation runs alone, that nobody is asked about
+// it.
+const YES = Object.freeze({ 'token exchange': '', 'GNAP grant': '',
+  'approval spent': '', 'approval asked': '',
+  'authorization details': 'STS-AGENT-0490', use: '', 'GNAP use': '',
   refresh: '', AuthZEN: '', 'external authorization': '' });
 
 // What each door answers about an operation that is barred: a token is
 // issued, or still good, without that scope, and every other door refuses.
 const BARRED = Object.freeze({ 'token exchange': 'dropped',
-  'approval spent': NEVER, 'approval asked': NEVER,
-  'authorization details': NEVER, use: 'dropped', refresh: NEVER,
-  AuthZEN: NEVER, 'external authorization': 'access_denied' });
+  'GNAP grant': NEVER, 'approval spent': NEVER, 'approval asked': NEVER,
+  'authorization details': NEVER, use: 'dropped', 'GNAP use': NEVER,
+  refresh: NEVER, AuthZEN: NEVER, 'external authorization': 'access_denied' });
+
+// What a register that cannot be read is refused with.
+const UNKNOWN = 'STS-AGENT-0123';
 
 function says(t, got, want, what) {
   log.debug('Entering says().');
@@ -217,47 +275,108 @@ function says(t, got, want, what) {
   log.debug('Leaving says().');
 }
 
-async function spellings(t, k, number, bar, unbar) {
-  log.debug('Entering spellings(). ' + number);
-  for (const spelling of Object.keys(SPELLINGS)) {
-    const w = delegated(k, spelling);
-    const shred = SPELLINGS[spelling]('shred');
-    const file = SPELLINGS[spelling]('file');
-    const what = number + '. ' + spelling + ' (' + shred + ')';
-    if (number === 2) {
-      says(t, await answers(k, w, shred), YES, '1. nothing barred, ' +
-        spelling + ' (' + shred + ')');
-      says(t, await answers(k, w, file), YES, '1. nothing barred, ' +
-        spelling + ' (' + file + ')');
+// The realm's never list, or the agent's own.
+function barring(k, own) {
+  log.debug('Entering barring(). ' + own);
+  log.debug('Leaving barring().');
+  return function (w, entry) {
+    if (own) {
+      world.must(k.agents.act('update', { id: w.agent.id,
+        forbiddenOperations: entry ? [entry] : [] }, 'the-admin'),
+      'never list');
+    } else {
+      set(NEVER_OP, entry);
     }
-    bar(w);
-    try {
-      says(t, await answers(k, w, shred), BARRED, what + ' is barred');
-      says(t, await answers(k, w, file), YES, what + ': ' + file +
-        ' is not');
-    } finally {
-      unbar(w);
+  };
+}
+
+// One API's permissions in one spelling, at its audience and at its
+// permission base, against an entry by name and one by the payroll
+// identifier, on one list.
+async function spelled(t, k, api, spelling, lists) {
+  log.debug('Entering spelled(). ' + spelling);
+  const w = delegated(k, api, spelling);
+  const shred = SPELLINGS[spelling](api, 'shred');
+  const file = SPELLINGS[spelling](api, 'file');
+  const named = NO_PERMISSION.indexOf(spelling) < 0;
+  for (const place of [api.audience, api.base]) {
+    const where = api.application + ', ' + spelling + ' (' + shred +
+      ') at ' + place;
+    const before = { shred: await answers(k, w, api, shred, place),
+                     file: await answers(k, w, api, file, place) };
+    if (place === api.audience) {
+      says(t, before.shred, YES, '1. nothing barred: ' + where);
+      says(t, before.file, YES, '1. nothing barred: ' + where + ', file');
+    }
+    for (const list of lists) {
+      for (const entry of ['shred', PAYROLL.base + 'shred']) {
+        const bars = named && (entry === 'shred' || api === PAYROLL);
+        const number = (entry === 'shred' ? 2 : 4) + (list.own ? 1 : 0);
+        const what = number + '. ' + entry + ' on the ' + list.name +
+          ' list: ' + where;
+        list.bar(w, entry);
+        try {
+          says(t, await answers(k, w, api, shred, place),
+            bars ? BARRED : before.shred, what + (bars ? ' is barred'
+              : ' is answered as before'));
+          says(t, await answers(k, w, api, file, place), before.file,
+            what + ', file is answered as before');
+        } finally {
+          list.bar(w, '');
+        }
+      }
     }
   }
-  log.debug('Leaving spellings().');
+  log.debug('Leaving spelled().');
+}
+
+// A declared permission that cannot be read refuses the question.
+async function unreadable(t, k) {
+  log.debug('Entering unreadable().');
+  const applications = require('../common/applications');
+  const w = delegated(k, PAYROLL, 'identifier');
+  const file = SPELLINGS.identifier(PAYROLL, 'file');
+  const real = applications.forPermission;
+  applications.forPermission = function () {
+    throw new Error('the test: the permissions cannot be read');
+  };
+  // The doors whose question is the verdict's alone. A token exchange reads
+  // the permissions before it asks, and is refused there.
+  const asked = ['AuthZEN', 'use', 'approval asked', 'refresh'];
+  const all = doors(k, w, PAYROLL, file, PAYROLL.audience);
+  const got = {};
+  try {
+    for (const name of asked) {
+      got[name] = await all[name]();
+    }
+  } finally {
+    applications.forPermission = real;
+  }
+  asked.forEach((name) => t.check(!!got[name],
+    '6. unreadable permissions refuse: ' + name, JSON.stringify(got[name])));
+  // The others read the permissions before they ask, and refuse there. An
+  // approval is asked about the operation alone, so the verdict reads them.
+  t.equal(got['approval asked'], UNKNOWN, '6. an approval is refused as a ' +
+    'verdict nobody can act on');
+  log.debug('Leaving unreadable().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   await world.inRealm(k, 'nbo', async function () {
-    api(k);
-    t.log.info('=== 1, 2. the realm\'s never list names shred ===');
-    await spellings(t, k, 2, () => set(NEVER_OP, 'shred'),
-      () => set(NEVER_OP, ''));
-    t.log.info('=== 3. the agent\'s own never list names shred ===');
-    const own = function (list) {
-      return function (w) {
-        world.must(k.agents.act('update', { id: w.agent.id,
-          forbiddenOperations: list }, 'the-admin'), 'never list');
-      };
-    };
-    await spellings(t, k, 3, own(['shred']), own([]));
+    apis(k);
+    const realm = { name: 'realm\'s', own: false, bar: barring(k, false) };
+    const own = { name: 'agent\'s', own: true, bar: barring(k, true) };
+    for (const api of [PAYROLL, LEDGER]) {
+      for (const spelling of Object.keys(SPELLINGS)) {
+        // The agent's own list is asked of three spellings: it is compared
+        // by the same code as the realm's.
+        await spelled(t, k, api, spelling, ['bare', 'identifier', 'query']
+          .indexOf(spelling) >= 0 ? [realm, own] : [realm]);
+      }
+    }
+    await unreadable(t, k);
   });
   log.debug('Leaving run().');
 }
@@ -265,6 +384,7 @@ async function run(t) {
 module.exports = {
   name: 'agent_never_by_operation',
   describe: 'an operation barred by name is barred however its scope is ' +
-            'written, at every door (#3028)',
+            'written, and one barred by its identifier is that API\'s ' +
+            'only, at every door (#3028)',
   run: run
 };

@@ -4656,14 +4656,22 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   policy an administrator writes lifts it. The fact is what the realm and
   EVERY agent of the chain forbid. It is asked before the approval, so nobody
   is asked to approve what would be refused.
-* **AN OPERATION IS COMPARED BY ITS NAME, HOWEVER ITS SCOPE IS WRITTEN**
-  (`AgentVerdicts.wanted()`). What a question wants is its text, the `acts` a
-  door gave it, and the operation the text names as a declared permission in
-  any of the never list's spellings (`operationsOf()`, through
-  `AgentOperations.scopeOperation()`). It is derived there and not by each
-  door because a use, a renewal and an approval set no `acts`: setting it
-  would ask the operation's class at those doors too, which they do not.
-  `tests/agent_never_by_operation.js` holds every spelling at every door.
+* **AN OPERATION IS COMPARED AS THE PERMISSION IT IS, HOWEVER ITS SCOPE IS
+  WRITTEN** (`AgentVerdicts.wanted()`). What a question wants is its text,
+  the `acts` a door gave it, and every declared permission the text names
+  (`permissionsAt()`, through `AgentOperations.permissionsOf()`), by its
+  identifier and its name, in any of the never list's spellings and without
+  an address's query, fragment, user information or doubled `/`. A bare name
+  names the permission of that name at each address of the WHOLE ask
+  (`places()`), so an identifier on the list bars that one API's permission
+  however it is asked for, and another API's of the same name stays allowed
+  (rcbj, 2026-12-29). It is derived there and not by each door: a use, a
+  renewal and an approval set no `acts` (setting it would ask the class at
+  those doors too), and a door asks a scope and its audiences as separate
+  questions. A lookup that throws refuses (`bounded()`, `names()`).
+  `agent_renewal.use()` drops a scope either of whose two spellings a never
+  list barred. `tests/agent_never_by_operation.js` holds every spelling at
+  every door.
 * **WHICH CLASS RUNS ALONE IS THE REALM'S POLICY'S** (`agent_class_rule.ts`,
   the parameter `runsAlone`). The classes of an operation are a fact: the
   realm's, the agent's and each delegation's, and one the realm gave none is

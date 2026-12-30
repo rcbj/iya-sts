@@ -29,8 +29,8 @@
 // the door's own. A word the table does not have is the policy's denial.
 //
 // A LIBRARY: it registers no route and changes nothing. The one register it
-// reads is the applications' declared permissions, for the operation a scope
-// is where the never list is compared (`wanted()`).
+// reads is the applications' declared permissions, for the permission a
+// scope is where the never list is compared (`wanted()`).
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -306,69 +306,139 @@ class AgentVerdicts {
   // GNAP right is a scope here, so a scope is an operation as well; every
   // kind of address is a resource.
   //
-  // AN OPERATION IS COMPARED BY ITS NAME HOWEVER ITS SCOPE IS WRITTEN. The
-  // never list names an operation (`shred`), and a scope or an operation
-  // that is an application's declared permission is that permission's
-  // operation, whether it is written by its bare name or by its whole
-  // identifier (`https://api.example/shred`). So three things are compared:
-  // the text as it was written, the operation a door said it is (`acts`),
-  // and the operation the text names as a permission (`operationsOf()`).
-  // The last is asked here, and not by each door, because the doors that ask
+  // AN OPERATION IS COMPARED AS THE PERMISSION IT IS, HOWEVER ITS SCOPE IS
+  // WRITTEN. The never list names an operation (`shred`), or one API's
+  // permission by its identifier (`https://api.example/shred`). So beside
+  // the text as it was written and the operation a door said it is
+  // (`acts`), a scope or an operation is compared as every application
+  // permission it names (`permissionsAt()`): its identifier and its name.
+  // A bare name names the permission of that name at each of `at`, the
+  // addresses the whole ask is about (`places()`), so an identifier on the
+  // list bars that API's permission asked for by its bare name, and not
+  // another API's of the same name (rcbj, 2026-12-29).
+  //
+  // It is asked here, and not by each door, because the doors that ask
   // about a token's use, a renewal or an approval set no `acts` (the class
-  // of an operation is not asked there), and the never list holds at every
-  // one of them.
+  // of an operation is not asked there), and a door that asks about a scope
+  // and its audiences asks them as separate questions. A register that
+  // cannot be read throws, and `bounded()` refuses it.
   //
   // Once for each question at each pass of `within()`, so no Entering/Leaving
-  // pair: `operationsOf()` logs its own.
-  private static wanted(questions: Question[]): string[] {
+  // pair: `permissionsAt()` logs its own.
+  private static wanted(questions: Question[], at: string[] = []):
+      string[] {
     const out: string[] = [];
-    const add = function (kind: string, value: string): void {
-      operations.spellings(value).forEach(function (text) {
-        out.push(kind + ' ' + text + END);
-      });
-    };
     questions.forEach(function (question) {
       AgentVerdicts.values(question).forEach(function (one) {
         const operation = one[0] === 'operation' || one[0] === 'scope';
-        add(operation ? 'operation' : 'resource', one[1]);
+        AgentVerdicts.said(out, operation ? 'operation' : 'resource', one[1]);
         if (operation) {
-          AgentVerdicts.operationsOf(one[1]).forEach((named) =>
-            add('operation', named));
+          AgentVerdicts.permissionsAt(one[1], at).forEach((named) =>
+            AgentVerdicts.said(out, 'operation', named));
         }
       });
       if (question.acts !== undefined) {
-        add('operation', String(question.acts));
+        AgentVerdicts.said(out, 'operation', String(question.acts));
       }
     });
     return out.filter((one, i) => out.indexOf(one) === i);
   }
 
-  // The operations a scope or an operation names as an application's
-  // declared permission, the way every door names one
-  // (`AgentOperations.scopeOperation()`, with no classes and no delegation,
-  // so that only a permission counts). It is asked in every spelling the
-  // never list is compared in, so an identifier in another case, or with a
-  // trailing `/`, names what the identifier does: the comparison may refuse
-  // more than one spelling, never less. A lookup that throws names none; the
-  // text is still compared as it was written.
-  private static operationsOf(value: string): string[] {
-    helpers.log.debug("Entering AgentVerdicts.operationsOf().");
+  // One value of what is wanted, in every spelling it is compared in.
+  private static said(out: string[], kind: string, value: string): void {
+    helpers.log.debug("Entering AgentVerdicts.said(). " + kind);
+    operations.spellings(value).forEach(function (text) {
+      out.push(kind + ' ' + text + END);
+    });
+    helpers.log.debug("Leaving AgentVerdicts.said().");
+  }
+
+  // The addresses an ask is about: every audience, resource and target of
+  // its questions, each once.
+  private static places(questions: Question[]): string[] {
+    helpers.log.debug("Entering AgentVerdicts.places().");
     const out: string[] = [];
-    [value.trim()].concat(operations.spellings(value))
-      .forEach(function (text) {
-        try {
-          const named = String(operations.scopeOperation(text,
-            { classes: [] }) || '');
-          if (named && out.indexOf(named) < 0) {
-            out.push(named);
+    questions.forEach(function (question) {
+      [question.audience, question.resource, question.target]
+        .forEach(function (one) {
+          if (one !== undefined && out.indexOf(String(one)) < 0) {
+            out.push(String(one));
           }
-        } catch (e) {
-          helpers.log.debug("Caught in AgentVerdicts.operationsOf(): " +
-            ((e && (e as Error).message) || e));
-        }
+        });
+    });
+    helpers.log.debug("Leaving AgentVerdicts.places(). " + out.length);
+    return out;
+  }
+
+  // The application permissions a scope or an operation names
+  // (`AgentOperations.permissionsOf()`), each by its identifier and by its
+  // name. It is asked in every spelling the never list is compared in, and
+  // for an address also without its fragment, query and user information
+  // and with each run of `/` in its path made one, so the comparison may
+  // refuse more spellings than one, never fewer. An escaped `/` (`%2F`) is
+  // not a separator and is not read as one. A lookup that throws is not
+  // caught: what cannot be read refuses.
+  private static permissionsAt(value: string, at: string[]): string[] {
+    helpers.log.debug("Entering AgentVerdicts.permissionsAt().");
+    const plain = AgentVerdicts.unadorned(value);
+    const tried = [value.trim()].concat(operations.spellings(value),
+      plain ? [plain].concat(operations.spellings(plain)) : []);
+    const out: string[] = [];
+    tried.filter((one, i) => !!one && tried.indexOf(one) === i)
+      .forEach(function (text) {
+        operations.permissionsOf(text, at).forEach(function (id) {
+          [id, operations.scopeOperation(id, { classes: [] })]
+            .forEach(function (one) {
+              if (one && out.indexOf(one) < 0) {
+                out.push(one);
+              }
+            });
+        });
       });
-    helpers.log.debug("Leaving AgentVerdicts.operationsOf(). " +
+    helpers.log.debug("Leaving AgentVerdicts.permissionsAt(). " +
                       out.join());
+    return out;
+  }
+
+  // An address without its fragment, query and user information, and with
+  // each run of `/` in its path made one; '' for what is not an address.
+  private static unadorned(value: string): string {
+    helpers.log.debug("Entering AgentVerdicts.unadorned().");
+    let out = '';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) {
+      try {
+        const url = new URL(value.trim());
+        url.hash = '';
+        url.search = '';
+        url.username = '';
+        url.password = '';
+        url.pathname = url.pathname.replace(/\/{2,}/g, '/');
+        out = url.href;
+      } catch (e) {
+        // Not an address after all: it is compared as it was written.
+        helpers.log.debug("Caught in AgentVerdicts.unadorned(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    helpers.log.debug("Leaving AgentVerdicts.unadorned().");
+    return out;
+  }
+
+  // Whether a refusal names one question. One whose wanted values cannot
+  // be read is named, so it is refused rather than kept.
+  private static names(question: Question, facts: Facts, at: string[],
+      outside: Set<string>): boolean {
+    helpers.log.debug("Entering AgentVerdicts.names().");
+    let out = true;
+    try {
+      out = AgentVerdicts.askedOf(question, facts)
+        .concat(AgentVerdicts.wanted([question], at))
+        .some((text) => outside.has(text));
+    } catch (e) {
+      helpers.log.debug("Caught in AgentVerdicts.names(): " +
+        ((e && (e as Error).message) || e));
+    }
+    helpers.log.debug("Leaving AgentVerdicts.names(). " + out);
     return out;
   }
 
@@ -425,10 +495,11 @@ class AgentVerdicts {
    * @param facts - what the registers say
    * @param questions - what it is asked about
    * @param acting - the operations and resources of the whole ask
+   * @param at - the addresses of the whole ask (`places()`)
    * @returns the request
    */
   private request(action: string, facts: Facts, questions: Question[],
-      acting: string[]): Json {
+      acting: string[], at: string[] = []): Json {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.request(). " + action);
     const r = new AuthorizationRequest({ includeInResult: false });
@@ -491,7 +562,7 @@ class AgentVerdicts {
          resource: facts.approvedFor.resource }]) : []);
     env(FACT.ACTING, acting);
     env(FACT.FORBIDDEN, AgentVerdicts.forbidden(facts));
-    env(FACT.WANTED, AgentVerdicts.wanted(questions));
+    env(FACT.WANTED, AgentVerdicts.wanted(questions, at));
     const pause = facts.pause;
     if (pause) {
       env(FACT.PAUSE_RISK, pause.pauseRisk || []);
@@ -630,18 +701,23 @@ class AgentVerdicts {
    * @param facts - what the registers say
    * @param questions - what it is asked about
    * @param acting - the operations and resources of the whole ask
+   * @param at - the addresses of the whole ask (`places()`)
    * @returns the refusal, with the values it is about where it says them, or
    *   null for a Permit
    */
   private bounded(action: string, facts: Facts, questions: Question[],
-      acting: string[]): Denied | null {
+      acting: string[], at: string[] = []): Denied | null {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.bounded().");
     let answer: Json = null;
+    // Read once, where a register that cannot be read is an answer nobody
+    // can act on.
+    let wanted: string[] = [];
     try {
+      wanted = AgentVerdicts.wanted(questions, at);
       this.built = this.built || boundary.build();
       answer = this.deps.pdp().evaluate(this.built,
-        this.request(action, facts, questions, acting), {});
+        this.request(action, facts, questions, acting, at), {});
     } catch (e) {
       log.debug("Caught in AgentVerdicts.bounded(): " +
         ((e && (e as Error).message) || e));
@@ -665,7 +741,7 @@ class AgentVerdicts {
       const clear = new Set(listed(boundary.CLEAR));
       out = { reason: reason, approval: AgentClassRule.approvalIn(answer),
         outside: new Set(reason === 'never'
-          ? AgentVerdicts.wanted(questions).filter((one) => !clear.has(one))
+          ? wanted.filter((one) => !clear.has(one))
           : listed(boundary.OUTSIDE)),
         why: 'the delegation boundary denied it: ' +
           (reason || 'it gave no reason') };
@@ -841,20 +917,22 @@ class AgentVerdicts {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.within(). " + questions.length);
     const refused = new Map<Question, Refused>();
+    const at = AgentVerdicts.places(questions);
     let kept = questions;
-    let got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+    let got = kept.length ? this.bounded(action, facts, kept, acting, at)
+      : null;
     while (got) {
       const { reason, why, outside, approval } = got;
       const named = kept.filter((one) =>
-        AgentVerdicts.askedOf(one, facts).concat(AgentVerdicts.wanted([one]))
-          .some((text) => outside.has(text)));
+        AgentVerdicts.names(one, facts, at, outside));
       // Nothing named, or nothing this service asked: all of it is refused.
       const gone = new Set(named.length ? named : kept);
       gone.forEach((one) => refused.set(one, { reason: reason, why: why,
         approval: approval,
         code: AgentVerdicts.codeOf(reason, action, one) }));
       kept = kept.filter((one) => !gone.has(one));
-      got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+      got = kept.length ? this.bounded(action, facts, kept, acting, at)
+        : null;
     }
     questions.forEach(function (one) {
       const why = refused.get(one);
