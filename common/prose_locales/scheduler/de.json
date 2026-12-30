@@ -28,8 +28,8 @@
     "text": "Bereinigung beendeter Anwendungstoken"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Entfernt den Eintrag, dass die Token einer Anwendung beendet wurden (ihre Registrierung zurückgezogen oder ihr Eintrag gelöscht), sobald nichts, was vor dem Ende ausgestellt wurde, noch gültig sein kann: die längste Lebensdauer eines Tokens oder einer Anfrage, und eine Minute."
+    "en": "6c739fe6a4010254",
+    "text": "Entfernt den Eintrag, dass die Token einer Anwendung beendet wurden (ihre Registrierung zurückgezogen, ihr Eintrag gelöscht oder ein Name aufgegeben), sobald nichts, was vor dem Ende ausgestellt wurde, noch gültig sein kann: die längste Lebensdauer eines Tokens oder einer Anfrage, und eine Minute."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

@@ -28,8 +28,8 @@
     "text": "Limpieza de tokens de aplicaciones terminados"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Elimina la constancia de que los tokens de una aplicación terminaron (su registro retirado o su entrada eliminada) en cuanto nada de lo emitido antes del fin puede seguir siendo válido: lo más que puede vivir un token o una solicitud, y un minuto."
+    "en": "6c739fe6a4010254",
+    "text": "Elimina la constancia de que los tokens de una aplicación terminaron (su registro retirado, su entrada eliminada o un nombre abandonado) en cuanto nada de lo emitido antes del fin puede seguir siendo válido: lo más que puede vivir un token o una solicitud, y un minuto."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

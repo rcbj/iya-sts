@@ -28,8 +28,8 @@
     "text": "已终止的应用令牌清理"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "当终止之前签发的任何内容都不再可能有效时，删除某应用的令牌已终止（其注册被撤回或其条目被删除）的记录：令牌或请求可存活的最长时间，再加一分钟。"
+    "en": "6c739fe6a4010254",
+    "text": "当终止之前签发的任何内容都不再可能有效时，删除某应用的令牌已终止（其注册被撤回、其条目被删除或其某个名称被放弃）的记录：令牌或请求可存活的最长时间，再加一分钟。"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

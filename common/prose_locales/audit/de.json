@@ -915,6 +915,10 @@
     "en": "d0041a29161906a3",
     "text": "Eine Anwendung wurde aus dem Register gelöscht"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "Ein Schreibvorgang eines Administrators hat die Grenze für Einträge beendeter Token überschritten"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "Eine Relying Party wurde über eine OpenID Federation registriert"

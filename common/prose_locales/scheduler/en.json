@@ -6,7 +6,7 @@
   "sched.jobs.admin.dual-control.title": "Two-person approval expiry",
   "sched.jobs.admin.dual-control.describe": "Moves every administrator act held for a second administrator (#2166) past its deadline to expired, writing its audit row, ends as failed one whose node stopped while it ran, and removes a finished one a week after it finished. A read applies the deadline itself, so an expired act is never run between two runs.",
   "sched.jobs.applications.token-ends-sweep.title": "Ended application tokens sweep",
-  "sched.jobs.applications.token-ends-sweep.describe": "Removes the record that an application's tokens ended (its registration withdrawn or its entry deleted) once nothing issued before the end can still be good: the longest a token or a request may live, and a minute.",
+  "sched.jobs.applications.token-ends-sweep.describe": "Removes the record that an application's tokens ended (its registration withdrawn, its entry deleted or a name given up) once nothing issued before the end can still be good: the longest a token or a request may live, and a minute.",
   "sched.jobs.attribute-sources.refresh.title": "Attribute sources: scheduled refresh",
   "sched.jobs.attribute-sources.refresh.describe": "Reads the next page of the realm's people from each attribute source whose scheduled interval is due, onto their entries (#94). attributeSources.refreshBatch people per source per run.",
   "sched.jobs.audit.export.title": "Audit export",

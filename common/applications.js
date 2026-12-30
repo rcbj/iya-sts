@@ -9505,7 +9505,11 @@ function save(record, how) {
                                             observation: !!(how &&
                                               how.observation),
                                             byService: !!(how &&
-                                              how.byService)
+                                              how.byService),
+                                            administrator: !!(how &&
+                                              how.administrator),
+                                            actor: String((how &&
+                                              how.actor) || '')
                                           });
   // A REFUSAL THE DIRECTORY EXPLAINS (#3279) is left on `how.refused` for a
   // caller that answers somebody; for every other it is not stored.
@@ -11047,7 +11051,17 @@ function updateRegistration(clientId, registration, options) {
   if (registration.client_name) record.name = String(registration.client_name);
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement);
-  save(record);
+  // NOT STORED, NOT UPDATED: null, with the store's refusal on `options`
+  // where it gave one, so the endpoint does not answer a change the
+  // directory did not take.
+  const how = {};
+  if (!save(record, how)) {
+    if (options) {
+      options.refused = how.refused || null;
+    }
+    log.debug("Leaving updateRegistration(). It was not stored.");
+    return null;
+  }
   log.debug("Leaving updateRegistration().");
   return record;
 }
@@ -11233,7 +11247,8 @@ function installTokenEndSweep(schedulerInstance) {
     id: TOKEN_ENDS_SWEEP_JOB,
     title: 'Ended application tokens sweep',
     describe: 'Removes the record that an application\'s tokens ended ' +
-      '(its registration withdrawn or its entry deleted) once nothing ' +
+      '(its registration withdrawn, its entry deleted or a name given ' +
+      'up) once nothing ' +
       'issued before the end can still be good: the longest a token or a ' +
       'request may live, and a minute.',
     owner: 'common/applications.js',
@@ -11333,13 +11348,44 @@ function endedNamesOf(identifier, record) {
   return out;
 }
 
+// THE KEY A NAME'S END IS KEPT UNDER. The directory finds an application by
+// its identifier whatever its case (the DN is compared folded, RFC 4514), so
+// a client authenticated as `App` is the entry `app`, and its tokens carry
+// `App`: a client name's end is kept under its lower-cased spelling and
+// asked the same way, and ends every spelling of it. (A client_id listed in
+// `oauthClientId` is looked up exactly; what an edit gives up is asked that
+// way, `answersToName()`, and its end kept under this key all the same.) So
+// two clients whose names differ only in case share one end, and one giving
+// its name up ends the other's tokens too: that fails closed, and is
+// accepted. An audience name (`aud:`) is compared exactly by the check that
+// reads it, and is kept exactly as it is.
+function endKeyOf(name) {
+  log.debug("Entering endKeyOf().");
+  const text = String(name == null ? '' : name);
+  log.debug("Leaving endKeyOf().");
+  return text.indexOf(AUDIENCE_END_PREFIX) === 0 ? text : text.toLowerCase();
+}
+
+// THE ROW OF A NAME: the one under its key, merged with one an earlier
+// version kept under the name as it was spelled, so an end recorded before
+// the key was folded still holds.
+function endRowOf(name) {
+  log.debug("Entering endRowOf().");
+  const text = String(name == null ? '' : name);
+  const key = endKeyOf(text);
+  const folded = tokenEnds.get(key) || null;
+  const spelled = key !== text ? tokenEnds.get(text) || null : null;
+  log.debug("Leaving endRowOf().");
+  return spelled ? mergeTokenEnd(folded, spelled) : folded;
+}
+
 // THE END, WRITTEN: the instant is the latest of what the row held and now.
 function writeTokenEnd(names, at) {
   log.debug("Entering writeTokenEnd(). " + names.join(', '));
   names.forEach(function (name) {
-    const held = tokenEnds.get(name) || {};
-    tokenEnds.set(name, { endedAt: laterOf(held.endedAt, at),
-                          registeredAt: Number(held.registeredAt) || 0 });
+    const held = endRowOf(name) || {};
+    tokenEnds.set(endKeyOf(name), { endedAt: laterOf(held.endedAt, at),
+      registeredAt: Number(held.registeredAt) || 0 });
   });
   log.debug("Leaving writeTokenEnd().");
 }
@@ -11349,10 +11395,10 @@ function writeTokenEnd(names, at) {
 function noteRegisteredAgain(names, at) {
   log.debug("Entering noteRegisteredAgain().");
   names.forEach(function (name) {
-    const held = tokenEnds.get(name);
+    const held = endRowOf(name);
     if (held && Number(held.endedAt) > 0) {
-      tokenEnds.set(name, { endedAt: Number(held.endedAt),
-                            registeredAt: laterOf(held.registeredAt, at) });
+      tokenEnds.set(endKeyOf(name), { endedAt: Number(held.endedAt),
+        registeredAt: laterOf(held.registeredAt, at) });
     }
   });
   log.debug("Leaving noteRegisteredAgain().");
@@ -11368,13 +11414,26 @@ function revokeEndedTokens(names, why) {
     log.debug("Leaving revokeEndedTokens(). No name.");
     return count;
   }
+  // Every spelling of each name (endKeyOf()): the register files a token
+  // under its client_id as issued (`c:`) and, where that is not lower-case,
+  // under the lower-cased one too (`cl:`).
+  const folded = names.map(function (name) {
+    return String(name).toLowerCase();
+  });
+  const candidates = [];
+  names.forEach(function (name, i) {
+    ['c:' + name, 'c:' + folded[i], 'cl:' + folded[i]].forEach(
+      function (key) {
+        if (candidates.indexOf(key) < 0) {
+          candidates.push(key);
+        }
+      });
+  });
   try {
     count = require('./admin_stats').revokeWhere(function (record) {
       return ENDED_TOKEN_KINDS.indexOf(String(record.kind)) >= 0 &&
-        names.indexOf(String(record.client_id || '')) >= 0;
-    }, why, { initiatingEntity: 'admin' }, names.map(function (name) {
-      return 'c:' + name;
-    }));
+        folded.indexOf(String(record.client_id || '').toLowerCase()) >= 0;
+    }, why, { initiatingEntity: 'admin' }, candidates);
   } catch (e) {
     log.debug("Caught in revokeEndedTokens(): " + ((e && e.message) || e));
     count = Number(e && e.revoked) || 0;
@@ -11389,20 +11448,286 @@ function revokeEndedTokens(names, why) {
   return count;
 }
 
+// ---------------------------------------------------------------------------
+// A NAME GIVEN UP IS A NAME ENDED, WHICHEVER WRITE GIVES IT UP. An entry
+// answers to its identifier, every client_id it lists and its three audience
+// names (`tokenNamesOf()`, `audienceEndNamesOf()`), and what was issued to it
+// under one of them is placed by that name alone. So a write that takes a
+// name off an entry — an edit of any door, an LDAP modify, a rename that
+// changes the identifier or moves the entry out of ou=applications, an LDAP
+// delete — ends what was issued under that name before the write, exactly as
+// a deletion does, whichever entry takes the name later; and a write that
+// puts a name on an entry records it registered again, as a create does, so
+// what is issued to that entry under it from then on is its own. Whether a
+// name is given up is asked as it is looked up (`answersToName()`); the end
+// is kept under the folded key (`endKeyOf()`) whichever it is.
+//
+// ONE COMPARISON, AT THE DIRECTORY. Every registry door ends in save(), and
+// save() in the directory's `writeApplication()`, which holds the entry as
+// it is stored and the attributes it is about to store: the comparison is
+// made there, against what is really there rather than what a caller read
+// earlier, and the LDAP handlers that write an application entry without the
+// registry (add, modify, modifyDN, delete) make the same one. The directory
+// works out the identifier the registry's way (its `appIdentifier`, else its
+// cn RDN) and hands it here.
+//
+// THE ORDER: the end is written BEFORE the write is committed
+// (`endGivenUpNames()`), so no process reads the name on another entry while
+// what was issued under it is still good; where it cannot be written the
+// write is refused (STS-REG-0391), so a name is never given up unended. The
+// registration again and the walk of the register come AFTER the commit
+// (`settleNameChange()`), as a create and a deletion do theirs. A write that
+// was then not committed leaves its names where they were, and records them
+// registered again (`keepNameChange()`): what was issued under them before
+// stays ended, which fails closed, and what is issued from now on is good.
+// The rows are merged under the store's lock (`mergeTokenEnd()`), so two
+// processes writing at once converge.
+// ---------------------------------------------------------------------------
+/**
+ * The names an application entry's tokens and assertions are issued under,
+ * read off its attributes.
+ *
+ * @param identifier - the registry's identifier of the entry, or ''
+ * @param attributes - the entry's attributes, in either spelling
+ * @returns `client` (the identifier and every client_id) and `audience`
+ *   (the `aud:` names)
+ */
+function endNamesOfEntry(identifier, attributes) {
+  log.debug("Entering endNamesOfEntry().");
+  const attrs = byLowerName(attributes || {});
+  const client = [];
+  const listed = [];
+  const id = String(identifier == null ? '' : identifier).trim();
+  if (id) {
+    client.push(id);
+  }
+  allValues(attrs, 'oauthClientId').forEach(function (one) {
+    const name = String(one || '').trim();
+    if (name && listed.indexOf(name) < 0) {
+      listed.push(name);
+    }
+    if (name && client.indexOf(name) < 0) {
+      client.push(name);
+    }
+  });
+  const audience = [];
+  AUDIENCE_NAME_FIELDS.forEach(function (field) {
+    allValues(attrs, field).forEach(function (one) {
+      const name = String(one || '').trim();
+      if (name && audience.indexOf(AUDIENCE_END_PREFIX + name) < 0) {
+        audience.push(AUDIENCE_END_PREFIX + name);
+      }
+    });
+  });
+  log.debug("Leaving endNamesOfEntry(). " + client.length + ' + ' +
+            audience.length);
+  return { client: client, audience: audience, identifier: id,
+           listed: listed };
+}
+
+// WHETHER AN ENTRY STILL ANSWERS TO A NAME, asked the way each is looked up:
+// a client name by the identifier, which the directory finds by its DN and
+// so in any case, or by a client_id listed in `oauthClientId`, which is
+// matched exactly (`forClientId()`, `loadClient()`); an audience name
+// exactly. So a list that only changes the case of a listed client_id gives
+// that client_id up, and the identifier's case alone gives nothing up.
+function answersToName(names, name) {
+  log.debug("Entering answersToName().");
+  const text = String(name);
+  let out;
+  if (text.indexOf(AUDIENCE_END_PREFIX) === 0) {
+    out = names.audience.indexOf(text) >= 0;
+  } else {
+    out = (!!names.identifier &&
+      names.identifier.toLowerCase() === text.toLowerCase()) ||
+      names.listed.indexOf(text) >= 0;
+  }
+  log.debug("Leaving answersToName(). " + out);
+  return out;
+}
+
+/**
+ * What a write of an application entry does to the names it answers to.
+ *
+ * @param before - `{ identifier, attributes }` as stored, or null where the
+ *   entry is not an application yet (an add, a move into ou=applications)
+ * @param after - the same as it will be stored, or null where it will not
+ *   be an application any more (a delete, a move out)
+ * @param options - `registers: false` where the write is not a registration
+ *   of what it adds (a sighting this service files itself)
+ * @returns `dropped`, `droppedClients` and `added`, with the instant `at`
+ */
+function nameChangeOf(before, after, options) {
+  log.debug("Entering nameChangeOf().");
+  const none = { client: [], audience: [], identifier: '', listed: [] };
+  const was = before ? endNamesOfEntry(before.identifier, before.attributes)
+                     : none;
+  const now = after ? endNamesOfEntry(after.identifier, after.attributes)
+                    : none;
+  const wasAll = was.client.concat(was.audience);
+  const nowAll = now.client.concat(now.audience);
+  const out = {
+    at: Date.now(),
+    // Nothing stays an application: a deletion, or a rename out of
+    // ou=applications, which the bound never refuses (tokenEndsFull()).
+    removal: !after,
+    dropped: wasAll.filter(function (name) {
+      return !answersToName(now, name);
+    }),
+    droppedClients: was.client.filter(function (name) {
+      return !answersToName(now, name);
+    }),
+    added: options && options.registers === false ? []
+      : nowAll.filter(function (name) {
+        return !answersToName(was, name);
+      })
+  };
+  log.debug("Leaving nameChangeOf(). " + out.dropped.length + ' dropped, ' +
+            out.added.length + ' added.');
+  return out;
+}
+
+/**
+ * Ends what was issued under every name a write gives up, before the write
+ * is committed.
+ *
+ * @param change - from nameChangeOf()
+ * @param identifier - the entry, for the refusal
+ * @param options - `administrator` (the write is an administrator's: the
+ *   bound does not refuse it) and `actor`, for its audit row
+ * @returns null when every end was written (or there was none to write);
+ *   otherwise the marked refusal (`ok: false`, `errors`) the write is
+ *   refused with: STS-REG-0392 where the realm holds
+ *   `applications.tokenEndsMax` rows and a write that is not an
+ *   administrator's would add one, STS-REG-0391 where the end could not be
+ *   recorded
+ */
+function endGivenUpNames(change, identifier, options) {
+  log.debug("Entering endGivenUpNames().");
+  if (!change || !change.dropped.length) {
+    log.debug("Leaving endGivenUpNames(). Nothing given up.");
+    return null;
+  }
+  // THE BOUND, AS THE ROWS ARE WRITTEN: a write that adds rows (a name no
+  // row holds yet) is refused once the realm holds its maximum, unless it is
+  // a removal or an administrator's. Rows already there are only moved
+  // later. The bound is there for what a remote party can drive (a
+  // registration a client updates, a refresh); an administrator's acts are
+  // a person's and bounded, and refusing them would let an outsider who
+  // filled the record lock the administrators out of their own registry.
+  // So an administrator's write goes over it, with one audit row per write,
+  // written by settleNameChange() once the write has committed.
+  const max = Number(config.value('applications.tokenEndsMax'));
+  const fresh = change.removal ? [] : change.dropped.filter(function (name) {
+    return !endRowOf(name);
+  });
+  const over = max > 0 && fresh.length && tokenEnds.size + fresh.length > max;
+  const administrator = !!(options && options.administrator);
+  if (over && administrator) {
+    change.overBound = { identifier: String(identifier),
+      actor: String((options && options.actor) || ''),
+      held: tokenEnds.size, max: max, added: fresh.length };
+  }
+  if (over && !administrator) {
+    log.debug("Leaving endGivenUpNames(). The record of ends is full.");
+    return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
+      'was not written: it gives up ' + fresh.join(', ') + ', and this ' +
+      'realm already holds the most records of ended tokens it may ' +
+      '(applications.tokenEndsMax). Nothing was changed; a deletion is ' +
+      'still possible, and the records go as the sweep removes them.'] },
+    'STS-REG-0392');
+  }
+  try {
+    writeTokenEnd(change.dropped, change.at);
+  } catch (e) {
+    log.debug("Caught in endGivenUpNames(): " + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-REG-0391') + 'applications: the write of ' +
+              '"' + identifier + '" was refused: it gives up ' +
+              change.dropped.join(', ') + ', and the end of what was ' +
+              'issued under them could not be recorded (' +
+              ((e && e.message) || e) + ').');
+    log.debug("Leaving endGivenUpNames(). Not recorded.");
+    return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
+      'was not written: it gives up a name, and the end of what was ' +
+      'issued under it could not be recorded. Nothing was changed.'] },
+    'STS-REG-0391');
+  }
+  log.debug("Leaving endGivenUpNames(). " + change.dropped.length);
+  return null;
+}
+
+/**
+ * After the write was committed: the names it added are registered again,
+ * and the tokens filed under the client names it gave up are revoked.
+ *
+ * @param change - from nameChangeOf()
+ * @param why - for the revocation's record
+ */
+function settleNameChange(change, why) {
+  log.debug("Entering settleNameChange().");
+  if (!change) {
+    log.debug("Leaving settleNameChange(). No change.");
+    return;
+  }
+  if (change.added.length) {
+    noteRegisteredAgain(change.added, change.at);
+  }
+  if (change.droppedClients.length) {
+    revokeEndedTokens(change.droppedClients, why ||
+                      'its application entry no longer answers to it');
+  }
+  // An administrator's write that went over the bound (endGivenUpNames()),
+  // now that it has committed: one row per write.
+  const over = change.overBound;
+  if (over) {
+    audit.audit({
+      action: 'application.token-ends-over-bound', actor: over.actor,
+      protocol: 'console', channel: 'internal', target: over.identifier,
+      errorCode: 'STS-REG-0393',
+      summary: 'Application "' + over.identifier + '": an ' +
+        'administrator\'s write gave up ' + over.added + ' name(s) while ' +
+        'the realm held ' + over.held + ' records of ended tokens ' +
+        '(applications.tokenEndsMax ' + over.max + '); written over the ' +
+        'bound',
+      detail: { held: over.held, max: over.max, added: over.added }
+    });
+  }
+  log.debug("Leaving settleNameChange().");
+}
+
+/**
+ * After a write that was NOT committed: the names it would have given up are
+ * still the entry's, and are recorded registered again from now.
+ *
+ * @param change - from nameChangeOf()
+ */
+function keepNameChange(change) {
+  log.debug("Entering keepNameChange().");
+  if (change && change.dropped.length) {
+    noteRegisteredAgain(change.dropped, Date.now());
+  }
+  log.debug("Leaving keepNameChange().");
+}
+
 // A BOUND ON THE RECORD OF ENDS, AND WHAT PAYS FOR IT (#3426). A row is
-// written by a withdrawal or a deletion and kept until nothing it ended can
-// still be good (tokenEndKeepMs()), and a client that registers itself and
-// then withdraws or is deleted writes one each time round. So the bound is
-// put on the door a caller can turn without anybody's say: a registration a
-// client makes for itself (RFC 7591, an OpenID Federation's) is refused while
-// `applications.tokenEndsMax` rows are held. A withdrawal and a deletion are
-// never refused, and no row is dropped early to make room, because either
-// would leave something that was ended good again. The caller marks the
-// refusal; there is no log line per refusal.
+// written by a withdrawal, a deletion, or a write that gives a name up
+// (`endGivenUpNames()`), and kept until nothing it ended can still be good
+// (tokenEndKeepMs()); a client that registers itself and then withdraws or
+// is deleted writes one each time round, and so does a metadata or OpenID
+// Federation refresh a partner drives that changes a name. So the bound is
+// put on the doors that ADD a name's row without taking access away: a
+// registration a client makes for itself (RFC 7591, an OpenID Federation's)
+// is refused while `applications.tokenEndsMax` rows are held, and so is a
+// write that gives up a name no row holds yet (STS-REG-0392), checked as
+// the rows are written. A withdrawal and a deletion, a rename out of
+// ou=applications included, are never refused, and no row is dropped early
+// to make room, because either would leave something that was ended good
+// again. The caller marks the refusal; there is no log line per refusal.
 /**
  * Whether this realm holds as many records of ends as it may.
  *
  * @returns true when a registration a client makes for itself is refused
+ *   (a write that gives a name up asks the bound itself, endGivenUpNames())
  */
 function tokenEndsFull() {
   log.debug("Entering tokenEndsFull().");
@@ -11428,7 +11753,7 @@ function tokenEndsFull() {
 function tokensEnded(clientId, instantMs, preciseOf) {
   log.debug("Entering tokensEnded().");
   const id = String(clientId == null ? '' : clientId);
-  const row = id ? tokenEnds.get(id) : null;
+  const row = id ? endRowOf(id) : null;
   const endedAt = Number(row && row.endedAt) || 0;
   if (!endedAt) {
     log.debug("Leaving tokensEnded(). Nothing ended.");
@@ -13995,7 +14320,9 @@ function updateApplication(identifier, change) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  const how = { actor: asked.actor || '' };
+  // An administrator's edit (the console, /admin-api): the bound on the
+  // record of ends does not refuse it (endGivenUpNames()).
+  const how = { actor: asked.actor || '', administrator: true };
   if (!save(record, how) && how.refused) {
     log.debug("Leaving updateApplication(). The directory refused it.");
     return errorCodes.mark({ ok: false, errors: how.refused.errors },
@@ -16843,7 +17170,7 @@ function importApplicationLdif(text, options) {
     try {
       // Throws, marked STS-REG-0213, where a durable key will not seal one.
       writeClientSecretRecords(after, kept);
-      written = save(after);
+      written = save(after, { administrator: true });
     } catch (e) {
       log.debug("Caught in importApplicationLdif(): " +
                 ((e && e.message) || e));
@@ -21908,6 +22235,12 @@ module.exports = {
   // #221 P5: the application credential-change diff, for its test.
   flushCredentialWrites: flushCredentialWrites,
   noteDirectoryWrite: noteDirectoryWrite,
+  // The names a write of an application entry gives up end, and the names
+  // it takes are registered again: the directory's writers ask these.
+  nameChangeOf: nameChangeOf,
+  endGivenUpNames: endGivenUpNames,
+  settleNameChange: settleNameChange,
+  keepNameChange: keepNameChange,
   credentialSnapshotOf: credentialSnapshotOf,
   frontchannelOriginProblem: frontchannelOriginProblem,
   backchannelSchemeProblem: backchannelSchemeProblem,
