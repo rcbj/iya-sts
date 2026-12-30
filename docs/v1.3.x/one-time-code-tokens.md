@@ -183,7 +183,8 @@ Report the token lost on the *Hardware tokens* tab or the person's portal
 (see [Hardware tokens](hardware-tokens.md)). Through
 `POST /admin-api/hardware-tokens/lost` or `POST /account-api/tokens`, the
 `key` is the token's `<vendor>/<serial>` or the key the import answered for
-it, `<vendor>/<serial>/<key id>`. Its secret is taken off the
+it, `<vendor>/<serial>/<key id>`, and an administrator's call also carries
+`evidence`, how the holder was recognized. Its secret is taken off the
 person's entry, the sessions its codes signed in end, and the inventory
 marks it retired and refuses it: its secret may be with whoever found it.
 If the token comes back, an administrator can

@@ -358,6 +358,7 @@ Scope: `admin:read`.
 | `paths.atprotoClient` | string |  |  |
 | `paths.backchannelLogout` | string |  |  |
 | `paths.base` | string |  |  |
+| `paths.clientMetadata` | string |  |  |
 | `paths.fragmentScript` | string |  |  |
 | `paths.frontchannelLogout` | string |  |  |
 | `paths.initiateLogin` | string |  |  |

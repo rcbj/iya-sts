@@ -115,6 +115,7 @@ Scope: `admin:read`.
 | `capabilities.client_attestation_pop_signing_alg_values_supported[]` | string |  |  |
 | `capabilities.client_attestation_signing_alg_values_supported` | list |  |  |
 | `capabilities.client_attestation_signing_alg_values_supported[]` | string |  |  |
+| `capabilities.client_id_metadata_document_supported` | boolean |  |  |
 | `capabilities.code_challenge_methods_supported` | list |  |  |
 | `capabilities.code_challenge_methods_supported[]` | string |  |  |
 | `capabilities.crypto_metadata_uri` | string |  |  |

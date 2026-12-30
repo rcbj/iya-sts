@@ -416,3 +416,20 @@ The five scripts are one generator with a part per protocol, so the five videos 
 | Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording, rendering and cutting scripts |
 
 The realm, the people and every secret were made by the recording script off camera, including the gateway's client secret, which is set outside the picture.
+
+### Iya-STS and ContextForge, call by call {#contextforge-diagram-video}
+
+[Agent gateways: ContextForge](agent-gateways.md#contextforge)
+
+| Step | Tool |
+|---|---|
+| Service recorded | Iya-STS 1.3.0, in development, in a Docker container in product mode, with a PostgreSQL store |
+| Gateway recorded | IBM's ContextForge MCP gateway 1.1.3, its published container image, configured as the realm's documentation says |
+| Clients recorded | The payroll assistant and the payroll service, small demonstration programs of the development companion, in a Docker container of their own; a script stands in for the language model, so the assistant does the same thing every time |
+| Browser control and screen capture | Google Chrome, headless, driven by Node.js scripts over the Chrome DevTools Protocol, and captured with its own screencast |
+| The diagram | One large sequence diagram, drawn as SVG by a Python script from the tokens and messages of the recorded run; each token is decoded beside the step that carries it, and the claims the narration names are lit as they are spoken |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts, at 1920×1080 |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording, drawing and rendering scripts |
+

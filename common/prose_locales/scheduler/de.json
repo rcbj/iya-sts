@@ -471,6 +471,14 @@
     "en": "72166ea059d3fc98",
     "text": "Aktualisiert vor seinem Ablauf das Token jeder Person bei einem Claims Provider, den sie verknüpft hat, und verwirft Verknüpfungsanfragen, die niemand abgeschlossen hat (#147)."
   },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Clients aus Client ID Metadata Documents, die nicht verwendet werden"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Entfernt jeden aus seinem Client ID Metadata Document registrierten Client, dessen Dokument 90 Tage lang nicht abgerufen wurde, sofern ihn nicht die Anmeldeinformation eines Agenten nennt, sowie die Logos, die kein Client verwendet, und die abgelaufenen Entwicklungsdokumente."
+  },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",
     "text": "Ablauf des Client-Secrets"

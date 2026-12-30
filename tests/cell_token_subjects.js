@@ -49,11 +49,12 @@ async function run(t) {
   const place = async function (body) {
     log.debug('Entering place().');
     asked.length = 0;
-    await OAuth2Server.prototype.placeBackChannel.call({ deps: {
-      log: helpers.log, parseBody: helpers.parseBody,
-      refreshTokenCrypto: { isEncrypted: function () {
-        return false;
-      } } } }, { baseUrl: '/oauth2/token', path: '/',
+    const server = Object.assign(Object.create(OAuth2Server.prototype), {
+      deps: { log: helpers.log, parseBody: helpers.parseBody,
+              refreshTokenCrypto: { isEncrypted: function () {
+                return false;
+              } } } });
+    await server.placeBackChannel({ baseUrl: '/oauth2/token', path: '/',
                  body: Object.assign({ grant_type: EXCHANGE }, body) }, {});
     log.debug('Leaving place().');
     return asked.join();

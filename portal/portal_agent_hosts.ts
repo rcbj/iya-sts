@@ -554,6 +554,8 @@ class PortalAgentHosts {
         operationId: 'updateAgentHost', tag: 'Agent hosts',
         access: 'person',
         mirrors: 'POST ' + ctx.PORTAL + '/agent-hosts/host',
+        // Who may run agents there, and as whom.
+        recentAuth: true,
         body: bodySchema('updateAgentHost'),
         handler: function (req, res, caller, input): unknown {
           return self.update(ctx, req, res, caller, input || {});

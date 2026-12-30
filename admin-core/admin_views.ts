@@ -9291,6 +9291,10 @@ class AdminViews {
           dialsInternalAddresses: mode.dialsInternalAddresses() ||
             mode.listsInternalAddresses()
         },
+        // OAuth Client ID Metadata Documents (#3516): whether a client can be
+        // registered from one, and the ones this realm publishes itself.
+        clientDocuments:
+          require('../oauth-oidc/client_id_metadata').publishedView(),
         editable: applications.editableAttributes().map(function (row) {
           // `families` where the attribute has one, and ABSENT where it does
           // not, so that a caller reading this document to learn what it may
@@ -12376,6 +12380,10 @@ class AdminViews {
     // (#2028): the page warns.
     (out as any).pepEventsExcluded = self.pepEventsExcludedOf(row.identifier,
       (out as any).embeddedPeps);
+    // WHERE ITS METADATA CAME FROM (#3516): the state of a client registered
+    // from its Client ID Metadata Document, null for every other.
+    (out as any).clientDocument =
+      require('../oauth-oidc/client_id_metadata').describe(row.identifier);
     // Closed to its owners, and why (#607).
     (out as any).ownership = self.ownershipOf('application', row.identifier);
     (out.config as any).fieldWarnings = scopeWarnings.length

@@ -2024,8 +2024,8 @@
     "text": "解封的证书颁发机构密钥保留时长（秒）"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "证书颁发机构的私钥（根 CA、每个中间 CA 和每个签发 CA）在每个进程的内存中以密封形式保存，使用为该进程随机生成的密钥加密，并在需要它的证书、CRL 或 OCSP 应答时解封。解封后的密钥在最后一次使用后保留这么长时间，因此应答大量请求的响应程序只解封一次，之后会重新密封（其字节被清零）。设为零表示每次签名都解封密钥。HSM 中的密钥从不进入内存。"
+    "en": "b7536ad04063932b",
+    "text": "证书颁发机构的私钥（根 CA、每个中间 CA 和每个签发 CA）以及与其一同保存的私钥（SSH 用户证书颁发机构、固定签名者和证书工作台的私钥）在每个进程的内存中以密封形式保存，使用为该进程随机生成的密钥加密，并在需要它的签名时解封。解封后的密钥在最后一次使用后保留这么长时间，因此应答大量请求的响应程序只解封一次，之后会重新密封（其字节被清零）。设为零表示每次签名都解封密钥。HSM 中的密钥从不进入内存。"
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -5826,6 +5826,110 @@
   "oauth2.clientJwksRefetchS|description": {
     "en": "e50612cd379bbda6",
     "text": "未知 kid 可强制触发的对同一 jwks_uri 两次获取之间的最短时间，这样轮换了密钥的客户端能被迅速感知，而一连串虚构的 kid 也无法让本服务在每个请求时都去获取。本服务的每个进程各自计算这段时间。"
+  },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "接受 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "client_id 是否可以是描述客户端的文档的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。关闭（默认）时，此类 client_id 与任何其他 client_id 的处理方式相同。启用时，仅接受 oauth2.clientIdMetadataAllowed 指定的 URL，并且授权服务器元数据会包含 client_id_metadata_document_supported。"
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "接受的 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "此领域接受哪些文档，以逗号分隔：确切的 client_id URL（https://apps.example.com/client.json），或源（https://apps.example.com，接受它提供的每个文档）。按书写内容进行比较。为空（默认）则不接受任何文档。从列表中移除条目会立即拒绝其客户端。"
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Client ID Metadata Document 的最短缓存时间（秒）"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "已获取的文档在再次获取之前的最短使用时间，不受其 Cache-Control 影响；未给出 Cache-Control 时也使用此时间。错误或无效的文档从不保留。"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Client ID Metadata Document 的最长缓存时间（秒）"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "已获取的文档在再次获取之前的最长使用时间，不受其 Cache-Control 影响。这也是客户端已移除的密钥或重定向 URI 可能继续被接受的时长。如果小于 oauth2.clientIdMetadataMinCacheS，则使用此值。"
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Client ID Metadata Document 的最大大小（字节）"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "更大的文档会被拒绝。草案建议 5 KB。使用后量子密钥的客户端应在 jwks_uri 处发布密钥，或需要调高此值。"
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "从文档注册的客户端的最大数量"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "此领域保存多少个来自 Client ID Metadata Document 的客户端。超出时会拒绝新的客户端，直到清理作业移除 90 天内未获取文档的客户端，或由管理员移除。"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "从内部地址获取 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "是否可以从环回、专用、链路本地或保留地址获取文档、其 jwks_uri 或其徽标。默认关闭。草案仅允许将其用于开发和测试。启用时，仍由 security.outboundAllowedHosts 决定。"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "将文档客户端的重定向 URI 限制在其自身的源"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "启用时，如果 Client ID Metadata Document 的某个 redirect_uris 不在其 client_id 的源上，则拒绝该文档。由本服务自身发布的文档（oauth2.clientIdMetadataService）不受此限制，因此开发人员仍可使用 localhost。"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "客户端的文档被拒绝时吊销令牌"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "启用时，如果重新获取客户端的文档后因任何持久性原因将其拒绝，该客户端会失去其访问令牌和刷新令牌。关闭（默认）时，仅当文档指定了另一个 client_id 或其密钥被替换时才会这样；否则客户端会被拒绝，直到其文档再次有效。无法访问的主机从不导致吊销。"
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "已审核的 Client ID Metadata Document 发布者"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "哪些发布者的客户端显示时不带警告，以逗号分隔：确切的 client_id URL、源，或某个域名下的所有主机（https://*.example.com）。其他客户端显示时会带有其主机名和名称未经核实的警告，且没有徽标。此列表不接受任何客户端；由 oauth2.clientIdMetadataAllowed 决定接受与否。"
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "显示已审核的文档客户端的徽标"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "启用时，本服务会获取 oauth2.clientIdMetadataReviewed 中客户端的 logo_uri，检查它是否为 PNG、JPEG 或 WebP 图像，并提供自己的副本。浏览器从不会被发送到客户端的地址。关闭（默认）时，文档客户端都没有徽标。"
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "为开发人员发布 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "启用时，管理员可以在此为仍在开发中的客户端发布文档，并将其 client_id URL 提供给开发人员。oauth2.clientIdMetadataDocuments 启用期间，此领域会接受它，并且登录和同意页面会说明它正在开发中。关闭（默认）时，不提供也不接受任何此类文档。"
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "已发布的开发文档的有效期（天）"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "使用 oauth2.clientIdMetadataService 发布的文档何时到期。此后其 URL 返回 404，其客户端会被拒绝。"
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -11040,8 +11144,8 @@
     "text": "记录可归因的失败"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "是否记录每次被拒绝的密码——在登录界面、LDAP 绑定、密码授权、WS-Trust、SCIM Basic、EST 处——连同其所涉及的人员（或未匹配任何人的名称的带密钥摘要）、其来源网络以及错误代码。仅在能够密封的情况下保存在数据库中，产品模式会确保这一点。"
+    "en": "1f4c4f55f79dad9a",
+    "text": "是否记录每次被拒绝的密码——在登录界面、LDAP 绑定、密码授权、WS-Trust、SCIM Basic、EST、Kerberos 处——连同其所涉及的人员（或未匹配任何人的名称的带密钥摘要）、其来源网络以及错误代码。仅在能够密封的情况下保存在数据库中，产品模式会确保这一点。"
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14196,8 +14300,8 @@
     "text": "凭据变更通知"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "当某人的通行密钥或安全密钥、身份验证器应用、应用专用密码、一次性验证码或 YubiKey OTP 令牌、一组恢复码、证书、证书登录绑定、S/MIME 证书或 OpenPGP 密钥被添加或删除时，通知此人，并说明由谁、在何时完成。一次操作做出的多项更改合并为一封邮件。关闭后不发送任何此类通知；密码更改通知不受影响。在安全通知关闭或未配置传输方式时不发送任何邮件。"
+    "en": "b020a9f7a8a87c7d",
+    "text": "当某人的通行密钥或安全密钥、身份验证器应用、应用专用密码、一次性验证码或 YubiKey OTP 令牌、一组恢复码、证书、证书登录绑定、S/MIME 证书、OpenPGP 密钥、自签发 ID 密钥、HOBA 密钥、与为其登录的合作方的关联，或（在使用钱包登录的情况下）其钱包中的凭据被添加或删除时，通知此人，并说明由谁、在何时完成。一次操作做出的多项更改合并为一封邮件。关闭后不发送任何此类通知；密码更改通知不受影响。在安全通知关闭或未配置传输方式时不发送任何邮件。"
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

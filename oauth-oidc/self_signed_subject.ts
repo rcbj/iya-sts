@@ -31,6 +31,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import properties = require('./properties');
+import ClientIdUrl = require('./client_id_url');
 
 type Json = any;
 
@@ -129,7 +130,10 @@ class SelfSignedSubject {
     }
     const party = { oauthJwks: registered.jwks,
                     oauthAssertionJwks: registered.assertion_jwks,
-                    oauthJwksUri: registered.jwks_uri };
+                    oauthJwksUri: registered.jwks_uri,
+                    // Whose keys may only come from a public address (#3516).
+                    appRegisteredBy: registered.metadata_document
+                      ? ClientIdUrl.REGISTERED_BY : undefined };
     await assertions.ensurePartyKeys(party, 'application', header.kid,
                                      clientId);
     const held = assertions.keysForParty(party, 'application', clientId);
