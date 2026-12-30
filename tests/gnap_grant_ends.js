@@ -609,5 +609,7 @@ module.exports = {
   name: 'gnap_grant_ends',
   describe: 'a GNAP grant that has ended stays ended, with its tokens, ' +
             'whatever another node or a waiting request saves (#1590)',
-  run: run
+  run: run,
+  // For `renamed_person_tokens.js`, which drives the same engine.
+  engineOver: engineOver
 };

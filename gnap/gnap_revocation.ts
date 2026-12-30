@@ -100,6 +100,8 @@ interface EndHow {
 interface Problem {
   code: string;
   why: string;
+  // Nothing was found: it could not be read, and may be asked again.
+  unread?: boolean;
 }
 
 interface GnapRevocationDeps {
@@ -650,15 +652,34 @@ class GnapRevocation {
    * disabled — or answers null.
    *
    * @param username - the resource owner's name, or nothing
+   * @param sub - who they are, where the grant or the token says: their name
+   *   is read from it, because the one kept may be somebody else's since
    * @returns `{ code, why }`, or null
    */
-  ownerProblem(username: unknown): Problem | null {
+  ownerProblem(username: unknown, sub?: unknown): Problem | null {
     const { log, loadAccountState } = this.deps;
     log.debug("Entering GnapRevocation.ownerProblem().");
-    const name = String(username || '');
+    let name = String(username || '');
     if (!name) {
       log.debug("Leaving GnapRevocation.ownerProblem(). No owner.");
       return null;
+    }
+    if (/^urn:uuid:/i.test(String(sub || '')) &&
+        helpers.hasSubjectResolver()) {
+      try {
+        name = String(helpers.nameForSubjectOrThrow(String(sub)) || '');
+      } catch (e) {
+        log.debug("Caught in GnapRevocation.ownerProblem(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving GnapRevocation.ownerProblem(). Unread.");
+        return { code: 'STS-GNAP-0914', unread: true,
+                 why: 'the resource owner could not be read just now' };
+      }
+      if (!name) {
+        log.debug("Leaving GnapRevocation.ownerProblem(). Nobody.");
+        return { code: 'STS-GNAP-0914', why: 'the resource owner is nobody ' +
+                 'this authorization server holds now' };
+      }
     }
     let disabled = false;
     try {
@@ -740,7 +761,8 @@ class GnapRevocation {
       log.debug("Leaving GnapRevocation.grantProblem(). No grant.");
       return null;
     }
-    const owner = this.ownerProblem(grant.ro && grant.ro.username);
+    const owner = this.ownerProblem(grant.ro && grant.ro.username,
+                                    grant.ro && grant.ro.sub);
     const problem = owner || (grant.client ? this.grantClientProblem(grant)
                                            : null);
     log.debug("Leaving GnapRevocation.grantProblem(). " +
@@ -789,8 +811,11 @@ class GnapRevocation {
       return null;
     }
     const grant = store.getGrant(record.grantId);
-    const owner = this.ownerProblem(record.username ||
-                                    (grant && grant.ro && grant.ro.username));
+    const ro = (grant && grant.ro) || {};
+    const owner = this.ownerProblem(record.username || ro.username,
+      [record.sub, ro.sub].filter(function (sub) {
+        return /^urn:uuid:/i.test(String(sub || ''));
+      })[0]);
     let problem = owner || (grant && grant.client
       ? this.grantClientProblem(grant)
       : this.clientProblem(record.instanceId));

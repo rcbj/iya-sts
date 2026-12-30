@@ -3222,8 +3222,8 @@ class Saml11Sso {
 
   // A query, once it is known to be answered HERE (see respond()): the
   // product release policy, then an AuthenticationQuery or an AttributeQuery.
-  private answerQuery(req, res, request, query, attributeQuery, authnQuery,
-                      scoped, requestId, answer) {
+  private async answerQuery(req, res, request, query, attributeQuery,
+                            authnQuery, scoped, requestId, answer) {
     const { CONFIRMATION_BEARER, buildSaml11Assertion, errorCodes, iso, log,
             mode, sessionsOf, userFor } = this.deps;
     log.debug("Entering Saml11Sso.answerQuery().");
@@ -3284,9 +3284,17 @@ class Saml11Sso {
       }
       released = policy.session;
     }
-    const username = released
-      ? String((released.user && released.user.username) || '')
-      : this.subjectOf(query);
+    // Whoever the session is of, and in development whoever is named.
+    const asked = this.subjectOf(query);
+    const whom = released || asked ? await samlCells.subjectNow(released
+      ? released.user : { username: asked }) : { username: '' };
+    if (whom.why) {
+      log.debug("Leaving Saml11Sso.answerQuery(). The person.");
+      errorCodes.mark(res, 'STS-CELL-0056');
+      return answer(whom.unread ? STATUS_RESPONDER : STATUS_REQUESTER,
+                    whom.why, '', requestId, '');
+    }
+    const username = whom.username;
     if (!username) {
       log.debug("Leaving Saml11Sso.answerQuery(). The query names no subject.");
       errorCodes.mark(res, 'STS-SAML-0040');
@@ -3352,8 +3360,12 @@ class Saml11Sso {
                       'read, so whether an authentication was recorded ' +
                       'cannot be said', '', requestId, rpId, rpId);
       }
-      const live = held.filter((one) => {
+      // Theirs, and not one of somebody who had the name before.
+      const theirs = String(user.sub || '');
+      const live = held.concat(released ? [released] : []).filter((one) => {
+          const of = String((one && one.user && one.user.sub) || '');
           return one && one.authenticated !== false && !one.rpSurface &&
+                 (!theirs || !of || of === theirs) &&
                  (!one.expires || one.expires > now);
         })[0];
       if (!live) {

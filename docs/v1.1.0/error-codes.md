@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5887** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5888** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -83,7 +83,7 @@ is an ordinary outcome.
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 15
-* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 363
+* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 364
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 234
@@ -548,7 +548,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0053` | What this cell held for a person homed elsewhere could not be ended when their home said to. | — |
 | `STS-CELL-0054` | Another cell sent a change to an attribute of a person homed here that no other cell may write (a credential, the name, the entryUUID, memberOf); refused. | — |
 | `STS-CELL-0055` | A cell holding a person's exported session could not be told to end it; it finds out at its next check against home. | — |
-| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. | — |
+| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a SAML query about a person who is no longer held here, or who could not be looked up, in a deployment of any number of cells. | — |
 | `STS-CELL-0060` | An inter-cell delivery was not sent: the outbound kill switch is on. | — |
 | `STS-CELL-0061` | An inter-cell delivery names no cell this service has; it is dead-lettered. | — |
 | `STS-CELL-0062` | An inter-cell delivery could not be prepared; it is dead-lettered. | — |
@@ -2600,8 +2600,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
 | `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
-| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
-| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 
 ## STS-SAML
 
@@ -4963,6 +4963,7 @@ Raised from: gnap/.
 | `STS-GNAP-0910` | A GNAP answer carried a member its model in models/gnap/gnap.tsp does not name, one of a type or value the model does not allow, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
+| `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
 
 ## STS-DEVICE
 

@@ -395,6 +395,16 @@ function subjectForName(name) {
   }
 }
 
+// The same, for a caller that answers an unreadable directory differently
+// from a name nobody has: it throws what the resolver threw.
+function subjectForNameOrThrow(name) {
+  log.debug("Entering subjectForNameOrThrow().");
+  const sub = subjectResolver && name
+    ? String(subjectResolver.subjectFor(String(name)) || '') : '';
+  log.debug("Leaving subjectForNameOrThrow().");
+  return sub;
+}
+
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
 // caller picks the one it is asking:
@@ -583,6 +593,23 @@ function nameForSubject(sub) {
     log.debug("Leaving nameForSubject(). The resolver threw.");
     return '';
   }
+}
+
+/**
+ * `nameForSubject()` for a caller that must tell nobody from a directory that
+ * could not be read.
+ *
+ * @param sub - the subject
+ * @returns the person's name, or `''` where the subject is nobody's; throws
+ *   where the directory could not be read
+ */
+function nameForSubjectOrThrow(sub) {
+  log.debug("Entering nameForSubjectOrThrow().");
+  const text = String(sub == null ? '' : sub).trim();
+  const name = /^urn:uuid:/i.test(text) && subjectResolver
+    ? String(subjectResolver.nameFor(text) || '') : nameForSubject(text);
+  log.debug("Leaving nameForSubjectOrThrow().");
+  return name;
 }
 
 // ---------------------------------------------------------------------------
@@ -9913,6 +9940,8 @@ module.exports = {
   principalNameOf: principalNameOf,
   signInNameOf: signInNameOf,
   nameForSubject: nameForSubject,
+  subjectForNameOrThrow: subjectForNameOrThrow,
+  nameForSubjectOrThrow: nameForSubjectOrThrow,
   subjectIsGone: subjectIsGone,
   warmPeopleAsync: warmPeopleAsync,
   namesForSubjects: namesForSubjects,

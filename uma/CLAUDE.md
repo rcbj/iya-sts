@@ -221,6 +221,11 @@ realm policy's `uma-client-grant-type` gate requires.
 * **The disabled owner**: the account observer revokes every RPT over an
   owner's resources when `pwdAccountLockedTime` appears; the resources and
   the document stay for the day the account is enabled.
+* **A requesting party held here for another cell is issued nothing until their
+  home confirms them** (`homeRefusal()`, 2026-12-29). One a PCT or the
+  ticket itself names is asked about before the ticket is spent, so the ticket
+  is good when home answers; one a claim token names is known only afterwards,
+  and the client asks for another. `tests/cell_home_unanswered.js`.
 * **A PCT ends with a sign-out of everything** — `logout/`'s `uma` family,
   GNAP grants' rule — and at `/oauth2/revoke` whatever the hint says.
 
