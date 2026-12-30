@@ -334,6 +334,20 @@ async function run(t) {
       alsoThere: dualControl.asksSecondAdministrator({ also: other }),
       gone: dualControl.asksSecondAdministrator({ realm: 'nx' + stamp })
     };
+    // The one answer a path that refuses instead of holding asks (#3591).
+    touches.oneWordHere = dualControl.runsOnOneWord({}, [ben]);
+    touches.oneWordThere = dualControl.runsOnOneWord({ realm: other },
+                                                     [ben]);
+    inMode('product');
+    touches.oneWordAlone = dualControl.runsOnOneWord({}, []);
+    touches.oneWordTwo = dualControl.runsOnOneWord({}, [ben]);
+    inMode('development');
+    t.check(touches.oneWordHere === true && touches.oneWordThere === false &&
+            touches.oneWordAlone === true && touches.oneWordTwo === false,
+            'E2. runsOnOneWord() is yes in development and for a lone ' +
+            'administrator in product, and no for an act touching a ' +
+            'product realm or with somebody else to decide it',
+            JSON.stringify(touches));
     t.check(touches.none === false && touches.runsThere === true &&
             touches.alsoThere === true && touches.gone === true,
             'E. in the development default realm an act asks nobody else, ' +

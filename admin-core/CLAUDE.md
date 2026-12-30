@@ -882,6 +882,9 @@ file's header argues each point. What a maintainer needs quickly:
   product holds it. `splitProblem()` asks it of the realm and the default
   realm, and `state()` reads not in force. LDAP's and SCIM's refusals take
   the same answer (`waivedInDevelopment()` in `ldap/ldap_server.js`).
+  `runsOnOneWord(spec, approvers)` is both halves as one answer, for a path
+  that refuses in place of a hold (#3591's `refusesForSecond()` is its
+  negation).
   The default realm's fresh configuration, one administrator, is the
   single-administrator rule's case, in either mode; another realm always
   counts the service's administrators beside its own.

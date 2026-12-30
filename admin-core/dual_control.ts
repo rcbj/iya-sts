@@ -1742,6 +1742,29 @@ class DualControl {
     return out;
   }
 
+  /**
+   * WHETHER A TWO-PERSON ACT RUNS ON ONE ADMINISTRATOR'S WORD (#3670): in
+   * development mode (`asksSecondAdministrator()` says no for every realm
+   * the act touches), or while nobody but the requester could decide it, as
+   * in the default realm of a fresh configuration (`approvers` empty, the
+   * single-administrator rule). `hold()` asks the two halves apart, because
+   * each is recorded under its own code; a path that only needs the answer,
+   * such as a refusal that stands in for a hold, asks this.
+   *
+   * @param spec - the act, as `hold()` takes it
+   * @param approvers - who besides the requester could decide it
+   *   (`decidersOf()`)
+   * @returns true when nobody else's approval is asked for
+   */
+  runsOnOneWord(spec: Json, approvers: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.runsOnOneWord().");
+    const out = !this.asksSecondAdministrator(spec) ||
+      !approvers || approvers.length < 1;
+    log.debug("Leaving DualControl.runsOnOneWord(). " + out);
+    return out;
+  }
+
   // What a held act's row tells the approver of it beside its `what`; ''
   // where it says nothing more, or cannot be read.
   private describedBy(spec: Json): string {
@@ -2908,6 +2931,7 @@ export = {
   holders: slot.forward('holders'),
   approversOf: slot.forward('approversOf'),
   asksSecondAdministrator: slot.forward('asksSecondAdministrator'),
+  runsOnOneWord: slot.forward('runsOnOneWord'),
   hold: slot.forward('hold'),
   get: slot.forward('get'),
   list: slot.forward('list'),
