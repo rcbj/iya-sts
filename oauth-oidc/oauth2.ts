@@ -10643,7 +10643,10 @@ class OAuth2Server {
       if (standIn && (standIn.alone !== !!subjectAgent ||
           (standIn.alone && subjectAgent !== standIn.agentId))) {
         // A token with nobody present is about the agent itself, and only
-        // such a token is about an agent here.
+        // such a token is about an agent here. BOTH GUARDS ARE KEPT: the one
+        // above reads `!subject.act`, so an `act` of any type, a string
+        // included, stops it there; this one ties the decision to
+        // `exchangeIntermediary()`'s own `alone`, so the two cannot drift.
         standIn = null;
       }
       if (standIn) {
