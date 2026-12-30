@@ -206,7 +206,7 @@ function child() {
     };
     r = await exchange(ann, 'access_token', acting);
     helpers.nameForSubjectOrThrow = lookup;
-    note(!r.json.access_token && r.json.error === 'invalid_grant',
+    note(!r.json.access_token && r.json.error === 'invalid_request',
          '5. nor one who is nobody now', r.text);
 
     // --- 3.
