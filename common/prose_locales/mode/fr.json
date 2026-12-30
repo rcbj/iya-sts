@@ -1583,6 +1583,18 @@
     "en": "3c64430130525f3e",
     "text": "Un publicBaseUrl qui n’est pas en https est refusé (STS-XACML-0188) : la connexion du mécanisme de session y renvoie un code d’autorisation et son cookie de session est Secure."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "Une assertion signée par une autre partie n'est acceptée que si elle nomme ce service"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "Sans URL de base publique fixée, la base sous laquelle une requête est arrivée compte comme propre à ce service, quel que soit son hôte, de sorte qu'un processus répond sous chaque nom par lequel on l'atteint. Lorsqu'aucune base n'est fixée, un Host qui n'est pas un simple host[:port] est refusé à ces portes (STS-OAUTH-1132, STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "947ce32633bf602b",
+    "text": "Une base fixée (global.publicBaseUrl, la publicBaseUrl d'un écouteur, global.mtlsBaseUrl) et un oauth2.issuer fixé sont des noms propres à ce service. Sans aucune base fixée, la base de la requête ne compte que si son hôte est couvert par tls.hostnames (une entrée *. couvrant un niveau) ou tls.ips, ou est l'hôte d'une base fixée, sur l'un des ports de ce service. C'est l'audience d'un octroi RFC 7523 ou RFC 7522 (et le Recipient), d'une assertion ou d'un jeton d'acteur RFC 8693, d'une assertion client, d'un PoP Client Attestation et d'un enregistrement OpenID Federation ; l'Audience, le Recipient et la Destination de la réponse SAML ou WS-Federation d'un partenaire à une relation sans fedLocalEntityId, et, quoi que contienne la relation, la Destination de son message de déconnexion et l'adresse à laquelle revient une réponse OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse ou AT Protocol (STS-FED-0276) ; ainsi que les noms auxquels WS-Trust répond comme audience."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "La révocation est CONSULTÉE pour un certificat présenté (voir l’exigence ci-dessus) et pour un certificat ENREGISTRÉ lorsqu’il vérifie quelque chose — le registre, le répondeur OCSP (y compris le statut propre d’un répondeur délégué) et la CRL que nomme un certificat étranger, via http, https et ldaps, les CRL delta étant fusionnées et les CRL indirectes lues par émetteur, leur signataire étant récupéré à l’adresse caIssuers de la liste lorsque rien ici ne le détient. Ce qui reste relève de limites plutôt que de travail : une clé NUE enregistrée sans certificat (un JWK sans x5c) ne nomme ni émetteur ni liste, si bien que seul son retrait de l’entrée l’empêche de vérifier ; ldap: simple n’est contacté que lorsque pki.revocationLdap l’autorise ; un point de distribution nommé relativement à son émetteur de CRL n’est utilisé que si pki.revocationLdapDirectory est défini et que chaque RDN est monovalué ; et LDAPS 636 ne demande aucun certificat client, si bien que rien n’y est consulté."

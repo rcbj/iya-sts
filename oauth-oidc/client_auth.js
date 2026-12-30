@@ -1439,8 +1439,16 @@ async function verify(opts) {
   // -------------------------------------------------------------------------
   if (ATTESTATION_METHODS.indexOf(method) >= 0) {
     const clientAttestation = require('./client_attestation');
+    // The issuer a PoP names is this service's only where it is one of its
+    // own names (`helpers.ownAudiences()`): an unpinned issuer is read off
+    // the request's host. Otherwise there is nothing a PoP may name, and the
+    // proof is refused.
+    const ownIssuer = require('../common/helpers').ownAudiences(
+      info.request || null, [String(info.issuer || '')]);
     const checked = await clientAttestation.verifyRequest(info.request, {
-      method: method, clientId: info.clientId, issuer: info.issuer
+      method: method, clientId: info.clientId,
+      issuer: ownIssuer.ok && ownIssuer.audiences.length
+        ? String(info.issuer) : ''
     });
     if (!checked.ok) {
       log.debug("Leaving verify(). The client attestation was refused.");

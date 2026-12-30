@@ -132,6 +132,36 @@ base URL, so **pin `global.publicBaseUrl` in a deployment**: an unpinned
 service names itself by whatever host a request arrived on, and a relying
 party configured from one name refuses tokens issued under another.
 
+**An assertion another party signed is accepted only when it names this
+service.** That is the audience of an RFC 7523 or RFC 7522 grant (and the RFC
+7522 `Recipient`), of an RFC 8693 assertion or actor token, of a client
+assertion at the token endpoint, PAR, introspection, revocation, device
+authorization and backchannel authentication, of a Client Attestation PoP, and
+of an OpenID Federation registration request or proof; the `Audience`,
+`Recipient` and `Destination` of a partner's SAML or WS-Federation response at
+`/federation/acs/{id}`, for a relationship with no `fedLocalEntityId`; the
+`Destination` of a partner's signed sign-out message, and the address an
+answer to an OAuth 2.0, OpenID Connect, OpenID 2.0 (Steam), Discourse or AT
+Protocol relationship returns to, whatever the relationship holds; and the
+names WS-Trust answers to as an audience. A pinned base
+(`global.publicBaseUrl`, a listener's `publicBaseUrl`, `global.mtlsBaseUrl`)
+and a pinned `oauth2.issuer` name this service. With none pinned, product mode
+counts the address a request arrived at only when its host is one
+`tls.hostnames` or `tls.ips` names, or a pinned base's host, on one of this
+service's ports, and an address with no port only where the service, or the
+trusted proxy that named the host, listens on the scheme's default port (a
+port a trusted proxy names counts only where `X-Forwarded-Host` holds one
+value; with several, only this service's own ports and, where the first value
+names none, the default port); development mode counts it whatever the host. A
+wildcard in `tls.hostnames` makes every host one label below it an own name:
+`*.example.org` names `a.example.org` and every other sibling, so list only
+the names this service is reached by where its siblings are other servers.
+Where no base is pinned, a `Host` or a trusted proxy's `X-Forwarded-Host` that
+is not a bare host and port is refused at those doors: `invalid_request`
+(`STS-OAUTH-1132`), and a 401 or 403 page at `/federation/acs/{id}` and
+`/federation/slo/{id}` (`STS-FED-0276`), as is a federated message in product
+that arrived under a name that is not this service's.
+
 Behind a CDN that public name stays the issuer. Where a client presents a
 certificate is [`global.mtlsBaseUrl`](#every-setting). See
 [Presenting a client certificate](cdn.md#presenting-a-client-certificate).
