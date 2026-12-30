@@ -429,6 +429,10 @@ the same audit rows:
   agent, within the access-control policy's `ownerAgentActions`;
 * a read of one agent needs `ADMIN_READ`, `ADMIN_WRITE`, or that ownership. A
   list needs one of the two roles;
+* a change of `onwardOnly` needs a caller holding the Security Administrator
+  role, `SECURITY_ADMIN`, whatever else it holds. A caller that holds only
+  that role may send a `PATCH` whose every operation is `onwardOnly`, and
+  nothing else;
 * **an agent is always refused**, whatever role it holds and whoever it acts
   for.
 
@@ -442,6 +446,13 @@ for. That holds with `scim.agents` off too.
 
 `agentUserName` is assigned and read-only. `externalId` is not kept, and is not
 in the published schema.
+
+`onwardOnly`, in this service's extension
+`urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent`, says whether the
+agent is [onward only](agent-delegation.md#an-agent-that-takes-delegations-only-from-another-agent).
+Setting it to `true` revokes every direct delegation to the agent, and setting
+it to `false` restores none. A `PUT` that leaves it out leaves it as it is; a
+`PATCH` that removes it takes the mark off.
 
 #### The governance of an agent
 

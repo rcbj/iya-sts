@@ -902,6 +902,7 @@
   "stsAgentCounted": 1740,
   "stsAgentUnassessedRisk": 1760,
   "stsAgentCompromised": 1761,
+  "stsAgentOnwardOnly": 2150,
   "stsAgentPlatformName": 1780,
   "stsAgentPlatformProfile": 1781,
   "stsAgentPlatformIssuer": 1782,

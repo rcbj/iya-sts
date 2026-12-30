@@ -124,6 +124,10 @@ interface Held {
   unassessedRisk: string;
   // 'TRUE' while it is marked as compromised, or ''.
   compromised: string;
+  // 'TRUE' while it is onward only (#3676): it takes a delegation only from
+  // another agent handing one on, and never from a person directly. ''
+  // lets a person delegate to it, the default.
+  onwardOnly: string;
   // `agent_schemas.ts`'s versions (#3267), one JSON value each.
   requestSchemas: string[];
   responseSchemas: string[];
@@ -259,6 +263,8 @@ interface CascadeNo {
 
 // What an agent nobody assessed may count as (`agents.unassessedRisk`).
 const UNASSESSED = Object.freeze(['LOW', 'MEDIUM', 'HIGH', 'refuse']);
+// `setOnwardOnly` was given something other than true or false (#3676).
+const ONWARD_VALUE_CODE = 'STS-AGENT-1049';
 const NOT_STOPPED = 'The agent is restricted, not suspended, so there is ' +
   'nothing to resume. To lift the restriction, use unrestrict.';
 
@@ -272,8 +278,8 @@ const BINDING_SCOPE = 'agent-credential';
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
-  .concat(CREDENTIAL_ACTS);
+  'setApprovalPolicy', 'setUnassessedRisk', 'setOnwardOnly',
+  'registerSchema'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -785,6 +791,9 @@ class Agents {
     }
     if (held.compromised) {
       attributes.stsAgentCompromised = [held.compromised];
+    }
+    if (held.onwardOnly) {
+      attributes.stsAgentOnwardOnly = [held.onwardOnly];
     }
     if (held.requestSchemas.length > 0) {
       attributes.stsAgentRequestSchema = held.requestSchemas.slice();
@@ -2265,6 +2274,9 @@ class Agents {
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
       compromised: String(concept.compromised || ''),
+      // Only TRUE is onward only. Anything else is the default, which is
+      // what every agent was before the attribute existed.
+      onwardOnly: String(concept.onwardOnly || '') === 'TRUE' ? 'TRUE' : '',
       requestSchemas: Array.isArray(concept.requestSchemas) ?
         concept.requestSchemas.slice() : [],
       responseSchemas: Array.isArray(concept.responseSchemas) ?
@@ -2308,7 +2320,8 @@ class Agents {
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy || null,
-      unassessedRisk: held.unassessedRisk || null
+      unassessedRisk: held.unassessedRisk || null,
+      onwardOnly: held.onwardOnly === 'TRUE'
     }, governance.viewOf(held.governance));
     log.debug("Leaving Agents.viewOf().");
     return out;
@@ -2880,6 +2893,11 @@ class Agents {
       log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
       return said;
     }
+    if (asked === 'setOnwardOnly') {
+      const said = this.sayOnwardOnly(held, form, actor);
+      log.debug("Leaving Agents.perform(). Onward only.");
+      return said;
+    }
     if (asked === 'registerSchema') {
       // A promise: it is claimed across the cluster.
       const added = this.registerSchema(held, form, actor);
@@ -3017,6 +3035,87 @@ class Agents {
     return { ok: true,
       message: 'The agent ' + held.identifier + ' counts as ' +
         (risk || 'the realm says') + ' while nobody has assessed it.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
+  }
+
+  /**
+   * Says whether a person may delegate to this agent directly, or whether it
+   * takes a delegation only from another agent handing one on (#3676). The
+   * policy has admitted a security administrator and nobody else, as for
+   * `namePolicy()`.
+   *
+   * MARKING IT REVOKES EVERY DIRECT DELEGATION TO IT (rcbj, 2026-12-30): a
+   * delegation whose delegator is a person and whose delegate is this agent
+   * is revoked the way a withdrawal revokes it (`revokeDirect()`), with its
+   * descendants, and taking the mark off restores none of them. A delegation
+   * handed on to it by another agent is left as it is. The mark is stored
+   * FIRST and the rows are read after it, so a grant that raced the mark
+   * and was stored after the read is refused at its use by the boundary
+   * (`xacml/agent_boundary.ts`, `onward-only`), which reads the mark as it
+   * is now; a grant that reads the stored mark is refused at the door.
+   *
+   * @param held - the agent
+   * @param form - the body: `onwardOnly`, true or false
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private sayOnwardOnly(held: Held, form: Json, actor: Caller): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sayOnwardOnly().");
+    const asked = form.onwardOnly;
+    const value = asked === true ? 'TRUE' : '';
+    let refused: Json = null;
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (typeof asked !== 'boolean') {
+      refused = this.refuse(ONWARD_VALUE_CODE,
+        'Say true for an agent that takes delegations only from another ' +
+        'agent, or false for one a person may delegate to.');
+    } else if (value !== held.onwardOnly && !this.write(Object.assign({},
+      held, { onwardOnly: value }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.sayOnwardOnly(). Refused.");
+      return refused;
+    }
+    let revoked = 0;
+    let complete = true;
+    if (value === 'TRUE') {
+      // Read after the mark is stored: see the comment above.
+      const ended = this.revokeDirect(held.identifier, actor.name);
+      revoked = ended.revoked;
+      complete = ended.complete;
+    }
+    // Saying it again after an unfinished revocation records what it
+    // finished; saying it again with nothing left records nothing.
+    if (value !== held.onwardOnly || revoked > 0) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed onwardOnly', { changed: ['onwardOnly'],
+          previous: held.onwardOnly ? 'onward only' : 'direct allowed',
+          next: value ? 'onward only' : 'direct allowed',
+          revoked: revoked });
+    }
+    if (!complete) {
+      // The mark IS stored, and the boundary refuses what is left at its
+      // use; the answer is not a success, because a row may still be
+      // stored live. Saying it again revokes what is left.
+      const unfinished = this.refuse('STS-AGENT-0373', 'The agent ' +
+        held.identifier + ' takes delegations only from another agent, ' +
+        'but ' + NOT_CASCADED);
+      log.debug("Leaving Agents.sayOnwardOnly(). Incomplete.");
+      return unfinished;
+    }
+    log.debug("Leaving Agents.sayOnwardOnly().");
+    return { ok: true,
+      message: value ? 'The agent ' + held.identifier + ' takes ' +
+        'delegations only from another agent' + (revoked ? '; ' + revoked +
+        ' direct delegation' + (revoked === 1 ? ' was' : 's were') +
+        ' revoked.' : '.') : 'A person may delegate ' +
+        'to the agent ' + held.identifier + ' directly.',
       agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
@@ -3199,6 +3298,7 @@ class Agents {
       approvalPolicy: '',
       unassessedRisk: '',
       compromised: '',
+      onwardOnly: '',
       requestSchemas: schemas.request,
       responseSchemas: schemas.response,
       governance: governed.value
@@ -3398,6 +3498,7 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      onwardOnly: held.onwardOnly,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),
       governance: governed.value
@@ -3581,6 +3682,7 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      onwardOnly: held.onwardOnly,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),
       governance: held.governance
@@ -5625,6 +5727,76 @@ class Agents {
     }
     log.debug("Leaving Agents.revokeDelegations(). " + complete);
     return complete;
+  }
+
+  /**
+   * Revokes every DIRECT delegation to this agent, one whose delegator is
+   * not an agent, when it is marked onward only (#3676, rcbj 2026-12-30).
+   * The delegate index is read (`delegatorsOf()`), never the register, and
+   * each row goes through `revoke()`, the store path, audit rows, signals
+   * and token revocation of a withdrawal, so its descendants end with it. A
+   * delegation another agent handed on to it is left as it is.
+   *
+   * The index is read again after a pass that revoked something, so a grant
+   * stored while the first pass ran is found; one stored after the last
+   * read is refused at its use by the boundary, which reads the mark.
+   *
+   * @param agentId - the agent
+   * @param actor - who acted
+   * @returns how many were revoked, and whether every one was stored
+   */
+  revokeDirect(agentId: string, actor: string):
+      { revoked: number; complete: boolean } {
+    const { log, properties } = this.deps;
+    const self = this;
+    log.debug("Entering Agents.revokeDirect().");
+    let revoked = 0;
+    let complete = true;
+    const tried = new Set<string>();
+    try {
+      const delegations = require('./agent_delegations');
+      const party = delegations.AgentDelegations.party;
+      const asked = AGENT_CN.test(agentId) ?
+        'urn:uuid:' + agentId.toLowerCase() : agentId;
+      for (let pass = 0; pass < properties.AGENT_ONWARD_PASSES; pass++) {
+        let found = 0;
+        const rows = Agents.relationshipsOf(delegations.delegatorsOf(asked));
+        rows.forEach(function (row: Json): void {
+          if (!row || !row.id || row.status === 'revoked' ||
+              tried.has(String(row.id))) {
+            return;
+          }
+          const from = party(row.delegator);
+          if (!from || from.kind === 'agent' ||
+              !Agents.namesAgent(row.delegate, agentId)) {
+            return;
+          }
+          tried.add(String(row.id));
+          found++;
+          const ok = self.cascaded(function (): Json {
+            return delegations.revoke(row.id, { actor: actor,
+              through: 'management',
+              reason: 'the agent takes delegations only from another agent' });
+          }, String(row.id), 'revoked', agentId, actor);
+          if (ok) {
+            revoked++;
+          }
+          complete = ok && complete;
+        });
+        if (!found) {
+          break;
+        }
+      }
+    } catch (e) {
+      // The mark is already stored, and the boundary refuses at use what
+      // could not be revoked here.
+      log.debug("Caught in Agents.revokeDirect(): " +
+        ((e && (e as Error).message) || e));
+      this.cascadeFailed('', 'revoked', agentId, actor);
+      complete = false;
+    }
+    log.debug("Leaving Agents.revokeDirect(). " + revoked);
+    return { revoked: revoked, complete: complete };
   }
 
   /**

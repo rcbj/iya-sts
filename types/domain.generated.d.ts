@@ -26,6 +26,7 @@ declare namespace IyaDomain {
     approvalPolicy?: string;
     unassessedRisk?: string;
     compromised?: string;
+    onwardOnly?: string;
     requestSchemas?: string[];
     responseSchemas?: string[];
     counted?: string;

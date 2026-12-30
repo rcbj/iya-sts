@@ -324,6 +324,12 @@ class CommonProperties {
   static readonly AGENT_ATTESTATION_MAX = 32;
   // common/agents.ts: events kept on one credential
   static readonly AGENT_HISTORY_MAX = 16;
+
+  // How many times marking an agent onward only reads its delegate index
+  // for direct delegations to revoke (#3676): again after a pass that found
+  // one, for a grant stored while it ran. One stored after the last read is
+  // refused at its use.
+  static readonly AGENT_ONWARD_PASSES = 3;
   // common/agents.ts: the attestation text that is hashed and not stored
   static readonly AGENT_ATTESTATION_TEXT_MAX = 4096;
   // common/agents.ts: declared capabilities stored on one agent

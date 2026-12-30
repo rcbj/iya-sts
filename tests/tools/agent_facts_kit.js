@@ -69,6 +69,7 @@ function factsOf(row, asking) {
     attestationRequired: false, risk: 'LOW',
     assessmentId: '', unassessedRisk: '', compromised: false,
     compromisedAbove: false,
+    directToOnwardOnly: false,
     clientAgents: [], sessionId: asking.sessionId || '',
     session: null, audience: asking.audience || '',
     semantics: asking.semantics || [], allowedSemantics: list('semantics'),

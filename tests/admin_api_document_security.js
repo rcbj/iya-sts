@@ -175,6 +175,7 @@ async function run(t) {
                            '/admin-api/agent-risk/clearCompromise' ||
                          row.path === '/admin-api/agents/setApprovalPolicy' ||
                          row.path === '/admin-api/agents/setUnassessedRisk' ||
+                         row.path === '/admin-api/agents/setOnwardOnly' ||
                          row.path === '/admin-api/agents/registerSchema' ||
                          row.path.indexOf('/admin-api/agent-platforms/') ===
                            0);

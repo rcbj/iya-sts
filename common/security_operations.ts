@@ -186,7 +186,7 @@ interface SecurityHooks {
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
     'attestation' | 'agent-operations' | 'standing' | 'platform' |
-    'risk' | 'schema';
+    'risk' | 'schema' | 'onward';
   detail: string;
 }
 
@@ -203,6 +203,11 @@ class SecurityOperations {
    * The act that says what one agent nobody assessed counts as.
    */
   static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+  /**
+   * The act that says whether a person may delegate to an agent directly
+   * (#3676).
+   */
+  static readonly AGENT_ONWARD_ACT = 'setOnwardOnly';
   /**
    * The act that registers a version of one of an agent's schemas (#3267).
    */
@@ -222,11 +227,12 @@ class SecurityOperations {
   /**
    * The attributes of an agent's entry that only a Security Administrator
    * changes, lower-cased: its approval policy, what it counts as while
-   * nobody has assessed its risk, and that it is compromised.
+   * nobody has assessed its risk, that it is compromised, and whether a
+   * person may delegate to it directly (#3676).
    */
   static readonly AGENT_ATTRIBUTES = Object.freeze(
     ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
-     'stsagentcompromised']);
+     'stsagentcompromised', 'stsagentonwardonly']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
@@ -483,7 +489,10 @@ class SecurityOperations {
                 'assessed counts as' }
             : (action === SecurityOperations.AGENT_SCHEMA_ACT
               ? { kind: 'schema', detail: 'it says what an agent\'s ' +
-                  'requests must hold' } : null));
+                  'requests must hold' }
+              : (action === SecurityOperations.AGENT_ONWARD_ACT
+                ? { kind: 'onward', detail: 'it says whether a person ' +
+                    'may delegate to an agent directly' } : null)));
         break;
       // A compromise mark refuses the agent whatever a policy says, so
       // taking it off is not Admin Write's (#3028). Putting one on is.

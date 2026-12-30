@@ -121,7 +121,7 @@ what an administrator has configured:
 
 | On the form | Where it comes from |
 |---|---|
-| The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before |
+| The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before. An agent that is [onward only](#an-agent-that-takes-delegations-only-from-another-agent) is left out |
 | What it may do | The [permissions](admin-console.md#delegated-permissions) of the applications that the agent's client may act towards (`appAllowedToDelegateTo`), in the words of their descriptions and translations. Where the client has permissions or scopes of its own, only those. One that the person does not hold cannot be checked |
 | How it may act | The realm's `agents.operationClasses`, each with whether the realm's rules have the person approve it every time. An operation of `agents.neverOperations` is left out |
 | Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, the form says that the agent works through it, and lists it in `delegates`. A gateway is no agent, and is never listed: its client is named in `oauthAgentGateway` instead |
@@ -217,6 +217,71 @@ A delegation under another can only be narrower. It cannot:
 
 Each limit is checked when the delegation is made and again at every use,
 against the parent as it is then. A chain is at most 64 delegations long.
+
+## An agent that takes delegations only from another agent
+
+Some agents are meant to be handed work only by other agents, such as a
+specialist agent that only a planning agent calls. Such an agent can be marked
+**onward only**. It
+then takes a delegation only from another agent that hands one on, and nobody
+delegates to it directly.
+
+Two kinds of delegation to an agent are told apart here:
+
+* A **direct delegation** is one a person gives an agent themselves: the
+  delegator is the person (or another party that is not an agent, such as an
+  application), and it is the first link of its chain.
+* An **onward delegation** is one an agent hands on to another agent, within a
+  delegation it holds that names the second agent in `delegates`. Its
+  delegator is an agent, and its chain still begins with the person who gave
+  the first agent its delegation.
+
+An agent that is not onward only takes both. An onward-only agent takes only
+the second kind.
+
+By default an agent is not onward only. A person may delegate to it directly,
+as to every agent before this setting existed. A Security Administrator sets
+the mark:
+
+```
+POST /admin-api/agents/setOnwardOnly
+{"id": "…", "onwardOnly": true}
+```
+
+`false` takes it off. In the console it is on the agent's *Limits* tab, and the
+agent's *Overview* says which it is. The change is audited. Over LDAP the
+attribute is `stsAgentOnwardOnly`, and only a Security Administrator writes
+it, in every mode.
+
+While an agent is onward only:
+
+* the user portal does not list it under *Which agent?*;
+* a delegation to it from a person, or from any other party that is not an
+  agent, is refused, whichever way it is asked for: the portal, the
+  `/account-api`, an administrator acting for a person through `/admin-api`
+  or the console, and a grant made at an agent platform's first use. The
+  refusal is recorded as `STS-AGENT-1048`;
+* an agent that holds a delegation naming it in `delegates` can still hand
+  that delegation on to it, exactly as before.
+
+**Marking an agent onward only revokes every direct delegation to it.** Each
+one is revoked exactly as if it had been withdrawn: what the agent handed on
+from it is revoked with it, each has the audit row and the signal a
+withdrawal has, and the tokens issued on it are treated as a withdrawal's
+are. The answer says how many were revoked, and the act's audit row records
+the number. An onward delegation to it, handed on by another agent, is left as
+it is.
+
+**Taking the mark off restores nothing.** A revoked delegation stays revoked;
+the person delegates again if they want to. The mark is also checked at every
+use, as every other limit is, so a delegation that was being granted at the
+very moment the agent was marked is refused at its first use with
+`STS-AGENT-1048` if it was not revoked.
+
+Over SCIM, the Agent resource carries the mark as `onwardOnly` in this
+service's extension, `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent`.
+Only a caller holding the Security Administrator role changes it there, and a
+change has the same effect as above.
 
 ## An agent that runs with nobody present
 

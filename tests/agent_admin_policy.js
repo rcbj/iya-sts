@@ -175,6 +175,11 @@ const RULES = [
   ['agent', 'setUnassessedRisk', ADMIN, {}, 'STS-AGENT-0514'],
   ['agent', 'setUnassessedRisk', OWNER, { relations: ['owner'] },
    'STS-AGENT-0514'],
+  // Whether a person may delegate to it directly (#3676).
+  ['agent', 'setOnwardOnly', SECURITY, {}, 'Permit'],
+  ['agent', 'setOnwardOnly', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent', 'setOnwardOnly', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0514'],
   // What its requests must hold.
   ['agent', 'registerSchema', SECURITY, {}, 'Permit'],
   ['agent', 'registerSchema', ADMIN, {}, 'STS-AGENT-0514'],

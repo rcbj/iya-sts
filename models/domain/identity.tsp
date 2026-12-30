@@ -597,6 +597,9 @@ model Agent {
   @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
   compromised?: string;
 
+  @fromAttr(#{attr: "stsAgentOnwardOnly", transform: "first"})
+  onwardOnly?: string;
+
   @fromAttr(#{attr: "stsAgentRequestSchema"})
   requestSchemas?: string[];
 

@@ -146,6 +146,13 @@ model Agent {
   })
   stsAgentCompromised?: string;
 
+  @protectedField(#{why: "It decides whether a person may delegate to the agent, a Security Administrator's to set."})
+  @attr(#{
+    kind: "single",
+    what: "TRUE when the agent is onward only: it takes a delegation only from another agent handing one on, and a person, or any other party that is not an agent, may not delegate to it directly. Absent, or any other value, lets a person delegate to it directly, as every agent could before (#3676). A security administrator sets it."
+  })
+  stsAgentOnwardOnly?: string;
+
   @protectedField(#{why: "What the agent's requests are checked with. Nobody changes or removes a value, and only the register adds one."})
   @attr(#{
     kind: "multi",
