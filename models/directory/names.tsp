@@ -601,6 +601,7 @@ namespace IyaSts.Directory;
   "stsAgentLifecycleChange", "stsAgentDisplayName", "stsAgentPurpose",
   "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
   "stsAgentOperator", "stsAgentApprovalPolicy", "stsAgentUnassessedRisk",
+  "stsAgentAuthorizationTier",
   "stsAgentCompromised", "stsAgentCredential", "stsAgentCounted",
   "stsAgentRequestSchema", "stsAgentResponseSchema",
   "stsAgentValidFrom", "stsAgentAutonomyLevel",

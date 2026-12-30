@@ -3851,6 +3851,7 @@ Scope: `admin:read`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -3939,6 +3940,7 @@ Scope: `admin:read`.
 | `agents[].attestations[].fresh` | boolean | yes |  |
 | `agents[].attestations[].id` | string | yes |  |
 | `agents[].attestations[].presentedAt` | string | yes |  |
+| `agents[].authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agents[].autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agents[].capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agents[].capabilities[]` | string |  |  |
@@ -4100,6 +4102,7 @@ Scope: `admin:read`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -4261,6 +4264,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -4437,6 +4441,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -4613,6 +4618,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -4789,6 +4795,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5025,6 +5032,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5201,6 +5209,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5377,6 +5386,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5585,6 +5595,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5733,6 +5744,7 @@ Scope: `admin:security`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -5909,6 +5921,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6085,6 +6098,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6261,6 +6275,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6437,6 +6452,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6599,6 +6615,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6775,6 +6792,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -6951,6 +6969,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7127,6 +7146,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7272,6 +7292,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7417,6 +7438,7 @@ Scope: `admin:security`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7562,6 +7584,7 @@ Scope: `admin:security`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7738,6 +7761,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -7914,6 +7938,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -8090,6 +8115,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -8266,6 +8292,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
@@ -8442,6 +8469,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.authorizationTier` | string, or null | yes | The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. |
 | `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |

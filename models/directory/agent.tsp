@@ -139,6 +139,13 @@ model Agent {
   })
   stsAgentUnassessedRisk?: string;
 
+  @protectedField(#{why: "It caps how long and how deep the agent may act by KAIF, a Security Administrator's to set."})
+  @attr(#{
+    kind: "single",
+    what: "The agent's KAIF authorization tier, a number from 0 to 1 with at most four decimals. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing. Absent is 0, PROVISIONAL. Any other value refuses. A security administrator sets it."
+  })
+  stsAgentAuthorizationTier?: string;
+
   @protectedField(#{why: "It says that the agent is compromised, which only a Security Administrator takes back."})
   @attr(#{
     kind: "single",

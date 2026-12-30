@@ -53338,6 +53338,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `approvalPolicy`: string | null;
   @js(#{`description`:"What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH or refuse. Null when the realm's agents.unassessedRisk applies."})
   `unassessedRisk`: string | null;
+  @js(#{`description`:"The agent's KAIF authorization tier, a number from 0 to 1, as stored. Null when nobody rated it, which is 0, PROVISIONAL. It caps a KAIF token's lifetime and how far the agent may pass its work on, and permits nothing."})
+  `authorizationTier`: string | null;
   @js(#{`description`:"When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored."})
   `validFrom`: string | null;
   @js(#{`description`:"How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it."})

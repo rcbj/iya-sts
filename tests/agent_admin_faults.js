@@ -358,7 +358,8 @@ async function securityFields(t, mode, agent) {
       JSON.stringify(plain));
     for (const row of [['stsAgentUnassessedRisk', 'HIGH'],
       ['stsAgentApprovalPolicy', 'open'],
-      ['stsAgentCompromised', 'TRUE']]) {
+      ['stsAgentCompromised', 'TRUE'],
+      ['stsAgentAuthorizationTier', '0.9']]) {
       await modify(writer.dn, agent.dn, row[0], row[1]);
       t.equal(valueOf(agent.dn, row[0]), '',
         '6. (' + mode + ') Admin Write does not set ' + row[0]);
@@ -409,6 +410,7 @@ async function directory(t, mode) {
     [agent.dn, 'stsAgentApprovalPolicy', 'open'],
     [agent.dn, 'stsAgentUnassessedRisk', 'LOW'],
     [agent.dn, 'stsAgentCompromised', 'TRUE'],
+    [agent.dn, 'stsAgentAuthorizationTier', '0.9'],
     [agent.dn, 'stsAgentDeputy', thief.dn],
     [agent.dn, 'stsAgentValidFrom', FUTURE],
     [agent.dn, 'stsAgentForbiddenOperation', 'read'],

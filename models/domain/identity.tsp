@@ -594,6 +594,9 @@ model Agent {
   @fromAttr(#{attr: "stsAgentUnassessedRisk", transform: "first"})
   unassessedRisk?: string;
 
+  @fromAttr(#{attr: "stsAgentAuthorizationTier", transform: "first"})
+  authorizationTier?: string;
+
   @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
   compromised?: string;
 

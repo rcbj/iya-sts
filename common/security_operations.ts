@@ -226,7 +226,7 @@ class SecurityOperations {
    */
   static readonly AGENT_ATTRIBUTES = Object.freeze(
     ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
-     'stsagentcompromised']);
+     'stsagentcompromised', 'stsagentauthorizationtier']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
