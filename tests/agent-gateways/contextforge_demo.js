@@ -439,9 +439,8 @@ async function administrator(w) {
  * exchanges at that server; and the model.
  *
  * @param {object} w - the world
- * @param {object} ras - that server's discovery document
  */
-async function gatewaySetUp(w, ras) {
+async function gatewaySetUp(w) {
   log.debug('Entering gatewaySetUp().');
   // ContextForge's application is granted the payroll service's permissions,
   // so that it may be issued them for a person: what the realm asks before
@@ -457,16 +456,9 @@ async function gatewaySetUp(w, ras) {
         value: value });
     }
   }
-  // ContextForge trusts payroll-as's tokens for its callers and exchanges
-  // there: the adapter reads both from the realm's metadata.
-  const real = w.metadata;
-  w.metadata = Object.assign({}, real, { issuer: ras.issuer,
-    jwks_uri: ras.jwks_uri, token_endpoint: ras.token_endpoint });
-  try {
-    await w.gateway.setUp(w);
-  } finally {
-    w.metadata = real;
-  }
+  // The world's `exchangesAt` has the adapter name payroll-as as the issuer
+  // of its callers' tokens and the token endpoint of its gateways.
+  await w.gateway.setUp(w);
   log.debug('Leaving gatewaySetUp().');
 }
 
@@ -963,7 +955,7 @@ async function main() {
   // The assistant's application asks with the ID Token.
   w.subjectTokenType = ID_TOKEN_TYPE;
   const set = await administrator(w);
-  await gatewaySetUp(w, set.ras);
+  await gatewaySetUp(w);
   // Each person's first sign-in sets up their authenticator app.
   const apps = {};
   for (const name of ['alice', 'dana', 'admin', 'auditor']) {

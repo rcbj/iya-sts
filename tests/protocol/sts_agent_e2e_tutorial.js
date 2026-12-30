@@ -911,13 +911,30 @@ async function revoked(s, grant, ask) {
   log.debug('Entering revoked().');
   const again = await ask({ pauseAt: 'call' });
   s.waits(again, '9. it begins again');
+  const INACTIVE = 'STS-AGENT-0395';
+  const before = await codesRecorded(s, [INACTIVE]);
   const page = await s.people.alice.delegation(grant.id, 'revoke');
   const since = Date.now();
   const late = await s.goOn('assistant', again);
   await s.stopped(late, 'payroll-read', '9. its next call is refused with ' +
                   'the token it already had');
   const no = await decisions(s, 'payroll.read', since, 'false');
-  const refusals = await refusedSince(s, since);
+  let refusals = await refusedSince(s, since);
+  // An audit row may be written just after the answer, as in scene 5: the
+  // refusal is counted before and after, a few times, and read again.
+  let after = before;
+  for (let tries = 0; tries < 5 && !(after[INACTIVE] > before[INACTIVE]);
+    tries++) {
+    if (tries) {
+      await new Promise(function (done) {
+        setTimeout(done, 1000);
+      });
+    }
+    after = await codesRecorded(s, [INACTIVE]);
+  }
+  if (after[INACTIVE] > before[INACTIVE]) {
+    refusals = await refusedSince(s, since);
+  }
   // Told no by the policies, or refused before they were asked, as a
   // gateway that checks the token first is (STS-AUTHZEN-0189).
   // Or the realm refused the token itself when it was read, as it does once
@@ -925,19 +942,21 @@ async function revoked(s, grant, ask) {
   // recorded then, and the gateway hands the realm's refusal back. A
   // gateway that exchanges the token and asks nobody is refused at the
   // token endpoint, the token being no longer good (STS-AGENT-0395).
-  const refusedDecision = refusals.some(function (one) {
-    return one.indexOf('authzen.decision ') === 0 ||
-      (one.indexOf('protocol.call STS-AGENT-0395 ') === 0 &&
-       one.indexOf('/oauth2/token') >= 0);
-  }) || (late.steps || []).some(function (one) {
-    return one.step === 'call' && one.ok === false &&
-      String(one.error).indexOf('invalid_token') >= 0;
-  });
+  const refusedDecision = after[INACTIVE] > before[INACTIVE] ||
+    refusals.some(function (one) {
+      return one.indexOf('authzen.decision ') === 0 ||
+        (one.indexOf('protocol.call STS-AGENT-0395 ') === 0 &&
+         one.indexOf('/oauth2/token') >= 0);
+    }) || (late.steps || []).some(function (one) {
+      return one.step === 'call' && one.ok === false &&
+        String(one.error).indexOf('invalid_token') >= 0;
+    });
   s.check('9. the grant is revoked, and the gateway was told no', function () {
     assert.ok(page.indexOf('Revoked') >= 0, page.slice(0, 300));
     assert.ok((no.indexOf('false') >= 0 || refusedDecision) &&
               no.indexOf('true') < 0,
               no.join(' ') + ' | ' + refusals.join(' | ') + ' | ' +
+              JSON.stringify({ before: before, after: after }) + ' | ' +
               JSON.stringify({ answer: late.answer, steps: (late.steps || [])
                 .map(function (one) {
                   return [one.step, one.place, one.ok, one.error];

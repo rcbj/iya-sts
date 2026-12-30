@@ -326,6 +326,7 @@ async function notApproved(s, grant) {
   const failed = await s.goOn('assistant', cut);
   await s.fault('service:payroll', '');
   await unpaid(s, failed, 'a service that is down is not paid later');
+  await leftUnspent(s, 'correction-4');
 
   await kit.admin(s.base, '/config/set', { key: 'agents.approvalLifetimeS',
                                            value: String(SHORTEST_S) });
@@ -358,6 +359,32 @@ async function notApproved(s, grant) {
   received: { at: 'service:payroll' },
   audit: { action: 'delegation.revoke', q: grant.id, outcome: 'success' } });
   log.debug('Leaving notApproved().');
+}
+
+// WHAT A SERVICE THAT IS DOWN LEAVES ON ALICE'S PAGE. The lab's gateway
+// spends the approval in its exchange before it calls the service, so
+// nothing is left. ContextForge exchanges for the service only once it
+// reaches it, so a service that is down leaves the approval approved and
+// unspent: an approval nothing spent stays open, which is checked here
+// before Alice withdraws it, so that what waits below is only the one that
+// expires and the expiry check still proves it leaves her page.
+async function leftUnspent(s, transaction) {
+  log.debug('Entering leftUnspent(). ' + transaction);
+  if (s.gateway.name !== 'contextforge') {
+    await s.nothingWaits('alice', 'a spent approval leaves Alice\'s page');
+    log.debug('Leaving leftUnspent(). Spent.');
+    return;
+  }
+  await s.people.alice.open('/portal/agent-approvals');
+  const page = await s.people.alice.shows();
+  s.check('an approval nothing spent stays open, approved', function () {
+    const at = page.indexOf('Transaction ' + transaction);
+    assert.ok(at >= 0, page.slice(0, 1500));
+    assert.ok(page.indexOf('The agent has not used it yet', at) > at,
+              page.slice(at, at + 800));
+  });
+  await withdrawn(s);
+  log.debug('Leaving leftUnspent().');
 }
 
 // An approval Alice gave and nothing spent, which she withdraws. It is not

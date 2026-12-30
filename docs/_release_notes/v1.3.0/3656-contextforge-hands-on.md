@@ -9,7 +9,8 @@ with postgres, ContextForge 1.1.3, Mailpit and a companion with the payroll
 service and the assistant's model. It then sets up the tutorial's realm (its
 people, the agent, the applications and the payroll Resource Authorization
 Server) and ContextForge, once: the realm as its sign-in provider, with a
-default role every person gets at their first call. It prints each person's
+default role every person gets at their first call. ContextForge runs as one
+worker process, so the provider applies at once. It prints each person's
 user name, password and authenticator-app secret, generated for that run, and
 the values Alice delegates with. `status` says what runs, and `down` removes
 all of it with the run's secrets. Every port is published on `127.0.0.1`. See

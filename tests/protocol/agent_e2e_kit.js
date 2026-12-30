@@ -405,8 +405,14 @@ function stage(scenario, w, report, uncovered) {
   };
 
   /**
-   * Whose decision a call through this gateway was: the caller's where the
-   * gateway asks the realm, and the gateway's own where the service does.
+   * Whose decision a call through this gateway was: the agent's, in the
+   * session of the token the asker holds. Where the gateway asks the realm,
+   * that is the caller's token; where the service does, it asks about its
+   * own application, so the row names the service's client and the agent
+   * behind the gateway, in the session of the token that arrived there and
+   * on the delegation the gateway's exchange was decided on. A gateway
+   * registered as an agent (the agent form) is the agent its token names
+   * first, so the row is its own there.
    *
    * @param {string} agent - the agent behind the gateway
    * @param {object} said - what its task answered
@@ -419,8 +425,8 @@ function stage(scenario, w, report, uncovered) {
     const caller = gateway.can.asksAuthzen;
     const claims = caller ? own : (arrived || {}).claims;
     log.debug('Leaving decided().');
-    return { session: (claims || {}).sessionId,
-      agent: caller ? agent : 'gateway',
+    const named = caller || w.agents.gateway.standsIn ? agent : 'gateway';
+    return { session: (claims || {}).sessionId, agent: named,
       delegation: caller ? w.grants[agent].id : w.grants[agent].onward };
   };
 

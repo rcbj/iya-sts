@@ -218,10 +218,13 @@ async function approvedOnce(s, grant) {
     'token for this one run.',
   facts: facts, page: { none: NOBODY }, token: 'received',
   received: { at: 'service:payroll', arguments: WEEKLY },
-  // The gateway asked about the assistant, in the session of the token it
-  // was sent: a gateway is an application, with no session of its own.
+  // The asker asked about the assistant, in the session of the token it
+  // holds: a gateway is an application, with no session of its own. A
+  // gateway that asks holds the token it was sent; where the service asks
+  // for itself, it holds the token that arrived there (`s.decided()`).
   audit: { action: 'authzen.decision', agent: 'assistant',
-    session: ran.own.sessionId, delegation: grant.onward } });
+    session: (s.gateway.can.asksAuthzen ? ran.own : ran.claims).sessionId,
+    delegation: grant.onward } });
   log.debug('Leaving approvedOnce().');
 }
 

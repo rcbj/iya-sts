@@ -22,10 +22,10 @@ const BILL = { payee: 'Acme Ltd', amount: '100.00', currency: 'USD',
 const FOUND = 'Two overtime entries lack a manager\'s approval.';
 const SERVER = 'payroll-as';
 // The gateways that exchange at the Resource Authorization Server:
-// agentgateway's configuration names that server's token endpoint, and the
-// lab's own gateway exchanges where the assistant redeemed its assertion,
-// as a published gateway does (rcbj, 2026-12-28).
-const AT_SERVER = ['agentgateway', 'lab'];
+// agentgateway's and ContextForge's configurations name that server's token
+// endpoint, and the lab's own gateway exchanges where the assistant
+// redeemed its assertion, as a published gateway does (rcbj, 2026-12-28).
+const AT_SERVER = ['agentgateway', 'contextforge', 'lab'];
 const MAILPIT = String(process.env.MAILPIT_API_URL || '').replace(/\/+$/,
   '');
 const MAIL = MAILPIT ? { 'mail.transport': 'smtp',

@@ -95,7 +95,11 @@ const CAPABILITIES = {
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: false, unattended: false,
-                  approves: false,
+                  // As agentgateway's: the approval is the agent's to ask
+                  // for, where its token is issued, and ContextForge carries
+                  // the token that comes back. Its payroll service asks for
+                  // itself, under its own application (rcbj, 2026-12-28).
+                  approves: true,
                   checksKey: false, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true }
 };
@@ -822,8 +826,15 @@ const contextforge = {
         return /^127\./.test(one);
       }) ? 'true' : 'false',
       // One process: its default is 16, and they would share one SQLite
-      // file, where a request can wait for a lock until it times out.
-      GUNICORN_WORKERS: '1' });
+      // file, where a request can wait for a lock until it times out. And
+      // each keeps its own list of the providers trusted for API tokens for
+      // a minute, which only the one that made the realm's provider forgets
+      // then (`sts_agent_gateway_contextforge.js`).
+      GUNICORN_WORKERS: '1',
+      // A call a person approves names its transaction in `_meta`
+      // (`authorization_details`, a list of objects with one of their own):
+      // four levels, where ContextForge passes two by default.
+      META_MAX_DEPTH: '4' });
     let admin = '';
     Object.assign(state, manager(CF, function () {
       return { [CF_HEADER]: 'Bearer ' + admin };
@@ -859,23 +870,39 @@ const contextforge = {
       permissions: ['gateways.read', 'gateways.update', 'servers.read',
         'servers.use', 'tools.read', 'tools.execute', 'llm.read',
         'llm.invoke', 'a2a.read', 'a2a.invoke'] });
+    // Where the world's resources are a Resource Authorization Server's
+    // (`exchangesAt`), the assistant's token for ContextForge is that
+    // server's, issued when the identity assertion is redeemed there, and
+    // ContextForge exchanges there for the service's: it trusts that issuer
+    // for its callers, and its gateways name that token endpoint, as
+    // agentgateway's configuration does.
+    const ras = w.spec.exchangesAt ? w.base + '/' + w.spec.exchangesAt : '';
+    const at = ras ? { issuer: ras, jwks_uri: ras + '/oauth2/jwks',
+      token_endpoint: ras + '/oauth2/token' } : w.metadata;
     await state.managed('POST', '/auth/sso/admin/providers', Object.assign({
       id: 'realm', name: 'realm', display_name: 'The realm',
       provider_type: 'oidc',
       authorization_url: w.metadata.authorization_endpoint,
-      token_url: w.metadata.token_endpoint,
-      userinfo_url: w.metadata.userinfo_endpoint, issuer: w.metadata.issuer,
-      jwks_uri: w.metadata.jwks_uri, ca_certificate: root,
+      token_url: at.token_endpoint,
+      userinfo_url: w.metadata.userinfo_endpoint, issuer: at.issuer,
+      jwks_uri: at.jwks_uri, ca_certificate: root,
       auto_create_users: true, trusted_for_api_auth: true,
       api_audience: w.audience,
       provider_metadata: { email_claim: 'username', default_role: CF_ROLE } },
     client));
     for (const service of services(w)) {
+      // That server governs the payroll service alone
+      // (`agent_e2e_payroll_as.js` maps it, and nothing else, there), so a
+      // gateway for another service exchanges at the realm's: its catalog
+      // is filled with an exchange, which that server would refuse for an
+      // audience it does not govern.
+      const where = ras && service.name === 'payroll' ? at.token_endpoint
+        : w.metadata.token_endpoint;
       state.gateways[service.name] = (await state.managed('POST', '/gateways',
         { name: service.name, url: service.url, transport: 'STREAMABLEHTTP',
           visibility: 'public', auth_type: 'oauth',
           oauth_config: Object.assign({ grant_type: 'token-exchange',
-            token_url: w.metadata.token_endpoint,
+            token_url: where,
             target_audience: service.audience,
             scopes: scopesOf(w, service),
             subject_token_type:
@@ -903,9 +930,16 @@ const contextforge = {
   // A person is made on their agent's first call, with the provider's default
   // role. Then the agent fills the catalog, with a token exchanged for it
   // from the person's token of the kind its tasks show.
-  connect: async function (w, who, agent, names) {
+  connect: async function (w, who, agent, given) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
+    // Only the services the person delegated: an exchange for another is
+    // refused (STS-AGENT-0106, nothing of the delegation is for it), so its
+    // catalog cannot be filled for her, and is not asked to be.
+    const audiences = (w.grants[agent] || {}).audiences;
+    const names = given.filter(function (name) {
+      return !audiences || audiences.indexOf(w.services[name].audience) >= 0;
+    });
     const wanted = w.permissions(w.audience, (w.grants[agent] || {}).scopes ||
       w.scopes);
     const said = {};

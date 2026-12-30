@@ -68,7 +68,7 @@ When a sign-in asks for a code, enter the one the app shows for that person.
 * the application Alice signs in to, which is the assistant's one client: the client ID she signs in to is the one the assistant asks for tokens with, and there is no other. It names ContextForge's client in `oauthAgentGateway` and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
 * the payroll Resource Authorization Server, `payroll-as`, which governs both ContextForge and the payroll service. The assistant redeems its identity assertion there, and ContextForge exchanges tokens there.
 
-**ContextForge was set up once, and nothing in it is for one person.** The realm is its single sign-on provider. ContextForge trusts the tokens of `payroll-as` for its API, and gives everybody the provider signs in the provider's default role, `agent-caller`, which lets them read and call tools. Alice is unknown to ContextForge until her first call, and that call makes her account with that role. The payroll service is registered in ContextForge with a token exchange at `payroll-as`.
+**ContextForge was set up once, and nothing in it is for one person.** The realm is its single sign-on provider. ContextForge trusts the tokens of `payroll-as` for its API, and gives everybody the provider signs in the provider's default role, `agent-caller`, which lets them read and call tools. Alice is unknown to ContextForge until her first call, and that call makes her account with that role. The payroll service is registered in ContextForge with a token exchange at `payroll-as`. The demonstration runs ContextForge as one worker process, so an identity provider added to it applies at once.
 
 ## Step 4: Alice Delegates Reading
 

@@ -147,6 +147,12 @@ async function setUp() {
     MCP_REQUIRE_AUTH: 'true',
     SSO_ENABLED: 'true',
     SSO_API_TOKEN_AUTH_ENABLED: 'true',
+    // One process. Each keeps its own list of the providers trusted for API
+    // tokens for a minute, and only the one that made the provider forgets
+    // its list then: another that read it before the provider existed
+    // takes the realm's tokens for its own JWTs for up to a minute, and
+    // answers 401 "Invalid token" to a person it let in a moment before.
+    GUNICORN_WORKERS: '1',
     SSRF_ALLOWED_NETWORKS: JSON.stringify(await inside()) });
   w.admin = await gateways.until('contextforge lets its administrator in',
     240, async function () {
@@ -225,11 +231,11 @@ async function catalog() {
       assert.ok(SET_ROLES.indexOf(names[one.role_id]) >= 0 ||
                 names[one.role_id] === ROLE, JSON.stringify(one));
     });
-    // It cannot make itself more. ContextForge has answered 401 as well as
-    // 403 to this once (a token it had just let in, refused as invalid);
-    // either is a refusal, and the role is not there afterwards.
-    assert.ok([HttpStatus.FORBIDDEN, HttpStatus.UNAUTHORIZED]
-      .indexOf(own.status) >= 0, own.status + ' ' + own.text.slice(0, 300));
+    // It cannot make itself more: 403, the person known and refused, and
+    // the role is not there afterwards. (A 401 here was a second process
+    // that did not yet trust the realm's tokens, which one process ends.)
+    assert.strictEqual(own.status, HttpStatus.FORBIDDEN,
+                       own.status + ' ' + own.text.slice(0, 300));
     assert.ok(after.indexOf('more') < 0, JSON.stringify(after));
   });
   for (const server of ['docs', 'calendar']) {
