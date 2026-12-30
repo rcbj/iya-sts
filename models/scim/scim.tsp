@@ -586,11 +586,6 @@ model IyaStsAgent {
   `operators`?: string[];
 
   @scimAttribute(#{
-    description: "The ids of the agent hosts this agent runs on. While it has no OAuth client of its own, each host's application is its application."
-  })
-  `host`?: string[];
-
-  @scimAttribute(#{
     description: "What the agent is for."
   })
   `purpose`?: string;
@@ -611,6 +606,11 @@ model IyaStsAgent {
     direction: "out"
   })
   `lifecycleState`?: string;
+
+  @scimAttribute(#{
+    description: "The ids of the agent hosts this agent runs on. While it has no OAuth client of its own, each host's application is its application."
+  })
+  `host`?: string[];
 }
 
 // draft-kushwaha-scim-agent-governance-00's extension (#3028, section 23), an
