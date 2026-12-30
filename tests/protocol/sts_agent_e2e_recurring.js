@@ -187,11 +187,14 @@ async function approvedOnce(s, grant) {
 
   const ran = await runs(s, 'week-2', WEEKLY,
                          'the next is paid and does not wait');
-  // A token for one approved payment keeps that operation's scope and the
-  // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
-  // and nothing else that changes anything comes with it.
+  // A token for one approved payment carries the approved operation's
+  // scope alone: payroll.pay. The assistant's assertion asks for the
+  // gateway's permissions with the payroll resource, and of those the
+  // redemption keeps none that is another application's
+  // (`transactionScopes()`), so payroll.read is not held, and the gateway's
+  // exchange keeps only what was held.
   const facts = { person: 'alice', agents: s.acting('assistant'),
-    audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
+    audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 2, say: 'The next week the assistant asked ' +
     'Iya-STS for a token to make the payment again.',

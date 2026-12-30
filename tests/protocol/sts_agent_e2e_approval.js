@@ -254,11 +254,23 @@ async function approved(s, grant, asked) {
     assert.strictEqual(details[0].transaction_id, 'correction-1');
     assert.strictEqual(details[0].amount, CORRECTION.amount);
   });
-  // A token for one approved payment keeps that operation's scope and the
-  // ones the realm classes only as read (rcbj, 12-28): payroll.read stays,
-  // and nothing else that changes anything comes with it.
+  // What each token said, decoded where it was used: the one the assistant
+  // redeemed at payroll-as, and the one that reached the service.
+  const redeemed = ((done && done.steps) || []).filter(function (one) {
+    return one.step === 'redeem';
+  }).map(function (one) {
+    return String((one.claims || {}).scope || '');
+  });
+  log.info('the redeemed token\'s scope: ' + JSON.stringify(redeemed) +
+           '; at the service: ' + String(((ran || {}).claims || {}).scope));
+  // A token for one approved payment carries the approved operation's
+  // scope alone: payroll.pay. The assistant's assertion asks for the
+  // gateway's permissions with the payroll resource, and of those the
+  // redemption keeps none that is another application's
+  // (`transactionScopes()`), so payroll.read is not held, and the gateway's
+  // exchange keeps only what was held.
   const facts = { person: 'alice', agents: s.acting('assistant'),
-    audience: 'payroll', scopes: ['payroll.read', 'payroll.pay'], tool: TOOL,
+    audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
     delegation: grant.onward, outcome: 'done' };
   await s.step({ number: 4, say: 'Only then was the assistant issued a ' +
     'token for the payment. The gateway exchanged it for the payment ' +
