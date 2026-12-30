@@ -218,6 +218,7 @@ import SsfModel = require('./ssf_model');
 // transmission, a console action, an automatic emission — is an audit row.
 import SsfProperties = require('./properties');
 import errorCodes = require('../common/error_codes');
+import mode = require('../common/mode');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
 import HttpStatus = require('../common/http_status');
@@ -1318,10 +1319,16 @@ class SharedSignals {
    * @returns the options `ssf_http.ts`'s push doors take
    */
   private pushOptionsFor(record: Json): Json {
-    const { log, streams } = this.deps;
+    const { log, streams, applications } = this.deps;
     log.debug('Entering SharedSignals.pushOptionsFor().');
     const out: Json = {
-      authorizationHeader: record.delivery.authorization_header
+      authorizationHeader: record.delivery.authorization_header,
+      // A client its own metadata document describes (#3516) names only
+      // public addresses, here too.
+      publicOnly: [record.createdBy, (record.ownerPerson || {}).client]
+        .some(function (one: unknown): boolean {
+          return applications.dialsPublicOnly(one);
+        })
     };
     [['timeoutMs', 'ssf.pushTimeoutMs'], ['retries', 'ssf.pushRetries'],
      ['retryDelayMs', 'ssf.pushRetryDelayMs']].forEach(function (pair) {
@@ -3270,7 +3277,8 @@ class SharedSignals {
       });
       DescriptionPages.send(req, res, { base: '/ssf',
         title: 'Shared Signals Framework',
-        view: { kind: 'ssf', document: info, deliveryNames: deliveryNames } });
+        view: { kind: 'ssf', document: info, deliveryNames: deliveryNames,
+                streamsShown: mode.opensTestControls() } });
       log.debug('Leaving GET /ssf.');
     });
     // Its script (#584), on this application's own path (#472).
@@ -3293,15 +3301,18 @@ class SharedSignals {
    * endpoints, settings, delivery methods, event types and authentication.
    *
    * @param req - the request
+   * @param operator - for the console's report, which has every stream and
+   *   the allowed hosts in every mode
    * @returns the description
    */
-  description(req: Req): Json {
+  description(req: Req, operator?: boolean): Json {
     const { log, config, events, streams, subjects, transport,
             ssfAuth } = this.deps;
     const { baseUrlOf } = this.deps.helpers;
     log.debug('Entering SharedSignals.description().');
     const WELL_KNOWN = SharedSignals.WELL_KNOWN;
     const base = this.ssfBase(req);
+    const shown = operator === true || mode.opensTestControls();
     const out = {
       enabled: this.enabled(),
       issuer: this.issuerFor(req),
@@ -3317,7 +3328,8 @@ class SharedSignals {
         // #171: plain http, the certificate check, and the CA file, as they
         // are IN FORCE here — a skip stored in a product realm reads false.
         transport: transport.transportSettings(),
-        allowedHosts: transport.allowedHosts(),
+        // The console's report has them in every mode.
+        allowedHosts: shown ? transport.allowedHosts() : [],
         retries: config.value('ssf.pushRetries'),
         maxResponseBytes: transport.maxBodyBytes(),
         note: config.value('ssf.pushRetries') > 0
@@ -3345,7 +3357,9 @@ class SharedSignals {
       complexSubjectMembers: subjects.COMPLEX_MEMBERS,
       criticalSubjectMembers: this.criticalMembers(),
       authentication: ssfAuth.describe(),
-      streams: streams.listStreams().map(function (record) {
+      // THE STREAMS, IN DEVELOPMENT ONLY: this page asks for no credential,
+      // and a stream is its receiver's, which `GET /ssf/stream` answers it.
+      streams: (shown ? streams.listStreams() : []).map(function (record) {
         return { stream_id: record.stream_id, status: record.status,
           delivery: record.delivery.method,
           events_delivered: record.events_delivered,
@@ -3480,7 +3494,7 @@ class SharedSignals {
   consoleReport(req: Req): Json {
     const { log, config, subjects, events, streams, transport } = this.deps;
     log.debug('Entering SharedSignals.consoleReport().');
-    const info = this.description(req);
+    const info = this.description(req, true);
     info.streamDetail = streams.listStreams().map((record) => {
       return {
         stream_id: record.stream_id,

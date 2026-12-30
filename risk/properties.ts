@@ -88,5 +88,10 @@ class RiskProperties {
   static readonly MAX_FIELD_BYTES = 64 * 1024;
   // risk/risk_upload.ts
   static readonly MAX_PARTS = 40;
+
+  /**
+   * How long a standing the store could not give is held as unread.
+   */
+  static readonly UNREAD_STANDING_MS = 30000;
 }
 export = RiskProperties;

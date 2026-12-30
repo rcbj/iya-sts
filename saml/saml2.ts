@@ -64,6 +64,7 @@ import stats = require('../common/admin_stats');
 // of how a session authenticated. Both LIBRARIES in this directory that
 // register nothing and require only common/ leaves, so neither can join a
 // cycle with this file. See each one's header.
+import AssertionSubject = require('./assertion_subject');
 import documentSettings = require('./document_settings');
 import authnContext = require('./authn_context');
 // The vocabularies and the assertion's order are the model's (#1579):
@@ -458,7 +459,9 @@ class Saml2Assertions {
     // STAMPED WITH THE MINTING CELL, as a SAML 1.1 assertion's is: a client may
     // exchange it at the token endpoint (#3513), and the session it names is
     // in that cell. Single-cell mode adds nothing.
-    const id = cellLocator.stamp(genId());
+    // It says whose it is: assertion_subject.ts.
+    const id = cellLocator.stamp(AssertionSubject.stamp(genId(),
+                                                        subject));
     const now = iso(0);
     // The validity window, WIDENED AT BOTH ENDS by saml.clockSkewS. `now` is
     // untouched and is what IssueInstant and the default AuthnInstant carry:

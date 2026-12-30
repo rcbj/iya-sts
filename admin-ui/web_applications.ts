@@ -406,6 +406,8 @@ class ApplicationsPage {
     const how = by === 'administrator'
         ? t.html('consoleApplications.a1.byAdministrator')
       : by === 'rfc7591' ? 'RFC 7591'
+      : by === 'client-id-metadata-document'
+        ? t.html('consoleApplications.cimd.registeredBy')
       : by === 'startup' ? t.html('consoleApplications.a1.atStartup')
       : by === 'ldap' ? t.html('consoleApplications.a1.byLdapAdd')
       : by.indexOf('ldap:') === 0
@@ -525,6 +527,7 @@ class ApplicationsPage {
 
         ApplicationsPage.resourceMetadataLoadSection(given,
           json.resourceMetadataImport, t) +
+        ApplicationsPage.clientDocumentsSection(t, json.clientDocuments) +
 
         // EVERY POST OF THIS FORM COMES BACK HERE (2026-09-30), so a refused
         // create redraws this page with every box kept rather than 303ing to
@@ -746,6 +749,94 @@ class ApplicationsPage {
       '</div>' +
       '<div class="formrow"><button type="submit">' +
       t.html('consoleApplications.ldif.import') + '</button></div></form>');
+  }
+
+  /**
+   * Draws where a client registered from its Client ID Metadata Document
+   * stands (#3516), and the button that has it fetched again.
+   *
+   * @param t - the page's translator (#539)
+   * @param held - the answer's `clientDocument`, or null
+   * @param carryBack - the hidden field naming the list to go back to
+   * @returns the panel as HTML, '' for a client registered another way
+   */
+  static clientDocumentSection(t, held, carryBack) {
+    if (!held) {
+      return '';
+    }
+    const row = function (key, value) {
+      return value ? '<tr><th>' + t.html('consoleApplications.cimd.' + key) +
+        '</th><td>' + kit.esc(value) + '</td></tr>' : '';
+    };
+    return kit.frame('<h2>' + t.html('consoleApplications.cimd.heading') +
+      '</h2>' + kit.note(t.html('consoleApplications.cimd.lead')) +
+      (held.accepted ? '' : '<p class="warn">' +
+        t.html('consoleApplications.cimd.notAccepted') + '</p>') +
+      '<table>' + row('host', held.host) + row('fetched', held.fetchedAt) +
+      row('fresh', held.freshUntil) + row('changed', held.changedAt) +
+      row('refused', held.refusedAt) + '</table>' +
+      '<form method="post" action="/admin/applications">' + carryBack +
+      '<input type="hidden" name="action" value="refresh-client-document">' +
+      '<input type="hidden" name="application" value="' + kit.esc(held.url) +
+      '"><div class="formrow"><button type="submit">' +
+      t.html('consoleApplications.cimd.refresh') +
+      '</button></div></form>');
+  }
+
+  /**
+   * Draws the create page's two forms for Client ID Metadata Documents
+   * (#3516): register a client from its document, and publish a document for
+   * a client under development. Each only where the realm has it on.
+   *
+   * @param t - the page's translator (#539)
+   * @param facts - the answer's `clientDocuments`
+   * @returns the sections as HTML
+   */
+  static clientDocumentsSection(t, facts) {
+    const said = facts || {};
+    const act = function (action) {
+      return '<form method="post" action="/admin/applications">' +
+        '<input type="hidden" name="action" value="' + action + '">';
+    };
+    const register = !said.accepts ? ''
+      : kit.frame('<h2>' + t.html('consoleApplications.cimd.newHeading') +
+        '</h2>' + kit.note(t.html('consoleApplications.cimd.newLead')) +
+        act('register-client-document') +
+        '<div class="formrow"><label for="cimd-client-id">' +
+        t.html('consoleApplications.cimd.clientId') + '</label>' +
+        '<input type="text" id="cimd-client-id" name="application" ' +
+        'size="60" placeholder="https://app.example.com/oauth-client.json">' +
+        '</div><div class="formrow"><button type="submit">' +
+        t.html('consoleApplications.cimd.register') +
+        '</button></div></form>');
+    if (!said.publishes) {
+      return register;
+    }
+    return register + kit.frame('<h2>' +
+      t.html('consoleApplications.cimd.publishHeading') + '</h2>' +
+      kit.note(t.html('consoleApplications.cimd.publishLead')) +
+      act('publish-client-document') +
+      '<div class="formrow"><label for="cimd-document">' +
+      t.html('consoleApplications.cimd.document') + '</label>' +
+      '<textarea id="cimd-document" name="document" rows="8" cols="60">' +
+      '</textarea></div><div class="formrow"><button type="submit">' +
+      t.html('consoleApplications.cimd.publish') + '</button></div></form>' +
+      ((said.published || []).length
+        ? '<table><tr><th>' + t.html('consoleApplications.cimd.clientId') +
+          '</th><th>' + t.html('consoleApplications.cimd.by') + '</th><th>' +
+          t.html('consoleApplications.cimd.ends') + '</th><th></th></tr>' +
+          said.published.map(function (one) {
+            return '<tr><td><code>' + kit.esc(one.clientId) + '</code>' +
+              (one.name ? '<div class="sub">' + kit.esc(one.name) + '</div>'
+                        : '') + '</td><td>' + kit.esc(one.createdBy) +
+              '</td><td>' + kit.esc(one.expiresAt) + '</td><td>' +
+              act('unpublish-client-document') +
+              '<input type="hidden" name="application" value="' +
+              kit.esc(one.clientId) + '"><button type="submit">' +
+              t.html('consoleApplications.cimd.remove') +
+              '</button></form></td></tr>';
+          }).join('') + '</table>'
+        : ''));
   }
 
   // The form that gives the document. The checkbox shows the three sources; it
@@ -1544,6 +1635,12 @@ class ApplicationsPage {
             t.html('consoleApplications.a2.dialsAnything') +
             '</span></div></form>')
           : '') },
+        // THE CLIENT'S OWN DOCUMENT (#3516), only for a client registered
+        // from one.
+        { id: 'tab-client-document',
+          label: t.text('consoleApplications.cimd.tab'),
+          html: ApplicationsPage.clientDocumentSection(t,
+            json.page.clientDocument, carryBack) },
         { id: 'tab-entry', label: t.text('consoleApplications.a2.tabEntry'),
           html: kit.frame('<h2>' +
             t.html('consoleApplications.a2.entryHeading') +

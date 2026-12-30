@@ -850,6 +850,11 @@ class GnapCells {
       log.debug("Leaving GnapCells.hintOfAssertion(). Does not verify.");
       return null;
     }
+    // The subject first: the name may have been given to somebody else.
+    if (/^urn:uuid:/i.test(String(read.sub || ''))) {
+      log.debug("Leaving GnapCells.hintOfAssertion(). A subject.");
+      return GnapCells.hintOfSubject(String(read.sub));
+    }
     if (read.name) {
       log.debug("Leaving GnapCells.hintOfAssertion(). A name.");
       return { kind: 'name', value: String(read.name) };

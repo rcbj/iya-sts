@@ -179,6 +179,7 @@ import pki = require('../common/pki');
 import errorCodes = require('../common/error_codes');
 import revocationStatus = require('../common/revocation_status');
 import applications = require('../common/applications');
+import ClientIdUrl = require('./client_id_url');
 import config = require('../common/config');
 import mode = require('../common/mode');
 import version = require('../common/version');
@@ -544,7 +545,7 @@ class RequestObject {
   // private one to the connection. The certificate is still checked against
   // the name the client registered.
   // ---------------------------------------------------------------------------
-  private fetchRequestUri(uri: Json): Json {
+  private fetchRequestUri(uri: Json, publicOnly: boolean): Json {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering RequestObject.fetchRequestUri().");
@@ -560,7 +561,8 @@ class RequestObject {
         'outbound request. Send the request object by value instead.'));
     }
     log.debug("Leaving RequestObject.fetchRequestUri(). Vetting the host.");
-    return fedHttp.vetHost(target.hostname).then(function (vetted) {
+    return fedHttp.vetHost(target.hostname, publicOnly
+      ? { publicOnly: true } : undefined).then(function (vetted) {
       if (!vetted || !vetted.ok) {
         return self.refusal('STS-OAUTH-1004', 'invalid_request_uri',
           'the request_uri "' + target.href + '" was not fetched: ' +
@@ -1122,7 +1124,10 @@ class RequestObject {
     } else {
       const party = {
         oauthJwks: client.jwks, oauthAssertionJwks: client.assertion_jwks,
-        oauthJwksUri: client.jwks_uri
+        oauthJwksUri: client.jwks_uri,
+        // Whose keys may only come from a public address (#3516).
+        appRegisteredBy: client.metadata_document
+          ? ClientIdUrl.REGISTERED_BY : undefined
       };
       // A registered `jwks_uri` is fetched (#120), `client_jwks.js`'s cache,
       // and so is that of a key set bound to this client (#2149).
@@ -1332,7 +1337,9 @@ class RequestObject {
   // `oauth2.requestUriCacheS` is on and an unexpired copy is held, and fetched
   // otherwise. The fragment check runs on either. Resolves `{ ok, jwt, cached
   // }` or a refusal.
-  private async contentOf(uri: Json): Promise<Json> {
+  // `publicOnly`: for a client registered from its own metadata document
+  // (#3516). What was fetched without it does not answer for it.
+  private async contentOf(uri: Json, publicOnly: boolean): Promise<Json> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering RequestObject.contentOf().");
@@ -1340,14 +1347,14 @@ class RequestObject {
     const now = Date.now();
     if (ttl) {
       const held = requestUriCache.get(uri);
-      if (held && held.until > now) {
+      if (held && held.until > now && (!publicOnly || held.publicOnly)) {
         requestUriCount.hit();
         log.debug("Leaving RequestObject.contentOf(). From the cache.");
         return { ok: true, jwt: held.jwt, cached: true };
       }
       requestUriCount.miss();
     }
-    const fetched = await self.fetchRequestUri(uri);
+    const fetched = await self.fetchRequestUri(uri, publicOnly);
     if (!fetched.ok) {
       log.debug("Leaving RequestObject.contentOf(). The fetch failed.");
       return fetched;
@@ -1362,7 +1369,8 @@ class RequestObject {
       while (requestUriCache.size >= MAX_CACHED_REQUEST_URIS) {
         requestUriCache.delete(requestUriCache.keys().next().value);
       }
-      requestUriCache.set(uri, { jwt: fetched.jwt, until: now + ttl * 1000 });
+      requestUriCache.set(uri, { jwt: fetched.jwt, publicOnly: publicOnly,
+                                 until: now + ttl * 1000 });
     }
     log.debug("Leaving RequestObject.contentOf(). Fetched.");
     return { ok: true, jwt: fetched.jwt, cached: false };
@@ -1953,7 +1961,8 @@ class RequestObject {
       // THE URI AS SENT, fragment and all: the fragment is what names a version
       // of the content for the cache and the SHA-256 check, and it is never
       // sent on the wire.
-      const content = await self.contentOf(asked);
+      const content = await self.contentOf(asked,
+        applications.dialsPublicOnly(clientId));
       if (!content.ok) {
         log.debug("Leaving RequestObject.resolve(). The content could not " +
                   "be had.");

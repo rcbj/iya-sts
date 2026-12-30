@@ -293,7 +293,8 @@ async function checkAttestation() {
       .indexOf("openpgp-attestation") >= 0, tokens.raw.slice(0, 600));
   });
   const lost = await send("POST", "/admin-api/hardware-tokens/lost", {
-    json: { key: token.key, reason: "stolen" } });
+    json: { key: token.key, reason: "stolen",
+            evidence: "The job's own holder" } });
   const view = await send("GET", OPERATION + "?user=" +
                           encodeURIComponent(PERSON));
   const back = await register("");

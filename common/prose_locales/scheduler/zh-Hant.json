@@ -76,8 +76,8 @@
     "text": "已終止的應用程式權杖清理"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回或其項目遭刪除）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
+    "en": "6c739fe6a4010254",
+    "text": "當終止之前簽發的任何內容都不再可能有效時，移除某應用程式的權杖已終止（其註冊遭撤回、其項目遭刪除或其某個名稱遭放棄）的紀錄：權杖或請求可存活的最長時間，再加一分鐘。"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "在每個人於其連結的 Claims Provider 上的權杖到期前加以重新整理，並捨棄無人完成的連結請求（#147）。"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "來自 Client ID Metadata Document 且未使用的用戶端"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "移除從其 Client ID Metadata Document 註冊、且其文件 90 天內未被擷取的每個用戶端（除非某個代理的憑證指定了它），以及沒有用戶端使用的標誌和已到期的開發文件。"
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

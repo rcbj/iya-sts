@@ -211,11 +211,18 @@ class AgentRenewal {
           one.question[kind] !== undefined && (!left(kind).length ||
             (kind === 'target' && whole))))[0];
       const kept = left('scope');
+      // A scope is asked in both its spellings, the bare name and the
+      // identifier. Either one kept keeps it, unless the other is on a
+      // never list: that one is barred however it is written.
+      const barred = got.dropped.filter((one: Json) =>
+        one.reason === 'never' && one.question.scope !== undefined)
+        .map((one: Json) => String(one.question.scope));
       if (!got.ok || lost) {
         out.code = String((lost || got.refused).code);
       } else {
         const still = scopes.filter((one, i) =>
-          kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0);
+          (kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0) &&
+          barred.indexOf(one) < 0 && barred.indexOf(names[i]) < 0);
         out = { code: '', scope: still.join(' '), scopes: still,
                 targets: left('target'), operations: left('operation') };
       }

@@ -76,8 +76,8 @@
     "text": "تنظيف رموز التطبيقات المنتهية"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "يزيل سجلّ انتهاء رموز تطبيق (سُحب تسجيله أو حُذف مدخله) حالما لا يعود أي شيء صدر قبل الانتهاء صالحًا: أطول ما قد يعيشه رمز أو طلب، ودقيقة."
+    "en": "6c739fe6a4010254",
+    "text": "يزيل سجلّ انتهاء رموز تطبيق (سُحب تسجيله أو حُذف مدخله أو تُخلّي عن أحد أسمائه) حالما لا يعود أي شيء صدر قبل الانتهاء صالحًا: أطول ما قد يعيشه رمز أو طلب، ودقيقة."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "يجدّد، قبل انتهاء الصلاحية، رمز كل شخص لدى Claims Provider ربطه، ويُسقط طلبات الربط التي لم يُكملها أحد (#147)."
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "عملاء من مستندات Client ID Metadata Document غير مستخدمين"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "يزيل كل عميل سُجل من مستند Client ID Metadata Document الخاص به ولم يُجلب مستنده منذ 90 يومًا، ما لم يذكره اعتماد أحد الوكلاء، والشعارات التي لا يستخدمها أي عميل، ومستندات التطوير المنتهية."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

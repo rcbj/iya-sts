@@ -773,6 +773,11 @@ class FederationSp {
     app.get(federation.PATHS.atprotoClient + '/:id', (req, res) => {
       return this.atprotoClientEndpoint(req, res);
     });
+    // GET /federation/client-metadata/{id} — an OpenID Connect
+    // relationship's client, for a partner that reads it there (#3516).
+    app.get(federation.PATHS.clientMetadata + '/:id', (req, res) => {
+      return this.clientMetadataEndpoint(req, res);
+    });
     app.get(federation.PATHS.jwks + '/:id', (req, res) => {
       return this.jwksEndpoint(req, res);
     });
@@ -2308,6 +2313,14 @@ class FederationSp {
             return self.restartAtHome(req, res, record, result, home);
           }
           return self.decideAndFinish(req, res, record, result, mapped);
+        }, function (e: any): unknown {
+          log.debug("Caught in FederationSp.completeSignIn(): " +
+                    ((e && e.message) || e));
+          errorCodes.mark(res, 'STS-CELL-0056');
+          return self.refuse(res, record, HttpStatus.SERVICE_UNAVAILABLE,
+                             'The sign-in could not be finished just now',
+                             'Where the person is held could not be read. ' +
+                             'Start the federated sign-in again shortly.');
         });
     }
     log.debug("Leaving FederationSp.completeSignIn(). Deciding.");
@@ -2382,6 +2395,8 @@ class FederationSp {
   // the decision, a link-at-first-sign-in included, is made there.
   // Answers '' to decide here: single-cell mode, a subject resident here or
   // unknown everywhere, and a peer that cannot be asked (STS-CELL-0123).
+  // Rejects where the routing index cannot be read: that nobody has the name
+  // is what an account would be made on.
   // ---------------------------------------------------------------------------
   private homeOfSubject(record, result, mapped): Promise<string> {
     const { federation, links, log } = this.deps;
@@ -2394,7 +2409,7 @@ class FederationSp {
     const holders = stable.ok ? federation.peopleLinkedBy(stable.value) : [];
     if (holders.length === 1) {
       log.debug("Leaving FederationSp.homeOfSubject(). A linked person.");
-      return cellRouting.homeOf(realmId, 'name', holders[0].username)
+      return cellRouting.homeOf(realmId, 'name', holders[0].username, true)
         .then(elsewhere);
     }
     if (holders.length > 1) {
@@ -2422,7 +2437,8 @@ class FederationSp {
       return names.reduce(function (found: Promise<string>, name: string) {
         return found.then(function (had: string) {
           return had || !name ? had
-            : cellRouting.homeOf(realmId, 'name', name).then(elsewhere);
+            : cellRouting.homeOf(realmId, 'name', name, true)
+              .then(elsewhere);
         });
       }, Promise.resolve(''));
     });
@@ -3490,8 +3506,11 @@ class FederationSp {
     let unlinked = 0;
     if (UNLINKING_NOTIFICATIONS.indexOf(String(type)) >= 0) {
       holders.forEach(function (one: any): void {
+        // The provider's act, which no person here did: not a notice line
+        // that says somebody did.
         const written = federation.writeFederationLink(
-          String(one.username || one.uid || ''), value, false, {});
+          String(one.username || one.uid || ''), value, false,
+          { notice: false });
         if (written && written.ok !== false) {
           unlinked += 1;
         }
@@ -4086,8 +4105,9 @@ class FederationSp {
     }
     const value = links.linkValue(record.fedId, stable.issuer,
                                   stable.subject);
+    // The person is told below, as `account-connected`.
     const written = federation.writeFederationLink(String(c.username), value,
-                                                   true, {});
+                                                   true, { notice: false });
     if (!written || written.ok === false) {
       errorCodes.mark(res, 'STS-FED-0182');
       audit.failure('STS-FED-0182', {
@@ -6751,6 +6771,44 @@ class FederationSp {
                                    this.acsUrl(base, record),
                                    String(record.fedName || record.fedId)));
     log.debug("Leaving FederationSp.atprotoClientEndpoint().");
+  }
+
+  // GET /federation/client-metadata/{id}: this service as the client of an
+  // OAuth Client ID Metadata Document (#3516). Served only for a relationship
+  // whose `fedClientId` IS this address, so an administrator chose it, and
+  // which authenticates with a key: the draft forbids a shared secret here
+  // (section 4.1), so a relationship that holds one has no document.
+  private async clientMetadataEndpoint(req, res) {
+    const { federation, errorCodes, baseUrlOf, log } = this.deps;
+    log.debug("Entering FederationSp.clientMetadataEndpoint().");
+    res.set('Cache-Control', 'no-store');
+    const record = federation.get(String(req.params.id || ''));
+    const base = baseUrlOf(req);
+    const own = record ? base + federation.PATHS.clientMetadata + '/' +
+                         encodeURIComponent(record.fedId) : '';
+    let metadata: any = null;
+    if (record && record.fedProtocol === 'oidc' &&
+        federation.isUsable(record) && String(record.fedClientId) === own) {
+      const made = await this.registrationMetadata(base, record);
+      if (made.ok && ['private_key_jwt', 'tls_client_auth']
+          .indexOf(made.metadata.token_endpoint_auth_method) >= 0) {
+        metadata = made.metadata;
+      }
+    }
+    if (!metadata) {
+      errorCodes.mark(res, 'STS-FED-0300');
+      res.status(HttpStatus.NOT_FOUND).type('text/plain')
+         .send('There is no such client.');
+      log.debug("Leaving FederationSp.clientMetadataEndpoint(). None.");
+      return;
+    }
+    res.status(HttpStatus.OK).json(Object.assign({
+      client_id: own,
+      client_uri: base,
+      token_endpoint_auth_methods_supported:
+        [metadata.token_endpoint_auth_method]
+    }, metadata));
+    log.debug("Leaving FederationSp.clientMetadataEndpoint().");
   }
 
   // ---------------------------------------------------------------------------

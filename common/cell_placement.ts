@@ -278,6 +278,8 @@ const ROWS: Row[] = [
     query: ['request_uri'],
     why: 'a pushed request is found where it was pushed (D10); otherwise ' +
          'where the browser is pinned' },
+  { prefix: '/oauth2/client-documents', strategy: 'local',
+    why: 'the published client documents are the global tier\'s (#3516)' },
   { prefix: '/oauth2/jwks', strategy: 'local',
     why: 'the realm keys are the global tier\'s' },
   // #432: the access-token status list and its aggregation. Its rows and the
@@ -360,6 +362,9 @@ const ROWS: Row[] = [
   { prefix: '/federation/atproto/client', strategy: 'local',
     why: 'a Bluesky relationship\'s client metadata is drawn from its entry, ' +
          'and federation relationships are the global tier\'s (#746)' },
+  { prefix: '/federation/client-metadata', strategy: 'local',
+    why: 'a relationship\'s client document is drawn from its entry, and ' +
+         'federation relationships are the global tier\'s (#3516)' },
   { prefix: '/federation/jwks', strategy: 'local',
     why: 'a relationship\'s keys are the global tier\'s' },
   // THE FEDERATION PAGES' SCRIPT (#580): the same file in every cell.

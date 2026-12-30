@@ -107,6 +107,10 @@ const NOT_ONE: [string, string] = ['STS-AGENT-0886',
 const UNREAD = 'The agents could not be read. Ask again.';
 
 const LIFTED = Object.freeze(['STS-AGENT-0466', 'STS-AGENT-0467']);
+// The registration statuses an outside platform's agents stand on its host
+// in: a suspended registration's agents are still listed there
+// (`AgentPlatforms.hostFor()`).
+const STANDING = ['active', 'suspended'];
 
 interface SupervisionDeps {
   log: typeof helpers.log;
@@ -425,7 +429,8 @@ class PortalAgentSupervision {
         register.clientIdsOf(got.host).forEach((one: string) =>
           out.add(agents.clientRef(one)));
         listed.filter((one: Json) => one.host === id &&
-          platforms.hostFor(one.issuer, one.tenantValue) === id)
+          platforms.hostFor(one.issuer, one.tenantValue,
+            STANDING) === id)
           .forEach((one: Json) => out.add(agents.platformRef(one.issuer,
             one.tenantValue)));
       });
@@ -940,6 +945,15 @@ class PortalAgentSupervision {
         operationId: 'superviseAgent', tag: 'Agent supervision',
         access: 'person', mirrors: 'POST ' + ctx.PORTAL + at,
         body: ModelZod.body('account', 'superviseAgent'),
+        recentAuthRefused: true,
+        // What lets an agent act again; stopping one is never waited for.
+        recentAuthFor: function (body): boolean {
+          const act = String((body || {}).act || '');
+          return ['resume', 'releaseQuarantine', 'restore'].indexOf(act) >= 0 ||
+            (act === 'review' && ((body || {}).answer === 'confirm' ||
+              ([] as Json[]).concat((body || {}).delegations || [])
+                .some((one: Json) => /^confirm:/.test(String(one)))));
+        },
         handler: function (_req, res, caller, input): unknown {
           return self.answered(ctx, res, () =>
             self.handle(ctx, res, caller, input.body));

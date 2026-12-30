@@ -2315,6 +2315,118 @@ Applications can also be created by hand on `/admin/applications/new`, which can
 import an [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource
 metadata document.
 
+### Clients that describe themselves (Client ID Metadata Documents)
+
+A client can have the `https` URL of a document as its `client_id`. The document
+describes the client, so nobody has to register it first. This follows the
+[OAuth Client ID Metadata Document](https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.html)
+draft, revision 03.
+
+It is **off by default**, for each realm. To use it:
+
+1. Turn on `oauth2.clientIdMetadataDocuments`. The authorization server metadata
+   then says `client_id_metadata_document_supported: true`.
+2. List what you accept in `oauth2.clientIdMetadataAllowed`: an exact URL, or an
+   origin such as `https://apps.example.com`, which accepts every document it
+   serves. Nothing is accepted, or fetched, until you do.
+
+```json
+{
+  "client_id": "https://apps.example.com/client.json",
+  "client_name": "Records reader",
+  "redirect_uris": ["https://apps.example.com/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "token_endpoint_auth_method": "private_key_jwt",
+  "jwks_uri": "https://apps.example.com/jwks.json"
+}
+```
+
+**The document identifies a client. It authorizes nothing.** The client gets an
+application of its own on **Applications**, and what it may do is decided there,
+as for any other: its delegated permission grants, its scopes, and the
+authorization servers it may be issued an
+[identity assertion](agent-tokens.md) for. A document never registers an agent.
+An administrator can make the client the credential of an
+[agent](agents.md), and the client is then accepted when it asks for an identity
+assertion and when it redeems one.
+
+#### What is accepted
+
+| | |
+|---|---|
+| **The URL** | `https`, with a path, and with no fragment, user name, password or dot segment. It must be written in its normal form. One with a query must be listed exactly |
+| **The answer** | Status 200, `application/json` or a `+json` type, at most `oauth2.clientIdMetadataMaxBytes` (5 KB). A redirect is refused and not followed |
+| **The document** | Its `client_id` is exactly the URL. It holds no secret and no private key, and not both `jwks` and `jwks_uri` |
+| **The address** | A public one. `oauth2.clientIdMetadataInternalAddresses` allows internal ones, for development and testing. The same holds for every address the document names, each time this service connects to it |
+| **Authentication** | `private_key_jwt`, the mutual TLS methods or an attestation method, under the realm's signing rules, post-quantum algorithms included. `none` is a public client. No method that uses a shared secret |
+| **Redirect URIs** | Exactly the ones in the document. `oauth2.clientIdMetadataSameOriginRedirects` also holds them to the document's own origin |
+
+A client that has a key must use it, in development mode too. In product mode a
+public client is refused while `oauth2.requirePublicKeyClientAuthentication` is
+on.
+
+Anything wrong with the document is answered `invalid_client`, on this service's
+own page. The browser is never sent to an address from a document that was
+refused. A host that does not answer is a `503`, and the client can try again.
+
+#### When the document changes
+
+A document is used for as long as its `Cache-Control` says, but no less than
+`oauth2.clientIdMetadataMinCacheS` (5 minutes) and no more than
+`oauth2.clientIdMetadataMaxCacheS` (1 hour). After that, the next request fetches
+it again. An error or an invalid document is never kept. While the host does not
+answer, a document that was good is used for up to one more day.
+
+| The change | What happens |
+|---|---|
+| A key is added, and an old one stays | The client goes on working. This is how to rotate a key |
+| Every key is replaced, or the client stops using one | Everything it was issued before ends: access tokens, refresh tokens and authorization codes. The client is answered `503` for a minute |
+| The document names another `client_id` | The same, and the client is refused |
+| A redirect URI is removed | It is no longer accepted |
+| The document cannot be used for another reason | The client is refused until it can. `oauth2.clientIdMetadataRevokeOnRefusal` revokes its tokens too |
+| You take the URL off the list, or turn the feature off | The client is refused at once, and everything it was issued ends. Listing it again does not bring that back |
+| You changed the scopes, grant types, response types or authorization details types on its application | Your change stays |
+| You changed its redirect URIs, keys or name there | The next changed document replaces them |
+
+To have a document fetched before its time, press **Fetch again at the next
+request** on the **Client document** tab of the application, or use
+`POST /admin-api/applications/refresh-client-document`.
+
+#### What a person sees
+
+The sign-in and consent pages show the client's name and the host of its
+`client_id`, because the host is what was checked and the name is not. They say
+so, unless the client is on `oauth2.clientIdMetadataReviewed`. A person is asked
+for consent on every authorization request, so `prompt=none` answers
+`consent_required`. If you turned consent off for the realm
+(`oauth2.consentRequired`), nobody is asked.
+
+A logo is shown only for a reviewed client, and only while
+`oauth2.clientIdMetadataLogos` is on. This service copies the image and serves
+the copy, so a browser never calls the client's address.
+
+#### Two other ways to use a document
+
+**Register a client from its document, once.** On **Applications → New**, or with
+`POST /admin-api/applications/register-client-document`, the document is fetched
+and checked now, and the client becomes an ordinary application. It is not
+fetched again. Use this when you want to approve later changes yourself.
+
+**Publish a document for a developer.** A client that is still being built may
+have no public address. Turn on `oauth2.clientIdMetadataService`, and an
+administrator can publish a document here
+(`POST /admin-api/applications/publish-client-document`). The answer is the
+`client_id` to give the developer. Only this realm accepts it, people are told
+that the client is under development, and it ends after
+`oauth2.clientIdMetadataServiceDays` (30).
+
+#### This service as such a client
+
+A [federation](federation.md) relationship with a FAPI profile authenticates with
+a key, so it can describe itself in the same way. Set its `fedClientId` to
+`https://<this service>/federation/client-metadata/{id}`, and the document is
+served there for the partner to read.
+
 ### Multiple authorization servers — `/admin/authorization-servers`
 
 **Protocols → OAuth2 / OIDC → Authorization servers.** The path component that
@@ -2797,6 +2909,24 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched `request_uri` answer is reused; 0 fetches every time. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the RSA key each realm publishes (`use: enc`) for encrypted request objects. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |
+
+### Client ID Metadata Documents
+
+| Setting | Environment variable | Default | Runtime? | What it does |
+|---|---|---|---|---|
+| `oauth2.clientIdMetadataDocuments` | `STS_OAUTH2_CLIENT_ID_METADATA_DOCUMENTS` | `false` | yes | Whether a client_id may be the https URL of a document that describes the client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Off, the default, such a client_id is treated like any other. On, only the URLs that oauth2.clientIdMetadataAllowed names are accepted, and the authorization server metadata says client_id_metadata_document_supported. |
+| `oauth2.clientIdMetadataAllowed` | `STS_OAUTH2_CLIENT_ID_METADATA_ALLOWED` | *(empty)* | yes | Which documents this realm accepts, comma-separated: an exact client_id URL (https://apps.example.com/client.json) or an origin (https://apps.example.com), which accepts every document it serves. Compared as written. Empty, the default, accepts none. Taking an entry off the list refuses its clients at once. |
+| `oauth2.clientIdMetadataMinCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MIN_CACHE_S` | `300` | yes | The least time a fetched document is used before it is fetched again, whatever its Cache-Control says, and the time used when it says nothing. An error or an invalid document is never kept. |
+| `oauth2.clientIdMetadataMaxCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CACHE_S` | `3600` | yes | The greatest time a fetched document is used before it is fetched again, whatever its Cache-Control says. It is also how long a key or a redirect URI the client has removed may go on being accepted. Below oauth2.clientIdMetadataMinCacheS, this one is used. |
+| `oauth2.clientIdMetadataMaxBytes` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_BYTES` | `5120` | yes | A larger document is refused. The draft recommends 5 KB. A client with post-quantum keys publishes them at a jwks_uri, or needs this raised. |
+| `oauth2.clientIdMetadataMaxClients` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CLIENTS` | `1000` | yes | How many clients this realm holds from Client ID Metadata Documents. One more is refused until the clean-up job removes those whose document was not fetched for 90 days, or an administrator does. |
+| `oauth2.clientIdMetadataInternalAddresses` | `STS_OAUTH2_CLIENT_ID_METADATA_INTERNAL_ADDRESSES` | `false` | yes | Whether a document, its jwks_uri or its logo may be fetched from a loopback, private, link-local or reserved address. Off, the default. The draft allows it only for development and testing. On, security.outboundAllowedHosts still decides. |
+| `oauth2.clientIdMetadataSameOriginRedirects` | `STS_OAUTH2_CLIENT_ID_METADATA_SAME_ORIGIN_REDIRECTS` | `false` | yes | On, a Client ID Metadata Document is refused when one of its redirect_uris is not on the origin of its client_id. A document this service publishes itself (oauth2.clientIdMetadataService) is exempt, so a developer can still use localhost. |
+| `oauth2.clientIdMetadataRevokeOnRefusal` | `STS_OAUTH2_CLIENT_ID_METADATA_REVOKE_ON_REFUSAL` | `false` | yes | On, a client whose document is fetched again and refused for any lasting reason loses its access and refresh tokens. Off, the default, that happens only when the document names another client_id or its key was replaced; otherwise the client is refused until its document is valid again. A host that cannot be reached never revokes. |
+| `oauth2.clientIdMetadataReviewed` | `STS_OAUTH2_CLIENT_ID_METADATA_REVIEWED` | *(empty)* | yes | Whose clients are shown without a warning, comma-separated: an exact client_id URL, an origin, or every host under a domain (https://*.example.com). Anybody else's client is shown with its host name, a warning that its name was not checked, and no logo. This list accepts nothing; oauth2.clientIdMetadataAllowed does. |
+| `oauth2.clientIdMetadataLogos` | `STS_OAUTH2_CLIENT_ID_METADATA_LOGOS` | `false` | yes | On, this service fetches the logo_uri of a client on oauth2.clientIdMetadataReviewed, checks that it is a PNG, JPEG or WebP image, and serves its own copy. A browser is never sent to the client's address. Off, the default, no document client has a logo. |
+| `oauth2.clientIdMetadataService` | `STS_OAUTH2_CLIENT_ID_METADATA_SERVICE` | `false` | yes | On, an administrator can publish a document here for a client that is still being developed, and give the developer its client_id URL. This realm accepts it while oauth2.clientIdMetadataDocuments is on, and the sign-in and consent pages say it is under development. Off, the default, none is served or accepted. |
+| `oauth2.clientIdMetadataServiceDays` | `STS_OAUTH2_CLIENT_ID_METADATA_SERVICE_DAYS` | `30` | yes | When a document published with oauth2.clientIdMetadataService ends. After that its URL answers 404 and its client is refused. |
 
 ### Client attestation
 

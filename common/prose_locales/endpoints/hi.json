@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "एक विश्वास क्षेत्र का साइन-इन लोगो"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "स्वयं का विवरण देने वाले क्लाइंट का कॉपी किया गया लोगो"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "एक व्यक्ति का प्रोफ़ाइल फ़ोटो"
@@ -2139,6 +2143,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "एक Bluesky संबंध का क्लाइंट मेटाडेटा (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "किसी संबंध का क्लाइंट मेटाडेटा दस्तावेज़ (#3516)"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "एक OpenID Connect संबंध की एन्क्रिप्शन कुंजी (#168)"
@@ -2174,6 +2182,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID Provider कॉन्फ़िगरेशन (पथ सहित जारीकर्ता)"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "विकासाधीन क्लाइंट का मेटाडेटा दस्तावेज़ (#3516)"
   },
   "endpoints.route./oauth2/identity-assertion-issuer.name": {
     "en": "2b7b3fac86923c6f",

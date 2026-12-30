@@ -28,6 +28,9 @@
   "meta.consentingFor": "Zustimmung für: <code>{protocol}</code>",
   "client.policy": "Datenschutzerklärung",
   "client.tos": "Nutzungsbedingungen",
+  "client.host": "Diese Anwendung befindet sich unter {host}.",
+  "client.unchecked": "Ihr Name und ihre Links stammen von dieser Adresse und wurden hier nicht geprüft. Fahren Sie nur fort, wenn Sie diese Adresse erwartet haben.",
+  "client.development": "Diese Anwendung wird noch entwickelt. Fahren Sie nur fort, wenn Sie wissen, wer sie entwickelt.",
   "resources": "Verwendet unter:",
   "duration": "Dies gilt, bis Sie es über Ihr Konto widerrufen.",
   "lifetime": "Jedes Mal kann sie den Zugriff bis zu {hours} Stunden behalten."

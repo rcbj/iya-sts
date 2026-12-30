@@ -460,6 +460,12 @@ const JOBS = [
   // `local: true`: the extension is ours. The realm is removed.
   { file: 'sts_agent_registration.js',   browser: false, local: true },
   { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // A CLIENT THAT DESCRIBES ITSELF AT ITS OWN client_id (#3516): the code
+  // flow with PKCE by key and public clients, the refusals, an identity
+  // assertion asked for and redeemed, and a replaced key. Documents are on a
+  // listener of the job's (OUTBOUND_TEST_HOST); its product half needs
+  // OUTBOUND_TEST_CA_DIR. `local: true`: written here.
+  { file: 'sts_client_id_metadata.js',   browser: false, local: true },
   // AN ID-JAG IS REDEEMED AT THE RESOURCE AUTHORIZATION SERVER WHOSE
   // ISSUER IS ITS AUDIENCE (#3028, 2026-12-26). The default server issues
   // and does not decide the API. Two Resource Authorization Servers in
