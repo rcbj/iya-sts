@@ -1229,6 +1229,26 @@ function acceptsUnregisteredAddresses() {
   return !isProduct();
 }
 
+// Is the host a request arrived under one of this service's own names,
+// whatever it is? An assertion another party signed — an RFC 7523 or RFC 7522
+// grant, a token-exchange assertion, a client assertion — is accepted only
+// when it names THIS service, and with no public base URL pinned, the names
+// it is checked against are built from the request's base.
+// Development takes that base as it comes, which is how one process answers
+// under every container name it is reached by. Product counts it only when
+// its host is one this service names itself by (`helpers.ownAudiences()`).
+/**
+ * Tells whether the base a request arrived under counts as one of this
+ * service's own audiences whatever its host is.
+ *
+ * @returns true in development mode
+ */
+function takesAnyRequestHostAsOwn() {
+  log.debug("Entering takesAnyRequestHostAsOwn().");
+  log.debug("Leaving takesAnyRequestHostAsOwn().");
+  return !isProduct();
+}
+
 // Are the TEST CONTROLS open to anybody who can reach the port? Reading the
 // Kerberos fixture passwords off /krb5/principals (until #595 deleted it),
 // signing somebody ELSE out with
@@ -4440,7 +4460,39 @@ const REQUIREMENTS = [
     product: 'A publicBaseUrl that is not https is refused (STS-XACML-0188): ' +
              'the session mechanism\'s sign-in returns an authorization code ' +
              'there and its session cookie is Secure.',
-    where: 'xacml/xacml_pep_proxy.ts' }
+    where: 'xacml/xacml_pep_proxy.ts' },
+  // 2026-12-29.
+  { id: 'own-audiences',
+    what: 'An assertion another party signed is accepted only when it names ' +
+          'this service',
+    development: 'With no public base URL pinned, the base a request ' +
+                 'arrived under counts as this service\'s own, whatever its ' +
+                 'host, so one process answers under every name it is ' +
+                 'reached by. Where no base is pinned, a Host that is not ' +
+                 'a bare host[:port] is refused at these doors ' +
+                 '(STS-OAUTH-1132, STS-FED-0276).',
+    product: 'A pinned base (global.publicBaseUrl, a listener\'s ' +
+             'publicBaseUrl) and a pinned oauth2.issuer ' +
+             'are this service\'s own. With none pinned, the request\'s base ' +
+             'counts only when its host is one tls.hostnames (a *. entry ' +
+             'covering one label) or tls.ips covers, or the host of a ' +
+             'pinned base, on one of this service\'s ports. That is the ' +
+             'audience of an RFC 7523 or RFC 7522 grant (and the ' +
+             'Recipient), of an RFC 8693 assertion or actor token, of a ' +
+             'client assertion, of a Client Attestation PoP, of an ' +
+             'OpenID Federation registration; the Audience, ' +
+             'Recipient and Destination of a partner\'s SAML or ' +
+             'WS-Federation response to a relationship with no ' +
+             'fedLocalEntityId, and, whatever the relationship holds, ' +
+             'the Destination of its sign-out message and the address ' +
+             'an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT ' +
+             'Protocol answer returns to (STS-FED-0276); and the names ' +
+             'WS-Trust answers to as an audience.',
+    where: 'common/helpers.js (ownAudiences), oauth-oidc/oauth2.ts, ' +
+           'oauth-oidc/exchange_assertions.ts, ' +
+           'oauth-oidc/client_auth.js, oidfed/oidfed_registration.ts, ' +
+           'federation/federation_sp.ts, federation/federation_slo.ts, ' +
+           'ws-trust/wstrust.ts' }
 ];
 
 // WHAT PRODUCT MODE STILL DOES NOT DO. Named here rather than left to be
@@ -5002,6 +5054,7 @@ module.exports = {
   inventsClaimValues: inventsClaimValues,
   createsIncompletePeople: createsIncompletePeople,
   acceptsUnregisteredAddresses: acceptsUnregisteredAddresses,
+  takesAnyRequestHostAsOwn: takesAnyRequestHostAsOwn,
   servesProxyBrowsersInTheClear: servesProxyBrowsersInTheClear,
   requiresCellKek: requiresCellKek,
   opensTestControls: opensTestControls,

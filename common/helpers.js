@@ -9346,6 +9346,273 @@ function baseUrlOf(req, app) {
   return base;
 }
 
+// ---------------------------------------------------------------------------
+// THIS SERVICE'S OWN AUDIENCES (2026-12-29).
+//
+// An assertion another party signed — an RFC 7523 or RFC 7522 grant (and the
+// RFC 7522 Recipient), an RFC 8693 assertion, a client assertion at the token
+// endpoint, PAR, introspection or revocation — names the server it was
+// minted for, and it is accepted only when that server is THIS service.
+// Every list those checks build starts from `baseUrlOf(req)`, so each entry is
+// passed through `ownAudiences()`, which keeps it only where its origin is one
+// of this service's own:
+//
+//   * the origin of a pinned base — `global.publicBaseUrl` or a listener's
+//     `publicBaseUrl` — or of a pinned `oauth2.issuer`;
+//     with a base pinned, `baseUrlOf()` answers it whatever the Host was;
+//   * otherwise, where `mode.takesAnyRequestHostAsOwn()` (development), the
+//     base the request arrived under, whatever its host — one process
+//     answering under every container name it is reached by;
+//   * otherwise (product) a host this service names itself by: the listener
+//     certificate's `tls.hostnames` (a `*.` entry covering one label) and
+//     `tls.ips` (compared canonically), and the host of each pinned base, on
+//     one of this service's ports — the scheme's default port only where it
+//     listens there or a trusted proxy named the host.
+//
+// And in every mode, where no base is pinned, the Host a request carried —
+// or the X-Forwarded-Host a trusted proxy sent, which is what
+// `forwardedFrom()` reads — is a bare host[:port], and the scheme
+// (X-Forwarded-Proto there) http or https, or the door refuses
+// (STS-OAUTH-1132): a path, a user part or a second authority in it would
+// make the base a URL somewhere else under a name this service answers to,
+// and an origin comparison cannot see that. A trailing dot is allowed and
+// compared without it.
+// HTTP/2's `:authority` arrives here as `host`, and `http2_express.ts` has
+// already refused a request whose two disagree.
+// ---------------------------------------------------------------------------
+
+// A host name, an IPv4 address or a bracketed IPv6 address, and an optional
+// port: nothing else. Underscores are allowed because a container name may
+// carry one, and one trailing dot because a fully qualified name may end in
+// it (`localhost.` is `localhost`, and is compared without it).
+const BARE_HOST = /^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$/;
+
+// The default port of each scheme a base may have.
+const DEFAULT_PORTS = { 'http:': '80', 'https:': '443' };
+
+/**
+ * Says what is wrong with the host a request is understood as having arrived
+ * at — its Host, or the X-Forwarded-Host a trusted proxy sent — when it is not
+ * a bare host[:port], or with its scheme when that is not http or https.
+ *
+ * @param req - the request
+ * @returns a sentence, or '' when the host is bare
+ */
+function hostHeaderProblem(req) {
+  log.debug("Entering hostHeaderProblem().");
+  const from = forwardedFrom(req);
+  const host = String(from.host || '');
+  // The scheme a trusted proxy names goes in front of the host, so it is
+  // held to the same rule: one of the two, and nothing after it.
+  if (['http', 'https'].indexOf(String(from.proto || '')) < 0) {
+    log.debug("Leaving hostHeaderProblem(). Not a scheme.");
+    return 'The request\'s scheme (' +
+      JSON.stringify(String(from.proto || '').slice(0, 20)) + ') is not ' +
+      'http or https, so nothing built from it can name this service as ' +
+      'an assertion\'s audience.';
+  }
+  if (BARE_HOST.test(host)) {
+    log.debug("Leaving hostHeaderProblem(). Bare.");
+    return '';
+  }
+  log.debug("Leaving hostHeaderProblem(). Not a bare host.");
+  return 'The request\'s host (' + JSON.stringify(host.slice(0, 80)) + ') ' +
+    'is not a bare host[:port], so nothing built from it can name this ' +
+    'service as an assertion\'s audience.';
+}
+
+/**
+ * The origins this service is pinned to: `global.publicBaseUrl`, every
+ * listener's `publicBaseUrl` and a pinned `oauth2.issuer`, in the ambient
+ * realm.
+ *
+ * @returns the origins
+ */
+function pinnedOrigins() {
+  log.debug("Entering pinnedOrigins().");
+  const out = [];
+  const add = function (value) {
+    log.debug("Entering add().");
+    let origin = '';
+    try {
+      origin = value ? new URL(String(value)).origin : '';
+    } catch (e) {
+      // A setting that is not a URL pins no origin.
+      log.debug("Caught in add(): " + ((e && e.message) || e));
+      origin = '';
+    }
+    if (origin && origin !== 'null' && out.indexOf(origin) < 0) {
+      out.push(origin);
+    }
+    log.debug("Leaving add().");
+  };
+  add(config.value('global.publicBaseUrl'));
+  add(config.value('oauth2.issuer'));
+  listenerMap.ownOrigins().forEach(add);
+  log.debug("Leaving pinnedOrigins(). " + out.length);
+  return out;
+}
+
+/**
+ * The form a host is compared in: lower case, without IPv6 brackets or a
+ * trailing dot, and an IP address in its canonical spelling (an IPv6
+ * address compressed, an IPv4 address dotted), as the URL parser writes a
+ * URL's own host.
+ *
+ * @param name - a host name or address, as configured or as a URL holds it
+ * @returns the comparable form, or '' for nothing
+ */
+function hostKey(name) {
+  log.debug("Entering hostKey().");
+  let out = String(name || '').trim().toLowerCase()
+    .replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (out && out.indexOf('*') < 0) {
+    try {
+      out = new URL('http://' + (out.indexOf(':') >= 0 ? '[' + out + ']' :
+        out) + '/').hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    } catch (e) {
+      // Not a host the URL parser reads: compared as it was written.
+      log.debug("Caught in hostKey(): " + ((e && e.message) || e));
+    }
+  }
+  log.debug("Leaving hostKey().");
+  return out;
+}
+
+/**
+ * Whether a configured name covers a host: the same name, or, for an entry
+ * `*.example.org`, a host that is one more label in front of it — the rule a
+ * TLS client applies to a certificate's wildcard (RFC 6125 section 6.4.3).
+ *
+ * @param entry - the configured name, in `hostKey()`'s form
+ * @param host - the host, in `hostKey()`'s form
+ * @returns true when it covers it
+ */
+function nameCovers(entry, host) {
+  log.debug("Entering nameCovers().");
+  let covers = entry === host;
+  if (!covers && entry.indexOf('*.') === 0) {
+    const suffix = entry.slice(1);
+    const label = host.slice(0, host.length - suffix.length);
+    covers = host.length > suffix.length && host.endsWith(suffix) &&
+      label.indexOf('.') < 0;
+  }
+  log.debug("Leaving nameCovers(). " + covers);
+  return covers;
+}
+
+/**
+ * Whether a URL's host is one this service names itself by, on one of its
+ * ports: a host `tls.hostnames` (a wildcard entry included) or `tls.ips`
+ * covers, or the host of a pinned origin; on `global.port`, the port the
+ * request arrived on or a listener's port. A URL with no port is on the
+ * scheme's default port, which counts only where this service listens on
+ * it, or where a trusted proxy named the host: the proxy is then the one
+ * listening.
+ *
+ * @param req - the request, or null for a caller that has none
+ * @param url - the parsed URL
+ * @param pinned - the pinned origins
+ * @returns true when it is one of this service's own names
+ */
+function namesThisService(req, url, pinned) {
+  log.debug("Entering namesThisService().");
+  const names = [].concat(config.value('tls.hostnames') || [],
+                          config.value('tls.ips') || [])
+    .map(hostKey).filter(Boolean);
+  pinned.forEach(function (origin) {
+    names.push(hostKey(new URL(origin).hostname));
+  });
+  const host = hostKey(url.hostname);
+  if (!names.some(function (entry) {
+    return nameCovers(entry, host);
+  })) {
+    log.debug("Leaving namesThisService(). Not one of its names.");
+    return false;
+  }
+  const ports = [String(PORT)];
+  const local = req && req.socket && req.socket.localPort;
+  if (local) {
+    ports.push(String(local));
+  }
+  listenerMap.allListeners().forEach(function (one) {
+    if (one && one.port) {
+      ports.push(String(one.port));
+    }
+  });
+  const from = req ? forwardedFrom(req) : null;
+  if (from && from.forwarded) {
+    // The proxy's own port, from the same X-Forwarded-Host value the base
+    // is built from (`forwardedFrom()` takes the first), and only where
+    // that header holds ONE value. With several, a value further out may
+    // be a caller's, so only this service's own ports count, and the
+    // scheme's default port where that first value names none (a CDN in
+    // front of a balancer). With no X-Forwarded-Host the forwarded host is
+    // the socket's own Host.
+    const sent = String(((req.headers || {})['x-forwarded-host']) || '');
+    const hops = sent.split(',').map(function (one) {
+      return one.trim();
+    }).filter(Boolean);
+    const named = /:([0-9]{1,5})$/.exec(String(from.host || ''));
+    if (hops.length <= 1) {
+      ports.push(named ? named[1] : '');
+    } else if (!named) {
+      ports.push('');
+    }
+  }
+  const port = url.port || DEFAULT_PORTS[url.protocol] || '';
+  const own = ports.indexOf(port) >= 0 ||
+    (!url.port && ports.indexOf('') >= 0);
+  log.debug("Leaving namesThisService(). " + own);
+  return own;
+}
+
+/**
+ * Keeps, of the audiences an assertion check would accept as naming this
+ * service, those that are this service's own (see above), and refuses a
+ * request whose host is not a bare host[:port] where the base is read off
+ * the request. Where a base is pinned the request's host builds nothing,
+ * so it is not asked.
+ *
+ * @param req - the request the assertion arrived on, or null for a caller
+ *   that has none
+ * @param candidates - the audiences, each built from the request's base or
+ *   a pinned issuer
+ * @returns `{ ok: true, audiences }`, or `{ ok: false, errorCode,
+ *   description }`
+ */
+function ownAudiences(req, candidates) {
+  log.debug("Entering ownAudiences().");
+  // With no request (a caller holding only a base) nothing is read off a
+  // Host here, and the caller holds its own base to its own shape.
+  const pinnedBase = req ? pinnedBaseUrl(applicationOf(req)) : '';
+  const problem = (!req || pinnedBase) ? '' : hostHeaderProblem(req);
+  if (problem) {
+    log.debug("Leaving ownAudiences(). The host is not bare.");
+    return { ok: false, errorCode: 'STS-OAUTH-1132', description: problem };
+  }
+  const listed = [].concat(candidates || []).map(String).filter(Boolean);
+  const anyHost = mode.takesAnyRequestHostAsOwn();
+  const pinned = pinnedOrigins();
+  const kept = listed.filter(function (one) {
+    let url = null;
+    try {
+      url = new URL(one);
+    } catch (e) {
+      // Not a URL, so not an address of this service.
+      log.debug("Caught in ownAudiences(): " + ((e && e.message) || e));
+      return false;
+    }
+    if (pinned.indexOf(url.origin) >= 0 || anyHost) {
+      return true;
+    }
+    return namesThisService(req, url, pinned);
+  });
+  log.debug("Leaving ownAudiences(). " + kept.length + " of " +
+            listed.length);
+  return { ok: true, audiences: kept };
+}
+
 /**
  * A base URL moved to where one hosted application is advertised (#472), for
  * a caller that holds a base and no request — an issuer computed from the
@@ -9895,6 +10162,8 @@ module.exports = {
   iso: iso,
   baseUrlOf: baseUrlOf,
   pinnedBaseUrl: pinnedBaseUrl,
+  ownAudiences: ownAudiences,
+  hostHeaderProblem: hostHeaderProblem,
   applicationOf: applicationOf,
   urlOf: urlOf,
   rebaseTo: rebaseTo,
