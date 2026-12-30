@@ -61,7 +61,9 @@ const DISPLAY = {
   'common/delegation.js': {
     party: 'the key of a party on a recorded act, which a page draws',
     nodeIdOf: 'the box a party is drawn in',
-    applicationKeyOf: 'the box an application is drawn in'
+    applicationKeyOf: 'the box an application is drawn in',
+    graph: 'the box an agent no act named is drawn in, inside its ' +
+      'application, keyed as party() keys an act\'s agent (#3622)'
   },
   'common/user_graph.ts': {
     exactRow: 'the search box of the picture of one person',
