@@ -81,6 +81,49 @@ class AgentPlatformsPage {
   }
 
   /**
+   * One labelled choice.
+   *
+   * @param t - the translator
+   * @param name - the field
+   * @param options - each value and its message's key
+   * @param chosen - the value now
+   * @returns the HTML
+   */
+  static choice(t: Json, name: string, options: string[][],
+                chosen: unknown): string {
+    return AgentPlatformsPage.field(t, name, '<select id="platforms-' +
+      name + '" name="' + name + '">' + options.map(function (one): string {
+        return '<option value="' + WebKit.esc(one[0]) + '"' +
+          (one[0] === chosen ? ' selected' : '') + '>' +
+          t.html(NS + one[1]) + '</option>';
+      }).join('') + '</select>');
+  }
+
+  /**
+   * The rules as they are written in their box: JSON, or what was typed.
+   *
+   * @param rules - the rules, or a draft's text
+   * @returns the text
+   */
+  static rulesText(rules: unknown): string {
+    return typeof rules === 'string' ? rules
+      : Array.isArray(rules) && rules.length
+        ? JSON.stringify(rules, null, 2) : '';
+  }
+
+  /**
+   * Who may present an assertion, in the page's language.
+   *
+   * @param t - the translator
+   * @param binding - the registration's
+   * @returns the HTML
+   */
+  static bindingText(t: Json, binding: unknown): string {
+    return t.html(NS + (binding === 'assertion' ? 'bindingAssertion'
+      : binding === 'none' ? 'bindingNone' : 'bindingRequest'));
+  }
+
+  /**
    * The grant a registration is for, in the page's language.
    *
    * @param t - the translator
@@ -143,9 +186,21 @@ class AgentPlatformsPage {
         'rows="6" cols="64" maxlength="65536">' +
         WebKit.esc(String(v.jwks || '')) + '</textarea>') +
       page.text(t, 'jwksUri', v.jwksUri, 1024) +
+      page.choice(t, 'issuerMetadata', [['false', 'no'], ['true', 'yes']],
+        String(v.issuerMetadata) === 'true' ? 'true' : 'false') +
+      // A new registration is offered the one a stolen assertion is useless
+      // under. One that says nothing keeps what it has.
+      page.choice(t, 'binding', [['assertion', 'bindingAssertion'],
+        ['request', 'bindingRequest']].concat(
+        wag ? [['none', 'bindingNone']] : []),
+        v.binding || (p ? 'request' : 'assertion')) +
       page.text(t, 'scopes', list(v.scopes), 8192) +
       find('audiences') +
       (wag ? find('sponsor') + find('host') +
+        page.field(t, 'rules', '<textarea id="platforms-rules" ' +
+          'name="rules" rows="6" cols="64" maxlength="65536">' +
+          WebKit.esc(page.rulesText(v.rules)) + '</textarea>') +
+        WebKit.note(t.html(NS + 'rulesNote')) +
         page.field(t, 'firstUse', '<select id="platforms-firstUse" ' +
           'name="firstUse"><option value="false"' +
           (yes ? '' : ' selected') + '>' + t.html(NS + 'no') +
@@ -220,7 +275,9 @@ class AgentPlatformsPage {
       row('issuer', code(p.issuer)) +
       row('tenantClaim', code(p.tenantClaim)) +
       row('tenantValue', code(p.tenantValue)) +
-      row(p.jwksUri ? 'jwksUri' : 'jwks', code(p.jwksUri || p.jwks)) +
+      (p.issuerMetadata === true ? row('issuerMetadata', t.html(NS + 'yes'))
+        : row(p.jwksUri ? 'jwksUri' : 'jwks', code(p.jwksUri || p.jwks))) +
+      row('binding', page.bindingText(t, p.binding)) +
       row('scopes', esc((p.scopes || []).join(' '))) +
       row('audiences', esc((p.audiences || []).join(' '))) +
       (wag ? row('sponsor', esc(p.sponsor)) + row('host', code(p.host)) +
@@ -228,6 +285,8 @@ class AgentPlatformsPage {
           esc(encodeURIComponent(id)) + '">' + t.html(NS + 'showHolds') +
           '</a>') +
         row('firstUse', t.html(NS + (p.firstUse === true ? 'yes' : 'no'))) +
+        row('rules', p.rules && p.rules.length ? '<pre>' +
+          esc(page.rulesText(p.rules)) + '</pre>' : '') +
         row('operations', esc((p.operations || []).join(' '))) +
         row('agentLimit', esc(String(p.agentLimit || ''))) +
         row('delegationDays', esc(String(p.delegationDays || '')))

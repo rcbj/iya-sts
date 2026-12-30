@@ -2163,23 +2163,80 @@ const SPECS: Spec[] = [
       '(draft 06)',
     where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
       'draft-ietf-oauth-identity-assertion-authz-grant/',
-    coverage: 'partial: the identity provider issues an identity assertion ' +
-              '(typ oauth-id-jag+jwt) by token exchange with ' +
-              'requested_token_type id-jag, from an ID Token or a refresh ' +
-              'token it issued to the authenticated client, for one ' +
-              'Resource Authorization Server, for at most five minutes. A ' +
-              'named Resource Authorization Server redeems one as a ' +
-              'jwt-bearer grant for an agent\'s client, and issues no ' +
-              'refresh token.' },
+    coverage: 'partial: the identity provider issues an identity ' +
+              'assertion (typ oauth-id-jag+jwt) by token exchange, from ' +
+              'an ID Token, a refresh token or a SAML 2.0 assertion of ' +
+              'the authenticated client, for one authorization server, ' +
+              'for at most five minutes, bound to the client\'s key. A ' +
+              'named Resource Authorization Server redeems one for an ' +
+              'agent\'s client or an ordinary one, and issues no refresh ' +
+              'token.' },
+  { id: 'jwt-dpop', name: 'OAuth 2.0 JWT Authorization Grant with DPoP ' +
+      'Binding (draft 02)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-parecki-oauth-jwt-dpop-grant/',
+    coverage: 'full: a JWT authorization grant that names a DPoP key in ' +
+              'cnf.jkt is redeemed under the jwt-dpop grant with a proof ' +
+              'of that key, and is refused under jwt-bearer.' },
+  { id: 'oauth-actor-profile',
+    name: 'OAuth Actor Profile for Delegation (draft 00)',
+    where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-ietf-oauth-actor-profile/',
+    coverage: 'partial: off by default (oauth2.actorProfile). An ' +
+              'actor_token names who acts in an identity assertion, and ' +
+              'the chain is kept whole in the access token, in ' +
+              'introspection and in a Transaction Token. No actor is ever ' +
+              'left out of a chain, because no trust agreement here ' +
+              'permits it.' },
+  { id: 'oauth-entity-profiles', name: 'OAuth 2.0 Entity Profiles (draft 02)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-mora-oauth-entity-profiles/',
+    coverage: 'partial: with the Actor Profile on, sub_profile and ' +
+              'client_profile say what a subject, an actor and a client ' +
+              'are, and the metadata lists the values. A value this ' +
+              'service does not know is kept.' },
+  { id: 'identity-continuation',
+    name: 'Identity Continuation Assertion for OAuth 2.0 Token Exchange ' +
+      '(draft 02)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-mcguinness-oauth-id-continuation-assertion/',
+    coverage: 'partial: off by default (oauth2.identityContinuation). ' +
+              'Both ends: a Resource Authorization Server attests that it ' +
+              'accepted an identity assertion, and the identity provider ' +
+              'issues the next one under the first authorization. An ' +
+              'administrator lists, ends and revokes the steps.' },
+  { id: 'id-assertion-framework',
+    name: 'OAuth Trust Framework for JWT Authorization Grants (draft 01)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-mcguinness-oauth-id-assertion-framework/',
+    coverage: 'partial: off by default ' +
+              '(oauth2.identityAssertionTrustPolicy). A Resource ' +
+              'Authorization Server believes the issuers it lists, or ' +
+              'those that the domain of an address, or OpenID Federation, ' +
+              'vouches for. A policy that cannot be read refuses.' },
+  { id: 'rfc10092',
+    name: 'RFC 10092 — OAuth Identity and Authorization Chaining Across ' +
+      'Domains',
+    where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc10092',
+    coverage: 'full: a client exchanges an access token, an ID Token or a ' +
+              'refresh token for a JWT authorization grant that one other ' +
+              'domain\'s authorization server redeems by RFC 7523. Only ' +
+              'for the servers its application lists, and never for a ' +
+              'scope the access token lacks.' },
   { id: 'wag', name: 'Workload Authorization Grant (draft 02)',
     where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
       'doc/draft-carleton-workload-authz-grant/',
-    coverage: 'partial: a registered agent platform\'s grant (typ ' +
-              'oauth-wag+jwt) presented as an RFC 7523 assertion at the ' +
-              'token endpoint, good once, bound to a DPoP or certificate ' +
-              'key, for one resource. No refresh token, and the token does ' +
-              'not outlive the grant. No platform registered, no grant ' +
-              'accepted.' },
+    coverage: 'partial: issued, for an agent about itself, by token ' +
+              'exchange with requested_token_type wag, for an ' +
+              'authorization server its client\'s application lists and ' +
+              'for at most five minutes. A registered agent platform\'s ' +
+              'grant (typ oauth-wag+jwt) is redeemed as an RFC 7523 ' +
+              'assertion at the token endpoint, good once, for one ' +
+              'resource, and bound to a DPoP or certificate key unless its ' +
+              'registration needs none. No refresh token, and the token ' +
+              'does not outlive the grant. aud_tenant and the token ' +
+              'endpoint as aud are not supported. No platform registered, ' +
+              'no grant accepted.' },
   { id: 'mcp-authorization', name: 'Model Context Protocol (2025-11-25), ' +
       'Authorization',
     where: 'Model Context Protocol (Agentic AI Foundation)',
@@ -3235,7 +3292,12 @@ const SPECS: Spec[] = [
               'with token_endpoint_auth_signing_alg enforced; a code bound ' +
               'to its client and redirect_uri and exact redirect_uri ' +
               'matching for a registered client in every mode. Section ' +
-              '10.2\'s encrypted ID Token. Section 11\'s offline_access: ' +
+              '10.2\'s encrypted ID Token. An ID Token whose client ' +
+              'registered no id_token_signed_response_alg is signed ES384 ' +
+              '(oauth2.idTokenSigningAlg, #3598), a deliberate departure ' +
+              'from section 3.1.3.7\'s and Registration\'s RS256; setting ' +
+              'it to RS256 restores the specification\'s default. Section ' +
+              '11\'s offline_access: ' +
               'ignored without a code and without prompt=consent or a ' +
               'recorded consent, and a refresh token without it ends with ' +
               'the sign-on session. Section 12\'s refresh keeps auth_time, ' +
@@ -3396,7 +3458,10 @@ const SPECS: Spec[] = [
               'consent screens, the logo loaded by the person\'s browser and ' +
               'never fetched by this service. Not covered: a language-tagged ' +
               'logo_uri, policy_uri or tos_uri (section 2.1) is kept as sent ' +
-              'and not drawn.' },
+              'and not drawn. DEPARTS from section 2 on purpose: a client ' +
+              'that omits id_token_signed_response_alg is signed ES384, not ' +
+              'RS256, unless oauth2.idTokenSigningAlg is set back to RS256 ' +
+              '(#3598); RS256 stays supported and listed.' },
   { id: 'oidc-logout', name: 'OpenID Connect RP-Initiated Logout 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-connect-rpinitiated-1_0.html',
@@ -8055,6 +8120,23 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#3028). The delegation and the agent\'s other ' +
           'sessions stay as they are. Mirrors POST ' +
           '/admin/agent-sessions/terminate.' },
+  { path: '/admin-api/agent-sessions/continuations',
+    group: 'Management API', name: 'Continued work', specs: ['openapi'],
+    effect: 'reads the work agents carry on from one another',
+    what: 'NON-SPEC (#3513). Work an agent began for a person and others ' +
+          'continue, each with its steps, a page at a time. No handle is ' +
+          'answered. Mirrors GET /admin/agent-continuations.' },
+  { path: '/admin-api/agent-sessions/continuations/end',
+    group: 'Management API', name: 'End continued work', specs: ['openapi'],
+    effect: 'stops further identity assertions of one piece of work',
+    what: 'NON-SPEC (#3513). Tokens another authorization server issued ' +
+          'already are not taken back. Mirrors POST ' +
+          '/admin/agent-continuations.' },
+  { path: '/admin-api/agent-sessions/continuations/revoke',
+    group: 'Management API', name: 'Revoke a step of continued work', specs: ['openapi'],
+    effect: 'stops one step, and every step after it',
+    what: 'NON-SPEC (#3513). The other steps of the work go on. Mirrors ' +
+          'POST /admin/agent-continuations.' },
   { path: '/admin-api/agent-decisions', group: 'Management API',
     name: 'Agent decisions', specs: ['openapi'],
     effect: 'reads why agents were permitted or refused',
@@ -10017,6 +10099,18 @@ const ENDPOINTS: EndpointEntry[] = [
     specs: ['rfc7515', 'rfc7519'],
     what: 'The signing key as a single RS256 JWK with its x5c. Regenerated ' +
           'on every start, so it is served no-store.' },
+  { path: '/oauth2/identity-assertion-issuer',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Identity assertion issuer check', specs: ['rfc6749', 'rfc7523'],
+    what: 'Tells a client that authenticates whether this authorization ' +
+          'server would accept an identity assertion of one issuer from it. ' +
+          'It is here only where the server accepts them.' },
+  { path: '/oauth2/trust-policy', group: 'OAuth 2.0 / OIDC',
+    name: 'Grant issuer trust policy', specs: ['rfc8414', 'rfc7523'],
+    what: 'What an identity provider has to satisfy before this ' +
+          'authorization server accepts its identity assertions. It is ' +
+          'here only where the server has a trust policy, and the issuers ' +
+          'it lists are not in it.' },
   { path: '/oauth2/authorize', group: 'OAuth 2.0 / OIDC',
     name: 'Authorization ' +
       'endpoint',
@@ -10974,7 +11068,9 @@ const ENDPOINTS: EndpointEntry[] = [
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
-            'oauth-attestation', 'wss-kerberos', 'id-jag', 'wag'],
+            'oauth-attestation', 'wss-kerberos', 'id-jag', 'wag',
+            'jwt-dpop', 'oauth-actor-profile', 'oauth-entity-profiles',
+            'identity-continuation', 'id-assertion-framework', 'rfc10092'],
     what: 'authorization_code, refresh_token, client_credentials, password, ' +
           'token-exchange, RFC 8628\'s device_code (#150), and OID4VCI\'s ' +
           'pre-authorized_code with tx_code ' +
@@ -11092,7 +11188,8 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Token endpoint (a named authorization server)',
     specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
             'mitre-token-chaining', 'rfc9396', 'rfc9449', 'rfc9700',
-            'rfc8414', 'id-jag'],
+            'rfc8414', 'id-jag', 'jwt-dpop', 'oauth-actor-profile',
+            'identity-continuation', 'id-assertion-framework', 'rfc10092'],
     what: 'The same grants the unprefixed token endpoint performs, ' +
           'restricted to the ones THIS authorization server advertises in ' +
           'grant_types_supported — and to the client authentication methods ' +
@@ -11147,6 +11244,17 @@ const ENDPOINTS: EndpointEntry[] = [
     // GET and POST, as at /oauth2/logout (#124).
     what: 'The session is ONE session across every authorization server in ' +
           'this process, because it is one browser and one cookie.' },
+  { path: '/:as/oauth2/identity-assertion-issuer',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Identity assertion issuer check (named server)', specs: ['rfc6749', 'rfc7523'],
+    what: 'Tells a client that authenticates whether this authorization ' +
+          'server would accept an identity assertion of one issuer from it. ' +
+          'It is here only where the server accepts them.' },
+  { path: '/:as/oauth2/trust-policy', group: 'OAuth 2.0 / OIDC',
+    name: 'Grant issuer trust policy (a named authorization server)',
+    specs: ['rfc8414', 'rfc7523'],
+    what: 'The trust policy of that authorization server, where it has ' +
+          'one.' },
   { path: '/:as/oauth2/jwks', group: 'OAuth 2.0 / OIDC',
     name: 'JWKS (a named authorization server)', specs: ['rfc7515', 'rfc7519'],
     what: 'The same signing key. Every authorization server in this process ' +

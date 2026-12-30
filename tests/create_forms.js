@@ -132,10 +132,16 @@ function doors(owner) {
                     return require('../common/agent_hosts').create(
                       { administrator: true, name: 'test' }, body);
                   },
+                  // A host names an application (#3521), and an
+                  // application belongs to one host, so each body names
+                  // an application of its own, made for it here.
                   body: function () {
+                    const app = fresh('host-app');
+                    applications.createApplication({ identifier: app });
                     return { displayName: fresh('host'),
                              owners: [require('../common/agents')
-                               .person(owner).dn] };
+                               .person(owner).dn],
+                             application: app };
                   } },
     attributeSources: { act: function (body) {
                           return attributeSources.act(Object.assign(

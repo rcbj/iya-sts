@@ -34,7 +34,7 @@ const log = require('bunyan').createLogger({
 const DIR = 'AGENT_HOSTS_CLIENT_DIR';
 const ANSWER_MS = 60000;
 const ROUNDS = 10;
-const TAKEN = 'STS-AGENT-0580';
+const TAKEN = 'STS-AGENT-0926';
 const UNSURE = 'STS-AGENT-0584';
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 standing: ['administrator'], kind: 'person', keys: [] };
@@ -86,6 +86,9 @@ function node() {
     return claims;
   };
   const hosts = require('../common/agent_hosts');
+  // Each client id is its own application's (#3521): what is raced here is
+  // the claim.
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
   const codeOf = require('../common/error_codes').codeOf;
   process.on('message', async function (say) {
     let answer;
@@ -206,11 +209,14 @@ async function unasked(t, a, dir) {
   log.debug("Entering unasked().");
   fs.writeFileSync(path.join(dir, 'down'), '');
   const refused = await tell(a, 'createClaimed', body('unsure'));
+  // Every host names an application (#3521), so none is made without a
+  // claim: one with no application is refused for that, before it asks.
   const none = await tell(a, 'createClaimed',
     { displayName: 'No client', owners: [ALICE] });
   fs.unlinkSync(path.join(dir, 'down'));
   const then = await tell(a, 'createClaimed', body('unsure'));
-  t.check(refused.code === UNSURE && none.ok && then.ok,
+  t.check(refused.code === UNSURE && none.code === 'STS-AGENT-0922' &&
+          then.ok,
           'D. a claim that cannot be asked for refuses the client',
           JSON.stringify([refused, none, then]));
   log.debug("Leaving unasked().");
@@ -228,22 +234,28 @@ function merged(t) {
   };
   const base = Object.assign({}, local.hosts.get(id),
                              { clientClaim: handle('one') });
-  const at = function (client, rev, claim) {
-    return Object.assign({}, base, { clientId: client, clientClaim: claim,
-      revs: Object.assign({}, base.revs, { clientId: rev }) });
+  // The claim goes with the application (#3521): a host moved to another
+  // application takes that one's claim, and a client id cleared under the
+  // same application keeps the claim it had.
+  const at = function (application, client, rev, claim) {
+    return Object.assign({}, base, { application: application,
+      clientId: client, clientClaim: claim,
+      revs: Object.assign({}, base.revs,
+        { application: rev, clientId: rev }) });
   };
-  const moved = at('two', 5, handle('two'));
-  const cleared = at('', 6, null);
+  const moved = at('two', 'two', 5, handle('two'));
+  const cleared = at('two', '', 6, handle('two'));
   const keyOf = function (row) {
     return (row.clientClaim || {}).key;
   };
   t.check(keyOf(merge(base, moved)) === 'two' &&
           keyOf(merge(moved, base)) === 'two' &&
-          keyOf(merge(moved, cleared)) === undefined &&
-          keyOf(merge(cleared, moved)) === undefined &&
+          keyOf(merge(moved, cleared)) === 'two' &&
+          keyOf(merge(cleared, moved)) === 'two' &&
+          merge(moved, cleared).clientId === '' &&
           keyOf(merge(base, Object.assign({}, base,
             { displayName: 'x' }))) === 'one',
-          'E. a merged host keeps the claim of the client it has');
+          'E. a merged host keeps the claim of the application it has');
   log.debug("Leaving merged().");
 }
 
@@ -254,7 +266,9 @@ async function remade(t) {
   const Hosts = require('../common/agent_hosts').constructor;
   // The service's own rows, which go with the realm, and an owner that need
   // not be in a directory.
-  const hosts = new Hosts({ party: Hosts.localStores().party });
+  const local = Hosts.localStores();
+  const hosts = new Hosts({ party: local.party,
+                            applications: local.applications });
   const codeOf = require('../common/error_codes').codeOf;
   const id = 'hosts-remade';
   const create = function () {

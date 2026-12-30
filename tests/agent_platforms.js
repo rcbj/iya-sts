@@ -78,6 +78,36 @@ function childMain() {
       note(platforms.list().length === 0, '2. nothing was stored',
         platforms.list().length);
 
+      // Keys, binding and rules (#3517).
+      const rule = { claim: 'roles', value: 'reader', scopes: [w.READ] };
+      const also = {
+        'keys and the issuer\'s metadata': { issuerMetadata: true },
+        'metadata that is neither yes nor no': { jwks: '',
+          issuerMetadata: 'perhaps' },
+        'a binding nobody knows': { binding: 'bearer' },
+        'rules that are no list': { rules: '{"claim":"roles"}' },
+        'rules that are no JSON': { rules: 'roles=reader' },
+        'a rule with no value': { rules: [{ claim: 'roles',
+          scopes: [w.READ] }] },
+        'a rule with no scope': { rules: [Object.assign({}, rule,
+          { scopes: [] })] },
+        'a rule about the subject': { rules: [Object.assign({}, rule,
+          { claim: 'sub' })] },
+        'a rule with a member nobody knows': { rules: [Object.assign({},
+          rule, { deny: true })] },
+        'thirty-three rules': { rules: Array.from({ length: 33 },
+          function (_one, n) {
+            return Object.assign({}, rule, { value: 'r' + n });
+          }) }
+      };
+      for (const what of Object.keys(also)) {
+        refused('2. a registration with ' + what + ' is refused',
+          'STS-AGENT-0605', act('register',
+            Object.assign({}, good, also[what])));
+      }
+      note(platforms.list().length === 0, '2. and nothing of them was stored',
+        platforms.list().length);
+
       // --- 3. The sponsor.
       for (const sponsor of ['', 'nobody-' + w.stamp, robot.urn,
         robot.client]) {
@@ -157,6 +187,25 @@ function childMain() {
         jwksUri: 'https://platform.agk.test/keys' });
       note(url.ok === true && url.platform.jwks === '', '5. a key URL ' +
         'replaces the keys', JSON.stringify(url));
+      const bound = act('update', { id: p.id, binding: 'assertion',
+        rules: JSON.stringify([rule]) });
+      note(p.binding === 'request' && p.issuerMetadata === false &&
+        p.rules.length === 0 && bound.ok === true &&
+        bound.platform.binding === 'assertion' &&
+        bound.platform.rules.length === 1 &&
+        bound.platform.rules[0].value === 'reader' &&
+        platforms.get(p.id).rules[0].scopes.join() === w.READ,
+      '5. who may present an assertion and what its claims allow are ' +
+        'changed and read back', JSON.stringify(bound));
+      const meta = act('update', { id: p.id, issuerMetadata: true });
+      note(meta.ok === true && meta.platform.issuerMetadata === true &&
+        meta.platform.jwks === '' && meta.platform.jwksUri === '' &&
+        meta.platform.binding === 'assertion', '5. the issuer\'s metadata ' +
+        'replaces the keys and their URL', JSON.stringify(meta));
+      const keyed = act('update', { id: p.id, jwks: good.jwks });
+      note(keyed.ok === true && keyed.platform.issuerMetadata === false &&
+        keyed.platform.jwks === good.jwks, '5. and keys replace it',
+      JSON.stringify(keyed));
       refused('5. an act on none is refused', 'STS-AGENT-0607',
         act('suspend', { id: 'none' }));
       note(act('suspend', { id: p.id }).platform.status === 'suspended' &&

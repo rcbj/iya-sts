@@ -34,6 +34,29 @@
 //      dropped or refused; with no audience asked for, at the exchange, by
 //      the agent alone and over CIBA, the token is for the transaction's
 //      service with none of the other's scopes, or is refused
+//   F  an application whose permission base is another address than its
+//      audience: an approval of `pay` at it is issued, at the token
+//      exchange, at the exchange of that token and over CIBA, for that
+//      audience with the operation and the transaction, and with no
+//      permission based elsewhere by its whole identifier, its own or
+//      another application's (over CIBA, asked for by those alone, nobody
+//      is asked); its bare name is kept on that audience
+//   G  the service of a resource of exactly 32 path segments is found by
+//      walking up to its origin; one of 33 is not walked, and with no
+//      audience asked for it is its own service
+//   H  a transaction whose resource is a name (an MCP tool, `pay`): with
+//      the address of the one application whose gateway rules name it for
+//      the operation as the one audience, the token is issued, at the
+//      token exchange and over CIBA, for that application alone with only
+//      its scopes; with no audience, several, an address nobody answers
+//      to, or an application whose rules do not name it, it is refused
+//      (STS-AGENT-0985) and the name is never an audience
+//   I  a permission whose name is not a bare word (`orders.send`) is the
+//      operation of that name: approved for it, its permission at the
+//      transaction's service is kept, by its whole identifier, at the token
+//      exchange, at the exchange of that token and over CIBA; another
+//      application's permission of the same name is dropped; approved for
+//      `send`, it is another operation, and is not kept
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -473,8 +496,13 @@ function unreadClasses(t, w) {
   const operations = require('../common/agent_operations');
   const relationship = require('../common/agent_delegations')
     .liveById(w.relationship).relationship;
+  // The one resolver (#3584), and the realm's layer it is asked for.
   const real = operations.ofRealm;
+  const resolver = operations.forChain;
   operations.ofRealm = function () {
+    throw new Error('the classes cannot be read');
+  };
+  operations.forChain = function () {
     throw new Error('the classes cannot be read');
   };
   let kept = '';
@@ -484,6 +512,7 @@ function unreadClasses(t, w) {
       [PAY]);
   } finally {
     operations.ofRealm = real;
+    operations.forChain = resolver;
   }
   t.check(kept === 'pay',
     'A. with the classes unread, only the approved operation\'s scope is ' +
@@ -863,6 +892,625 @@ async function noAudience(t, k, server, resource) {
   log.debug('Leaving noAudience().');
 }
 
+// F: two applications, each serving one address (its audience) and
+// basing its permissions at another.
+const AT_OWN = 'https://pay-own.example/';
+const BASE_OWN = 'https://perms.pay-own.example/';
+const AT_ELSE = 'https://pay-else.example/';
+const BASE_ELSE = 'https://perms.pay-else.example/';
+
+// Whether a token's scope names either application's `pay` by its whole
+// identifier.
+function holdsBased(claims) {
+  log.debug('Entering holdsBased().');
+  const scopes = scopesOf(claims);
+  const out = scopes.indexOf(BASE_OWN + 'pay') >= 0 ||
+    scopes.indexOf(BASE_ELSE + 'pay') >= 0;
+  log.debug('Leaving holdsBased(). ' + out);
+  return out;
+}
+
+// The approved token of F: for the owner's audience alone, with neither
+// whole identifier, and still carrying the approved operation and the
+// transaction.
+function basedOutcome(t, what, got, detail) {
+  log.debug('Entering basedOutcome().');
+  t.check(got.status === HttpStatus.OK &&
+    JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([AT_OWN]) &&
+    !holdsBased(got.claims) &&
+    JSON.stringify(got.claims.operations) === JSON.stringify(['pay']) &&
+    JSON.stringify(got.claims.authorization_details) ===
+      JSON.stringify([detail]),
+  'F. ' + what + ': for the owner\'s audience, with the operation and the ' +
+    'transaction, and no permission based elsewhere', brief(got) + ' ' +
+    JSON.stringify({ aud: got.claims.aud, ops: got.claims.operations }));
+  log.debug('Leaving basedOutcome().');
+}
+
+// F: the rule, the issuance at the token exchange, the exchange of that
+// token, and CIBA. A whole identifier makes its base the token's
+// audience, and the token is for the transaction's service alone, so no
+// permission based elsewhere is kept, the owner's included; the bare name
+// is, on the owner's audience.
+async function baseElsewhere(t, k, server) {
+  log.debug('Entering baseElsewhere().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  [[AT_OWN, BASE_OWN, 'pay-own-api'], [AT_ELSE, BASE_ELSE, 'pay-else-api']]
+    .forEach(function (one) {
+      world.must(k.applications.createApplication({
+        identifier: one[2], kind: 'oauth2-client', name: one[2],
+        protocols: ['oauth2'], fields: { oauthClientId: [one[2]],
+          oauthAudience: [one[0]], oauthPermissionBaseUri: one[1],
+          oauthPermission: ['pay|Pay', 'read-thing|Read a thing'] } }),
+      'the application at ' + one[0]);
+    });
+  const all = [AT_OWN, BASE_OWN, BASE_ELSE];
+  const w = world.ready(k, { operations: ['read', 'pay'], approval: 'ciba',
+    scopes: ['openid', 'pay', BASE_OWN + 'pay', BASE_ELSE + 'pay'],
+    audiences: all.concat([AT_ELSE, PAY]),
+    resources: all.concat([AT_ELSE, PAY]) });
+  [BASE_OWN, BASE_ELSE].forEach(function (at) {
+    world.must(k.applications.updateApplication(w.agent.client, {
+      mode: 'add', attribute: 'oauthDelegatedPermission', value: at + 'pay',
+      actor: 'the-admin' }), 'the permission at ' + at);
+  });
+  const relationship = require('../common/agent_delegations')
+    .liveById(w.relationship).relationship;
+  const resource = AT_OWN + 'payments/1';
+  const service = oauth2.OAuth2Server.transactionService(resource);
+  const kept = oauth2.OAuth2Server.transactionScopes(
+    ['openid', 'pay', BASE_OWN + 'pay', BASE_ELSE + 'pay',
+      BASE_OWN + 'read-thing'], 'pay', resource, relationship, [AT_OWN]);
+  t.check(service === AT_OWN && kept === 'openid pay',
+    'F. the service is found through the audience; the bare name is kept ' +
+    'on it, and no permission based elsewhere', JSON.stringify({
+      service: service, kept: kept }));
+  const scope = 'openid ' + BASE_OWN + 'pay ' + BASE_ELSE + 'pay';
+  const plain = 'client-person-' + w.agent.id;
+  world.application(k, plain);
+  const base = 'https://' + HOST + require('../common/realms').currentPrefix();
+  const subjectToken = await oauth2.accessTokenAsync(base, {
+    client_id: plain, username: w.owner.name, scope: scope, audience: all });
+  const detail = { type: 'agent_transaction', transaction_id: 'base-' +
+    w.agent.id, actions: ['pay'], identifier: resource, payee: 'Acme Ltd',
+  amount: '10.00', currency: 'USD' };
+  const form = pairsOf({ grant_type: EXCHANGE, client_id: w.agent.client,
+    subject_token: subjectToken, subject_token_type: ACCESS, scope: scope,
+    authorization_details: JSON.stringify([detail]) }, all);
+  const asked = await call(server, 'tokenGrant', '/oauth2/token', form);
+  t.check(asked.status !== HttpStatus.OK && !asked.json.access_token,
+    'fixture: F. the exchange asks a person', brief(asked));
+  await approveFor(w);
+  const got = await call(server, 'tokenGrant', '/oauth2/token', form);
+  log.info('F. the approved token: ' + JSON.stringify(got.claims));
+  basedOutcome(t, 'exchange', got, detail);
+  const carried = await call(server, 'tokenGrant', '/oauth2/token',
+    pairsOf({ grant_type: EXCHANGE, client_id: w.agent.client,
+      subject_token: got.json.access_token, subject_token_type: ACCESS,
+      scope: 'openid' }, [AT_OWN]));
+  log.info('F. the carried token: ' + JSON.stringify(carried.claims));
+  basedOutcome(t, 'carried exchange', carried, detail);
+  // The carry itself, on a token that held both whole identifiers.
+  const carriedAs = await server.carriedApproval({
+    subject: { exp: Math.floor(Date.now() / 1000) + 300,
+      jti: 'base-both-' + w.agent.id, aud: [AT_OWN],
+      scope: 'openid pay ' + BASE_OWN + 'pay ' + BASE_ELSE + 'pay' },
+    clientId: w.agent.client,
+    scope: 'pay ' + BASE_OWN + 'pay ' + BASE_ELSE + 'pay' },
+  relationship, { audiences: [AT_OWN], scope: '' },
+  { entry: detail, transaction: { actions: ['pay'], identifier: resource,
+    transaction_id: 'base-both-' + w.agent.id } });
+  t.check(carriedAs.refused !== true && carriedAs.scope === 'pay',
+    'F. carried exchange: of a token holding both, the bare name is kept ' +
+    'and neither permission based elsewhere', JSON.stringify({
+      refused: carriedAs.refused, code: carriedAs.code,
+      scope: carriedAs.scope }));
+  await cibaElsewhere(t, k, server, w, resource, scope, all);
+  log.debug('Leaving baseElsewhere().');
+}
+
+// F over CIBA: asked for by the whole identifiers alone, nothing is left
+// for the person to approve, and nobody is asked (STS-AGENT-0490, as
+// observed); asked for by the bare name on the owner's audience, it is
+// issued with it.
+async function cibaElsewhere(t, k, server, w, resource, scope, all) {
+  log.debug('Entering cibaElsewhere().');
+  const config = require('../common/config');
+  config.setOverride('oauth2.ciba', 'true');
+  try {
+    const secret = 'secret-' + w.agent.id;
+    polling(t, k, w, secret);
+    const detailOf = function (prefix) {
+      return { type: 'agent_transaction', transaction_id: prefix + '-' +
+        w.agent.id, actions: ['pay'], identifier: resource,
+      payee: 'Acme Ltd', amount: '10.00', currency: 'USD' };
+    };
+    const based = await call(server, 'backchannelAuthentication',
+      '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+        client_secret: secret, scope: scope, login_hint: w.owner.name,
+        authorization_details: JSON.stringify([detailOf('base-cb')]) },
+      all));
+    t.check(!based.json.auth_req_id && based.code === 'STS-AGENT-0490' &&
+      based.status === HttpStatus.BAD_REQUEST,
+    'F. CIBA: by the whole identifiers alone, nobody is asked ' +
+      '(STS-AGENT-0490)', brief(based));
+    const detail = detailOf('base-cn');
+    const started = await call(server, 'backchannelAuthentication',
+      '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+        client_secret: secret, scope: 'openid pay',
+        login_hint: w.owner.name,
+        authorization_details: JSON.stringify([detail]) }, [AT_OWN]));
+    t.check(!!started.json.auth_req_id,
+      'fixture: F. CIBA: the approval is asked for', brief(started) + ' ' +
+      JSON.stringify(started.json));
+    await approveFor(w);
+    const got = await call(server, 'tokenGrant', '/oauth2/token', {
+      grant_type: CIBA, client_id: w.agent.client, client_secret: secret,
+      auth_req_id: String(started.json.auth_req_id || '') });
+    log.info('F. the CIBA token: ' + JSON.stringify(got.claims));
+    basedOutcome(t, 'CIBA', got, detail);
+    t.check(scopesOf(got.claims).indexOf('pay') >= 0,
+      'F. CIBA: the bare name is kept on the owner\'s audience',
+      brief(got));
+  } finally {
+    config.clearOverride('oauth2.ciba');
+  }
+  log.debug('Leaving cibaElsewhere().');
+}
+
+// G: a resource `n` path segments deep at an application's audience.
+const AT_DEEP = 'https://pay-deep.example/';
+
+function deepOf(n) {
+  log.debug('Entering deepOf(). ' + n);
+  const parts = [];
+  for (let i = 1; i <= n; i++) {
+    parts.push('s' + i);
+  }
+  log.debug('Leaving deepOf().');
+  return AT_DEEP + parts.join('/');
+}
+
+// G: the walk of a resource's path is bounded; past the bound the
+// resource is its own service, the narrowest answer.
+function deepResources(t, k) {
+  log.debug('Entering deepResources().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  const max = require('../oauth-oidc/properties').TRANSACTION_SEGMENTS_MAX;
+  t.check(max === 32, 'G. the walk is bounded at 32 segments', String(max));
+  world.must(k.applications.createApplication({
+    identifier: 'pay-deep-api', kind: 'oauth2-client', name: 'pay-deep-api',
+    protocols: ['oauth2'], fields: { oauthClientId: ['pay-deep-api'],
+      oauthAudience: [AT_DEEP], oauthPermissionBaseUri: AT_DEEP,
+      oauthPermission: ['pay|Pay'] } }), 'the application at ' + AT_DEEP);
+  const at = deepOf(max);
+  const service = oauth2.OAuth2Server.transactionService(at);
+  const audiences = oauth2.OAuth2Server.transactionAudiences([], at);
+  t.check(service === AT_DEEP &&
+    JSON.stringify(audiences) === JSON.stringify([AT_DEEP]),
+  'G. 32 segments: walked to the application at its origin',
+  JSON.stringify({ service: service, audiences: audiences }));
+  const past = deepOf(max + 1);
+  const itself = oauth2.OAuth2Server.transactionService(past);
+  const alone = oauth2.OAuth2Server.transactionAudiences([], past);
+  // Asked for, the application's audience is still kept: it is over the
+  // resource, which is not a walk.
+  const asked = oauth2.OAuth2Server.transactionAudiences([AT_DEEP], past);
+  t.check(itself === past &&
+    JSON.stringify(alone) === JSON.stringify([past]) &&
+    JSON.stringify(asked) === JSON.stringify([AT_DEEP]),
+  'G. 33 segments: not walked; with no audience asked for, the resource ' +
+    'is its own service', JSON.stringify({ service: itself,
+    audiences: alone, asked: asked }));
+  log.debug('Leaving deepResources().');
+}
+
+// H: an MCP server's application, whose gateway rules name every tool for
+// `mcp.call`, and another whose rules name only the tool `look`.
+const MCP = 'https://mcp-tool.example/';
+const MCP_LOOK = 'https://mcp-look.example/';
+const NOBODY = 'https://mcp-nobody.example/';
+// An MCP server whose permission base is another address than its own.
+const MCP_SPLIT = 'https://mcp-split.example/';
+const SPLIT_BASE = 'https://perms.mcp-split.example/';
+const TOOL = 'pay';
+const CALL_OP = 'mcp.call';
+// What the tool's token is asked for: a read-classed permission and the
+// approved operation's own.
+const TOOL_SCOPE = 'openid ' + MCP + 'call ' + MCP + CALL_OP;
+
+function mcpApplications(t, k) {
+  log.debug('Entering mcpApplications().');
+  const rules = require('../authzen/ext_authz_rules');
+  const look = { path: '/mcp', method: 'POST', rpc: 'tools/call',
+    tool: 'look', query: '', action: CALL_OP, type: 'tool', id: '{tool}' };
+  // `mcp.call` is the approved operation's own permission, with no class.
+  [[MCP, 'mcp-tool-api', rules.mcpSet('/mcp', 'mcp-tool'), MCP],
+    [MCP_LOOK, 'mcp-look-api', [look], MCP_LOOK],
+    [MCP_SPLIT, 'mcp-split-api', rules.mcpSet('/mcp', 'mcp-split'),
+      SPLIT_BASE]].forEach(function (one) {
+    world.must(k.applications.createApplication({
+      identifier: one[1], kind: 'oauth2-client', name: one[1],
+      protocols: ['oauth2'], fields: { oauthClientId: [one[1]],
+        oauthAudience: [one[0]], oauthPermissionBaseUri: one[3],
+        oauthPermission: ['call|Call', 'read-thing|Read a thing',
+          CALL_OP + '|Call a tool'],
+        appExtAuthzRule: one[2].map(function (rule) {
+          return rules.valueOf(rule);
+        }) } }), 'the application at ' + one[0]);
+  });
+  log.debug('Leaving mcpApplications().');
+}
+
+// H: the rule, asked directly.
+function namedRule(t, w) {
+  log.debug('Entering namedRule().');
+  const S = require('../oauth-oidc/oauth2').OAuth2Server;
+  const relationship = require('../common/agent_delegations')
+    .liveById(w.relationship).relationship;
+  const audiences = [S.transactionAudiences([MCP], TOOL, CALL_OP),
+    S.transactionAudiences([], TOOL, CALL_OP),
+    S.transactionAudiences([MCP, MCP_LOOK], TOOL, CALL_OP),
+    S.transactionAudiences([NOBODY], TOOL, CALL_OP),
+    S.transactionAudiences([MCP_LOOK], TOOL, CALL_OP),
+    S.transactionAudiences([MCP_LOOK], 'look', CALL_OP),
+    S.transactionAudiences([MCP], TOOL, 'mcp.list'),
+    S.transactionAudiences([MCP], TOOL, ''),
+    S.transactionAudiences([], 'urn:tool:pay', CALL_OP),
+    S.transactionAudiences(['urn:tool:pay'], 'urn:tool:pay', CALL_OP),
+    S.transactionAudiences([MCP], 'urn:tool:pay', CALL_OP)];
+  t.check(JSON.stringify(audiences) === JSON.stringify([[MCP], [], [], [],
+    [], [MCP_LOOK], [], [], [], [], [MCP]]),
+  'H. a name\'s service (`pay`, `urn:tool:pay`): the one audience of the ' +
+    'application whose rules name it for the operation, and nothing else, ' +
+    'never the name',
+  JSON.stringify(audiences));
+  const kept = S.transactionScopes(['openid', MCP + 'call', MCP_LOOK + 'call',
+    MCP + 'read-thing', MCP_LOOK + 'read-thing', 'call'], CALL_OP, TOOL,
+  relationship, [MCP]);
+  t.check(kept === 'openid ' + MCP + 'call ' + MCP + 'read-thing call',
+    'H. of the scopes, only that application\'s are kept', kept);
+  const none = S.transactionScopes(['openid', MCP + 'call', 'call'],
+    CALL_OP, TOOL, relationship, [MCP_LOOK]);
+  t.check(none === 'openid call',
+    'H. for an application whose rules do not name it, no permission by ' +
+    'its whole identifier is kept', none);
+  const own = [S.transactionScopes(['openid', MCP + CALL_OP,
+    MCP_LOOK + CALL_OP], CALL_OP, TOOL, relationship, [MCP]),
+  S.transactionScopes(['openid', MCP + CALL_OP, MCP_LOOK + CALL_OP],
+    CALL_OP, TOOL, relationship, [MCP_LOOK]),
+  S.transactionScopes(['openid', 'call', SPLIT_BASE + CALL_OP], CALL_OP,
+    TOOL, relationship, [MCP_SPLIT])];
+  t.check(JSON.stringify(own) === JSON.stringify(['openid ' + MCP + CALL_OP,
+    'openid', 'openid call']),
+  'H. the approved operation\'s own permission is kept on the tool\'s ' +
+    'application, and dropped on another, and where its base is not the ' +
+    'audience', JSON.stringify(own));
+  log.debug('Leaving namedRule().');
+}
+
+// H: one exchange for a call of the tool, `resources` its audiences.
+async function nameExchange(server, w, subjectToken, resources, prefix,
+    scope) {
+  log.debug('Entering nameExchange(). ' + prefix);
+  const detail = { type: 'agent_transaction', transaction_id: prefix + '-' +
+    w.agent.id, actions: [CALL_OP], identifier: TOOL, payee: 'Acme Ltd',
+  amount: '10.00', currency: 'USD' };
+  const got = await approvedOutcome(w, function () {
+    return call(server, 'tokenGrant', '/oauth2/token', pairsOf({
+      grant_type: EXCHANGE, client_id: w.agent.client,
+      subject_token: subjectToken, subject_token_type: ACCESS,
+      scope: scope || TOOL_SCOPE,
+      authorization_details: JSON.stringify([detail]) }, resources));
+  });
+  log.debug('Leaving nameExchange().');
+  return { got: got, detail: detail };
+}
+
+// The token for a call of the tool: for the application alone, with its
+// scope and nobody else's.
+function forTheTool(t, what, got, detail) {
+  log.debug('Entering forTheTool().');
+  const scopes = scopesOf(got.claims);
+  t.check(got.status === HttpStatus.OK &&
+    JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([MCP]) &&
+    scopes.indexOf('call') >= 0 && scopes.indexOf(CALL_OP) >= 0 &&
+    scopes.every(function (one) {
+      return one === 'call' || one === 'read-thing' || one === CALL_OP;
+    }) && audiencesOf(got.claims).indexOf(TOOL) < 0 &&
+    JSON.stringify(got.claims.operations) === JSON.stringify([CALL_OP]) &&
+    JSON.stringify(got.claims.authorization_details) ===
+      JSON.stringify([detail]),
+  'H. ' + what + ': for the tool\'s application alone, with its scope only',
+  brief(got) + ' ' + JSON.stringify({ aud: got.claims.aud,
+    ops: got.claims.operations }));
+  log.debug('Leaving forTheTool().');
+}
+
+function nameRefused(t, what, got) {
+  log.debug('Entering nameRefused().');
+  t.check(got.status === HttpStatus.BAD_REQUEST &&
+    got.code === 'STS-AGENT-0985' && got.json.error === 'invalid_target' &&
+    !got.json.access_token,
+  'H. ' + what + ': refused, STS-AGENT-0985', brief(got));
+  log.debug('Leaving nameRefused().');
+}
+
+async function namedTool(t, k, server) {
+  log.debug('Entering namedTool().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  mcpApplications(t, k);
+  const all = [MCP, MCP_LOOK, NOBODY];
+  const w = world.ready(k, { operations: ['read', CALL_OP],
+    approval: 'ciba', scopes: ['openid', MCP + 'call', MCP_LOOK + 'call',
+      MCP + CALL_OP, SPLIT_BASE + CALL_OP, 'list'],
+    audiences: all.concat([PAY, MCP_SPLIT, SPLIT_BASE]),
+    resources: all.concat([TOOL, PAY, MCP_SPLIT, SPLIT_BASE]) });
+  [MCP + 'call', MCP_LOOK + 'call', MCP + CALL_OP, SPLIT_BASE + CALL_OP]
+    .forEach(function (one) {
+      world.must(k.applications.updateApplication(w.agent.client, {
+        mode: 'add', attribute: 'oauthDelegatedPermission', value: one,
+        actor: 'the-admin' }), 'the permission ' + one);
+    });
+  namedRule(t, w);
+  const plain = 'client-person-' + w.agent.id;
+  world.application(k, plain);
+  const base = 'https://' + HOST + require('../common/realms').currentPrefix();
+  const subjectToken = await oauth2.accessTokenAsync(base, {
+    client_id: plain, username: w.owner.name,
+    scope: TOOL_SCOPE, audience: [MCP] });
+  const ok = await nameExchange(server, w, subjectToken, [MCP], 'nm-ok');
+  log.info('H. the approved token: ' + JSON.stringify(ok.got.claims));
+  forTheTool(t, 'exchange', ok.got, ok.detail);
+  // With no audience, the exchange's own refusal of a request that names
+  // none comes first, before anybody is asked; the rule above refuses it
+  // too.
+  const bare = (await nameExchange(server, w, subjectToken, [],
+    'nm-none')).got;
+  t.check(bare.status === HttpStatus.BAD_REQUEST &&
+    bare.code === 'STS-AGENT-0109' && !bare.json.access_token,
+  'H. exchange, no audience: refused (STS-AGENT-0109)', brief(bare));
+  // Each subject token is for the audiences asked, so the exchange's own
+  // check of its audience passes and the approval's is the one asked.
+  const rows = [['several audiences', [MCP, MCP_LOOK], 'openid'],
+    ['an address nobody answers to', [NOBODY], 'openid'],
+    ['an application whose rules do not name it', [MCP_LOOK],
+      'openid ' + MCP_LOOK + 'call']];
+  for (const row of rows) {
+    const subject = await oauth2.accessTokenAsync(base, {
+      client_id: plain, username: w.owner.name, scope: row[2],
+      audience: row[1] });
+    const got = (await nameExchange(server, w, subject, row[1],
+      'nm-' + rows.indexOf(row), row[2])).got;
+    log.info('H. ' + row[0] + ': ' + brief(got));
+    nameRefused(t, 'exchange, ' + row[0], got);
+  }
+  await namedCiba(t, k, server, w);
+  log.debug('Leaving namedTool().');
+}
+
+// H over CIBA.
+async function namedCiba(t, k, server, w) {
+  log.debug('Entering namedCiba().');
+  const config = require('../common/config');
+  config.setOverride('oauth2.ciba', 'true');
+  try {
+    const secret = 'secret-' + w.agent.id;
+    polling(t, k, w, secret);
+    const detail = { type: 'agent_transaction', transaction_id: 'nm-cb-' +
+      w.agent.id, actions: [CALL_OP], identifier: TOOL, payee: 'Acme Ltd',
+    amount: '10.00', currency: 'USD' };
+    const started = await call(server, 'backchannelAuthentication',
+      '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+        client_secret: secret, scope: TOOL_SCOPE,
+        login_hint: w.owner.name,
+        authorization_details: JSON.stringify([detail]) }, [MCP]));
+    t.check(!!started.json.auth_req_id,
+      'fixture: H. CIBA: the approval is asked for', brief(started) + ' ' +
+      JSON.stringify(started.json));
+    await approveFor(w);
+    const got = await call(server, 'tokenGrant', '/oauth2/token', {
+      grant_type: CIBA, client_id: w.agent.client, client_secret: secret,
+      auth_req_id: String(started.json.auth_req_id || '') });
+    log.info('H. the CIBA token: ' + JSON.stringify(got.claims));
+    forTheTool(t, 'CIBA', got, detail);
+    const elsewhere = await call(server, 'backchannelAuthentication',
+      '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+        client_secret: secret, scope: 'openid ' + MCP_LOOK + 'call',
+        login_hint: w.owner.name,
+        authorization_details: JSON.stringify([Object.assign({}, detail,
+          { transaction_id: 'nm-cb2-' + w.agent.id })]) }, [MCP_LOOK]));
+    log.info('H. CIBA elsewhere: ' + brief(elsewhere));
+    nameRefused(t, 'CIBA, an application whose rules do not name it',
+      elsewhere);
+    await splitBase(t, server, w, secret, detail);
+  } finally {
+    config.clearOverride('oauth2.ciba');
+  }
+  log.debug('Leaving namedCiba().');
+}
+
+// H: an approval for the tool at an application whose permission base is
+// another address than its own: the permission by its whole identifier is
+// not kept, so the token the person approved is issued without it, with
+// the read-classed `list`.
+async function splitBase(t, server, w, secret, detail) {
+  log.debug('Entering splitBase().');
+  const one = Object.assign({}, detail, { transaction_id: 'nm-sp-' +
+    w.agent.id });
+  const started = await call(server, 'backchannelAuthentication',
+    '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+      client_secret: secret, scope: 'openid list ' + SPLIT_BASE + CALL_OP,
+      login_hint: w.owner.name,
+      authorization_details: JSON.stringify([one]) }, [MCP_SPLIT]));
+  log.info('H. split, asked: ' + brief(started) + ' ' +
+           JSON.stringify(started.json));
+  if (started.json.auth_req_id) {
+    await approveFor(w);
+  }
+  const got = started.json.auth_req_id ? await call(server, 'tokenGrant',
+    '/oauth2/token', { grant_type: CIBA, client_id: w.agent.client,
+      client_secret: secret,
+      auth_req_id: String(started.json.auth_req_id) }) : started;
+  log.info('H. split, the token: ' + brief(got) + ' ' +
+           JSON.stringify(got.claims));
+  t.check(got.status === HttpStatus.OK &&
+    JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([MCP_SPLIT]) &&
+    scopesOf(got.claims).indexOf('list') >= 0 &&
+    scopesOf(got.claims).indexOf(CALL_OP) < 0 &&
+    scopesOf(got.claims).indexOf(SPLIT_BASE + CALL_OP) < 0,
+  'H. CIBA, a permission base elsewhere: the approved token is issued, ' +
+    'without that permission', brief(got));
+  log.debug('Leaving splitBase().');
+}
+
+// I: two applications, each defining `orders.send`.
+const OPS_ONE = 'https://orders-one.example/';
+const OPS_TWO = 'https://orders-two.example/';
+const SEND = 'orders.send';
+
+// One exchange approved for `action`, of `scope`, for `resources`.
+async function opExchange(server, w, subjectToken, scope, resources, action,
+    prefix) {
+  log.debug('Entering opExchange(). ' + prefix);
+  const detail = { type: 'agent_transaction', transaction_id: prefix + '-' +
+    w.agent.id, actions: [action], identifier: OPS_ONE + 'orders/1',
+  payee: 'Acme Ltd', amount: '10.00', currency: 'USD' };
+  const got = await approvedOutcome(w, function () {
+    return call(server, 'tokenGrant', '/oauth2/token', pairsOf({
+      grant_type: EXCHANGE, client_id: w.agent.client,
+      subject_token: subjectToken, subject_token_type: ACCESS, scope: scope,
+      authorization_details: JSON.stringify([detail]) }, resources));
+  });
+  log.debug('Leaving opExchange().');
+  return { got: got, detail: detail };
+}
+
+// The token approved for `orders.send`: for the first application alone,
+// with its `orders.send`.
+function sendKept(t, what, got, detail) {
+  log.debug('Entering sendKept().');
+  const scopes = scopesOf(got.claims);
+  t.check(got.status === HttpStatus.OK &&
+    JSON.stringify(audiencesOf(got.claims)) === JSON.stringify([OPS_ONE]) &&
+    (scopes.indexOf(SEND) >= 0 || scopes.indexOf(OPS_ONE + SEND) >= 0) &&
+    scopes.indexOf(OPS_TWO + SEND) < 0 &&
+    JSON.stringify(got.claims.authorization_details) ===
+      JSON.stringify([detail]),
+  'I. ' + what + ': approved for `orders.send`, its permission at the ' +
+    'transaction\'s service is kept, and no other application\'s',
+  brief(got) + ' ' + JSON.stringify(got.claims.aud));
+  log.debug('Leaving sendKept().');
+}
+
+async function namedOperation(t, k, server) {
+  log.debug('Entering namedOperation().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  [[OPS_ONE, 'orders-one-api'], [OPS_TWO, 'orders-two-api']]
+    .forEach(function (one) {
+      world.must(k.applications.createApplication({
+        identifier: one[1], kind: 'oauth2-client', name: one[1],
+        protocols: ['oauth2'], fields: { oauthClientId: [one[1]],
+          oauthAudience: [one[0]], oauthPermissionBaseUri: one[0],
+          oauthPermission: [SEND + '|Send'] } }),
+      'the application at ' + one[0]);
+    });
+  const w = world.ready(k, { operations: ['read', SEND, 'send'],
+    approval: 'ciba', scopes: ['openid', OPS_ONE + SEND, OPS_TWO + SEND],
+    audiences: [OPS_ONE, OPS_TWO, PAY], resources: [OPS_ONE, OPS_TWO, PAY] });
+  [OPS_ONE, OPS_TWO].forEach(function (at) {
+    world.must(k.applications.updateApplication(w.agent.client, {
+      mode: 'add', attribute: 'oauthDelegatedPermission', value: at + SEND,
+      actor: 'the-admin' }), 'the permission at ' + at);
+  });
+  const relationship = require('../common/agent_delegations')
+    .liveById(w.relationship).relationship;
+  const S = oauth2.OAuth2Server;
+  const resource = OPS_ONE + 'orders/1';
+  const asked = ['openid', OPS_ONE + SEND, OPS_TWO + SEND];
+  const kept = [S.transactionScopes(asked, SEND, resource, relationship,
+    [OPS_ONE]), S.transactionScopes(asked, 'send', resource, relationship,
+    [OPS_ONE])];
+  t.check(JSON.stringify(kept) === JSON.stringify(['openid ' + OPS_ONE + SEND,
+    'openid']),
+  'I. a permission is the operation of its own name: approved for it, the ' +
+    'transaction\'s service\'s is kept; approved for `send`, none is',
+  JSON.stringify(kept));
+  const plain = 'client-person-' + w.agent.id;
+  world.application(k, plain);
+  const base = 'https://' + HOST + require('../common/realms').currentPrefix();
+  const subjectToken = await oauth2.accessTokenAsync(base, {
+    client_id: plain, username: w.owner.name,
+    scope: 'openid ' + OPS_ONE + SEND, audience: [OPS_ONE] });
+  const scope = 'openid ' + OPS_ONE + SEND;
+  const first = await opExchange(server, w, subjectToken, scope, [OPS_ONE],
+    SEND, 'op');
+  log.info('I. the approved token: ' + JSON.stringify(first.got.claims));
+  sendKept(t, 'exchange', first.got, first.detail);
+  const carried = await call(server, 'tokenGrant', '/oauth2/token',
+    pairsOf({ grant_type: EXCHANGE, client_id: w.agent.client,
+      subject_token: first.got.json.access_token,
+      subject_token_type: ACCESS, scope: OPS_ONE + SEND }, [OPS_ONE]));
+  log.info('I. the carried token: ' + JSON.stringify(carried.claims));
+  sendKept(t, 'carried exchange', carried, first.detail);
+  // Both applications', asked together: the other's is dropped.
+  const both = await oauth2.accessTokenAsync(base, {
+    client_id: plain, username: w.owner.name,
+    scope: 'openid ' + OPS_ONE + SEND + ' ' + OPS_TWO + SEND,
+    audience: [OPS_ONE, OPS_TWO] });
+  const two = await opExchange(server, w, both, 'openid ' + OPS_ONE + SEND +
+    ' ' + OPS_TWO + SEND, [OPS_ONE, OPS_TWO], SEND, 'op-two');
+  log.info('I. asked for both: ' + JSON.stringify(two.got.claims));
+  sendKept(t, 'exchange for both applications', two.got, two.detail);
+  // Approved for `send`, which is another operation.
+  const other = await opExchange(server, w, subjectToken, scope, [OPS_ONE],
+    'send', 'op-send');
+  log.info('I. approved for send: ' + brief(other.got));
+  t.check(!holdsSend(other.got.claims),
+    'I. exchange: approved for `send`, the token holds no `orders.send`',
+    brief(other.got));
+  await opCiba(t, k, server, w, scope);
+  log.debug('Leaving namedOperation().');
+}
+
+function holdsSend(claims) {
+  log.debug('Entering holdsSend().');
+  const scopes = scopesOf(claims);
+  log.debug('Leaving holdsSend().');
+  return scopes.indexOf(SEND) >= 0 || scopes.indexOf(OPS_ONE + SEND) >= 0 ||
+    scopes.indexOf(OPS_TWO + SEND) >= 0;
+}
+
+// I over CIBA.
+async function opCiba(t, k, server, w, scope) {
+  log.debug('Entering opCiba().');
+  const config = require('../common/config');
+  config.setOverride('oauth2.ciba', 'true');
+  try {
+    const secret = 'secret-' + w.agent.id;
+    polling(t, k, w, secret);
+    const detail = { type: 'agent_transaction', transaction_id: 'op-cb-' +
+      w.agent.id, actions: [SEND], identifier: OPS_ONE + 'orders/1',
+    payee: 'Acme Ltd', amount: '10.00', currency: 'USD' };
+    const started = await call(server, 'backchannelAuthentication',
+      '/oauth2/bc-authorize', pairsOf({ client_id: w.agent.client,
+        client_secret: secret, scope: scope, login_hint: w.owner.name,
+        authorization_details: JSON.stringify([detail]) }, [OPS_ONE]));
+    t.check(!!started.json.auth_req_id,
+      'fixture: I. CIBA: the approval is asked for', brief(started) + ' ' +
+      JSON.stringify(started.json));
+    await approveFor(w);
+    const got = await call(server, 'tokenGrant', '/oauth2/token', {
+      grant_type: CIBA, client_id: w.agent.client, client_secret: secret,
+      auth_req_id: String(started.json.auth_req_id || '') });
+    log.info('I. the CIBA token: ' + JSON.stringify(got.claims));
+    sendKept(t, 'CIBA', got, detail);
+  } finally {
+    config.clearOverride('oauth2.ciba');
+  }
+  log.debug('Leaving opCiba().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -890,6 +1538,29 @@ async function run(t) {
     t.check(!!set && set.ok !== false, 'fixture: E. the classes are set',
             JSON.stringify(set));
     await twoServices(t, k, serverOf());
+  });
+  await world.inRealm(k, 'approved-base', async function () {
+    const set = require('../common/config').setOverride(
+      'agents.operationClasses', CLASSES + ',read-thing=read');
+    t.check(!!set && set.ok !== false, 'fixture: F. the classes are set',
+            JSON.stringify(set));
+    await baseElsewhere(t, k, serverOf());
+    deepResources(t, k);
+  });
+  await world.inRealm(k, 'approved-name', async function () {
+    const set = require('../common/config').setOverride(
+      'agents.operationClasses', CLASSES + ',read-thing=read,call=read');
+    t.check(!!set && set.ok !== false, 'fixture: H. the classes are set',
+            JSON.stringify(set));
+    await namedTool(t, k, serverOf());
+  });
+  await world.inRealm(k, 'approved-op', async function () {
+    const set = require('../common/config').setOverride(
+      'agents.operationClasses', CLASSES + ',orders.send=reversible,' +
+      'send=reversible');
+    t.check(!!set && set.ok !== false, 'fixture: I. the classes are set',
+            JSON.stringify(set));
+    await namedOperation(t, k, serverOf());
   });
   log.debug('Leaving run().');
 }

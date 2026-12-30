@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "访问令牌（以及在 oauth2.refreshTokenSigningAlg 为 access-token 时的刷新令牌）签名所用的 JWS 算法，使用本领域对应该算法的密钥——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，且该模式还拒绝 PS256 或 ES256 以外的任何算法。具名授权服务器可以有自己的设置（access_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。"
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "默认 ID 令牌签名算法"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "客户端未注册 id_token_signed_response_alg 时 ID 令牌所用的 JWS 签名算法。默认 ES384。OpenID Connect 自身的默认值是 RS256（Dynamic Client Registration 1.0 第 2 节），将此项设为 RS256 即可恢复。已注册算法的客户端保留其算法，RS256 仍列在 id_token_signing_alg_values_supported 中。Back-Channel Logout Token、Command Token 和组端点的应答遵循同一默认值。无论此项如何设置，FAPI 1.0 Advanced 和 FAPI 2.0 默认以 PS256 签名。领域不能用于签名的算法（keys.signingAlgorithms、keys.pqcOnly、keys.postQuantumSigning、keys.eddsaSigning）改以 RS256 签名。"
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "访问令牌格式"
@@ -3278,6 +3286,102 @@
   "oauth2.jwtBearerGrant|description": {
     "en": "4ad57b3cfaf91b71",
     "text": "令牌端点是否执行 grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer——受信任方签署一个指明某人的断言，本授权服务器为该人签发访问令牌。此项开启，且元数据只在开启时公布该授权类型：grant_types_supported 成员是一种承诺。关闭它是客户端作者测试其代码在不提供该授权的服务器上如何表现的方式。它不影响 RFC 7523 第 2.2 节——通过断言进行客户端身份验证——那是共享同一文档格式的另一项功能。"
+  },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "将身份断言（ID-JAG）绑定到密钥"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "身份断言（ID-JAG）是否必须绑定到客户端通过 DPoP 证明或客户端证书证明持有的密钥。`required` 拒绝在没有密钥时签发断言，也拒绝兑换未指明任何密钥的断言。`optional` 两者都接受，并且只要客户端证明持有密钥仍会进行绑定。`auto` 在产品模式下为 required，在开发模式下为 optional。"
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "身份断言中的参与者"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "身份断言（ID-JAG）是否按照 OAuth Actor Profile for Delegation 说明哪个代理代表此人行事。`00` 是该草案的修订版本，与本服务器交换断言的每个授权服务器都必须遵循同一版本。开启时，代理在请求断言时用 actor_token 表明自己的身份，为该断言签发的令牌携带相同的参与者。由此类令牌生成的 Transaction Token 也会指明这些参与者，请求它的客户端位于最外层。关闭时，为身份断言发送的 actor_token 不会被读取。"
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "一条链中参与者的最大数量"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "在 oauth2.actorProfile 开启时，身份断言可以指明多少个逐级代为行事的参与者。会再增加一个参与者的请求将被拒绝，到达时超出此数量的断言也会被拒绝。链绝不会被截短。"
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "在更远的授权服务器上接续工作"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "使用某人的访问令牌被调用的服务，是否可以按照 Identity Continuation Assertion for ID-JAG 在更远的授权服务器上接续该工作。`02` 是该草案的修订版本，链中的每个服务器都必须遵循同一版本。它对双方都开启：本服务作为身份提供方发起并接续链，并作为某个 API 的授权服务器为其接受的内容作证。在某个授权服务器的记录说明谁可以接续以及接续到哪里之前，开启它并不允许任何操作。"
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "接续工作链中步骤的最大数量"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "一条链中（所有分支合计，包括第一个）最多可以签发多少个身份断言（ID-JAG）。同一客户端针对同一服务器、从同一次登录或同一刷新令牌重新发起的链，与其合并计数。"
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "接续工作中单个步骤的最大分支数"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "从链中的一个步骤可以接续工作多少次。0 表示自身不设限制，链的步骤限制仍然适用。"
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "每分钟接续次数上限"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "一条链在一分钟内可以签发多少个身份断言。0 表示不设限制。被拒绝的请求不计入。"
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "接续工作链的最长生存期（秒）"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "在第一个身份断言之后多长时间内仍可接续工作。当发起该链的登录或授权结束时，链会提前结束。"
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "丢失的接续应答可重复获取的时长（秒）"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "对于丢失了第一个应答的客户端，带同一 Identity Continuation Assertion 再次发送的相同请求，在多长时间内会得到同一身份断言。0 表示拒绝任何第二次使用。应答以加密形式保存，只有该断言能解密它。"
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "按策略评判身份断言的颁发者"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "接受其他身份提供方身份断言（ID-JAG）的授权服务器，是否可以按照 OAuth Trust Framework for JWT Authorization Grants 设置信任策略。`01` 是该草案的修订版本。没有策略的服务器照旧接受其列出的颁发者。有策略的服务器只接受满足该策略的内容，且在此项关闭时不接受任何内容。"
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "域策略的 DNS 解析器"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "DNS over HTTPS 解析器（RFC 8484）的 https 地址，用于查询电子邮件域的所有者是否允许某个身份提供方代表其人员发言。它必须用 DNSSEC 验证每个应答：未被它标记为已验证的应答，视为来自未签名的域。未设置时，无法读取任何域的策略，需要域策略的信任策略不接受任何内容。"
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "公共后缀列表地址"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "公共后缀列表的获取位置，该列表说明电子邮件地址属于谁的域。仅当信任策略查询某个域时才获取，每个进程每天最多一次，存放满 30 天后不再使用。"
   },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
@@ -3716,8 +3820,8 @@
     "text": "ID Token 证书标头"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "ID Token 是否指明签名密钥的证书链，适用于 RS256 以及客户端注册的任何 id_token_signed_response_alg——一旦获得认证，也包括后量子密钥。`x5u`（默认）是证书链在本服务上的地址 `/pki/chain/{scope}/{sha256}.pem`，约一百字节；`x5c` 是内联的证书链，叶证书在前、服务根证书在后，base64 DER 编码，数千字节；`both` 表示两者都有，`none` 表示都没有。无论哪种方式，这都是只持有令牌的依赖方访问每个证书的 CRL 分发点、OCSP 响应方和 caIssuers 地址所需的内容。尚未在此领域的 JOSE 签发 CA 下获得认证的密钥以及 HMAC 签名，两者都不会获得。RFC 7515 第 4.1.5 节要求 `x5u` 的获取使用 TLS：global.https 关闭时该地址为 `http://`，严格的验证器会拒绝跟随。JWE 标头从不会带有此项——本服务的任何已认证密钥都不加密任何内容。可按领域设置。"
+    "en": "9fd950299f964d1f",
+    "text": "ID Token 是否指明签名密钥的证书链，适用于默认算法（oauth2.idTokenSigningAlg）以及客户端注册的任何 id_token_signed_response_alg——一旦获得认证，也包括后量子密钥。`x5u`（默认）是证书链在本服务上的地址 `/pki/chain/{scope}/{sha256}.pem`，约一百字节；`x5c` 是内联的证书链，叶证书在前、服务根证书在后，base64 DER 编码，数千字节；`both` 表示两者都有，`none` 表示都没有。无论哪种方式，这都是只持有令牌的依赖方访问每个证书的 CRL 分发点、OCSP 响应方和 caIssuers 地址所需的内容。尚未在此领域的 JOSE 签发 CA 下获得认证的密钥以及 HMAC 签名，两者都不会获得。RFC 7515 第 4.1.5 节要求 `x5u` 的获取使用 TLS：global.https 关闭时该地址为 `http://`，严格的验证器会拒绝跟随。JWE 标头从不会带有此项——本服务的任何已认证密钥都不加密任何内容。可按领域设置。"
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -5619,6 +5723,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "刷新令牌的 JWE 内容加密算法。默认值 A256GCM 即 AES-256，为 CNSA 1.0 所要求；128 位和 192 位选项低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_enc）。与上面的 alg 一样，每次签发时读取，更改不会使任何已签发的令牌失效。"
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "封装令牌所源自的客户端"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "从另一个应用程序的令牌签发的访问令牌、ID 令牌或身份断言会列出其所源自的应用程序，因此当其中任何一个被撤回或删除时，它即告终止。关闭（默认）时，该列表是明文声明 sts_origin_clients，持有该令牌的资源服务器或依赖方可以读取。开启时，改为声明 sts_oc，即在信任域的刷新令牌加密密钥下加密为 JWE 的列表，只有本服务能够读取。无论此设置如何，两种形式都会被读取，因此更改它不会使任何已签发的令牌失效。"
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "刷新令牌加密：RSA 密钥长度（位）"
@@ -6238,6 +6350,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "ou=applications 下可存在多少个条目——OAuth client_id、WS-Federation wtrealm、SAML entityID、WS-Trust AppliesTo、Kerberos SPN。注册表就是该容器，因此这是一个目录限制，行为也与之相同：超出后新应用会被拒绝并发出警告，而不是逐出旧应用，因为悄悄丢弃条目的目录会是最糟糕的事实来源。它与限制整棵树的 ldap.maxEntries 相互独立，因此失控的 client_id 生成器无法填满目录、导致无法再创建人员。"
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "保留的已终止令牌记录"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "一个领域最多可保留多少条已终止令牌的记录。当应用的注册被撤回或其条目被删除时写入一条记录，并保留到此前签发的任何内容都不再可能有效为止。保留数量达到此值时，客户端为自己进行的注册（RFC 7591，或通过 OpenID Federation）会以 temporarily_unavailable（STS-REG-0386）被拒绝。撤回或删除从不被拒绝，也不会为腾出空间而丢弃任何记录。在开放 RFC 7591 注册时，一个反复注册又删除自身的客户端可能将其填满，此后客户端为自己进行的每一次注册（包括通过 OpenID Federation 的注册）都会被拒绝，直到有记录过期；补救办法是调高此设置。"
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -10976,8 +11096,8 @@
     "text": "拒绝已知在数据泄露中出现的密码"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。位于随附的一万个最常见密码列表中的密码会被直接拒绝，无需询问任何服务，因此即使没有出站访问，筛查依然有效。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝，除非开启了 risk.breachCheckFailClosed。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
+    "en": "8f065be1dd4950bf",
+    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。位于随附列表（一万个最常见的密码，以及一万个最常见的 12 个字符或更长的密码）中的密码会被直接拒绝，无需询问任何服务，因此即使没有出站访问，筛查依然有效。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝，除非开启了 risk.breachCheckFailClosed。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -11496,8 +11616,8 @@
     "text": "代理监督员组"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知会发给他们，而不是管理员。留空（默认值）表示没有人：由管理员执行这些操作并接收通知。"
+    "en": "48da4d3149903f34",
+    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。他们监督每个未指定自有监督员的主机上的代理，以及不在任何主机上的代理。指定了自有监督员的主机（主机页面上的 Supervisors，或 /admin-api/agent-hosts 中的 supervisors），其代理由这些监督员代替本 realm 的监督员负责（#3523）。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知发给主机的监督员，否则发给本 realm 的监督员，再否则发给管理员。留空（默认值）表示没有人：若主机也未指定，则由管理员执行这些操作并接收通知。"
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15012,8 +15132,8 @@
     "text": "操作类别"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "操作的作用，格式为 操作=类别：read、reversible 或 consequential。关于 AI 代理的访问控制策略（agent-authorization）规定代理可以自行执行哪些类别；除非更改，否则为 read 和 reversible。任何其他类别的操作都需要由人员批准该次具体操作，未在此列出的操作也是如此。留空（默认）时，所有操作都需要批准。代理或委托只能使某项操作更加严格。只有安全管理员可以更改。"
+    "en": "83a95900be15fae0",
+    "text": "操作的作用，格式为 操作=类别：read、reversible 或 consequential。关于 AI 代理的访问控制策略（agent-authorization）规定代理可以自行执行哪些类别；除非更改，否则为 read 和 reversible。任何其他类别的操作都需要由人员批准该次具体操作，未在此列出的操作也是如此。留空（默认）时，所有操作都需要批准。代理或委托只能使某项操作更加严格。代理主机可以指定自己的类别（主机页面上的 Operation classes，或 /admin-api/agent-hosts 中的 operationClasses，#3584）：每一项为该主机上的代理代替此处该操作的类别，主机未指定的操作保留此处的类别。委托链中的代理运行在多个主机上或不在任何主机上时，以其主机和此设置中最严格的类别为准。只有安全管理员可以更改此设置或主机的类别。"
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",
@@ -15118,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "依据已批准交易签发的访问令牌的最长有效期。不会随之签发刷新令牌。"
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "审批也适用于网关的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "开启（默认）：某人对代理的一笔事务的审批，也适用于直接在其下方注册为代理的网关，前提是该代理的应用在 oauthAgentGateway 中列出该网关、调用针对同一事务和受众，并且审批人是委托链起始的那个人。审批仍只被消耗一次，由两者中使用它的一方消耗；链上任何位置的冻结或暂停仍会拒绝。关闭时，网关的代理需要自己的审批。"
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

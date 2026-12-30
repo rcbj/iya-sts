@@ -972,8 +972,8 @@
     "text": "票證或 PCT 儲存所用的摘要"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "每個存取權杖與重新整理權杖，以及 ID Token，以領域的 RSA 金鑰用 RS256 簽署。註冊了 `id_token_signed_response_alg` 的用戶端則改用該演算法，其 ID Token 與其後端通道 Logout Token 皆然（section 2.4：與 ID Token 相同的金鑰），取自共用的 JWS 表——每條曲線、兩條 Edwards 曲線，以及後量子與複合演算法。已簽署的 UserInfo 回應也是如此，另加 HMAC 系列（以該用戶端自己的 `client_secret` 簽署，因此不需要發布的金鑰）與 `none`。**還有 RFC 9701 JWT 內省回應**（2026-09-13），型別為 `token-introspection+jwt`，使用 RS256 或資源伺服器註冊的 `introspection_signed_response_alg`——同一張表與 HMAC 系列，絕不使用 `none`。**還有資源回應**（#178）：標記為 `fapi-2-response` 的 RFC 9421 HTTP 訊息簽章，使用 `oauth2.httpSignatureResponseAlg` 所指名的領域金鑰（預設為 ES256；提供 ML-DSA），涵蓋回應，並透過 `;req` 涵蓋它所回答的請求。"
+    "en": "b6fb12e185c4a4ff",
+    "text": "每個存取權杖與重新整理權杖以 `oauth2.accessTokenSigningAlg` 簽署，ID Token 以 `oauth2.idTokenSigningAlg` 簽署（兩者預設皆為 ES384；設為 RS256 即恢復 OpenID Connect 本身的 ID Token 預設值）。註冊了 `id_token_signed_response_alg` 的用戶端則改用該演算法，其 ID Token 與其後端通道 Logout Token 皆然（section 2.4：與 ID Token 相同的金鑰），取自共用的 JWS 表——每條曲線、兩條 Edwards 曲線，以及後量子與複合演算法。已簽署的 UserInfo 回應也是如此，另加 HMAC 系列（以該用戶端自己的 `client_secret` 簽署，因此不需要發布的金鑰）與 `none`。**還有 RFC 9701 JWT 內省回應**（2026-09-13），型別為 `token-introspection+jwt`，使用 RS256 或資源伺服器註冊的 `introspection_signed_response_alg`——同一張表與 HMAC 系列，絕不使用 `none`。**還有資源回應**（#178）：標記為 `fapi-2-response` 的 RFC 9421 HTTP 訊息簽章，使用 `oauth2.httpSignatureResponseAlg` 所指名的領域金鑰（預設為 ES256；提供 ML-DSA），涵蓋回應，並透過 `;req` 涵蓋它所回答的請求。"
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "ID 權杖"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "由用戶端選擇，透過註冊 `id_token_signed_response_alg`；未指定的用戶端會得到 RS256 簽章，這是 OpenID Connect Discovery 所要求的。本領域可用來簽署的每一種後量子與複合演算法都會被公布並可被註冊。"
+    "en": "2d6c3f2b60526c48",
+    "text": "由用戶端透過註冊 `id_token_signed_response_alg` 來選擇；未指定者以 `oauth2.idTokenSigningAlg` 簽署（預設 ES384；OpenID Connect Discovery 要求的 RS256 一律提供）。本領域可用以簽署的每種後量子與複合演算法皆會公布，並可註冊。"
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

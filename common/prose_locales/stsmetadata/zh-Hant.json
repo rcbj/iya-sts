@@ -428,12 +428,36 @@
     "text": "partial：在權杖端點，為經過驗證且該領域政策允許的用戶端簽發和取代，依據是本領域的存取權杖或 Transaction Token。重新整理權杖、ID Token、SAML 宣告和 unsigned_json 不被接受為主體。信任網域是該領域的簽發者。"
   },
   "stsmetadata.specs.id-jag.coverage": {
-    "en": "2eeb950137591c87",
-    "text": "partial：身分識別提供者透過 requested_token_type 為 id-jag 的權杖交換簽發身分斷言（typ oauth-id-jag+jwt），來源是它簽發給已驗證用戶端的 ID Token 或重新整理權杖，針對一個資源授權伺服器，有效期最多五分鐘。指定的資源授權伺服器將其作為代理程式用戶端的 jwt-bearer 授權予以兌換，且不簽發重新整理權杖。"
+    "en": "8db5476dcc2c7841",
+    "text": "partial：身分提供者透過 token exchange，自已驗證用戶端的 ID Token、重新整理權杖或 SAML 2.0 斷言簽發身分斷言（typ oauth-id-jag+jwt），針對一個授權伺服器，有效期最長五分鐘，並繫結至用戶端的金鑰。具名的 Resource Authorization Server 為代理程式的用戶端或一般用戶端兌換該斷言，且不簽發重新整理權杖。"
+  },
+  "stsmetadata.specs.jwt-dpop.coverage": {
+    "en": "b8285c19f8bdd4e4",
+    "text": "full：在 cnf.jkt 中指名 DPoP 金鑰的 JWT 授權許可，在 jwt-dpop 授權類型下憑該金鑰的證明兌換，在 jwt-bearer 下則被拒絕。"
+  },
+  "stsmetadata.specs.oauth-actor-profile.coverage": {
+    "en": "c720cd697e499163",
+    "text": "partial：預設關閉（oauth2.actorProfile）。actor_token 指明在身分斷言中由誰行事，該鏈在存取權杖、introspection 與 Transaction Token 中完整保留。任何行為者都不會自鏈中省略，因為此處沒有任何信任協議允許如此。"
+  },
+  "stsmetadata.specs.oauth-entity-profiles.coverage": {
+    "en": "d04f6f6edcb7d2de",
+    "text": "partial：開啟 Actor Profile 時，sub_profile 與 client_profile 說明主體、行為者與用戶端各是什麼，中繼資料列出這些值。本服務不認識的值會被保留。"
+  },
+  "stsmetadata.specs.identity-continuation.coverage": {
+    "en": "c04d25c68a3c55ac",
+    "text": "partial：預設關閉（oauth2.identityContinuation）。兩端皆支援：Resource Authorization Server 證明其接受了某個身分斷言，身分提供者在第一次授權之下簽發下一個斷言。管理員可列出、結束及撤銷各個步驟。"
+  },
+  "stsmetadata.specs.id-assertion-framework.coverage": {
+    "en": "570eecfc181a09a0",
+    "text": "partial：預設關閉（oauth2.identityAssertionTrustPolicy）。Resource Authorization Server 相信其列出的簽發者，或由某個位址的網域、或 OpenID Federation 擔保的簽發者。無法讀取的政策一律拒絕。"
+  },
+  "stsmetadata.specs.rfc10092.coverage": {
+    "en": "b22b4cc2708e9f15",
+    "text": "full：用戶端以存取權杖、ID Token 或重新整理權杖換取 JWT 授權許可，由另一個網域的授權伺服器依 RFC 7523 兌換。僅限其應用程式列出的伺服器，且絕不授予存取權杖所沒有的 scope。"
   },
   "stsmetadata.specs.wag.coverage": {
-    "en": "9589b5387bcfaa57",
-    "text": "partial：已註冊代理程式平台的授權（typ oauth-wag+jwt），在權杖端點作為 RFC 7523 斷言出示，僅可使用一次，繫結至 DPoP 或憑證金鑰，針對一個資源。不簽發重新整理權杖，且權杖的有效期不超過該授權。未註冊平台時，不接受任何授權。"
+    "en": "6a82b3beead92603",
+    "text": "partial：透過 requested_token_type 為 wag 的權杖交換，為代理程式簽發關於其自身的授權，針對其用戶端的應用程式所列出的授權伺服器，有效期最長五分鐘。已註冊代理程式平台的授權（typ oauth-wag+jwt）在權杖端點作為 RFC 7523 斷言兌換，僅可使用一次，針對一個資源，並繫結至 DPoP 或憑證金鑰，除非其註冊不需要金鑰。不簽發重新整理權杖，且權杖的有效期不超過該授權。不支援 aud_tenant，也不支援以權杖端點作為 aud。未註冊平台時，不接受任何授權。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
     "en": "a589401aa4928c1c",
@@ -628,8 +652,8 @@
     "text": "partial（#127，2026-09-23）：透過宣告請求，在 ID Token 與 UserInfo 中提供 verified_claims，依該人項目上所記錄的驗證紀錄回應——由管理員（主控台與 /admin-api）記錄，或由錢包登入（electronic_record、vcrypt）與用戶端憑證登入（electronic_signature）自動記錄。全部四種證據類型，附結構描述的文件、檢查方法與電子紀錄詞彙。第 6 節的請求規則會被強制執行：verification 與非空的 claims 為必要，purpose 為 3 至 300 個字元，value/values 與 time.max_age 會套用於 verification 及每個所請求的證據元素篩選，未滿足的元素會被省略，且只傳回所要求的成員。只有在項目仍持有當初被驗證的值時，宣告才會以已驗證的形式發布。第 7 節的探索成員已發布。「尚缺」：彙總與分散式的已驗證宣告（#147）、附件（attachments_supported 為空），以及 verified_claims 內宣告上的 value/values——如同其他每個宣告一樣，會回報但不強制執行。開發模式對沒有紀錄的人會以 urn:sts:demo 下捏造的驗證紀錄回應；產品模式只發布已記錄的驗證紀錄。"
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "3d2035ca4f3f263c",
-    "text": "partial：在接受 GET 與 POST 的授權端點上提供三種流程（code、implicit、hybrid）；ID Token 帶有 nonce、僅在已知時才有的 auth_time、amr、acr、sid，以及以 ID Token 自身 alg 的雜湊計算的 at_hash 與 c_hash（RS384 使用 SHA-384，依此類推；規格未指名雜湊者——EdDSA、ML-DSA、SLH-DSA、各種複合演算法——則使用相同安全等級的雜湊，記載於 common/crypto.js）。任何傳回 ID Token 的回應都必須有 openid；prompt 的 none、login、consent 與 select_account（none 只能單獨使用）；id_token_hint 會經過驗證並予遵循；max_age、acr_values 與 essential acr 宣告請求作為要求（RFC 9470）；implicit 流程在每種模式下都「必須」有 nonce；implicit 與 hybrid 請求的錯誤在片段中傳回。第 5.4 節的四個範圍（profile、email、address、phone）在 UserInfo 端點提供（該端點也接受表單本文中的存取權杖），僅在 response_type id_token 時才放入 ID Token。第 5.5 節的宣告請求，附第 5.2 節的語言標籤；接受 claims_locales 與 ui_locales，以英文回應。第 8 節的成對主體識別碼，附經驗證的 sector_identifier_uri。第 9 節的用戶端驗證，強制執行 token_endpoint_auth_signing_alg；在每種模式下，授權碼都繫結至其用戶端與 redirect_uri，且已註冊用戶端的 redirect_uri 採精確比對。第 10.2 節的加密 ID Token。第 11 節的 offline_access：沒有授權碼、且沒有 prompt=consent 或已記錄的同意時會被忽略，沒有它的重新整理權杖會隨單一登入工作階段結束。第 12 節的重新整理會保留 auth_time、amr 與 acr。第 6 節的請求物件見 RFC 9101 那一列。第 5.6.2 節的彙總與分散式宣告見 oidc-claims-aggregation 那一列（#147）。「未」涵蓋：Self-Issued OP（第 7 節，#129）、acr 以外的宣告請求上的 `value`/`values`，以及在開發模式下未註冊任何重新導向 URI 的用戶端不受其限制。"
+    "en": "d16f35c3b6ba6386",
+    "text": "partial：在接受 GET 與 POST 的授權端點上提供三種流程（code、implicit、hybrid）；ID Token 帶有 nonce、僅在已知時才有的 auth_time、amr、acr、sid，以及以 ID Token 自身 alg 的雜湊計算的 at_hash 與 c_hash（RS384 使用 SHA-384，依此類推；規格未指名雜湊者——EdDSA、ML-DSA、SLH-DSA、各種複合演算法——則使用相同安全等級的雜湊，記載於 common/crypto.js）。任何傳回 ID Token 的回應都必須有 openid；prompt 的 none、login、consent 與 select_account（none 只能單獨使用）；id_token_hint 會經過驗證並予遵循；max_age、acr_values 與 essential acr 宣告請求作為要求（RFC 9470）；implicit 流程在每種模式下都「必須」有 nonce；implicit 與 hybrid 請求的錯誤在片段中傳回。第 5.4 節的四個範圍（profile、email、address、phone）在 UserInfo 端點提供（該端點也接受表單本文中的存取權杖），僅在 response_type id_token 時才放入 ID Token。第 5.5 節的宣告請求，附第 5.2 節的語言標籤；接受 claims_locales 與 ui_locales，以英文回應。第 8 節的成對主體識別碼，附經驗證的 sector_identifier_uri。第 9 節的用戶端驗證，強制執行 token_endpoint_auth_signing_alg；在每種模式下，授權碼都繫結至其用戶端與 redirect_uri，且已註冊用戶端的 redirect_uri 採精確比對。第 10.2 節的加密 ID Token。用戶端未註冊 id_token_signed_response_alg 的 ID Token 以 ES384 簽署（oauth2.idTokenSigningAlg，#3598），這是刻意偏離第 3.1.3.7 節與 Registration 所定的 RS256；將其設為 RS256 即恢復規格的預設值。第 11 節的 offline_access：沒有授權碼、且沒有 prompt=consent 或已記錄的同意時會被忽略，沒有它的重新整理權杖會隨單一登入工作階段結束。第 12 節的重新整理會保留 auth_time、amr 與 acr。第 6 節的請求物件見 RFC 9101 那一列。第 5.6.2 節的彙總與分散式宣告見 oidc-claims-aggregation 那一列（#147）。「未」涵蓋：Self-Issued OP（第 7 節，#129）、acr 以外的宣告請求上的 `value`/`values`，以及在開發模式下未註冊任何重新導向 URI 的用戶端不受其限制。"
   },
   "stsmetadata.specs.oidc-session.coverage": {
     "en": "11b962874a4d1f30",
@@ -648,8 +672,8 @@
     "text": "partial：提供者組態文件，具備第 3 節的每個「必要」成員，透過擴充 RFC 8414 文件建構，讓兩者在共用的二十個成員上不會不一致。在 well-known 路徑、第 4 節的簽發者帶路徑形式，以及 RFC 8414 的插入路徑形式上提供。自 #118 起發布 public 與 pairwise 的 subject_types_supported、全部四種 prompt 值、display_values_supported、claims_locales_supported、address 與 phone 範圍及其所指名的每個宣告。WebFinger（第 2 節，#119）依 DNS 網域所屬的領域解析 acct:、電子郵件或主機資源，依 /realm/<id> 路徑解析 https URL，從不查找該人；插入與附加形式的探索都讀取 [realm/<id>][/<server>]，其他任何形式回應 404，因此每份文件所指名的簽發者都確實有東西從那裡簽發。check_session_iframe 不存在（#121）。"
   },
   "stsmetadata.specs.oidc-registration.coverage": {
-    "en": "f938f6e1a6211dd2",
-    "text": "partial：/oauth2/register 與 RFC 7592 管理會接受並遵循本服務所實作的 OpenID Connect 用戶端中繼資料——subject_type 與 sector_identifier_uri（會擷取並要求列出每個 redirect_uri；第 5 節）、token_endpoint_auth_signing_alg、id_token_signed_response_alg、id_token_encrypted_response_alg/enc、userinfo_signed_response_alg 及其加密成員、請求物件成員，以及前端與後端通道登出成員；以及（#120）application_type（web、native）及其重新導向 URI 規則，強制執行 grant_types 與 response_types，對兩者都未指名的請求套用 default_max_age 與 default_acr_values，require_auth_time（只要已知就會攜帶 auth_time），擷取 jwks_uri，並從使用者入口網站以 iss 與 login_hint 啟動 initiate_login_uri（Core 第 4 節）；以及（#1300）會被保存並顯示在登入與同意畫面上的 logo_uri、policy_uri 與 tos_uri，標誌由使用者的瀏覽器載入，本服務從不擷取。未涵蓋：帶語言標籤的 logo_uri、policy_uri 或 tos_uri（第 2.1 節）會依原樣保存，不會繪製。"
+    "en": "87ea4a69ff4edbeb",
+    "text": "partial：/oauth2/register 與 RFC 7592 管理會接受並遵循本服務所實作的 OpenID Connect 用戶端中繼資料——subject_type 與 sector_identifier_uri（會擷取並要求列出每個 redirect_uri；第 5 節）、token_endpoint_auth_signing_alg、id_token_signed_response_alg、id_token_encrypted_response_alg/enc、userinfo_signed_response_alg 及其加密成員、請求物件成員，以及前端與後端通道登出成員；以及（#120）application_type（web、native）及其重新導向 URI 規則，強制執行 grant_types 與 response_types，對兩者都未指名的請求套用 default_max_age 與 default_acr_values，require_auth_time（只要已知就會攜帶 auth_time），擷取 jwks_uri，並從使用者入口網站以 iss 與 login_hint 啟動 initiate_login_uri（Core 第 4 節）；以及（#1300）會被保存並顯示在登入與同意畫面上的 logo_uri、policy_uri 與 tos_uri，標誌由使用者的瀏覽器載入，本服務從不擷取。未涵蓋：帶語言標籤的 logo_uri、policy_uri 或 tos_uri（第 2.1 節）會依原樣保存，不會繪製。刻意偏離第 2 節：省略 id_token_signed_response_alg 的用戶端以 ES384 而非 RS256 簽署，除非將 oauth2.idTokenSigningAlg 改回 RS256（#3598）；RS256 仍受支援並列出。"
   },
   "stsmetadata.specs.oidc-logout.coverage": {
     "en": "762ca8fb1eb8c94b",
@@ -2599,6 +2623,30 @@
     "en": "5fb5eac9209277bf",
     "text": "結束一個執行工作階段"
   },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.what": {
+    "en": "e645106389fa8917",
+    "text": "NON-SPEC（#3513）。代理程式為某人發起、由其他代理程式接續的工作，每項附其步驟，分頁回傳。不回應任何控制代碼。對應 GET /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations.effect": {
+    "en": "0394fbee53a0a1c4",
+    "text": "讀取代理程式彼此接續的工作"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.what": {
+    "en": "ecea9e420416b5f3",
+    "text": "NON-SPEC（#3513）。其他授權伺服器已簽發的權杖不會收回。對應 POST /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/end.effect": {
+    "en": "abccd73ccdd15d9e",
+    "text": "停止為某一項工作繼續簽發身分斷言"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.what": {
+    "en": "b0fc281cc0734db1",
+    "text": "NON-SPEC（#3513）。該工作的其他步驟繼續進行。對應 POST /admin/agent-continuations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/continuations/revoke.effect": {
+    "en": "fc21432dbd7e0975",
+    "text": "停止一個步驟及其之後的所有步驟"
+  },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
     "en": "d220b6189e5c3279",
     "text": "NON-SPEC (#3028)。依 ID 查詢的一項決定，或某個代理程式、某個工作階段或該領域的最新決定：所問的問題、委派、工作階段、事實、政策及其修訂版本和摘要，以及原因。每項決定保留 agents.decisionRetentionDays 天，未設定時為 30 天。對應 GET /admin/agent-decisions。"
@@ -3531,6 +3579,14 @@
     "en": "37194dd7b5322953",
     "text": "簽署金鑰，以單一 RS256 JWK 及其 x5c 呈現。每次啟動時重新產生，因此以 no-store 提供。"
   },
+  "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "告知通過驗證的用戶端，本授權伺服器是否會接受其提交的某一簽發者的身分斷言。僅在伺服器接受身分斷言時提供。"
+  },
+  "stsmetadata.endpoints./oauth2/trust-policy.what": {
+    "en": "ecebfbbce5d3bf49",
+    "text": "身分提供者在本授權伺服器接受其身分斷言之前必須符合的條件。僅在伺服器有信任政策時提供，伺服器列出的簽發者不在其中。"
+  },
   "stsmetadata.endpoints./oauth2/authorize.what": {
     "en": "6412e1b6b869e00d",
     "text": "GET，或以表單序列化請求的 POST（OIDC Core section 3.1.2.1，自 #118 起）。沒有工作階段時重新導向至驗證服務——或者，自 RFC 9470 起，當工作階段不符合請求的 acr_values 或 max_age 時亦然，若登入也未能符合則以 unmet_authentication_requirements 拒絕——並在該人登入後返回時第二次進入——同一個請求再來一次，這也是此端點在兩次之間不保留任何狀態的原因。接著依 response_type 簽發 code、token 及/或 id_token。承載 PKCE、nonce、authorization_details 與 OID4VCI issuer_state、response_mode（query、fragment 與 form_post——最後一種以自動提交的表單回應，因此回應不會出現在任何 URL、歷程記錄或 Referer 中，錯誤亦然；此授權伺服器未公告的模式會被「拒絕」，而不是以重新導向回應，因為以 302 默默回應 `web_message` 會讓用戶端等待一個永遠不會到來的 postMessage），以及 RFC 8707 `resource`——它成為存取權杖的對象，可為一小組資源伺服器重複指定，且必須是不含片段的絕對 URI。自 2026-08-26 起，它也讀取 OIDC Core section 5.5 的 `claims` 參數——其 userinfo 與 id_token 成員，並承載 essential/value/values——在「這裡」以 invalid_request 拒絕格式錯誤者（這是仍在與用戶端對話的最後一刻），將其承載於授權碼上及存取權杖「內」，並從 ou=users 下該人的項目回應它。自 2026-09-13 起，它接受 RFC 9101 請求物件——以值提供的 `request`，以及僅從用戶端已註冊位址擷取的 `request_uri`，已簽署且可選擇加密——並在任何其他檢查「之前」驗證它，因此以下每項檢查都作用於已簽署的參數，而非查詢的參數。在 RFC 9700 模式下（oauth2.rfc9700，預設關閉），它也會拒絕該 BCP 要求拒絕的內容：未註冊的 redirect_uri——在「這裡」以 400 回應而非重新導向，因為將錯誤重新導向至未經驗證的 URI 正是 section 2.1 所禁止的開放式重新導向器——非迴路位址的 http 重新導向 URI、沒有 PKCE 的公用用戶端、code_challenge_method=plain、沒有 nonce 的 id_token，以及任何會從這裡簽發存取權杖的回應類型。Section 4.11.2 解決了開放式重新導向器問題的其餘部分：未指名 client_id 的請求在這裡回應而非重新導向（RFC 6749 section 4.1.2.1），而錯誤只有在有人已登入時才會「自動」重新導向——否則會向該人顯示用戶端、目的地與錯誤，由其自行選擇是否跟隨連結，因為一個會將未經驗證的瀏覽器彈回合法用戶端已註冊 URI 的授權伺服器，正是攻擊者可以不需互動就讓受害者經過的一跳。prompt=none 與從登入畫面返回的拒絕是兩個例外，兩者皆來自規格。"
@@ -4082,6 +4138,14 @@
   "stsmetadata.endpoints./:as/oauth2/logout.what": {
     "en": "d54436941c1b6c46",
     "text": "工作階段在此程序中所有授權伺服器之間是「同一個」工作階段，因為它是同一個瀏覽器與同一個 Cookie。"
+  },
+  "stsmetadata.endpoints./:as/oauth2/identity-assertion-issuer.what": {
+    "en": "83254ba27ca9095e",
+    "text": "告知通過驗證的用戶端，本授權伺服器是否會接受其提交的某一簽發者的身分斷言。僅在伺服器接受身分斷言時提供。"
+  },
+  "stsmetadata.endpoints./:as/oauth2/trust-policy.what": {
+    "en": "968b381a743b920a",
+    "text": "該授權伺服器的信任政策（若有）。"
   },
   "stsmetadata.endpoints./:as/oauth2/jwks.what": {
     "en": "b216f148b0edadbc",

@@ -72,6 +72,9 @@ class OauthOidcProperties {
   static readonly REFRESH_AHEAD_MS = 5 * 60 * 1000;
   // oauth-oidc/client_jwks.js
   static readonly MAX_CACHED_KEY_SETS = 256;
+  // oauth-oidc/issuer_metadata.ts: the documents one realm holds. A realm
+  // has at most a hundred registrations.
+  static readonly MAX_CACHED_ISSUER_METADATA = 128;
   // oauth-oidc/consent_screen.ts
   static readonly CONSENT_TTL_MS = 10 * 60 * 1000;
   // oauth-oidc/did_claim.ts
@@ -173,6 +176,17 @@ class OauthOidcProperties {
   // assertion lives. The ID Token or refresh token it was made from may
   // shorten it.
   static readonly ID_JAG_LIFE_S = 300;
+  // The same file: the `typ` of an RFC 10092 grant. The RFC names none; it is
+  // explicit so that nothing here or elsewhere takes the grant for an ID Token.
+  static readonly JWT_GRANT_TYP = 'authorization-grant+jwt';
+  // oauth-oidc/workload_grant_issue.ts: how long an issued workload grant
+  // lives, which the subject token may shorten, and its longest nickname.
+  static readonly WAG_LIFE_S = 300;
+  static readonly WAG_NICKNAME_MAX = 64;
+  // oauth-oidc/agent_platform_grant.ts: the `error_uri` of a refused
+  // workload grant. The public site has a folder for each release line.
+  static readonly WAG_HELP_URI = 'https://rcbj.github.io/iya-sts/v1.3.x/' +
+    'agent-tokens.html#when-a-workload-grant-is-refused';
   // oauth-oidc/authorization_servers.ts: how many identity providers one
   // Resource Authorization Server may trust, how many scopes or resources
   // its policy may name, and how long one of those strings may be.
@@ -182,13 +196,57 @@ class OauthOidcProperties {
   // How many RFC 9728 protected resources one Resource Authorization
   // Server may publish. Absent or empty publishes nothing.
   static readonly PROTECTED_RESOURCES_MAX = 32;
+  // oauth-oidc/identity_assertion_targets.ts: how many authorization servers
+  // one issuing server records, and how many clients each names.
+  static readonly TARGETS_MAX = 256;
+  static readonly TARGET_CLIENTS_MAX = 256;
+  // oauth-oidc/continuation_register.ts: the random bits of a continuation
+  // handle, and the longest path one is followed up.
+  static readonly CONTINUATION_BITS = 256;
+  static readonly CONTINUATION_HOPS_MAX = 1024;
+  // oauth-oidc/identity_continuation.ts: the longest an Identity Continuation
+  // Assertion may live, and the most clocks may differ over one.
+  static readonly CONTINUATION_LIFE_S = 300;
+  static readonly CONTINUATION_SKEW_S = 60;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
   static readonly PLATFORM_LABEL_MAX = 128;
   static readonly DAY_MS = 24 * 60 * 60 * 1000;
+  // oauth-oidc/issuer_authorization_policy.ts: what its draft makes every
+  // reader accept, and the clock difference it allows
+  static readonly POLICY_BYTES_MAX = 64 * 1024;
+  static readonly POLICY_ISSUERS_MAX = 100;
+  static readonly POLICY_DEPTH = 16;
+  static readonly POLICY_SKEW_MS = 5 * 60 * 1000;
+  // oauth-oidc/domain_authorized_issuer.ts: section 8's limits. A policy is
+  // used for an hour where nothing says how long, never under a minute, an
+  // hour longer when a lookup fails, and never a day after it was fetched
+  static readonly POLICY_DEFAULT_MS = 60 * 60 * 1000;
+  static readonly POLICY_LEAST_MS = 60 * 1000;
+  static readonly POLICY_STALE_MS = 60 * 60 * 1000;
+  static readonly POLICY_AGE_MS = 24 * 60 * 60 * 1000;
+  static readonly POLICY_INSECURE_S = 60 * 60;
+  static readonly POLICY_NONE_MS = 5 * 60 * 1000;
+  static readonly POLICY_FAILURE_MS = 60 * 1000;
+  // The same file, and federated_issuer.ts: section 9.10's limits, of one
+  // process
+  static readonly POLICIES_HELD = 1000;
+  static readonly POLICY_LOOKUPS_AT_ONCE = 16;
+  static readonly POLICY_LOOKUPS_OF_ONE = 10;
+  static readonly POLICY_LOOKUPS_A_MINUTE = 300;
+  static readonly CHAIN_LOOKUPS_A_MINUTE = 600;
+  // oauth-oidc/assertion_issuer_trust.ts: the most lookups of one request
+  static readonly TRUST_FETCHES_MAX = 20;
   // oauth-oidc/oauth2.ts: the characters of an approved transaction's token
   // `jti` taken from its binding digest, as many as a random one has.
   static readonly APPROVED_JTI_LENGTH = 22;
+  // The most clients a token may descend from besides its own (#3426),
+  // `sts_origin_clients`: each is one keyed read at every use.
+  static readonly ORIGIN_CLIENTS_MAX = 16;
+  // oauth-oidc/oauth2.ts: the most path segments of an approved
+  // transaction's resource that `transactionService()` walks up to find its
+  // service. A deeper resource is its own service.
+  static readonly TRANSACTION_SEGMENTS_MAX = 32;
 }
 export = OauthOidcProperties;

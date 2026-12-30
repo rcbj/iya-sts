@@ -522,6 +522,9 @@ const tokens = realms.map({
     if (record && record.sub) {
       out.push('s:' + String(record.sub));
     }
+    if (record && record.person) {
+      out.push('s:' + String(record.person));
+    }
     if (record && record.sessionId) {
       out.push('sid:' + String(record.sessionId));
     }
@@ -1178,6 +1181,17 @@ function recordJwt(payload, signed, context) {
   // it redeemed that assertion. Only then, as above. No claim carries it.
   if (issuedUnder.assertedBy) {
     record.assertedBy = issuedUnder.assertedBy;
+  }
+  // WHOM IT IS ABOUT, where its `sub` is not that person's own: a client
+  // told a pairwise or an ephemeral subject. The person's public subject,
+  // stated by the issuer. The token does not say it, and no client is told.
+  if (issuedUnder.person && String(issuedUnder.person) !== record.sub) {
+    record.person = String(issuedUnder.person);
+  }
+  // THE HOP OF A CONTINUATION CHAIN IT WAS ISSUED FOR (#3513,
+  // `continuation_assertion_issuer.ts`), the same way.
+  if (issuedUnder.continuation) {
+    record.continuation = issuedUnder.continuation;
   }
   // THE GATEWAYS THAT STOOD IN (rcbj, 2026-12-29): `{ sub, relationshipId }`
   // of each application that stood in for an agent on this token's lineage,
@@ -3536,6 +3550,7 @@ function withSubjectsResolved(fn) {
   };
   tokens.forEach(function (record) {
     note(record.sub);
+    note(record.person);
   });
   allArtifacts().forEach(function (record) {
     note(record.subject);
@@ -3635,6 +3650,7 @@ async function withSubjectsResolvedAsync(fn, alsoSubjects, memo) {
   };
   tokens.forEach(function (record) {
     note(record.sub);
+    note(record.person);
   });
   allArtifacts().forEach(function (record) {
     note(record.subject);
@@ -3776,7 +3792,7 @@ function userCountsResolved(holderClients) {
     }
   });
   tokens.forEach(function (record) {
-    const key = holderKeyOf(record.username, record.sub);
+    const key = holderOfRecord(record);
     if (!key) {
       return;
     }
@@ -4005,6 +4021,32 @@ function holderKeyOf(username, sub) {
   }
   log.debug("Leaving holderKeyOf(). By name.");
   return wholeIdentityOf(username || subject).key;
+}
+
+/**
+ * Returns the key of the person a token record is about: the register's own
+ * word (`person`) where the token's `sub` is one only its client is told.
+ *
+ * @param record - the token record
+ * @returns the key
+ */
+function holderOfRecord(record) {
+  // A hot path (once per token read): no Entering/Leaving pair.
+  return holderKeyOf(record.username, record.person || record.sub);
+}
+
+/**
+ * Returns the username a token record is about: its own, or the name of the
+ * person the register says it is about.
+ *
+ * @param record - the token record
+ * @returns the username, or ''
+ */
+function personNameOf(record) {
+  log.debug("Entering personNameOf().");
+  log.debug("Leaving personNameOf().");
+  return String(record.username ||
+                (record.person ? nameForSubject(record.person) : '') || '');
 }
 
 // ---------------------------------------------------------------------------
@@ -4945,7 +4987,10 @@ const RESERVED_JWT_CLAIMS = [
 // are not here: nothing decides on them, and this service's own win.
 const AGENT_TOKEN_CLAIMS = [
   'sts_agent', 'relationshipId', 'relationshipAncestors', 'sessionId',
-  'situation', 'operations', 'sts_origin'
+  'situation', 'operations', 'sts_origin',
+  // And the clients a token descends from (#3426), which every token is
+  // ended by: one from a claim set would say what a token ends with.
+  'sts_oc', 'sts_origin_clients'
 ];
 
 // Several times a token, so no Entering/Leaving pair: the hot-path exception.
@@ -5452,7 +5497,10 @@ function claimApplicationsOf(ctx) {
     .forEach(function (value) {
       let found = null;
       try {
-        found = (applications.get(value) && { identifier: value }) ||
+        // A client_id names the entry that answers for it (#3426), and any
+        // other audience the entry of that identifier.
+        found = (ctx.client_id ? applications.clientOf(value)
+                               : applications.get(value)) ||
                 applications.forClientId(value) ||
                 applications.forAudience(value) ||
                 applications.forPermissionBase(value) ||
@@ -5489,8 +5537,9 @@ function resolvedRoleClaims(context) {
     // narrowScope() asks the same question the same way.
     let client = null;
     try {
-      client = ctx.client_id ? applications.forClientId(String(ctx.client_id))
-                             : null;
+      client = ctx.client_id
+        ? (applications.clientOf(String(ctx.client_id)) ||
+           applications.forClientId(String(ctx.client_id))) : null;
     } catch (e) {
       log.debug("Caught in resolvedRoleClaims(): " + ((e && e.message) || e));
       client = null;
@@ -5960,10 +6009,13 @@ function setClaimSet(id, entries) {
 // for (`applications.settingFor()`) — the OAuth `client_id` for the three
 // JSON sets and the GNAP client instance identifier for `gnap_access_token`,
 // the audience (a service provider's entityID, a WS-Federation
-// realm) for the two SAML sets — read by identifier, then by client_id or
-// AppliesTo. The rows are held to `checkClaimEntries()` at the write; a row
-// stored by hand that fails it is dropped here with a warning rather than
-// costing the issuance.
+// realm) for the two SAML sets — read by identifier (a client_id by the entry
+// that answers for it, #3426), then by client_id or AppliesTo. The rows are
+// held to `checkClaimEntries()` at the write; a row stored by hand that fails
+// it is dropped here with a warning rather than costing the issuance.
+// The sets issued to a client_id, read on the entry that answers for it.
+const CLIENT_CLAIM_SETS = ['access_token', 'id_token', 'userinfo'];
+
 const APP_CLAIM_ATTRIBUTES = {
   access_token: 'oauthClaimsAccessToken',
   id_token: 'oauthClaimsIdToken',
@@ -5981,10 +6033,12 @@ const APP_CLAIM_ATTRIBUTES = {
  * Finds the application an issuance is for: by identifier, then by OAuth
  * client_id, then by WS-Trust AppliesTo.
  *
+ * @param id - the claim set id; an OAuth or OpenID Connect one is asked by
+ *   client_id, whose answering entry it is (#3426)
  * @param name - the client_id or the audience
  * @returns the application's view, or null
  */
-function applicationForClaims(name) {
+function applicationForClaims(id, name) {
   log.debug("Entering applicationForClaims().");
   const wanted = String(name || '').trim();
   if (!wanted) {
@@ -5993,7 +6047,8 @@ function applicationForClaims(name) {
   }
   let found = null;
   try {
-    found = applications.get(wanted) ||
+    found = (CLIENT_CLAIM_SETS.indexOf(id) >= 0
+      ? applications.clientOf(wanted) : applications.get(wanted)) ||
       (typeof applications.forClientId === 'function'
         ? applications.forClientId(wanted) : null) ||
       (typeof applications.forAppliesTo === 'function'
@@ -6023,7 +6078,7 @@ function applicationClaimSet(id, application) {
   log.debug("Entering applicationClaimSet(). id=" + id);
   const attribute = APP_CLAIM_ATTRIBUTES[id];
   const view = typeof application === 'string'
-    ? applicationForClaims(application) : application;
+    ? applicationForClaims(id, application) : application;
   const raw = attribute && view && view.fields
     ? [].concat(view.fields[attribute] || [])[0] : '';
   if (!raw) {
@@ -6101,7 +6156,7 @@ function claimApplicationNameOf(id, context) {
 function claimApplicationOf(id, context) {
   log.debug("Entering claimApplicationOf(). id=" + id);
   const name = claimApplicationNameOf(id, context);
-  const found = name ? applicationForClaims(name) : null;
+  const found = name ? applicationForClaims(id, name) : null;
   log.debug("Leaving claimApplicationOf(). " + (found ? 'Found.' : 'None.'));
   return found;
 }
@@ -6133,8 +6188,8 @@ function effectiveClaimSet(id, context) {
   // that loads this module only for Kerberos never loads it (which kept it
   // out of the parent project's Kerberos COPY closure until #1280).
   const scopeClaims = require('./scope_claims');
-  const mode = scopeClaims.realmModeOf(id, applicationForClaims(name)) ||
-    'union';
+  const mode = scopeClaims.realmModeOf(id,
+    applicationForClaims(id, name)) || 'union';
   if (mode === 'realm') {
     log.debug("Leaving effectiveClaimSet(). The realm's, as chosen.");
     return realmRows;
@@ -6534,7 +6589,7 @@ function recordsHeldBy(name, unreadOut) {
   // records its index questions answered, and only the filter is left.
   if (preloadedHeld && preloadedHeld.has(wanted)) {
     const kept = preloadedHeld.get(wanted).filter(function (record) {
-      return !!record && holderKeyOf(record.username, record.sub) === key;
+      return !!record && holderOfRecord(record) === key;
     });
     log.debug("Leaving recordsHeldBy(). " + kept.length + ", read already.");
     return kept;
@@ -6574,7 +6629,7 @@ function recordsHeldBy(name, unreadOut) {
   const out = [];
   keys.forEach(function (k) {
     const record = tokens.get(k);
-    if (record && holderKeyOf(record.username, record.sub) === key) {
+    if (record && holderOfRecord(record) === key) {
       out.push(record);
     }
   });
@@ -6712,7 +6767,7 @@ async function userRowsOfAsync(keys) {
     list.forEach(function (key, i) {
       held.set(key, answers[i]);
       answers[i].forEach(function (record) {
-        also.push(record.sub);
+        also.push(record.person || record.sub);
       });
     });
   }
@@ -6812,7 +6867,8 @@ async function holdsLiveIssuance(username, sub) {
       // and is not a person's of the same name.
       const theirs = !applicationOfToken(record) &&
                      ((name && record.username === name) ||
-                      (subject && record.sub === subject));
+                      (subject && (record.sub === subject ||
+                                  record.person === subject)));
       const state = theirs ? tokenStateOf(record, nowMs) : '';
       return state === 'valid' || state === 'no expiry stated';
     });
@@ -8514,7 +8570,7 @@ function collectUserKeys() {
     }
   };
   tokens.forEach(function (record) {
-    add(holderKeyOf(record.username, record.sub));
+    add(holderOfRecord(record));
   });
   // On demand (#820), the holders this process HOLDS, not only those of
   // the tokens held. Not every holder: the store's are known only by their
@@ -8597,8 +8653,7 @@ function buildUserRowsResolved(onlyKey) {
   const tokenRecords = wanted !== null && tokens.onDemandLive()
     ? recordsHeldBy(wanted) : tokens;
   tokenRecords.forEach(function (record) {
-    const row = rowFor(wholeIdentityOf(
-      holderKeyOf(record.username, record.sub)));
+    const row = rowFor(wholeIdentityOf(holderOfRecord(record)));
     if (!row) return;
     // Both spellings are recorded as forms when they differ, so the page can
     // show that this row's `sub` is what the tokens say.
@@ -8764,7 +8819,7 @@ function fileHoldings(out) {
   log.debug("Entering fileHoldings().");
   const nowMs = Date.now();
   const file = function (record) {
-    const held = out.get(holderKeyOf(record.username, record.sub));
+    const held = out.get(holderOfRecord(record));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
                                    viewOfTokenRecord(record, 'holding')));
@@ -9400,8 +9455,9 @@ function heldBy(name, kinds, predicate) {
   }
   const test = function (record) {
     // A hot path (once per token read): no Entering/Leaving pair.
-    return (holderKeyOf(record.username, record.sub) === key ||
-            (!!subject && record.sub === subject)) &&
+    return (holderOfRecord(record) === key ||
+            (!!subject && (record.sub === subject ||
+                            record.person === subject))) &&
       wanted.indexOf(record.kind) >= 0 && !applicationOfToken(record) &&
       (typeof predicate !== 'function' || !!predicate(record)) &&
       notEnded(record, nowMs);
@@ -9604,7 +9660,10 @@ function tokenRecordOf(jti) {
  * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
  *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
  *   whose assertion was redeemed for it with that issuer's own subject, or
- *   null; and `standIns`, the gateways that stood in on its lineage
+ *   null; `person`, the public subject of whom it is about where its `sub`
+ *   is not that, or ''; `grant`, the grant it descends from, or '';
+ *   `continuation`, the hop it was issued for, or null; and `standIns`, the
+ *   gateways that stood in on its lineage
  */
 function restsOnOrThrow(jti) {
   log.debug("Entering restsOnOrThrow().");
@@ -9613,6 +9672,9 @@ function restsOnOrThrow(jti) {
   return { sessionId: String(record.sessionId || ''),
     sessionAuthenticated: record.sessionAuthenticated !== false,
     assertedBy: record.assertedBy || null,
+    person: String(record.person || ''),
+    grant: String(record.originGrant || record.grant || ''),
+    continuation: record.continuation || null,
     standIns: Array.isArray(record.standIns) ? record.standIns : [] };
 }
 
@@ -10088,6 +10150,8 @@ module.exports = {
   // that are handed this register.
   personKeyOf: personKeyOf,
   holderKeyOf: holderKeyOf,
+  holderOfRecord: holderOfRecord,
+  personNameOf: personNameOf,
   renameIdentity: renameIdentity,
   forgetIdentity: forgetIdentity,
   userRows: userRows,

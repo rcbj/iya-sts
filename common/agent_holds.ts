@@ -432,6 +432,8 @@ class AgentHolds {
       person: hold.userId,
       kind: notice.kind,
       ref: hold.id,
+      // The host's own Agent Supervisors, or the realm's (#3523).
+      host: hold.hostId,
       values: {
         user: agentNotices.usernameOf(hold.userId),
         actor: notice.actor,
@@ -877,13 +879,16 @@ class AgentHolds {
    * last first. Only the rows of the page are read.
    *
    * @param asked - `hosts`, the ids of the hosts, or null for every host's;
-   *   `userId`, one person as `check()` takes them, or ''; and `state`, held,
-   *   cleared or ''
+   *   `userId`, one person as `check()` takes them, or ''; `state`, held,
+   *   cleared or ''; and `exceptHosts`, the hosts whose holds are left out
+   *   (#3523: those whose own Agent Supervisors are somebody else), each read
+   *   off the hosts' index
    * @param offset - the first row; one past the end answers the last page
    * @param limit - the most rows
    * @returns the holds and how many match
    */
-  list(asked: { hosts: string[] | null, userId: string, state: string },
+  list(asked: { hosts: string[] | null, userId: string, state: string,
+      exceptHosts?: string[] },
       offset = 0, limit: number = AgentHolds.LIST_CAP):
       { ok: true, holds: HoldView[], total: number } {
     const { log: logger, holds } = this.deps;
@@ -899,6 +904,11 @@ class AgentHolds {
       const at = new Set(([] as string[]).concat(...asked.hosts.map(
         (one) => holds.keys('host:' + this.text(one).toLowerCase()))));
       keys = user ? keys.filter((key) => at.has(key)) : Array.from(at);
+    }
+    if (asked.exceptHosts && asked.exceptHosts.length) {
+      const out = new Set(([] as string[]).concat(...asked.exceptHosts.map(
+        (one) => holds.keys('host:' + this.text(one).toLowerCase()))));
+      keys = keys.filter((key) => !out.has(key));
     }
     const down = keys.slice().reverse();
     const match = (asked.state === 'cleared' ? [] :
@@ -920,19 +930,46 @@ class AgentHolds {
   }
 
   /**
-   * Drops a deleted host's holds. Its id is never used again, so they
-   * hold nobody and would only take up room.
+   * Whether a hold is in force at this host, for anybody. The host
+   * register asks it before a host is deleted or moved. It reads one
+   * index.
+   *
+   * @param hostId - the host
+   * @returns true while one person at least is held there
+   */
+  inForceAt(hostId: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.inForceAt().");
+    const yes = this.covered(this.text(hostId).toLowerCase(), '');
+    logger.debug("Leaving AgentHolds.inForceAt(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Drops a deleted host's cleared holds. Its id is never used again, so
+   * they hold nobody and would only take up room. A hold in force stays: a
+   * host is not deleted while one is (`agent_hosts.ts`), so one here was
+   * placed while the delete was under way, on this node or another, and
+   * the agents issued on the host stay stopped by it until it is lifted.
    *
    * @param hostId - the host an administrator deleted
+   * @returns how many holds in force it kept
    */
-  forgetHost(hostId: string): void {
+  forgetHost(hostId: string): number {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.forgetHost().");
+    let kept = 0;
     holds.keys('host:' + this.text(hostId).toLowerCase())
       .forEach(function (id) {
-        holds.remove(id);
+        const row = holds.get(id);
+        if (row && row.places.length) {
+          kept += 1;
+        } else {
+          holds.remove(id);
+        }
       });
-    logger.debug("Leaving AgentHolds.forgetHost().");
+    logger.debug("Leaving AgentHolds.forgetHost(). " + kept);
+    return kept;
   }
 
   /**

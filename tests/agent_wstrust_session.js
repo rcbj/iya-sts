@@ -51,7 +51,10 @@ function agent(t, name, clientId) {
   const urn = 'urn:uuid:' + id;
   let credential = { ok: true };
   if (clientId) {
-    applications.createApplication({ identifier: clientId });
+    // The application registers its client id, which finds the host
+    // (#3521).
+    applications.createApplication({ identifier: clientId,
+      protocols: ['oauth2'], fields: { oauthClientId: [clientId] } });
     agents.act('issueCredential', { id: id, kind: 'oauth-client',
       ref: clientId }, 'the-admin');
     const held = agents.list({ agent: id }).agent.credentials[0];

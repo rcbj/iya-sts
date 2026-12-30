@@ -125,6 +125,11 @@ const EXCEPTIONS = {
     why: 'the claim catalogue\'s values, which an attribute source may ' +
       'supply as well as the entry; a concept reads only the entry'
   },
+  'oauth-oidc/identity_assertion_targets.ts': {
+    names: ['mail'],
+    why: 'the claim catalogue\'s value, as gnap_subject.ts\'s is: an ' +
+      'attribute source may supply it as well as the entry'
+  },
   'scim/scim_client.ts': {
     names: ['entryDN'],
     why: 'builds the attribute map a SCIM filter is matched against'

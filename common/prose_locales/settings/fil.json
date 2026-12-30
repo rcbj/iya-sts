@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "Ang JWS algorithm na ginagamit sa pag-sign ng mga access token (at mga refresh token, habang access-token ang oauth2.refreshTokenSigningAlg), gamit ang key ng realm na ito para rito — bawat isa ay nakalathala sa JWKS. ES384 bilang default (#2529, ang klasikong lagda ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Maaaring may sariling setting ang isang pinangalanang authorization server (access_token_signing_alg). Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Default na algorithm sa pagpirma ng ID Token"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "Ang JWS algorithm na ipinapampirma sa isang ID Token kapag walang ni-register na id_token_signed_response_alg ang client nito. ES384 bilang default. Ang sariling default ng OpenID Connect ay RS256 (Dynamic Client Registration 1.0 section 2), at ibinabalik ito ng pagtatakda nito sa RS256. Pinananatili ng client na nag-register ng algorithm ang algorithm na iyon, at nananatiling nakalista ang RS256 sa id_token_signing_alg_values_supported. Sumusunod sa parehong default ang mga Back-Channel Logout Token, Command Token at ang sagot ng groups endpoint. Ang FAPI 1.0 Advanced at FAPI 2.0 ay pumipirma ng PS256 bilang default anuman ang sabihin nito. Ang algorithm na hindi maaaring ipampirma ng realm (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning) ay pumipirma ng RS256 sa halip."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format ng access token"
@@ -3278,6 +3286,102 @@
   "oauth2.jwtBearerGrant|description": {
     "en": "4ad57b3cfaf91b71",
     "text": "Kung ginagawa ng token endpoint ang grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer — pumipirma ang isang pinagkakatiwalaang partido ng assertion na nagpapangalan ng isang tao, at nag-iissue ang authorization server na ito ng access token para sa kanila. NAKA-ON ito, at ina-advertise lang ng metadata ang grant habang naka-on: isang pangako ang grant_types_supported member. Ang pag-off dito ay ang paraan ng isang client author para i-test kung ano ang ginagawa ng kanilang code laban sa server na hindi ito iniaalok. HINDI nito naaapektuhan ang RFC 7523 section 2.2 — client authentication sa pamamagitan ng assertion — na ibang feature na nagbabahagi ng document format."
+  },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Itali ang mga identity assertion (ID-JAG) sa isang key"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Kung kailangang nakatali ang isang identity assertion (ID-JAG) sa key na pinapatunayan ng client, gamit ang DPoP proof o client certificate. Ang `required` ay tumatangging maglabas nang walang key at tumubos ng walang pinapangalanang key. Ang `optional` ay tumatanggap ng dalawa, at nagtatali pa rin kapag nagpapatunay ng key ang client. Ang `auto` ay required sa product mode at optional sa development."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Mga actor sa mga identity assertion"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Kung sinasabi ng isang identity assertion (ID-JAG) kung aling ahente ang kumikilos para sa tao, ayon sa OAuth Actor Profile for Delegation. Ang `00` ay ang revision ng draft na iyon, at ang bawat authorization server na nakikipagpalitan ng assertion sa server na ito ay kailangang sumunod sa parehong revision. Kapag naka-on, pinapangalanan ng ahente ang sarili gamit ang actor_token kapag hinihingi nito ang assertion, at dala ng token na inilabas para sa assertion ang parehong mga actor. Pinapangalanan din sila ng Transaction Token na ginawa mula sa ganoong token, at nasa pinakalabas ang client na humiling nito. Kapag naka-off, hindi binabasa ang actor_token na ipinadala para sa identity assertion."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Pinakamaraming actor sa isang chain"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Kung ilang actor, na bawat isa ay kumikilos para sa kasunod, ang maaaring pangalanan ng identity assertion habang naka-on ang oauth2.actorProfile. Tinatanggihan ang request na magdaragdag ng isa pa, gayundin ang assertion na dumating na may higit pa. Hindi kailanman pinaiikli ang chain."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Ipagpatuloy ang gawain sa isa pang authorization server"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Kung ang isang serbisyong tinawag gamit ang access token ng isang tao ay maaaring magpatuloy ng gawaing iyon sa isang authorization server na mas malayo pa, ayon sa Identity Continuation Assertion for ID-JAG. Ang `02` ay ang revision ng draft na iyon, at ang bawat server sa chain ay kailangang sumunod sa parehong revision. Naka-on ito para sa dalawang panig: nagsisimula at nagpapatuloy ng mga chain ang serbisyong ito bilang identity provider, at pinatutunayan ang tinanggap nito bilang authorization server ng isang API. Walang pinahihintulutan ang pag-on nito hangga't hindi sinasabi ng record ng isang authorization server kung sino ang maaaring magpatuloy at saan."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Pinakamaraming hakbang sa isang chain ng ipinagpatuloy na gawain"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Kung ilang identity assertion (ID-JAG) ang maaaring ilabas sa isang chain, sa lahat ng sanga nito nang sama-sama at kasama ang una. Ang chain na sinimulan muli mula sa parehong sign-in o refresh token, ng parehong client para sa parehong server, ay ibinibilang dito."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Pinakamaraming sanga mula sa isang hakbang ng ipinagpatuloy na gawain"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Kung ilang beses maaaring ipagpatuloy ang gawain mula sa isang hakbang ng chain. Walang sariling limitasyon ang 0, at umiiral pa rin ang limitasyon sa mga hakbang ng chain."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Pinakamaraming continuation bawat minuto"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Kung ilang identity assertion ang maaaring ilabas sa isang chain sa loob ng isang minuto. Walang limitasyon ang 0. Hindi binibilang ang mga tinanggihang request."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Pinakamahabang buhay ng chain ng ipinagpatuloy na gawain (segundo)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Kung gaano katagal pagkatapos ng unang identity assertion nito maaari pang ipagpatuloy ang gawain. Mas maagang natatapos ang chain kapag natapos ang sign-in o grant na pinagsimulan nito."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Ulitin ang nawalang sagot sa continuation sa loob ng (segundo)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Kung gaano katagal ang parehong request, na ipinadala muli na may parehong Identity Continuation Assertion, ay binibigyan ng parehong identity assertion, para sa client na nawalan ng unang sagot. Tinatanggihan ng 0 ang bawat pangalawang paggamit. Naka-encrypt na itinatago ang sagot, at ang assertion lang na iyon ang makakapag-decrypt nito."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Husgahan ang mga issuer ng identity assertion gamit ang isang policy"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Kung ang isang authorization server na tumatanggap ng mga identity assertion (ID-JAG) mula sa ibang mga identity provider ay maaaring magkaroon ng trust policy, ayon sa OAuth Trust Framework for JWT Authorization Grants. Ang `01` ay ang revision ng draft na iyon. Ang server na walang policy ay tumatanggap ng mga issuer na nakalista rito, gaya ng dati. Ang server na may policy ay tumatanggap lang ng nakakatugon dito, at walang tinatanggap habang naka-off ito."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "DNS resolver para sa mga domain policy"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "Ang https address ng isang DNS over HTTPS resolver (RFC 8484), na tinatanong kung pinahihintulutan ng may-ari ng isang email domain na magsalita ang isang identity provider para sa mga tao nito. Kailangan nitong i-validate ang bawat sagot gamit ang DNSSEC: ang sagot na hindi nito minarkahang validated ay itinuturing na galing sa domain na hindi naka-sign. Kapag wala nito, walang mababasang policy ng anumang domain, at walang tinatanggap ang trust policy na nangangailangan nito."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Address ng public suffix list"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "Kung saan kinukuha ang public suffix list, na nagsasabi kung kaninong domain kabilang ang isang email address. Kinukuha lang ito kapag nagtatanong ang trust policy tungkol sa isang domain, isang beses lang sa isang araw ang pinakamadalas sa bawat process, at hindi na ginagamit kapag 30 araw na ang tanda nito."
   },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
@@ -3716,8 +3820,8 @@
     "text": "Certificate header ng ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Kung pinangangalanan ng isang ID TOKEN ang certificate chain ng key na pumirma rito, sa RS256 at sa anumang id_token_signed_response_alg na ni-register ng isang client — kasama ang mga post-quantum key, kapag nasertipikahan na. Ang `x5u` — ang default — ay ang address ng chain sa serbisyong ito, `/pki/chain/{scope}/{sha256}.pem`, mga isandaang byte; ang `x5c` ay ang chain mismo, leaf ang una at ang service Root ang huli, base64 DER, ilang kilobyte; ang `both` ay pareho at ang `none` ay wala. Alinman doon, ito ang kailangan ng isang relying party na token lang ang hawak para maabot ang mga CRL distribution point, OCSP responder at caIssuers address ng bawat certificate. Ang key na hindi pa nasesertipikahan sa ilalim ng JOSE Issuing CA ng realm na ito, at ang HMAC signature, ay walang natatanggap. Hinihingi ng RFC 7515 section 4.1.5 na gumamit ng TLS ang `x5u` fetch: kapag naka-off ang global.https, `http://` ang address at tatanggi ang mahigpit na verifier na sundan ito. Hindi kailanman binibigyan nito ang mga JWE header — walang sertipikadong key ng serbisyong ito ang nag-e-encrypt ng anuman. Maitatakda bawat realm."
+    "en": "9fd950299f964d1f",
+    "text": "Kung pinangangalanan ng isang ID TOKEN ang certificate chain ng key na pumirma rito, sa default na algorithm (oauth2.idTokenSigningAlg) at sa anumang id_token_signed_response_alg na ni-register ng isang client — kasama ang mga post-quantum key, kapag nasertipikahan na. Ang `x5u` — ang default — ay ang address ng chain sa serbisyong ito, `/pki/chain/{scope}/{sha256}.pem`, mga isandaang byte; ang `x5c` ay ang chain mismo, leaf ang una at ang service Root ang huli, base64 DER, ilang kilobyte; ang `both` ay pareho at ang `none` ay wala. Alinman doon, ito ang kailangan ng isang relying party na token lang ang hawak para maabot ang mga CRL distribution point, OCSP responder at caIssuers address ng bawat certificate. Ang key na hindi pa nasesertipikahan sa ilalim ng JOSE Issuing CA ng realm na ito, at ang HMAC signature, ay walang natatanggap. Hinihingi ng RFC 7515 section 4.1.5 na gumamit ng TLS ang `x5u` fetch: kapag naka-off ang global.https, `http://` ang address at tatanggi ang mahigpit na verifier na sundan ito. Hindi kailanman binibigyan nito ang mga JWE header — walang sertipikadong key ng serbisyong ito ang nag-e-encrypt ng anuman. Maitatakda bawat realm."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -5619,6 +5723,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "Ang JWE content encryption algorithm para sa mga refresh token. Ang A256GCM, ang default, ay AES-256, na hinihingi ng CNSA 1.0; ang mga pagpipiliang 128 at 192 bit ay mas mababa rito. Maaaring may sariling setting ang isang pinangalanang authorization server (refresh_token_encryption_enc). Gaya ng alg sa itaas, binabasa ito sa bawat pag-issue at walang token na nai-issue na ang naiiwan ng isang pagbabago."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "I-seal ang mga client na pinagmulan ng isang token"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "Ang isang access token, isang ID Token o isang identity assertion na inisyu mula sa token ng ibang application ay naglilista ng mga application na pinagmulan nito, kaya nagtatapos ito kapag ang isa sa mga iyon ay binawi o binura. Kapag naka-off, ang default, ang listahan ay ang hayag na claim na sts_origin_clients, na mababasa ng resource server o relying party na may hawak ng token. Kapag naka-on, ito ay ang claim na sts_oc sa halip, ang listahang naka-encrypt bilang JWE sa ilalim ng mga encryption key ng refresh token ng realm, na ang serbisyong ito lamang ang makakabasa. Binabasa ang alinmang anyo anuman ang sabihin nito, kaya walang token na naisyu na ang maiiwan dahil sa pagbabago."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Encryption ng refresh token: laki ng RSA key (bits)"
@@ -6238,6 +6350,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "Ilang entry ang puwedeng manirahan sa ilalim ng ou=applications — isang OAuth client_id, isang WS-Federation wtrealm, isang SAML entityID, isang WS-Trust AppliesTo, isang Kerberos SPN. Ang registry MISMO ay ang container na iyon, kaya directory limit ito at kumikilos nang ganoon: lampas dito, TINATANGGIHAN ang bagong application at binababalaan sa halip na i-evict ang luma, dahil ang directory na tahimik na nagtatapon ng mga entry ang magiging pinakamasamang posibleng source of truth. Hiwalay ito sa ldap.maxEntries, na naglilimita sa buong tree, kaya hindi mapupuno ng isang nagwawalang client_id generator ang directory at mapipigilan ang paggawa ng mga tao."
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Mga talaan ng natapos na token na hawak"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application o binura ang entry nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -10976,8 +11096,8 @@
     "text": "Tanggihan ang mga password na kilala mula sa mga data breach"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Tinatanggihan nang hindi nagtatanong ang password na nasa kasamang listahan ng sampung libong pinakakaraniwang password, kaya gumagana pa rin ang pag-check kahit walang outbound access. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan, maliban kung naka-on ang risk.breachCheckFailClosed. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
+    "en": "8f065be1dd4950bf",
+    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Tinatanggihan nang hindi nagtatanong ang password na nasa mga kasamang listahan (ang sampung libong pinakakaraniwang password, at ang sampung libong pinakakaraniwang may 12 character o higit pa), kaya gumagana pa rin ang pag-check kahit walang outbound access. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan, maliban kung naka-on ang risk.breachCheckFailClosed. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -11496,8 +11616,8 @@
     "text": "Grupo ng mga superbisor ng ahente"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Sila ang sinasabihan tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin, sa halip na ang mga administrator. Kapag walang laman, ang default, walang superbisor: ang mga administrator ang gumagawa nito at sinasabihan."
+    "en": "48da4d3149903f34",
+    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sila ang nangangasiwa sa mga ahente ng bawat host na walang pinangalanang sariling superbisor, at sa mga ahenteng wala sa anumang host. Ang host na nagpapangalan ng sarili nitong mga superbisor (Supervisors sa pahina ng host, o supervisors sa /admin-api/agent-hosts) ay sila ang nangangasiwa sa mga ahente nito sa halip na ang sa realm (#3523). Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Ang mga abiso tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin ay napupunta sa mga superbisor ng host, kung wala ay sa mga superbisor ng realm, at kung wala pa rin ay sa mga administrator. Kapag walang laman, ang default, walang superbisor: kung wala ring pinangalanan ang host, ang mga administrator ang gumagawa nito at sinasabihan."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15012,8 +15132,8 @@
     "text": "Mga klase ng operasyon"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Ang ginagawa ng isang operasyon, bilang operasyon=klase: read, reversible o consequential. Ang access-control policy tungkol sa mga AI na ahente (agent-authorization) ang nagsasabi kung aling mga klase ang pinapatakbo ng ahente nang mag-isa: read at reversible maliban kung baguhin ito. Ang operasyon ng alinmang ibang klase ay nangangailangan ng pag-apruba ng isang tao sa isang aksyong iyon, gayundin ang operasyong hindi nakalista rito. Kapag blangko, ang default, kailangan ito ng bawat operasyon. Ang ahente o delegasyon ay maaari lang maghigpit pa sa isang operasyon. Security Administrator lang ang makapagbabago nito."
+    "en": "83a95900be15fae0",
+    "text": "Ang ginagawa ng isang operasyon, bilang operasyon=klase: read, reversible o consequential. Ang access-control policy tungkol sa mga AI na ahente (agent-authorization) ang nagsasabi kung aling mga klase ang pinapatakbo ng ahente nang mag-isa: read at reversible maliban kung baguhin ito. Ang operasyon ng alinmang ibang klase ay nangangailangan ng pag-apruba ng isang tao sa isang aksyong iyon, gayundin ang operasyong hindi nakalista rito. Kapag blangko, ang default, kailangan ito ng bawat operasyon. Ang ahente o delegasyon ay maaari lang maghigpit pa sa isang operasyon. Maaaring magpangalan ang isang agent host ng sarili nitong mga klase (Operation classes sa pahina ng host, o operationClasses sa /admin-api/agent-hosts, #3584): bawat isa ay pumapalit sa klaseng ito ng operasyong iyon para sa mga ahente sa host, at ang operasyong hindi nito pinangalanan ay mananatili sa klase rito. Kapag tumatakbo ang mga ahente ng isang delegation chain sa ilang host, o sa wala, ang pinakamahigpit na klase sa kanilang mga host at sa setting na ito ang binibilang. Security Administrator lang ang makapagbabago nito, o ng sa isang host."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",
@@ -15118,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Ang pinakamatagal na bisa ng access token na inisyu para sa inaprubahang transaksyon. Walang refresh token na inisyu kasama nito."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Ang pag-apruba ay para rin sa agent ng gateway"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa gateway na nakarehistro bilang agent nang direkta sa ilalim nito, kapag pinangalanan ng application ng agent ang gateway na iyon sa oauthAgentGateway, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng agent ng gateway ng sarili nitong pag-apruba."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

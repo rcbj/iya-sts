@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "إلى أن يتغيّر أي شيء تحت ou=applications الخاص بنطاق الثقة؛ ثم تبنيه القراءة التالية مرة أخرى."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "سياسات تفويض المُصدرين للنطاقات"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "ما نشره مالك نطاق بريد إلكتروني عن موفري الهوية الذين يجوز لهم التحدث باسم أشخاصه، وأن نطاقًا لم ينشر شيئًا."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "مُطبَّق: 1000 نطاق لكل نطاق ثقة، ويُسقَط الأقدم ويُبحث عنه مرة أخرى عند الحاجة التالية."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "ما يسمح به DNS ومضيف السياسة، بحد أقصى يوم؛ وساعة أطول عندما يتعذر سؤال أيٍّ منهما."
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "بيانات المُصدِر الوصفية المجلوبة"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "مستند البيانات الوصفية الذي تنشره منصة وكلاء مسجّلة لدى مُصدِرها (RFC 8414 أو OpenID Connect Discovery)، كي يُعثر على مفاتيحها دون جلب لكل تأكيد (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "مُطبَّق: 128 مستندًا لكل نطاق ثقة، يُسقَط الأقدم ويُجلب مرة أخرى عند الحاجة التالية."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "رموز الوصول المبهمة"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "الأطراف المعتمِدة في OpenID Federation المرفوضة"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "الأطراف المعتمِدة التي رُفض تسجيلها التلقائي قبل لحظة، كي لا يُحَلّ ويُدقَّق طرفٌ يواصل الطلب مع كل طلب."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "مُطبَّق: 1000 لكل نطاق ثقة، ويُخلَى الأقدم أولًا."
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

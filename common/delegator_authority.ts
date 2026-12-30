@@ -306,6 +306,7 @@ class DelegatorAuthority {
       subject));
     const answer = load('issuance_gate').check({
       application: application,
+      presentsClientId: false,
       kind: 'issue-access-token',
       subject: subject,
       // Which protocol will carry the token is the door's question.

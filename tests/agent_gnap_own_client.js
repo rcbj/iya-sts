@@ -237,9 +237,13 @@ function prepare(t) {
   });
   const who = agents.person(PERSON);
   const dn = who && who.kind === 'person' ? String(who.dn || '') : '';
-  const app = applications.createApplication({ identifier: INSTANCE });
+  // Each registers its client id, which is what finds its host (#3521).
+  const app = applications.createApplication({ identifier: INSTANCE,
+    protocols: ['oauth2'], fields: { oauthClientId: [INSTANCE] } });
   const other = applications.createApplication({
-    identifier: SUBJECT_CLIENT
+    identifier: SUBJECT_CLIENT,
+    protocols: ['oauth2'],
+    fields: { oauthClientId: [SUBJECT_CLIENT] }
   });
   const primary = makeAgent('gnap own primary 3028');
   const subject = makeAgent('gnap own subject 3028');

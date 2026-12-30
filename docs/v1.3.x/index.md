@@ -237,10 +237,12 @@ spoke ·
 **Agent identity** (draft for 1.3.0): an identity of its own for an AI
 agent, and how a person passes it a limited authority.
 [Agent identity](agent-identity.md) ·
+[Agent use cases](agent-use-cases.md) ·
 [Agents that register themselves](agent-registration.md) ·
 [Agent delegation](agent-delegation.md) ·
 [Agent sessions and tokens](agent-tokens.md) ·
 [Agent approvals](agent-approvals.md) ·
+[Cross-domain agent delegation](cross-domain-agents.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
 [Agent gateways](agent-gateways.md) ·
 [Governance of agents](agent-governance.md) ·
@@ -322,6 +324,7 @@ macOS apps.
 [The compose stack](docker-compose.md) ·
 [Availability and resource limits](availability.md) ·
 [System sizing](sizing.md) ·
+[NTP and DNS](sizing.md#ntp-and-dns) ·
 [Dependencies, limits and timeouts](dependencies.md) ·
 [Persistence](persistence.md) ·
 [PostgreSQL schema](postgres-schema.md) ·

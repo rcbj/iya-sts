@@ -1420,6 +1420,43 @@ agent may do what BOTH allow.
   another's work.
 * **Nothing is opened or spent.** A session says what an agent did, and
   `isApproved()` reads an approval the token exchange spends.
+* **An approval is found by what the token says, or by its transaction once it
+  is spent** (`spentOn()`, 2026-12-29). A gateway that exchanges the approved
+  token (ContextForge) gives the service one with its own audience, its own
+  scopes and a session that goes on from the agent's (`AgentSessions`' `from`),
+  so the question's hash never matched and an approved call was asked about
+  again. The spent approval is looked up by the transaction, for the same agent
+  and delegation, in the session asked about or the one it goes on from, and
+  every member of the transaction is compared.
+* **THE REALM NAMES THE SERVICE FOR THE GATEWAY** (`carries()`; rcbj,
+  2026-12-29). A gateway carries an approval to a service with an audience of
+  its own only where its application lists that service in
+  `appAllowedToDelegateTo`; with no such value there is no carry-through, and
+  nothing is read out of a likeness of addresses. The service must also be the
+  one the approved resource is at (the nearest address over it, or, for a
+  name, the one listed service whose `appExtAuthzRule` defines it, or the only
+  one listed), and be the one that ASKS: the caller's own application, or the
+  application asked about, which the realm let the caller ask about. The
+  gateway's own question never finds it. A token-exchange tuple and a search
+  look for none.
+* **THE YES COUNTS ONCE, AND ONLY THE FINAL YES USES IT UP** (`authzen.ts`,
+  `claimed()`, `heldOnce()`, `spentOnce()`, `returned()`; rcbj, 2026-12-29). A
+  gateway can be given many tokens on one approval, so the approval's id is
+  what is claimed. The question is first looked at under every policy, and one
+  that any of them refuses claims nothing. The claim is made before the
+  evaluation that answers, because that one is synchronous, and is given back
+  where no yes came of it: a batch that stopped sooner, a policy changed
+  meanwhile, an answer not recorded. 0201 is a second yes, 0202 a claim that
+  could not be read.
+* **ONLY THE LAST CHECKPOINT USES THE APPROVAL UP.** External authorization's
+  claims are in a scope of their own (`GATEWAY_CALL_SCOPE`): a gateway is still
+  answered once, and the service behind it has its own yes
+  (`APPROVED_CALL_SCOPE`).
+* **An answer about the approved token itself repeats** until the approval's
+  lifetime ends, and is left so (rcbj, 2026-12-29). The service carries out
+  each `transaction_id` once; `docs/v1.3.x/agent-gateways.md` says so.
+* **A gateway registered as an agent** has a delegation of its own, and an
+  approval of the agent's before it is not found for it.
 * **The facts and the policies are the ones every door asks**
   (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
   delegation and session the question is about, and decides nothing.

@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693): un token canjeado por otro, para delegación o suplantación.",
   "grant.preAuthorizedCode": "La concesión por código preautorizado de OpenID4VCI: una billetera canjea el código que llevaba una oferta de credencial.",
   "grant.jwtBearer": "Un JWT como concesión de autorización (RFC 7523, sección 2.1). Desactivado donde oauth2.jwtBearerGrant está desactivado.",
+  "grant.jwtDpop": "La misma aserción, presentada con una prueba DPoP de la clave a la que está vinculada (draft-parecki-oauth-jwt-dpop-grant). Desactivado donde oauth2.jwtBearerGrant está desactivado.",
   "grant.saml2Bearer": "Una aserción SAML 2.0 como concesión de autorización (RFC 7522, sección 2.1). Desactivado donde oauth2.saml2BearerGrant está desactivado.",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA): la persona aprueba en otro dispositivo. Desactivado salvo que oauth2.ciba esté activado.",
   "grant.deviceCode": "La concesión por autorización de dispositivo (RFC 8628): un dispositivo sin navegador muestra un código que la persona introduce en otro lugar. Desactivado salvo que oauth2.deviceAuthorization esté activado.",

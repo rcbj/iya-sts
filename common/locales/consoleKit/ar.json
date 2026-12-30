@@ -42,6 +42,7 @@
   "grant.tokenExchange": "تبادل الرموز في OAuth 2.0 (RFC 8693): رمز يُستبدل بآخر، للتفويض بالإنابة أو انتحال الهوية.",
   "grant.preAuthorizedCode": "منحة الرمز المسبق التفويض في OpenID4VCI: تسترد المحفظة الرمز الذي حمله عرض بيانات الاعتماد.",
   "grant.jwtBearer": "JWT كمنحة تفويض (RFC 7523 القسم 2.1). متوقفة حيث يكون oauth2.jwtBearerGrant متوقفًا.",
+  "grant.jwtDpop": "التأكيد نفسه، مقدَّمًا مع إثبات DPoP للمفتاح المرتبط به (draft-parecki-oauth-jwt-dpop-grant). متوقف حيث يكون oauth2.jwtBearerGrant متوقفًا.",
   "grant.saml2Bearer": "تأكيد SAML 2.0 كمنحة تفويض (RFC 7522 القسم 2.1). متوقفة حيث يكون oauth2.saml2BearerGrant متوقفًا.",
   "grant.ciba": "مصادقة القناة الخلفية التي يبدأها العميل في OpenID Connect (CIBA): يوافق الشخص على جهاز آخر. متوقفة ما لم يكن oauth2.ciba قيد التشغيل.",
   "grant.deviceCode": "منحة تفويض الجهاز (RFC 8628): جهاز بلا متصفح يعرض رمزًا يدخله الشخص في مكان آخر. متوقفة ما لم يكن oauth2.deviceAuthorization قيد التشغيل.",

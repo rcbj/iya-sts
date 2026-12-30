@@ -1214,7 +1214,8 @@ class AccountOverview {
           return;
         }
         answers[family.kind] = gate.check({
-          application: one.identifier, kind: family.kind,
+          application: one.identifier,
+          presentsClientId: false, kind: family.kind,
           subject: { kind: 'user', name: username, authenticated: true },
           // THE DRY RUN: nothing is being issued.
           preview: true

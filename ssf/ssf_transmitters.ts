@@ -3175,6 +3175,35 @@ class SsfTransmitters {
              codes: count('code') };
   }
 
+  // WHAT A PARTNER'S IDENTITY ASSERTIONS BOUGHT (#3513). A token issued for
+  // an ID-JAG rests on no session of this service's, so ending the ones the
+  // relationship started leaves it. It rests on that partner's word about
+  // the person, which is what the event takes back. The assertion names no
+  // session of the partner's either, so an event about one ends them all.
+  private revokeAsserted(record: Json, username: string, event: string,
+                         by: string, before?: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.revokeAsserted().");
+    const stats = require('../common/admin_stats');
+    let count = 0;
+    let unread = false;
+    try {
+      count = stats.revokeHeldBy(username, ['access_token', 'refresh_token'],
+        'federation:' + record.fedId, { by: by }, function (row: Json) {
+          return !!row.assertedBy &&
+            row.assertedBy.relationship === record.fedId &&
+            (before === undefined || (Number(row.issuedAt) || 0) < before);
+        });
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.revokeAsserted(): " +
+                ((e && e.message) || e));
+      count = Number(e && e.revoked) || 0;
+      unread = true;
+    }
+    log.debug("Leaving SsfTransmitters.revokeAsserted(). " + count);
+    return { count: count, unread: unread };
+  }
+
   // Whether a session began at `before` or later.
   private beganSince(session: Json, before?: number): boolean {
     const { log } = this.deps;
@@ -3183,6 +3212,23 @@ class SsfTransmitters {
                   (Number(session.startedAt) || 0) >= before;
     log.debug("Leaving SsfTransmitters.beganSince(). " + since);
     return since;
+  }
+
+  // A reaction's outcome with what `revokeAsserted()` did. It was done where
+  // either part was, and is still owed where either could not be read.
+  private static withAsserted(done: Json, asserted: Json): Json {
+    helpers.log.debug("Entering SsfTransmitters.withAsserted().");
+    const out = Object.assign({}, done);
+    if (asserted.count) {
+      out.asserted = asserted.count;
+      out.done = true;
+    }
+    if (asserted.unread) {
+      out.unread = true;
+      out.why = out.why || 'the tokens could not be read';
+    }
+    helpers.log.debug("Leaving SsfTransmitters.withAsserted().");
+    return out;
   }
 
   // Whether a reaction is made of the sessions the relationship started.
@@ -3221,8 +3267,10 @@ class SsfTransmitters {
         const done = this.revokeGrants(record, username, event, by, actor,
                                        ctx.partnerSessions,
                                        !!ctx.sessionsUnread, ctx.before);
+        const asserted = this.revokeAsserted(record, username, event, by,
+                                             ctx.before);
         log.debug("Leaving SsfTransmitters.react(). Grants.");
-        return done;
+        return SsfTransmitters.withAsserted(done, asserted);
       }
       if (reaction === RESPONSE.END_PARTNER_SESSIONS) {
         const ended = this.endPartnerSessions(record, username, ctx.sid, by,
@@ -3233,9 +3281,11 @@ class SsfTransmitters {
           return { event: event, reaction: reaction, done: false,
                    unread: true, why: 'the sessions could not be read' };
         }
+        const asserted = this.revokeAsserted(record, username, event, by,
+                                             ctx.before);
         log.debug("Leaving SsfTransmitters.react(). Partner sessions.");
-        return { event: event, reaction: reaction, done: true,
-                 ended: ended };
+        return SsfTransmitters.withAsserted({ event: event,
+          reaction: reaction, done: true, ended: ended }, asserted);
       }
       if (reaction === RESPONSE.BLOCK_RELATIONSHIP) {
         // One that was made when the event arrived may have been lifted by an
@@ -3260,12 +3310,14 @@ class SsfTransmitters {
           target: username, summary: summary,
           detail: { relationship: record.fedId, username: username,
                     event: event, ended: unread ? '' : String(ended) } });
+        const asserted = this.revokeAsserted(record, username, event, by,
+                                             ctx.before);
         log.debug("Leaving SsfTransmitters.react(). Blocked.");
-        return Object.assign({ event: event, reaction: reaction, done: true,
-                 ended: unread ? 0 : ended,
-                 why: unread ? 'the sessions could not be read'
-                             : (fresh ? '' : 'already blocked') },
-        unread ? { unread: true } : {});
+        return SsfTransmitters.withAsserted(Object.assign({ event: event,
+          reaction: reaction, done: true, ended: unread ? 0 : ended,
+          why: unread ? 'the sessions could not be read'
+            : (fresh ? '' : 'already blocked') },
+        unread ? { unread: true } : {}), asserted);
       }
       if (reaction === RESPONSE.UNBLOCK_RELATIONSHIP) {
         const lifted = blocks.unblock(record.fedId, username);

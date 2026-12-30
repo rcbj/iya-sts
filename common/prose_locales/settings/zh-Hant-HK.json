@@ -732,8 +732,8 @@
     "text": "ID Token 證書標頭"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "「ID Token」是否指名簽署它之金鑰的證書鏈，無論是 RS256 或客戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是證書鏈在本服務上的地址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的證書鏈，葉證書在前、服務根證書在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張證書之 CRL 發佈點、OCSP 回應程式與 caIssuers 地址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時地址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
+    "en": "9fd950299f964d1f",
+    "text": "「ID Token」是否指名簽署它之金鑰的證書鏈，無論是預設演算法（oauth2.idTokenSigningAlg）或客戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是證書鏈在本服務上的地址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的證書鏈，葉證書在前、服務根證書在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張證書之 CRL 發佈點、OCSP 回應程式與 caIssuers 地址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時地址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -3202,6 +3202,14 @@
   "mail.notifyAdministrators|description": {
     "en": "bd3ae7ff26663b42",
     "text": "當是「服務」而非人員將認證標記為遭入侵或停用帳戶時（風險評分），也寄信給該領域 Admin Write 名冊中每位有地址的成員。"
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "批核亦適用於閘道的代理"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的批核。"
   },
   "listenerMain.minVersion|description": {
     "en": "325bb2a3c0cc0f3b",

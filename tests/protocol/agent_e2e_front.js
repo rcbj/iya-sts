@@ -22,9 +22,8 @@
 //
 // Requests pass through as they are, but for what a proxy in front of a plain
 // http service has to do: it says that the browser came over https, and it
-// corrects a redirect to the same place that says http. Bifrost builds each of
-// its redirects from the connection it sees itself, whatever it is told. What
-// is under test is at either end.
+// corrects a redirect to the same place that says http. What is under
+// test is at either end.
 //
 // Not a job.
 // ---------------------------------------------------------------------------

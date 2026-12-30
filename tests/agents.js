@@ -2891,6 +2891,12 @@ function drawn(t) {
     notFound,
     '8. the page escapes an id and posts its acts',
     html.slice(0, 200) + ' | ' + missing.slice(0, 200));
+  // The list's id is one line, cut by the console's `oneline` rule, and the
+  // whole id is the link's tooltip (rcbj, 2026-12-29).
+  t.check(html.indexOf('" title="a&lt;b&gt;"><code class="oneline">' +
+    'a&lt;b&gt;</code></a>') >= 0,
+  '8. the list shows an id on one line and the whole of it on hover',
+  html.slice(html.indexOf('<tbody'), html.indexOf('<tbody') + 300));
   people(t, ctx);
   const offers = (lifecycle, action) => AgentsPage.acts(ctx.t || ctx,
     { id: 'x', lifecycle: lifecycle }).indexOf('value="' + action + '"') >= 0;

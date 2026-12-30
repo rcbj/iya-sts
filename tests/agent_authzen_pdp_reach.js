@@ -60,6 +60,8 @@ function noHost(t, k) {
   const lied = world.ask(k, it.urn, { named: { host: 'h', hostId: 'h' } });
   t.equal(lied.code, got.code, '1. a host the question names is not one');
   const clientId = 'reach-gateway';
+  // A host names the application that registers its client (#3521).
+  world.application(k, clientId);
   world.must(k.hosts.create(ADMIN, { displayName: 'gateway',
     owners: [owner.dn], clientId: clientId }), 'host');
   says(t, world.ask(k, it.urn, {}, { clientId: clientId }), '',

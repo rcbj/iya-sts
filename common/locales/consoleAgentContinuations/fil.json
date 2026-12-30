@@ -1,0 +1,10 @@
+{
+  "lead": "Gawaing sinimulan ng ahente ng isang aplikasyon para sa isang tao at ipinagpapatuloy ng ibang mga ahente. Kapag tinapos ito, o binawi ang isang hakbang, hindi na ilalabas ang susunod na pagpapatunay ng pagkakakilanlan. Ang mga token na inilabas na ng ibang authorization server ay may bisa hanggang mag-expire o tapusin ng server na iyon.",
+  "page": "Ipinagpatuloy na gawain",
+  "head": "{name, select, person {Tao} began {Sinimulan ni} steps {Mga hakbang} started {Sinimulan} until {Hanggang} status {Katayuan} other {Baguhin}}",
+  "state": "{state, select, live {kasalukuyan} ended {tinapos} other {nag-expire}}",
+  "act": "{name, select, end {Tapusin} other {Bawiin ang hakbang na ito}}",
+  "revoked": "binawi",
+  "more": "Higit pa",
+  "empty": "Walang ahenteng nagpapatuloy ng gawaing sinimulan dito."
+}

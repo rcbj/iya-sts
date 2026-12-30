@@ -3639,6 +3639,17 @@ stream, and its own idea of who was refused. Four things to keep:
 `tests/agent_signals.js` holds the mapping and the scope,
 `tests/protocol/sts_agent_signals.js` the doors, the volume and the partner.
 
+## WHAT A PARTNER'S ASSERTIONS BOUGHT ENDS WITH ITS EVENT (#3513, 2026-12-28)
+
+A token issued for a partner's identity assertion (ID-JAG) rests on no session
+of this service's, so ending the sessions a relationship started left it in
+force. `revokeAsserted()` ends those tokens too: the ones whose register row
+says that the event's own partner asserted the person (`assertedBy`), found by
+the person the event's subject resolved to and never by a name in it. An event
+about one session of the partner's ends them all, because the assertion does
+not say which session it came from. A sweep that could not be read is still
+owed. `tests/identity_assertion_withdrawal.js` holds it.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

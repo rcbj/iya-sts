@@ -762,6 +762,23 @@ function pemFrom(b64) {
          '\n-----END CERTIFICATE-----\n';
 }
 
+// The base64url SHA-256 of a certificate's SubjectPublicKeyInfo, '' where
+// it cannot be read.
+function keyThumbprintOf(pem) {
+  log.debug("Entering keyThumbprintOf().");
+  try {
+    const out = stsCrypto.certificateSpkiThumbprint(pem);
+    log.debug("Leaving keyThumbprintOf().");
+    return out;
+  } catch (e) {
+    // A certificate that cannot be read has no key to compare, and the
+    // assertion it verified is then judged by its issuer's name alone.
+    log.debug("Caught in keyThumbprintOf(): " + ((e && e.message) || e));
+    log.debug("Leaving keyThumbprintOf().");
+    return '';
+  }
+}
+
 function thumbprintOf(pem) {
   log.debug("Entering thumbprintOf().");
   try {
@@ -1649,6 +1666,9 @@ async function verify(opts) {
     person: party && party.kind === 'person' ? party.identifier : '',
     declared: !!(party && party.declared),
     id: parsed.id,
+    // The instant as the assertion states it, '' where it states none: the
+    // token exchange holds an assertion of this realm's own to it (#3426).
+    issueInstant: String(parsed.issueInstant || ''),
     scope: scope,
     scopeNarrowed: scopeNarrowed,
     audience: parsed.audiences,
@@ -1670,6 +1690,10 @@ async function verify(opts) {
     canonicalization: verified.canonicalization || '',
     certificateSource: usedCertificate.source,
     certificateThumbprint: usedCertificate.thumbprint,
+    // Its key's SubjectPublicKeyInfo digest, which an older certificate of
+    // the same key shares: what tells the token exchange an assertion this
+    // realm's own key signed (#3426).
+    certificateKeyThumbprint: keyThumbprintOf(usedCertificate.pem),
     // What the chain was validated to: `realm`, `registered-root` or `pinned`.
     certificateChain: { anchor: certificateChain.anchor,
                         path: certificateChain.path || [] },
@@ -1693,7 +1717,10 @@ async function verify(opts) {
  */
 const PROTOCOL_ATTRIBUTES = ['scope', 'sts_agent', 'relationshipId',
                              'relationshipAncestors', 'situation',
-                             'sts_origin', 'sessionId', 'operations'];
+                             'sts_origin', 'sessionId', 'operations',
+                             // The clients a token descends from (#3426),
+                             // which only this service writes.
+                             'sts_oc', 'sts_origin_clients'];
 
 // ---------------------------------------------------------------------------
 // RFC 7522 SECTION 3 ITEM 8 — the other statements, onto the token.

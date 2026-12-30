@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "El directorio integrado, los dominios de confianza y los ajustes que se cambian aquí se guardan (",
   "shell.persisted.after": ") y vuelven en el siguiente arranque. Todo lo que este servicio EMITE se sigue guardando en memoria y muere con el proceso —las sesiones, los tokens, los artefactos y los tickets—, igual que la clave de firma que regenera en cada arranque, porque un token que sobreviviera a la clave con la que se firmó no se verificaría contra nada.",
+  "shell.persisted.afterKeys": ") y vuelven en el siguiente arranque, igual que las claves con las que firma este servicio. Lo que emite se sigue guardando en memoria: su registro de las sesiones y los tokens se pierde cuando el proceso se detiene.",
+  "shell.persisted.afterIssued": ") y vuelven en el siguiente arranque. También vuelven las sesiones, los tokens y los demás registros de lo que este servicio ha emitido, hasta que cada uno caduque, y las claves con las que firma.",
   "shell.memory.before": "Todo lo que hay en estas páginas se guarda en memoria y muere con el proceso, igual que la clave de firma que este servicio regenera en cada arranque. Un archivo de estadísticas que sobreviviera a la clave que firmó los tokens que describe sería peor que no tener ninguno, aunque el directorio, los dominios de confianza y los ajustes que se cambian aquí SÍ pueden conservarse, que es ",
   "shell.memory.link": "Persistencia",
   "shell.memory.after": " y está desactivada de forma predeterminada.",

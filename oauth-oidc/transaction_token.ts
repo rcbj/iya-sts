@@ -56,8 +56,11 @@ import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
 import stats = require('../common/admin_stats');
 import TransactionTokenContext = require('./transaction_token_context');
+import ContinuationIssuer = require('./continuation_assertion_issuer');
 import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
+import ActorProfile = require('./actor_profile');
+import TokenOrigins = require('./token_origins');
 
 type Json = any;
 
@@ -102,7 +105,7 @@ interface Asked {
   /** Whether a sign-on session is still live. */
   sessionIsLive(id: string): boolean;
   /** Why the cell a person is homed in refuses them, or ''. */
-  homeRefusal(username: string): Promise<string>;
+  homeRefusal(claims: Json): Promise<string>;
 }
 
 /** What a token rests on, read again for every replacement. */
@@ -154,6 +157,9 @@ interface TransactionDeps {
   setting(key: string): number;
   now(): number;
   isRevoked(jti: string): boolean;
+  // `dpop.endedTokenCode()` (#3426): '' or the code a token whose client's
+  // tokens ended is refused under.
+  endedTokenCode(claims: Json): string;
   opaque(): Json;
   applications(): Json;
   agents(): Json;
@@ -201,6 +207,8 @@ class TransactionToken {
       setting: (key: string): number => Number(config.value(key)),
       now: (): number => Date.now(),
       isRevoked: (jti: string): boolean => stats.isRevoked(jti),
+      endedTokenCode: (read: Json): string =>
+        require('./dpop').endedTokenCode(read),
       opaque: () => require('./opaque_access_token'),
       applications: () => require('../common/applications'),
       agents: () => require('../common/agents'),
@@ -329,7 +337,7 @@ class TransactionToken {
     }
     const subject = read.claims;
     const home = subject.username
-      ? await asked.homeRefusal(String(subject.username)) : '';
+      ? await asked.homeRefusal(subject) : '';
     if (home) {
       log.debug("Leaving TransactionToken.issue(). Home refused.");
       return { refused: this.refuse('STS-AGENT-0653', 'invalid_request',
@@ -340,10 +348,17 @@ class TransactionToken {
       log.debug("Leaving TransactionToken.issue(). The originator.");
       return { refused: origin.refused };
     }
+    const acting = this.actors(asked, subject.act);
+    if (acting.refused) {
+      log.debug("Leaving TransactionToken.issue(). The actors.");
+      return { refused: acting.refused };
+    }
     let session = '';
+    let continuation: Json;
     try {
-      session = String(subject.sid || subject.session_id ||
-        stats.sessionIdOfJtiOrThrow(subject.jti) || '');
+      const row = stats.restsOnOrThrow(subject.jti);
+      session = String(subject.sid || subject.session_id || row.sessionId);
+      continuation = ContinuationIssuer.carried(row.continuation);
     } catch (e) {
       // The policy is told of the session, so it is never told of none.
       log.debug("Caught in TransactionToken.issue(): " +
@@ -384,6 +399,7 @@ class TransactionToken {
       replacements: 0,
       // Undefined, and so absent, for work that began here.
       sts_origin: subject.sts_origin,
+      act: acting.act,
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),
       tctx: TransactionToken.known({
@@ -392,10 +408,28 @@ class TransactionToken {
         session: rests.sessionId, host: held.hostId,
         audience: rests.audiences, risk: held.risk,
         approval: held.approvalId, standing_approval: held.standingId,
-        transaction: held.transaction, requested: context.tctx })
+        transaction: held.transaction, requested: context.tctx,
+        identity_continuation: continuation })
     };
+    // The other clients the access token descends from (#3426), for whoever
+    // issues from this one (`continuation_assertion_issuer.ts`). Every
+    // replacement keeps the list. A self-signed subject has none of ours.
+    if (type !== URN + 'self_signed') {
+      TokenOrigins.stamp(payload, TokenOrigins.of(subject));
+    }
     log.debug("Leaving TransactionToken.issue().");
     return { response: await this.sign(asked, payload, 'issued') };
+  }
+
+  // Who acts, where the Actor Profile is on and the subject token says.
+  private actors(asked: Asked, inbound: Json):
+      { act?: Json, refused?: Refusal } {
+    log.debug("Entering TransactionToken.actors().");
+    const made = ActorProfile.forTransaction(asked.issuer, asked.clientId,
+                                             inbound);
+    log.debug("Leaving TransactionToken.actors(). " + !!made.act);
+    return made.problem ? { refused: this.refuse(made.problem.code,
+      made.problem.error, made.problem.sentence) } : { act: made.act };
   }
 
   // Which other issuer the work began at, off the claims of a token this
@@ -534,6 +568,15 @@ class TransactionToken {
     } else if (!refused && !String(read.scope || '').trim()) {
       refused = this.refuse('STS-AGENT-0647', 'invalid_scope',
         'The scope of the subject_token cannot be determined.');
+    }
+    // An access token whose client's tokens ended (#3426) is not one to
+    // derive a Transaction Token from.
+    const endedCode = refused ? '' : this.deps.endedTokenCode(read);
+    if (endedCode) {
+      refused = this.refuse(endedCode, 'invalid_request',
+        'The subject_token was issued to a client whose registration was ' +
+        'withdrawn or whose entry was deleted since, or that is not ' +
+        'registered.');
     }
     if (refused) {
       log.debug("Leaving TransactionToken.accessToken(). Refused.");
@@ -721,6 +764,10 @@ class TransactionToken {
         ['uncovered', 'scope-lost'].indexOf(first && first.reason) >= 0
           ? 'invalid_scope' : 'invalid_request', String(marked.errors[0]));
     }
+    // What it issues on is written down, as every issuance's is.
+    if (!refused) {
+      require('../common/agent_issuance').recordIssued(about);
+    }
     log.debug("Leaving TransactionToken.asAgent(). " + !refused);
     return { refused: refused, risk: String(facts.risk || ''),
              agentId: String(facts.agentId || ''),
@@ -785,7 +832,8 @@ class TransactionToken {
         'neither request_details nor request_context.');
     }
     const origin = refused ? null : this.originOf(held);
-    refused = refused || origin!.refused;
+    const acting = refused ? {} : this.actors(asked, held.act);
+    refused = refused || origin!.refused || acting.refused || null;
     if (refused) {
       log.debug("Leaving TransactionToken.replace(). Refused.");
       return { refused: refused };
@@ -823,7 +871,8 @@ class TransactionToken {
       scope: this.carried(asked.body.scope, rests.audiences).join(' '),
       req_wl: asked.clientId,
       req_wl_chain: held.req_wl_chain.concat([asked.clientId]),
-      replacements: slot.number
+      replacements: slot.number,
+      act: acting.act
     });
     log.debug("Leaving TransactionToken.replace().");
     return { response: await this.sign(asked, payload, 'replaced') };

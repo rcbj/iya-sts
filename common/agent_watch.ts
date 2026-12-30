@@ -259,6 +259,7 @@ class AgentWatch {
         this.deps.notices().announce({
           people: rules.audienceOf(held).filter((one) => !!rules.dnOf(one)),
           kind: 'review-due', ref: held.identifier,
+          agent: held.identifier,
           values: { agent: held.displayName || held.identifier, due: due,
                     actor: '' } });
         this.deps.audit().audit({ action: 'agent.review.due',

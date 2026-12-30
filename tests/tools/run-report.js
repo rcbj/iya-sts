@@ -253,6 +253,8 @@ const os = require('os');
 const path = require('path');
 const bunyan = require('bunyan');
 
+// This process and every job it starts can exit (#3562).
+require('./exit-cleanly').add(process.env);
 const service = require('./service');
 const trust = require('./trust');
 const serviceTrust = require('./service_trust');
@@ -1760,7 +1762,14 @@ const UNIT_ALONE = new Set([
   // dials as that login. The `unit-databases` job runs them side by side,
   // so a file that connected inside the window was refused. Without a
   // database it is a few seconds either way.
-  'database_login_rotation'
+  'database_login_rotation',
+  // Not timing, WHO ELSE USES THE SERVER (2026-12-29, #3425): its 4f and 5b
+  // ask a MariaDB account without PROCESS whether anybody could still write
+  // to the change log, and any other file's running statement makes the
+  // right answer "cannot say". On PostgreSQL every file's changes wake its
+  // followers, which share the database's one channel, and a pull asked for
+  // while a woken one runs answers at once (3b).
+  'change_log_late_commit'
 ]);
 
 // ---------------------------------------------------------------------------

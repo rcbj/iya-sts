@@ -834,7 +834,10 @@ file's header argues each point. What a maintainer needs quickly:
   `common/roles.js`'s. **The group of Agent Supervisors is held as well
   (#3271)**, because they release from quarantine; its setting is a realm's
   own, so `setRealmSetting` and `unsetRealmSetting` hold it by the realm's
-  control and `realmGroupBasis()` reads it there. **A row's `basis` is what
+  control and `realmGroupBasis()` reads it there. **So is a change of who
+  supervises one host (#3523)**: `createAgentHost` with `supervisors`, and
+  `updateAgentHost` whose `supervisors` differ from the host's now, whose
+  `basis` is that list. **A row's `basis` is what
   the act would do that its body
   does not say**, kept with the request and read again at the approval; one
   that differs is not run (`STS-ADMIN-1140`), so what is approved is what was

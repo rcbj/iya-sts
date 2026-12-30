@@ -102,4 +102,4 @@ Every timestamp is in UTC. Run the service on hosts whose clocks are synchronize
 with NTP, so that timestamps agree across nodes and with the systems you send logs
 to. With a database store, a node whose clock differs from the database's by more
 than five seconds logs a warning, `STS-SCHED-0022`, once, and a line when the two
-agree again.
+agree again. [NTP and DNS](sizing.md#ntp-and-dns) has what else depends on the clock.

@@ -69,8 +69,8 @@ interface AgentHostsApiDeps {
 
 const NO_HOST = 'No such host.';
 
-const NO_PRINCIPAL = 'An owner or an operator has to be a person or a ' +
-  'group in this directory.';
+const NO_PRINCIPAL = 'An owner, an operator or a supervisor has to be a ' +
+  'person or a group in this directory.';
 
 const BASE = '/admin-api/agent-hosts';
 
@@ -208,6 +208,13 @@ class AgentHostsApi {
           displayName: String(host.displayName || ''),
           owners: host.owners || [],
           operators: host.operators || [],
+          // Who supervises its agents in place of the realm's (#3523): a
+          // change to them is recorded with every change of the host.
+          supervisors: host.supervisors || [],
+          // What it classes over the realm's (#3584): a change to them is
+          // recorded with every change of the host.
+          operationClasses: host.operationClasses || [],
+          application: String(host.application || ''),
           clientId: String(host.clientId || '')
         }
       });
@@ -280,8 +287,8 @@ class AgentHostsApi {
   }
 
   /**
-   * The body with its owners and operators as directory DNs. A name
-   * that is no person and no group of this realm is refused: a host
+   * The body with its owners, operators and supervisors as directory DNs.
+   * A name that is no person and no group of this realm is refused: a host
    * owned by a misspelling has nobody who can manage it.
    *
    * @param body - the plain body
@@ -293,7 +300,7 @@ class AgentHostsApi {
     const agents = this.deps.loadAgents();
     const out = Object.assign({}, body);
     let bad = false;
-    ['owners', 'operators'].forEach(function (field) {
+    ['owners', 'operators', 'supervisors'].forEach(function (field) {
       const given = body[field];
       if (typeof given !== 'string' && !Array.isArray(given)) {
         return;
@@ -376,7 +383,9 @@ class AgentHostsApi {
     try {
       const agents = this.deps.loadAgents();
       const platforms = this.deps.loadPlatforms();
-      const refs = (host.clientId ? [agents.clientRef(host.clientId)] : [])
+      // The agents of every client id of the host's application (#3521).
+      const refs = this.deps.loadHosts().clientIdsOf(host)
+        .map((one: string) => agents.clientRef(one))
         .concat(platforms.list().filter((one: Json) => one.host === host.id &&
           platforms.hostFor(one.issuer, one.tenantValue) === host.id)
           .map((one: Json) => agents.platformRef(one.issuer,

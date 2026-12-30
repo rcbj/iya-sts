@@ -703,6 +703,29 @@ async function childBody() {
   t.check(x.status === HttpStatus.BAD_REQUEST && codeRecorded('STS-OAUTH-0987'),
           'X7. input off refuses a Kerberos subject_token_type (0987)',
           x.status + ' ' + JSON.stringify(x.json));
+  // The front end's own ticket is about an application: its principal is no
+  // person's name.
+  const toldOf = function (token) {
+    log.debug("Entering toldOf().");
+    let told = {};
+    try {
+      told = JSON.parse(Buffer.from(String(token).split('.')[1],
+                                    'base64url').toString('utf8'));
+    } catch (e) {
+      log.debug("Caught in toldOf(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving toldOf().");
+    return told;
+  };
+  x = await exchange({ subject_token: b64u((await apFor(await ticketTo(
+                         tgts.front, STS))).token),
+                       subject_token_type: GSS });
+  const ownTold = toldOf(x.json.access_token);
+  t.check(x.status === HttpStatus.OK && !!ownTold.sub &&
+          !('username' in ownTold),
+          'X8. an application\'s own ticket is exchanged for a token about ' +
+          'the application, with no username', x.status + ' ' +
+          JSON.stringify(x.json).slice(0, 200) + JSON.stringify(ownTold));
   await new Promise(function (resolve) { server.close(resolve); });
   config.clearOverride('global.publicBaseUrl');
 

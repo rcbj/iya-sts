@@ -33,7 +33,10 @@
 //      derivation and verified back by `gnap_tokens.verify()`, its model's
 //      `act` naming the deriving resource server;
 //  IV. THE REGISTER — every act a GNAP row on the delegation register, and
-//      the map drawing them.
+//      the map drawing them;
+//   V. WHAT IS ISSUED FROM ANOTHER CLIENT (#3426) — a user reference asks
+//      for the person, or is issued about nobody; a derived token ends
+//      with the client of the token it was derived from.
 //
 // The token formats' own round trip of `act` is `tests/gnap_token_formats.js`;
 // the wire, verified by code that is not the service's, is
@@ -211,6 +214,18 @@ function childMain() {
                           { aud: ['gd-rp', 'gd-imp'] });
     note(r.status === HttpStatus.OK,
          'I0b. …and one whose audience includes the presenting client is not',
+         r.status + ' ' + r.text);
+    // An ID Token bound to a key is the token of whoever holds that key: the
+    // one that signed this request, or it is refused.
+    r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
+                          { cnf: { jwk: keys['gd-rs-a'].keyObject().jwk } });
+    note(!(r.json && r.json.access_token) && lastCode() === 'STS-GNAP-0074',
+         'I0c. an ID Token bound to another key is refused — STS-GNAP-0074',
+         r.status + ' ' + lastCode() + ' ' + r.text);
+    r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
+                          { cnf: { jwk: keys['gd-imp'].keyObject().jwk } });
+    note(!!(r.json && r.json.access_token),
+         'I0d. …and one bound to the key that signed the request is taken',
          r.status + ' ' + r.text);
     r = await impersonate('gd-plain', 'gd-alice', [right([RS.a])]);
     let act = newestAct();
@@ -462,6 +477,69 @@ function childMain() {
          'IV4. the catalogue\'s extension point allows nothing its ' +
          '"derivableFrom" does not declare (#432 phase 4; ' +
          'tests/gnap_catalogue.js holds what it does)');
+
+    // ====================== V. WHAT IS ISSUED FROM ANOTHER CLIENT (#3426)
+    // A user REFERENCE is not a verified assertion: a trusted client that
+    // presents one and asks who the person is is not issued anything
+    // without the person, and one that asks nothing is issued a token
+    // about nobody.
+    product(true);
+    r = await keys['gd-imp'].send('POST', GRANT, { json: {
+      client: { key: keys['gd-imp'].keyObject() },
+      access_token: { access: [right([RS.a])] },
+      subject: { sub_id_formats: ['opaque'] },
+      user: { assertions: [{ format: 'id_token',
+                             value: idToken('gd-alice',
+                                            { aud: 'gd-imp' }) }] } } });
+    const opaque = ((r.json && r.json.subject && r.json.subject.sub_ids) ||
+                    []).filter(function (one) {
+      return one.format === 'opaque';
+    })[0];
+    note(!!opaque && !!opaque.id,
+         'V0. a verified assertion with subject information asked for ' +
+         'releases an opaque identifier, a user reference',
+         r.status + ' ' + r.text);
+    const byReference = function (asked) {
+      return keys['gd-imp'].send('POST', GRANT, { json: Object.assign({
+        client: { key: keys['gd-imp'].keyObject() },
+        access_token: { access: [right([RS.a])] },
+        user: opaque ? opaque.id : 'none' }, asked) });
+    };
+    r = await byReference({ subject: { sub_id_formats: ['opaque'] } });
+    note(r.status !== HttpStatus.OK || (r.json && !r.json.access_token &&
+                                        !r.json.subject),
+         'V1. a user reference with subject information asked for issues ' +
+         'nothing and releases nobody without the person',
+         r.status + ' ' + r.text);
+    r = await byReference({});
+    const asItself = r.json && r.json.access_token
+      ? claimsOf(r.json.access_token.value) : {};
+    note(r.status === HttpStatus.OK && !!r.json.access_token &&
+         !asItself.sub && !r.json.subject,
+         'V2. a user reference with nothing asked about the person issues ' +
+         'a token about nobody', r.status + ' ' + r.text);
+
+    // A DERIVATION ends with the client of the token it was derived from:
+    // A's derivation from gd-imp's token, and B's from A's, once gd-imp's
+    // entry is deleted.
+    const introspected = async function (id, value) {
+      const said = await keys[id].send('POST', base + '/gnap/introspect',
+        { json: { access_token: value,
+                  resource_server: { key: keys[id].keyObject() } } });
+      return { active: said.status === HttpStatus.OK && !!said.json &&
+                       said.json.active === true, said: said.text };
+    };
+    const derivedBefore = await introspected('gd-rs-b', derived);
+    const secondBefore = await introspected('gd-rs-b', second);
+    const gone = applications.deleteApplication('gd-imp');
+    const derivedAfter = await introspected('gd-rs-b', derived);
+    const secondAfter = await introspected('gd-rs-b', second);
+    note(!!gone && gone.ok !== false && derivedBefore.active &&
+         secondBefore.active && !derivedAfter.active && !secondAfter.active,
+         'V3. a token derived from another client\'s token, and one derived ' +
+         'from that, end when that client\'s entry is deleted',
+         JSON.stringify([gone && gone.ok, derivedBefore, secondBefore,
+                         derivedAfter, secondAfter]));
 
     product(false);
     server.close();

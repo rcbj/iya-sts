@@ -980,8 +980,11 @@ function certificateNamesParty(held, named) {
   if (held && held.subjectKind === 'application' && held.subjectName &&
       wanted) {
     const entry = applications.forClientId(wanted);
-    names = held.subjectName === wanted ||
-            (!!entry && entry.identifier === held.subjectName);
+    // A certificate issued to the entry named like the client_id is the
+    // client's only while that entry answers for it (#3426).
+    names = held.subjectName === wanted
+      ? applications.clientIdentifierOf(wanted) === wanted
+      : (!!entry && entry.identifier === held.subjectName);
   }
   log.debug('Leaving certificateNamesParty(). ' + names);
   return names;
@@ -1760,7 +1763,10 @@ const PROTOCOL_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti',
                          'scope', 'cnf', 'typ', 'azp', 'client_id',
                          'sts_agent', 'relationshipId',
                          'relationshipAncestors', 'situation',
-                         'sts_origin', 'sessionId', 'operations'];
+                         'sts_origin', 'sessionId', 'operations',
+                         // The clients a token descends from (#3426),
+                         // which only this service writes.
+                         'sts_oc', 'sts_origin_clients'];
 
 /**
  * Returns an assertion's claims other than `PROTOCOL_CLAIMS`, to carry onto the

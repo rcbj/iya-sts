@@ -41,6 +41,27 @@
 // one that a person can lift, and only then does the answer say so. Any other
 // denial says nothing, because approving would not help.
 //
+// AN EXCHANGED TOKEN'S APPROVAL. A gateway that exchanges the approved token
+// gives the service another audience, other scopes and a session that goes on
+// from the agent's. A spent approval is then found by its transaction
+// (`spentOn()`), in the session asked about or the one it goes on from, and
+// the answer names it in `spends`: whoever says yes on it claims it first, so
+// one approval is one yes (`authzen.ts`, `claimed()`). A gateway carries an
+// approval to a service with an audience of its own only where the realm names
+// that service for the gateway, and only that service's question finds it
+// (`carries()`).
+//
+// AN APPROVAL CARRIED OVER TO A GATEWAY'S AGENT (#3585). Where the agent
+// asked about is a gateway also registered as an agent, directly below the
+// agent a person approved the transaction for, `agent_carry_over.ts` says
+// whether that approval counts for it, and the answer names both agents
+// (`carried`). Only a spent one counts: one that no token exchange has spent
+// is still missing here. It is claimed where every other is, by the same
+// `spends` and the same claim of its id (`heldOnce()`), so it is one yes
+// whichever of the two agents is asked about; with no asker it is not found
+// spent, as `spentOn()` is not asked. A carry-over it refuses gives the
+// refusal its own code.
+//
 // WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
 // transaction an approval is claimed for. Each is looked up, so a wrong one
 // finds nothing, and an approval counts only for the operation and the
@@ -109,6 +130,31 @@ interface AgentAnswer {
   // added. Null for every other answer.
   approval: Json;
   facts: Partial<Facts>;
+  // The spent approval a permit rests on, found by its transaction. The
+  // permit counts once: a door claims it before it answers.
+  spends: Spends | null;
+  // The approval the answer rests on, where it is another agent's carried
+  // over to this one as its gateway (#3585). Null for every other answer.
+  carried: Carry | null;
+}
+
+/** An approval carried over: from whom, to whom, and which one. */
+interface Carry {
+  from: string;
+  to: string;
+  approvalId: string;
+}
+
+/** A spent approval, and until when it is good. */
+interface Spends {
+  approvalId: string;
+  goodUntil: number;
+}
+
+/** Who asks: the application asked about, and the caller's own names. */
+interface Asker {
+  application: string;
+  own: string[];
 }
 
 /** The registers, each required when a question about an agent arrives. */
@@ -125,6 +171,14 @@ interface DecisionDeps {
   // Scopes of a token for these audiences, as a delegation spells them.
   spelled(scopes: string[], audiences: string[]): string[];
   approvers(): Json;
+  // The one application these audiences are the address of, or ''.
+  applicationAt(audiences: string[]): string;
+  // The applications the realm names behind this one.
+  behind(application: string): string[];
+  // Those of these applications that a transaction's resource is at.
+  servicesOf(resource: string, operation: string, among: string[]): string[];
+  // Whether another agent's approval counts for this one (#3585).
+  carryOver(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
 }
@@ -188,6 +242,12 @@ class AgentDecision {
       },
       approvers: function (): Json {
         return require('../common/agent_approvers');
+      },
+      applicationAt: AgentDecision.applicationAt,
+      behind: AgentDecision.behind,
+      servicesOf: AgentDecision.servicesOf,
+      carryOver: function (): Json {
+        return require('../common/agent_carry_over');
       },
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
@@ -430,10 +490,15 @@ class AgentDecision {
    * @param sessionId - the execution session
    * @param named - `context.sts_agent`
    * @param agentId - the agent
-   * @returns the operation and the resource that were approved, or null
+   * @param asker - who asks, or null where a call is not what is asked about
+   * @returns the operation and the resource that were approved, with the
+   *   spent approval where it was found by its transaction and the
+   *   carry-over's answer where it was asked (#3585), or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string): { operation: string, resource: string } | null {
+      agentId: string, asker: Asker | null):
+      { approved: { operation: string, resource: string } | null,
+        spends: Spends | null, carried: Json } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
     const approvals = this.deps.approvals();
@@ -449,20 +514,273 @@ class AgentDecision {
     // the permission's identifier. Both name the same right.
     const audiences = named.audiences || [];
     const scopes = named.scopes || [];
-    const approved = !!read && !!read.transaction && [scopes,
-      this.deps.spelled(scopes, audiences)].some(function (one): boolean {
+    const stands = function (one: string[], at: string[],
+        session: string): boolean {
       const hash = approvals.transactionHash({
         agentId: agentId, relationshipId: String(relationship.id),
-        sessionId: sessionId, scopes: one, audiences: audiences,
+        sessionId: session, scopes: one, audiences: at,
         transaction: read.transaction });
       return !!hash && approvals.isApproved({ agentId: agentId,
         relationshipId: String(relationship.id),
         transactionHash: hash }) === true;
+    };
+    const approved = !!read && !!read.transaction && [scopes,
+      this.deps.spelled(scopes, audiences)].some(function (one): boolean {
+      return stands(one, audiences, sessionId);
     });
-    const out = approved ? {
+    const spends = !approved && asker && read && read.transaction
+      ? this.spentOn(relationship, sessionId, read.transaction, audiences,
+                     agentId, asker, stands) : null;
+    const carried = approved || spends || !read || !read.transaction ? null
+      : this.carriedOf(relationship, read.transaction, audiences, agentId,
+                       asker);
+    const counts = approved || !!spends || (!!carried && carried.ok === true);
+    const out = counts || carried ? { approved: counts ? {
       operation: String(read.transaction.actions[0]),
-      resource: String(read.transaction.identifier) } : null;
+      resource: String(read.transaction.identifier) } : null,
+      spends: spends || (carried && carried.ok === true ? carried.spends
+        : null),
+      carried: carried } : null;
     log.debug("Leaving AgentDecision.approvalOf(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The approval of the agent above, where it counts for this one as that
+   * agent's gateway (#3585). It looks and spends nothing, as `approvalOf()`
+   * does. A row that no longer stands is no approval, nor is one that no
+   * token exchange has spent. A spent one counts only where `spentOn()`
+   * would have found it: with an asker, at the service the approval is
+   * carried to (`carries()`), and then it is what the yes claims
+   * (`spends`), so it is claimed once whichever agent the question is
+   * about.
+   *
+   * @param relationship - the delegation asked about
+   * @param transaction - what the question says was approved
+   * @param audiences - the audiences the question says the token has
+   * @param agentId - the agent asked about
+   * @param asker - who asks, or null
+   * @returns the carry-over with its row and `spends`, a refusal, or null
+   */
+  private carriedOf(relationship: Json, transaction: Json,
+      audiences: string[], agentId: string, asker: Asker | null): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.carriedOf().");
+    const got = this.deps.carryOver().carried({ agentId: agentId,
+      relationshipId: String(relationship.id), transaction: transaction,
+      audiences: audiences });
+    if (!got || got.ok !== true) {
+      log.debug("Leaving AgentDecision.carriedOf(). " + !!got);
+      return got;
+    }
+    const row = got.row;
+    if (!this.deps.approvals().stands(row)) {
+      log.debug("Leaving AgentDecision.carriedOf(). It does not stand.");
+      return null;
+    }
+    // Approved and not yet spent: only a token exchange spends it
+    // (`settle()`), so no decision door counts it. Counted here, every
+    // question about the gateway's agent would be a yes nobody claims, until
+    // the approval's lifetime ends. The answer stays "a person has to
+    // approve", with its obligation, as for any approval that is missing.
+    if (row.state !== 'spent') {
+      log.debug("Leaving AgentDecision.carriedOf(). Not spent.");
+      return null;
+    }
+    const at = asker && this.carries(String(transaction.identifier),
+      String(transaction.actions[0]), [].concat(row.audiences || []),
+      audiences, asker);
+    log.debug("Leaving AgentDecision.carriedOf(). " + !!at);
+    return at ? Object.assign({}, got, { spends: {
+      approvalId: String(row.id), goodUntil: Number(row.goodUntil) } })
+      : null;
+  }
+
+  /**
+   * The spent approval of a transaction, for a token a gateway exchanged the
+   * approved one for. That token has an audience and scopes of its own, and
+   * its session goes on from the agent's. Every member of the transaction is
+   * compared, with the agent and the delegation, and the approval has to be
+   * of the session asked about or of the one that goes on from. The service
+   * has to be the approved one (`carries()`).
+   *
+   * @param relationship - the delegation
+   * @param sessionId - the session asked about
+   * @param transaction - what the question says was approved
+   * @param audiences - the audiences the question says the token has
+   * @param agentId - the agent
+   * @param asker - who asks
+   * @param stands - whether these scopes, audiences and session were
+   *   approved with the transaction
+   * @returns the approval, or null
+   */
+  private spentOn(relationship: Json, sessionId: string, transaction: Json,
+      audiences: string[], agentId: string, asker: Asker,
+      stands: (scopes: string[], audiences: string[], session: string) =>
+        boolean): Spends | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.spentOn().");
+    const approvals = this.deps.approvals();
+    const held = this.deps.sessions().get(sessionId);
+    const from = held && held.ok === true ? String(held.session.from || '')
+      : '';
+    let out: Spends | null = null;
+    for (const session of [sessionId, from]) {
+      const spent = session && !out ? approvals.evidence({ agentId: agentId,
+        relationshipId: String(relationship.id), sessionId: session,
+        transactionId: transaction.transaction_id }) : null;
+      if (spent && stands(spent.scopes, spent.audiences, session) &&
+          this.carries(String(transaction.identifier),
+            String(transaction.actions[0]), spent.audiences, audiences,
+            asker)) {
+        out = { approvalId: String(spent.approvalId),
+                goodUntil: Number(spent.goodUntil) };
+      }
+    }
+    log.debug("Leaving AgentDecision.spentOn(). " + !!out);
+    return out;
+  }
+
+  /**
+   * Whether an approval given for one application's token counts at the
+   * service that asks. The approved token's one audience is the gateway's, or
+   * the service's own. Where the service is another application, the realm
+   * has to name it for the gateway (`appAllowedToDelegateTo`); nothing is
+   * taken from a likeness of addresses or names. It has to be the service the
+   * approved resource is at: where neither the resource's address nor a
+   * service's gateway rules say which of several that is, it is none. Only
+   * that service's question finds the approval, asked by its own application
+   * or by an enforcement point the realm lets ask about it, and never by the
+   * gateway.
+   *
+   * @param resource - the approved resource
+   * @param operation - the approved operation
+   * @param approvedAt - the approved token's audiences
+   * @param audiences - the audiences the question says the token has
+   * @param asker - who asks
+   * @returns whether it counts
+   */
+  private carries(resource: string, operation: string, approvedAt: string[],
+      audiences: string[], asker: Asker): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.carries().");
+    const gateway = this.deps.applicationAt(approvedAt);
+    const service = this.deps.applicationAt(audiences);
+    const asks = !!gateway && !!service &&
+      (asker.application === service || asker.own.indexOf(service) >= 0) &&
+      (gateway === service || asker.own.indexOf(gateway) < 0);
+    const among = !asks ? []
+      : (gateway === service ? [service] : this.deps.behind(gateway));
+    if (among.indexOf(service) < 0) {
+      log.debug("Leaving AgentDecision.carries(). Not named, or not it.");
+      return false;
+    }
+    const at = this.deps.servicesOf(resource, operation, among)
+      .filter(function (one: string): boolean {
+        return one !== gateway || gateway === service;
+      });
+    const out = at.length ? at.length === 1 && at[0] === service
+      : among.length === 1;
+    log.debug("Leaving AgentDecision.carries(). " + out);
+    return out;
+  }
+
+  /**
+   * The one application that audiences are the address of: its audience, its
+   * client_id or identifier, or its permissions' base.
+   *
+   * @param audiences - the audiences
+   * @returns its identifier, or '' for none and for several
+   */
+  static applicationAt(audiences: string[]): string {
+    helpers.log.debug("Entering AgentDecision.applicationAt().");
+    const policy = require('../common/delegation_policy');
+    const applications = require('../common/applications');
+    const found = ([] as string[]).concat(audiences || [])
+      .map(function (one: string): string {
+        const named = policy.resolveTarget(String(one), 'audience');
+        const based = applications.forPermissionBase(String(one));
+        const base = based ? String(based.identifier) : '';
+        return named && base && named !== base ? '' : named || base;
+      });
+    const out = found.length && found.every(function (one): boolean {
+      return one === found[0];
+    }) ? found[0] : '';
+    helpers.log.debug("Leaving AgentDecision.applicationAt(). " + out);
+    return out;
+  }
+
+  /**
+   * The applications the realm names for a gateway to get tokens for
+   * (`appAllowedToDelegateTo`), each once.
+   *
+   * @param application - the gateway's application
+   * @returns their identifiers
+   */
+  static behind(application: string): string[] {
+    helpers.log.debug("Entering AgentDecision.behind().");
+    const policy = require('../common/delegation_policy');
+    const app = require('../common/applications').get(application);
+    const out: string[] = [];
+    ([] as string[]).concat(((app || {}).fields || {})
+      .appAllowedToDelegateTo || []).forEach(function (one: string): void {
+      const id = String(policy.resolveTarget(String(one), 'audience') ||
+        policy.resolveTarget(String(one), 'appliesTo') || one);
+      if (id && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    });
+    helpers.log.debug("Leaving AgentDecision.behind(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The applications an approved resource is at. An address is at the
+   * application of the nearest address over it, whether that is one of
+   * `among` or not. A name is at each of `among` whose gateway rules give it
+   * that operation.
+   *
+   * @param resource - the approved resource
+   * @param operation - the approved operation
+   * @param among - the applications it may be at
+   * @returns their identifiers
+   */
+  static servicesOf(resource: string, operation: string, among: string[]):
+      string[] {
+    helpers.log.debug("Entering AgentDecision.servicesOf().");
+    const server = require('../oauth-oidc/oauth2').OAuth2Server;
+    const applications = require('../common/applications');
+    const out = server.addressed(resource)
+      ? [AgentDecision.applicationAt([server.transactionService(resource)])]
+        .filter(Boolean)
+      : among.filter(function (one: string): boolean {
+        return server.definesNamed(applications.get(one), resource,
+                                   operation);
+      });
+    helpers.log.debug("Leaving AgentDecision.servicesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The one service behind a gateway that a transaction's resource is at,
+   * by what the realm says and nothing else: the gateway's application has
+   * to list it (`appAllowedToDelegateTo`). An address nobody registered is
+   * at no service, and a name two of them define is at neither.
+   *
+   * @param gateway - the gateway's application
+   * @param resource - the transaction's resource
+   * @param operation - the transaction's operation
+   * @returns its identifier, or ''
+   */
+  static serviceBehind(gateway: string, resource: string,
+      operation: string): string {
+    helpers.log.debug("Entering AgentDecision.serviceBehind().");
+    const among = AgentDecision.behind(gateway);
+    const at = !gateway || !among.length ? []
+      : AgentDecision.servicesOf(resource, operation, among);
+    const out = at.length === 1 && at[0] !== gateway &&
+      among.indexOf(at[0]) >= 0 ? at[0] : '';
+    helpers.log.debug("Leaving AgentDecision.serviceBehind(). " + !!out);
     return out;
   }
 
@@ -472,12 +790,14 @@ class AgentDecision {
    * @param held - the agent's record
    * @param named - `context.sts_agent`
    * @param caller - the authenticated enforcement point
+   * @param asker - who asks, or null
    * @param facts - the question; what is read is added to it, so a refusal
    *   on the way leaves what was known
    * @returns the verdict, and what a person's approval would change
    */
   private ask(held: Json, named: Json, caller: Json,
-      facts: Partial<Facts>): Pick<AgentAnswer, 'verdict' | 'approval'> {
+      facts: Partial<Facts>, asker: Asker | null):
+      Pick<AgentAnswer, 'verdict' | 'approval' | 'spends' | 'carried'> {
     const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
     const uuid = String(held.identifier).toLowerCase();
@@ -501,9 +821,10 @@ class AgentDecision {
       sessionGuessed: !named.session,
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined };
+    const had = this.approvalOf(read.relationship, sessionId, named,
+                                String(facts.agentId), asker);
     const about = question.gather(Object.assign({}, asking, {
-      approval: this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId)) }));
+      approval: had && had.approved ? had.approved : null }));
     const asked = { operation: facts.operation, resource: facts.resource };
     Object.assign(facts, about.facts, asked);
     const verdict = this.deps.verdicts.ask({ about: about,
@@ -519,12 +840,34 @@ class AgentDecision {
             (about.ok !== true && about.reason === 'attestation'),
           why: verdict.refused.why, policy: verdict.policy };
     const missing = verdict.ok ? null : verdict.refused.approval;
+    // No approval, where one would have carried over but was refused: the
+    // carry-over's code says why (#3585).
+    const refusedCarry = had && had.carried && had.carried.ok === false
+      ? had.carried : null;
+    if (missing && refusedCarry) {
+      Object.assign(out, { code: refusedCarry.code,
+        why: String(refusedCarry.why),
+        undecided: refusedCarry.fault === true || out.undecided });
+    }
     const approval = missing && this.deps.verdicts.ask({
       about: question.gather(Object.assign({}, asking, { approval: asked })),
       action: this.deps.verdicts.ACTION.ACT, questions: [asked] }).ok === true
       ? this.approvable(missing, read.relationship) : null;
     log.debug("Leaving AgentDecision.ask(). " + out.permit);
-    return { verdict: out, approval: approval };
+    // Of another operation, or on another resource, it is not what permits.
+    const spends = out.permit && had && had.spends && had.approved &&
+      had.approved.operation === asked.operation &&
+      had.approved.resource === asked.resource ? had.spends : null;
+    const carry = had && had.carried && had.carried.ok === true ? had.carried
+      : null;
+    const used = carry && out.permit ? { from: String(carry.from),
+      to: String(carry.to), approvalId: String(carry.row.id) } : null;
+    if (used) {
+      out.why = out.why + ', on the approval given for ' + used.from +
+        ', carried over to its gateway ' + used.to;
+    }
+    return { verdict: out, approval: approval, spends: spends,
+             carried: used };
   }
 
   /**
@@ -588,9 +931,12 @@ class AgentDecision {
    *
    * @param evaluation - the evaluation as `authzen_map.ts` read it
    * @param caller - the authenticated enforcement point
+   * @param asker - the application asked about and the caller's own names;
+   *   without it no approval of an exchanged token's is looked for
    * @returns the answer, or null when the subject is not an agent
    */
-  decide(evaluation: Json, caller: Json): AgentAnswer | null {
+  decide(evaluation: Json, caller: Json, asker?: Asker | null):
+      AgentAnswer | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.decide().");
     const facts: Partial<Facts> = {
@@ -600,6 +946,8 @@ class AgentDecision {
     };
     let verdict: Verdict;
     let approval: Json = null;
+    let spends: Spends | null = null;
+    let carried: Carry | null = null;
     try {
       const held = this.agentOf(evaluation.subject);
       if (!held) {
@@ -607,8 +955,8 @@ class AgentDecision {
         return null;
       }
       facts.agentId = URN + String(held.identifier).toLowerCase();
-      ({ verdict, approval } = this.ask(held, evaluation.agent || {}, caller,
-                                        facts));
+      ({ verdict, approval, spends, carried } = this.ask(held,
+        evaluation.agent || {}, caller, facts, asker || null));
     } catch (e) {
       log.debug("Caught in AgentDecision.decide(): " +
         ((e && (e as Error).message) || e));
@@ -620,7 +968,8 @@ class AgentDecision {
           'be read: ' + String((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentDecision.decide(). " + verdict.permit);
-    return { verdict: verdict, approval: approval, facts: facts };
+    return { verdict: verdict, approval: approval, facts: facts,
+             spends: spends, carried: carried };
   }
 }
 
@@ -635,6 +984,6 @@ export = {
   AgentDecision: AgentDecision,
   names: (subject: Json): boolean => shared.names(subject),
   forEdge: (): { held: boolean, personTypes: string[] } => shared.forEdge(),
-  decide: (evaluation: Json, caller: Json): AgentAnswer | null =>
-    shared.decide(evaluation, caller)
+  decide: (evaluation: Json, caller: Json, asker?: Asker | null):
+    AgentAnswer | null => shared.decide(evaluation, caller, asker)
 };

@@ -26,12 +26,15 @@
 //
 // The operations are the real ones, reached through `answerOp()` with a
 // request and a response made here; the read itself is a stand-in.
+//
+// In a process of its own (`tools/own_process.js`): it needs the whole stack.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
 
 const { EventEmitter } = require('events');
 const HttpStatus = require('../common/http_status');
+const { ownProcess } = require('./tools/own_process');
 
 const log = require('bunyan').createLogger({ name: 'cell_reads_first',
   level: process.env.LOG_LEVEL || 'info' });
@@ -333,9 +336,7 @@ async function theRevocation(t) {
   const authn = require('../authn/authn');
   const logout = require('../logout/logout');
   const kept = { isMulti: cells.isMulti, upToDate: CellChannel.upToDate,
-    terminate: logout.terminate, set: authn.sessions.set,
-    materialize: CellSessions.materialize,
-    dematerialize: CellSessions.dematerialize };
+    terminate: logout.terminate, set: authn.sessions.set };
   const channel = realChannel();
   const sessions = new CellSessions({ channel: () => channel });
   sessions.install();
@@ -343,10 +344,10 @@ async function theRevocation(t) {
   try {
     cells.isMulti = () => true;
     CellChannel.upToDate = async () => true;
-    CellSessions.materialize = () => {};
-    CellSessions.dematerialize = () => {};
     authn.sessions.set = () => {};
+    const ended = [];
     logout.terminate = function (name, selection, opts) {
+      ended.push(name);
       if (failing) {
         opts.failures.push('session:one');
       }
@@ -354,8 +355,9 @@ async function theRevocation(t) {
     };
     await ask(channel, 'adopt-session', { realm: '',
       session: { id: 'reads-second' }, projection: { uuid: UUID,
-        dn: 'uid=reads-second', name: 'reads-second', home: 'b',
-        attributes: {} } });
+        dn: 'uid=reads-second,' + require('../ldap/ldap_server').usersDn(),
+        name: 'reads-second', home: 'b', attributes: { uid: ['reads-second'],
+          objectclass: ['inetOrgPerson'], entryuuid: [UUID] } } });
     const revoke = { realm: '', uuid: UUID, reason: 'disabled' };
     let got = await ask(channel, 'revoke-subject', revoke);
     t.check(got.status === HttpStatus.INTERNAL_SERVER_ERROR &&
@@ -371,19 +373,19 @@ async function theRevocation(t) {
     got = await ask(channel, 'revoke-subject', revoke);
     t.check(got.status === HttpStatus.OK && got.body.ended === 0,
       '7. and one more finds nothing to end', JSON.stringify(got));
+    t.equal(ended.join(), 'reads-second,reads-second',
+      '7. each try being about the person');
   } finally {
     cells.isMulti = kept.isMulti;
     CellChannel.upToDate = kept.upToDate;
     logout.terminate = kept.terminate;
     authn.sessions.set = kept.set;
-    CellSessions.materialize = kept.materialize;
-    CellSessions.dematerialize = kept.dematerialize;
   }
   log.debug('Leaving theRevocation().');
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function inside(t) {
+  log.debug('Entering inside().');
   // The whole stack, so that every operation there is is registered.
   require('../common/protocol_stack');
   await theRead(t);
@@ -392,12 +394,15 @@ async function run(t) {
   await everyOperation(t);
   await whatItCosts(t);
   await theRevocation(t);
-  log.debug('Leaving run().');
+  log.debug('Leaving inside().');
 }
 
 module.exports = {
   name: 'cell_reads_first',
   describe: 'an operation of another cell is answered from what this cell ' +
             'stored, or not at all',
-  run: run
+  run: function (t) {
+    return ownProcess(t, __filename, 22);
+  },
+  inside: inside
 };

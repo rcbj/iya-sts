@@ -292,6 +292,9 @@ const GLOBAL_MINTED = {
   // carries nothing else of theirs.
   'agents.hosts': 'the agent hosts of a realm',
   'agents.holds': 'the restriction holds on a realm\'s agent hosts',
+  // The hosts each agent was issued on, which a hold at any of them stops,
+  // is asked at every cell for the same reason. It names hosts only.
+  'agents.boundHosts': 'the agent hosts each agent was issued on',
   // A notice about one, for the person and the administrators, each of whom
   // reads it in the cell they are homed in and not where the hold was
   // placed. It carries what the hold does, and who acted.
@@ -410,6 +413,11 @@ const GLOBAL_MINTED = {
   'admin_stats.revokedJtis': 'revoked token ids',
   'admin_stats.revokedArtifacts': 'revoked artifacts',
   'admin_stats.revokedAssertionIds': 'revoked assertion ids',
+  // When a withdrawn or deleted application's tokens ended (#3426), for the
+  // same reason: a token used in another cell is refused there too. A row
+  // is a client_id and two instants.
+  'applications.tokenEnds': 'when withdrawn or deleted applications\' ' +
+    'tokens ended',
   // Client-chosen replay keys — see the block above.
   'dpop.seenJtis': 'DPoP proof ids already seen',
   'krb5.replayCache': 'Kerberos authenticators already seen',
@@ -613,6 +621,11 @@ const CELL_MINTED = [
   // An opaque access token's claims (#501), minted in this cell the way an
   // authorization code is. The handle is stored as a digest.
   'oauth2.opaqueAccessTokens',
+  // Work that goes on at a further authorization server (#3513): one
+  // person's, under a sign-in or a grant of this cell. The handle is stamped
+  // and stored as a digest.
+  'oauth2.continuationChains', 'oauth2.continuationHops',
+  'oauth2.continuationIssued',
   'oauth2.grantIssued', 'oauth2.grants', 'oauth2_monitor.counters',
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
   // The rest of a large authorization change's revocations (ASVS 5.0.0
@@ -744,6 +757,9 @@ const GLOBAL_JOBS = [
   // The YK-VAL nonce map is global (a client-chosen replay key). One cell
   // sweeps it; every cell would each drop the same rows.
   'yubiotp.nonce-sweep',
+  // The record that an application's tokens ended is global (#3426), so
+  // one cell sweeps it.
+  'applications.token-ends-sweep',
   // And the global tier's tombstone sweep, for the same reason (#1313);
   // the cell's half, persistence.tombstone-purge, runs in every cell.
   'persistence.tombstone-purge-global',

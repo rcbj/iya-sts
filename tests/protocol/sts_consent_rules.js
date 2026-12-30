@@ -38,6 +38,7 @@
 // (`url_match.js`).
 const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
@@ -284,6 +285,13 @@ async function realm(id, mode, settings) {
     await ok(base + "/admin-api/realms/set", { id: id, key: "global.mode",
       value: mode }, "put " + id + " in " + mode + " mode");
   }
+  // Its clients hold shared secrets and send their requests in the address,
+  // and product refuses both by default.
+  for (const key of ["oauth2.requirePublicKeyClientAuthentication",
+                     "oauth2.requirePushedAuthorizationRequests"]) {
+    await ok(base + "/admin-api/realms/set", { id: id, key: key,
+      value: "false" }, "turned " + key + " off on " + id);
+  }
   for (const key of Object.keys(settings || {})) {
     await ok(base + "/admin-api/realms/set", { id: id, key: key,
       value: String(settings[key]) }, "set " + key + " on " + id);
@@ -291,10 +299,16 @@ async function realm(id, mode, settings) {
   const api = base + "/realm/" + id + "/admin-api";
   for (const who of [ALICE, BOB]) {
     await ok(api + "/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password", password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: who, givenName: who.split("-")[0], sn: "Consent",
                     mail: who + "@consent.example.test" } },
       "created " + who + " in " + id);
+    // A password an administrator types is temporary in product.
+    await ownPassword.ownPassword(base + "/realm/" + id, who, PASSWORD,
+      function (one, value) {
+        return postJson(api + "/users/set-password",
+                        { user: one, password: value });
+      });
   }
   log.debug("Leaving realm().");
   return api;

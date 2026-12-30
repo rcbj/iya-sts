@@ -39,6 +39,7 @@ async function realm(root, tag, scopes) {
   const people = {};
   await kit.admin(root, '/realms/create', { id: id, name: id,
     domain: id + '.example.net', overrides: { 'mail.transport': 'off' } });
+  await kit.classify(base);
 
   async function client(name, fields) {
     log.debug('Entering client(). ' + name);

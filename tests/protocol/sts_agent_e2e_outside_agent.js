@@ -48,6 +48,10 @@ const ID_JAG = 'urn:ietf:params:oauth:token-type:id-jag';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 
 const WORLD = {
+  // The supplier's issuer binds its assertions to no key, which product mode
+  // refuses unless the realm says otherwise (#3513). This one does: most
+  // gateways here are shown a token that is bound to none.
+  overrides: { 'oauth2.identityAssertionBinding': 'optional' },
   people: ['alice', 'security'],
   agents: ['procurement', 'courier'],
   issuers: [{ name: LOGIN, people: ['alice'] }],

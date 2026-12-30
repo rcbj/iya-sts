@@ -1165,14 +1165,14 @@ class WsTrust {
   }
 
   // The application a party authenticated as, by the name it presented:
-  // the entry of that identifier, else the one registering it as a
-  // client_id. Null for a person, or a name nothing registers.
+  // the one that answers for it as a client_id, else the entry of that
+  // identifier. Null for a person, or a name nothing registers.
   private applicationOf(name) {
     const { applications, log } = this.deps;
     log.debug("Entering WsTrust.applicationOf().");
     const wanted = String(name || '').trim();
     const found = wanted
-      ? (applications.get(wanted) || applications.forClientId(wanted) || null)
+      ? (applications.forClientId(wanted) || applications.get(wanted) || null)
       : null;
     log.debug("Leaving WsTrust.applicationOf(). " +
               (found ? found.identifier : 'None.'));
@@ -4728,8 +4728,8 @@ class WsTrust {
       .map((sub) => {
         const clientId = /^urn:sts:client:./.test(sub)
           ? sub.slice('urn:sts:client:'.length) : sub;
-        const app: any = applications.get(clientId) ||
-          applications.forClientId(clientId);
+        const app: any = applications.forClientId(clientId) ||
+          applications.get(clientId);
         if (app) {
           return { nameId: String(app.identifier), format: '', instant: '' };
         }
@@ -6362,6 +6362,7 @@ class WsTrust {
       ? { risk: options.doorRisk.facts } : {};
     const roleAnswer = gate.check(Object.assign({
       application: audience,
+      presentsClientId: false,
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
                  authenticated: !nobody },

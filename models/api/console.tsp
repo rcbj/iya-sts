@@ -181,6 +181,7 @@ namespace IyaSts.Api.Console {
     `firstAt`?: numeric;
     `lastAt`?: numeric;
     `selfTarget`?: boolean;
+    `parent`?: string;
     `chiefRole`?: string;
     `grants`?: integer;
     `exposes`?: integer;
@@ -738,7 +739,12 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
       `keyEncryptionKey`?: string;
       `databasePassword`?: string
     };
-    `persistence`?: WithEnabledMode;
+    `persistence`?: {
+      `enabled`?: boolean;
+      `mode`?: string;
+      `keepsSigningKeys`?: boolean;
+      `keepsIssued`?: boolean
+    };
     `version`?: WithVersionStampedBuildInfo;
     `locale`?: `WithNegotiatedOfferedDescription`
   },

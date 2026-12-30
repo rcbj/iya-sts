@@ -1061,6 +1061,13 @@ function scrub(value, name) {
     log.debug("Leaving scrub(). An instant.");
     return '<epoch>';
   }
+  // And one in milliseconds, by name: the instant each client a token
+  // descends from is judged by (#3426, `sts_origin_clients[].at`).
+  if (name === 'at' && typeof value === 'number' && value >= 1.7e12 &&
+      value < 2.2e12) {
+    log.debug("Leaving scrub(). An instant in milliseconds.");
+    return '<epoch-ms>';
+  }
   if (name && VOLATILE_MEMBERS.indexOf(name) >= 0 && value !== undefined &&
       value !== null && value !== '') {
     log.debug("Leaving scrub(). A volatile member.");

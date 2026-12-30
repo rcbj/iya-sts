@@ -67,6 +67,11 @@ const FIELDS: Record<string, Field> = {
   operators: { name: 'operators', kinds: ['people', 'groups'], many: true },
   // An agent host's, which has several.
   owners: { name: 'owners', kinds: ['people', 'groups'], many: true },
+  // An agent host's own Agent Supervisors (#3523), in a form of their own:
+  // under two-person approval a change to them is held, and a change to the
+  // owners is not.
+  supervisors: { name: 'supervisors', kinds: ['people', 'groups'],
+                 many: true, form: 'supervisors' },
   offer: { name: 'sponsor', kinds: ['people'] },
   // The person a hold is placed on, and the one the holds are listed for.
   userId: { name: 'userId', kinds: ['people'] },
@@ -77,7 +82,10 @@ const FIELDS: Record<string, Field> = {
   host: { name: 'host', kind: 'hosts' },
   // Where a hold is placed.
   hostId: { name: 'hostId', kind: 'hosts' },
-  // An agent host's own.
+  // An agent host's own: the application it runs, by its identifier (#3521).
+  // `clientId` is what the page of an agent with no host names it by.
+  application: { name: 'application', kind: 'applications',
+                 form: 'settings', max: 256 },
   clientId: { name: 'clientId', kind: 'applications', form: 'settings',
               max: 256 },
   spiffeIds: { name: 'spiffeIds', kind: 'spiffe', many: true, typed: true,
@@ -201,7 +209,8 @@ class AgentPeople {
    * @returns the name
    */
   static nameOf(token: string): string {
-    return FIELDS[base(token)].name || XacmlFields.parameterOf(token);
+    return FIELDS[base(token)].name || XacmlFields.entryNameOf(token) ||
+      XacmlFields.parameterOf(token);
   }
 
   /**

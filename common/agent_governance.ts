@@ -758,6 +758,7 @@ class AgentGovernance {
         // A group or an application has no notices of its own.
         people: this.audienceOf(held).filter((one) => !!this.dnOf(one)),
         kind: 'agent-state', ref: held.identifier,
+        agent: held.identifier,
         values: { agent: held.displayName || held.identifier, state: state,
                   reason: reason || '-', actor: actor } });
     } catch (e) {

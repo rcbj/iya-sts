@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "L'algorithme JWS avec lequel les jetons d'accès sont signés (et les jetons d'actualisation, tant que oauth2.refreshTokenSigningAlg vaut access-token), par la clé de ce domaine pour cet algorithme — chacune est publiée dans le JWKS. ES384 par défaut (#2529, la signature classique de CNSA 1.0 ; une installation mise à niveau depuis 1.1 conserve default). default est RS256, et PS256 sous FAPI 1.0 Advanced, qui refuse aussi tout autre algorithme que PS256 ou ES256. Un serveur d'autorisation nommé peut avoir le sien (access_token_signing_alg). Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, l'algorithme par défaut du domaine signe à la place."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Algorithme de signature par défaut de l’ID Token"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "L’algorithme JWS avec lequel un ID Token est signé lorsque son client n’a enregistré aucun id_token_signed_response_alg. ES384 par défaut. La valeur par défaut d’OpenID Connect est RS256 (Dynamic Client Registration 1.0, section 2), et régler ce paramètre sur RS256 la rétablit. Un client qui a enregistré un algorithme le conserve, et RS256 reste listé dans id_token_signing_alg_values_supported. Les Back-Channel Logout Tokens, les Command Tokens et la réponse du point de terminaison des groupes suivent la même valeur par défaut. FAPI 1.0 Advanced et FAPI 2.0 signent en PS256 par défaut, quoi qu’indique ce paramètre. Un algorithme avec lequel le domaine ne peut pas signer (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning) signe en RS256 à la place."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format du jeton d’accès"
@@ -3278,6 +3286,102 @@
   "oauth2.jwtBearerGrant|description": {
     "en": "4ad57b3cfaf91b71",
     "text": "Indique si le point de terminaison de jeton exécute grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer — une partie de confiance signe une assertion nommant une personne, et ce serveur d’autorisation émet un jeton d’accès pour elle. Il est ACTIVÉ, et les métadonnées n’annoncent le grant que tant qu’il l’est : un membre grant_types_supported est une promesse. Le désactiver permet à l’auteur d’un client de tester ce que fait son code face à un serveur qui ne le propose pas. Il N’affecte PAS RFC 7523 section 2.2 — l’authentification client par assertion — qui est une fonctionnalité différente partageant un format de document."
+  },
+  "oauth2.identityAssertionBinding|label": {
+    "en": "27e10c9a8e997d6a",
+    "text": "Lier les assertions d’identité (ID-JAG) à une clé"
+  },
+  "oauth2.identityAssertionBinding|description": {
+    "en": "24cdc918aaa5a9b9",
+    "text": "Indique si une assertion d’identité (ID-JAG) doit être liée à une clé que le client prouve, avec une preuve DPoP ou un certificat client. `required` refuse d’en émettre une sans clé et d’en utiliser une qui n’en nomme aucune. `optional` accepte les deux, et en lie tout de même une chaque fois que le client prouve une clé. `auto` vaut required en mode produit et optional en développement."
+  },
+  "oauth2.actorProfile|label": {
+    "en": "cc35c18b35cd21fe",
+    "text": "Acteurs dans les assertions d’identité"
+  },
+  "oauth2.actorProfile|description": {
+    "en": "ac9bb63a1fee2d7f",
+    "text": "Indique si une assertion d’identité (ID-JAG) dit quel agent agit pour la personne, selon OAuth Actor Profile for Delegation. `00` est la révision de ce brouillon, et tout serveur d’autorisation qui échange des assertions avec celui-ci doit suivre la même. Quand c’est activé, un agent se nomme avec un actor_token lorsqu’il demande l’assertion, et le jeton émis pour l’assertion porte les mêmes acteurs. Un Transaction Token établi à partir d’un tel jeton les nomme aussi, le client qui l’a demandé étant le plus extérieur. Quand c’est désactivé, un actor_token envoyé pour une assertion d’identité n’est pas lu."
+  },
+  "oauth2.actorChainDepth|label": {
+    "en": "799ccbf4405c87d3",
+    "text": "Nombre maximal d’acteurs dans une chaîne"
+  },
+  "oauth2.actorChainDepth|description": {
+    "en": "bdba9ff86bcfe9f4",
+    "text": "Nombre d’acteurs, chacun agissant pour le suivant, qu’une assertion d’identité peut nommer tant que oauth2.actorProfile est activé. Une requête qui en ajouterait un de plus est refusée, de même qu’une assertion qui arrive avec davantage. Une chaîne n’est jamais raccourcie."
+  },
+  "oauth2.identityContinuation|label": {
+    "en": "eaafd67dcf0199ef",
+    "text": "Poursuivre le travail auprès d’un autre serveur d’autorisation"
+  },
+  "oauth2.identityContinuation|description": {
+    "en": "03c05af1648cfaff",
+    "text": "Indique si un service appelé avec le jeton d’accès d’une personne peut poursuivre ce travail auprès d’un serveur d’autorisation situé plus loin, selon Identity Continuation Assertion for ID-JAG. `02` est la révision de ce brouillon, et tout serveur de la chaîne doit suivre la même. C’est activé pour les deux côtés : ce service commence et poursuit des chaînes en tant que fournisseur d’identité, et atteste ce qu’il a accepté en tant que serveur d’autorisation d’une API. L’activer ne permet rien tant que l’enregistrement d’un serveur d’autorisation ne dit pas qui peut poursuivre et vers où."
+  },
+  "oauth2.continuationHops|label": {
+    "en": "14c2eef954fa0293",
+    "text": "Nombre maximal d’étapes dans une chaîne de travail poursuivi"
+  },
+  "oauth2.continuationHops|description": {
+    "en": "e859fa43a91c2cd1",
+    "text": "Nombre d’assertions d’identité (ID-JAG) qui peuvent être émises dans une chaîne, sur toutes ses branches réunies et la première comprise. Une chaîne recommencée à partir de la même connexion ou du même jeton d’actualisation, par le même client pour le même serveur, est comptée avec elle."
+  },
+  "oauth2.continuationFanOut|label": {
+    "en": "492a0fe18f8348d5",
+    "text": "Nombre maximal de branches à partir d’une étape d’un travail poursuivi"
+  },
+  "oauth2.continuationFanOut|description": {
+    "en": "df4a94ec5a4f03e3",
+    "text": "Nombre de fois que le travail peut être poursuivi à partir d’une étape d’une chaîne. 0 ne fixe aucune limite propre, et la limite sur les étapes d’une chaîne s’applique toujours."
+  },
+  "oauth2.continuationRate|label": {
+    "en": "947db05cf192bbbd",
+    "text": "Nombre maximal de continuations par minute"
+  },
+  "oauth2.continuationRate|description": {
+    "en": "12383f71e251854d",
+    "text": "Nombre d’assertions d’identité qui peuvent être émises dans une chaîne en une minute. 0 ne fixe aucune limite. Les requêtes refusées ne sont pas comptées."
+  },
+  "oauth2.continuationLifetimeS|label": {
+    "en": "5586fc3e30328126",
+    "text": "Durée de vie maximale d’une chaîne de travail poursuivi (secondes)"
+  },
+  "oauth2.continuationLifetimeS|description": {
+    "en": "9e684a02983d5de4",
+    "text": "Combien de temps après sa première assertion d’identité le travail peut encore être poursuivi. Une chaîne se termine plus tôt lorsque la connexion ou le grant à partir duquel elle a été commencée se termine."
+  },
+  "oauth2.continuationRetryS|label": {
+    "en": "3605d8ff6b7463dc",
+    "text": "Répéter une réponse de continuation perdue pendant (secondes)"
+  },
+  "oauth2.continuationRetryS|description": {
+    "en": "29eb17cfe5f021e5",
+    "text": "Combien de temps la même requête, envoyée de nouveau avec la même Identity Continuation Assertion, reçoit la même assertion d’identité, pour un client qui a perdu la première réponse. 0 refuse toute seconde utilisation. La réponse est conservée chiffrée, et seule cette assertion la déchiffre."
+  },
+  "oauth2.identityAssertionTrustPolicy|label": {
+    "en": "52853d188c03a712",
+    "text": "Juger les émetteurs d’assertions d’identité selon une politique"
+  },
+  "oauth2.identityAssertionTrustPolicy|description": {
+    "en": "c02f23dfdcac72da",
+    "text": "Indique si un serveur d’autorisation qui accepte des assertions d’identité (ID-JAG) d’autres fournisseurs d’identité peut avoir une politique de confiance, selon OAuth Trust Framework for JWT Authorization Grants. `01` est la révision de ce brouillon. Un serveur sans politique accepte les émetteurs qu’il énumère, comme auparavant. Un serveur qui en a une n’accepte que ce qui la satisfait, et n’accepte rien tant que ceci est désactivé."
+  },
+  "oauth2.trustPolicyResolver|label": {
+    "en": "e1d1b632261e046a",
+    "text": "Résolveur DNS pour les politiques de domaine"
+  },
+  "oauth2.trustPolicyResolver|description": {
+    "en": "016d790243615791",
+    "text": "L’adresse https d’un résolveur DNS over HTTPS (RFC 8484), à qui l’on demande si le propriétaire d’un domaine de messagerie permet à un fournisseur d’identité de parler au nom de ses personnes. Il doit valider chaque réponse avec DNSSEC : une réponse qu’il ne marque pas comme validée est considérée comme venant d’un domaine non signé. Sans résolveur, aucune politique de domaine ne peut être lue, et une politique de confiance qui en a besoin n’accepte rien."
+  },
+  "oauth2.publicSuffixListUrl|label": {
+    "en": "d5b9641b172c0648",
+    "text": "Adresse de la liste des suffixes publics"
+  },
+  "oauth2.publicSuffixListUrl|description": {
+    "en": "5a23bb39d45bcc35",
+    "text": "L’endroit d’où est récupérée la liste des suffixes publics, qui dit dans le domaine de qui se trouve une adresse e-mail. Elle n’est récupérée que lorsqu’une politique de confiance s’interroge sur un domaine, au plus une fois par jour dans chaque processus, et n’est plus utilisée une fois qu’elle a 30 jours."
   },
   "oauth2.jwtBearerRequireRegisteredIssuer|label": {
     "en": "9a5918f7a178671a",
@@ -3716,8 +3820,8 @@
     "text": "En-tête de certificat de l’ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Indique si un ID TOKEN nomme la chaîne de certificats de la clé qui l’a signé, en RS256 et dans tout id_token_signed_response_alg qu’un client a enregistré — y compris les clés post-quantiques, une fois certifiées. `x5u` — la valeur par défaut — est l’adresse de la chaîne sur ce service, `/pki/chain/{scope}/{sha256}.pem`, une centaine d’octets ; `x5c` est la chaîne en ligne, la feuille en premier et la racine du service en dernier, en DER base64, plusieurs kilo-octets ; `both` donne les deux et `none` aucun. Dans les deux cas, c’est ce dont a besoin une partie de confiance qui ne détient que le jeton pour atteindre les points de distribution de CRL, le répondeur OCSP et l’adresse caIssuers de chaque certificat. Une clé pas encore certifiée sous l’AC émettrice JOSE de ce domaine, et une signature HMAC, n’en reçoivent aucun. RFC 7515 section 4.1.5 exige que la récupération `x5u` utilise TLS : avec global.https désactivé, l’adresse est en `http://` et un vérificateur strict refusera de la suivre. Les en-têtes JWE n’en reçoivent jamais — aucune clé certifiée de ce service ne chiffre quoi que ce soit. Réglable par domaine."
+    "en": "9fd950299f964d1f",
+    "text": "Indique si un ID TOKEN nomme la chaîne de certificats de la clé qui l’a signé, dans l’algorithme par défaut (oauth2.idTokenSigningAlg) et dans tout id_token_signed_response_alg qu’un client a enregistré — y compris les clés post-quantiques, une fois certifiées. `x5u` — la valeur par défaut — est l’adresse de la chaîne sur ce service, `/pki/chain/{scope}/{sha256}.pem`, une centaine d’octets ; `x5c` est la chaîne en ligne, la feuille en premier et la racine du service en dernier, en DER base64, plusieurs kilo-octets ; `both` donne les deux et `none` aucun. Dans les deux cas, c’est ce dont a besoin une partie de confiance qui ne détient que le jeton pour atteindre les points de distribution de CRL, le répondeur OCSP et l’adresse caIssuers de chaque certificat. Une clé pas encore certifiée sous l’AC émettrice JOSE de ce domaine, et une signature HMAC, n’en reçoivent aucun. RFC 7515 section 4.1.5 exige que la récupération `x5u` utilise TLS : avec global.https désactivé, l’adresse est en `http://` et un vérificateur strict refusera de la suivre. Les en-têtes JWE n’en reçoivent jamais — aucune clé certifiée de ce service ne chiffre quoi que ce soit. Réglable par domaine."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -5619,6 +5723,14 @@
     "en": "c4d43543f2ee3efa",
     "text": "L’algorithme de chiffrement de contenu JWE des jetons d’actualisation. A256GCM, la valeur par défaut, est AES-256, qu’exige CNSA 1.0 ; les choix à 128 et 192 bits sont en dessous. Un serveur d’autorisation nommé peut avoir le sien (refresh_token_encryption_enc). Comme l’alg ci-dessus, il est lu à chaque émission et une modification ne laisse en plan aucun jeton déjà émis."
   },
+  "oauth2.sealOriginClients|label": {
+    "en": "96ede7636a15e8d1",
+    "text": "Sceller les clients dont un jeton est issu"
+  },
+  "oauth2.sealOriginClients|description": {
+    "en": "b12c782275f4dee0",
+    "text": "Un jeton d’accès, un jeton d’identité (ID Token) ou une assertion d’identité émis à partir du jeton d’une autre application énumère les applications dont il est issu, de sorte qu’il prend fin lorsque l’une d’elles est retirée ou supprimée. Désactivé, la valeur par défaut, la liste est la revendication en clair sts_origin_clients, qu’un serveur de ressources ou une partie de confiance détenant le jeton peut lire. Activé, c’est la revendication sts_oc à la place, la liste chiffrée en JWE sous les clés de chiffrement des jetons d’actualisation du domaine, que seul ce service peut lire. Les deux formes sont lues quoi que dise ce paramètre, de sorte qu’un changement n’abandonne aucun jeton déjà émis."
+  },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Chiffrement du jeton d’actualisation : taille de clé RSA (bits)"
@@ -6238,6 +6350,14 @@
   "applications.max|description": {
     "en": "5c3c6e73561bf984",
     "text": "Nombre d’entrées pouvant exister sous ou=applications — un client_id OAuth, un wtrealm WS-Federation, un entityID SAML, un AppliesTo WS-Trust, un SPN Kerberos. Le registre EST ce conteneur : c’est donc une limite d’annuaire et elle se comporte comme telle : au-delà, une nouvelle application est REFUSÉE avec un avertissement plutôt qu’une ancienne évincée, car un annuaire qui supprimerait discrètement des entrées serait la pire source de vérité possible. Elle est distincte de ldap.maxEntries, qui plafonne l’arbre entier, afin qu’un générateur de client_id emballé ne puisse pas remplir l’annuaire et empêcher la création de personnes."
+  },
+  "applications.tokenEndsMax|label": {
+    "en": "116fb67302e66515",
+    "text": "Traces de jetons terminés conservées"
+  },
+  "applications.tokenEndsMax|description": {
+    "en": "222ed6020f2ad8ff",
+    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré ou que son entrée est supprimée, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -10976,8 +11096,8 @@
     "text": "Refuser les mots de passe connus de fuites de données"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur la liste fournie des dix mille mots de passe les plus courants est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
+    "en": "8f065be1dd4950bf",
+    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur l’une des listes fournies (les dix mille mots de passe les plus courants, et les dix mille plus courants de 12 caractères ou plus) est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -11496,8 +11616,8 @@
     "text": "Groupe des superviseurs d’agents"
   },
   "roles.agentSupervisorGroup|description": {
-    "en": "3f8ef205827d167e",
-    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Ils sont avertis des blocages, de la quarantaine et des examens à faire à la place des administrateurs. Vide, la valeur par défaut, signifie personne : les administrateurs font cela et sont avertis."
+    "en": "48da4d3149903f34",
+    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Ils supervisent les agents de chaque hôte qui n’en nomme aucun en propre, et les agents qui ne sont sur aucun hôte. Un hôte qui nomme ses propres superviseurs (Supervisors sur la page de l’hôte, ou supervisors dans /admin-api/agent-hosts) les a à la place de ceux du realm pour ses agents (#3523). Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Les avis de blocage, de quarantaine et d’examens à faire vont aux superviseurs de l’hôte, sinon à ceux du realm, sinon aux administrateurs. Vide, la valeur par défaut, signifie personne : là où un hôte n’en nomme pas non plus, les administrateurs font cela et sont avertis."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -15012,8 +15132,8 @@
     "text": "Classes d’opérations"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Seul un administrateur de la sécurité peut modifier ce paramètre."
+    "en": "83a95900be15fae0",
+    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Un hôte d’agents peut nommer ses propres classes (Operation classes sur la page de l’hôte, ou operationClasses dans /admin-api/agent-hosts, #3584) : chacune remplace cette classe de l’opération pour les agents de l’hôte, et une opération qu’il ne nomme pas garde la classe d’ici. Quand les agents d’une chaîne de délégation s’exécutent sur plusieurs hôtes, ou sur aucun, c’est la classe la plus stricte parmi leurs hôtes et ce paramètre qui compte. Seul un administrateur de la sécurité peut modifier ce paramètre, ou celles d’un hôte."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",
@@ -15118,6 +15238,14 @@
   "agents.approvedTokenLifetimeS|description": {
     "en": "c9990b957c40f5a4",
     "text": "Durée de vie maximale d’un jeton d’accès émis pour une transaction approuvée. Aucun jeton de rafraîchissement ne l’accompagne."
+  },
+  "agents.approvalCarriesToGateway|label": {
+    "en": "3af642d5f8a24c0c",
+    "text": "Une approbation vaut aussi pour l'agent de la passerelle"
+  },
+  "agents.approvalCarriesToGateway|description": {
+    "en": "2a7e85c735173542",
+    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour une passerelle enregistrée comme agent directement sous lui, lorsque l'application de l'agent nomme cette passerelle dans oauthAgentGateway, que l'appel porte sur la même transaction et la même audience, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours consommée qu'une fois, par celui des deux qui l'utilise, et une suspension ou une mise en attente n'importe où dans la chaîne refuse toujours. Désactivé, l'agent de la passerelle a besoin de sa propre approbation."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

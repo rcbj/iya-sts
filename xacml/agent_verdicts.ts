@@ -173,6 +173,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'no-principal': { default: 'STS-AGENT-0397' },
   'no-host': { default: 'STS-AGENT-0215' },
   'held': { default: 'STS-AGENT-0223', use: 'STS-AGENT-0223' },
+  'held-above': { default: 'STS-AGENT-0986', use: 'STS-AGENT-0986' },
   'lifecycle': { default: 'STS-AGENT-0302' },
   'restricted-delegator': { default: 'STS-AGENT-0160' },
   'inactive-delegator': { default: 'STS-AGENT-0302' },
@@ -183,6 +184,8 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
                      renew: 'STS-AGENT-0352' },
   'no-session': { default: 'STS-AGENT-0441' },
   'compromised': { default: 'STS-AGENT-0417', use: 'STS-AGENT-0417' },
+  'compromised-above': { default: 'STS-AGENT-0987',
+                         use: 'STS-AGENT-0987' },
   'unassessed': { default: 'STS-AGENT-0537', use: 'STS-AGENT-0537' },
   'answerable': { default: UNKNOWN },
   'unknown': { default: UNKNOWN, use: UNKNOWN },
@@ -414,11 +417,13 @@ class AgentVerdicts {
     env(FACT.LIFECYCLES, facts.lifecycles || []);
     env(FACT.DELEGATOR_LIFECYCLE, one(facts.delegatorLifecycle || undefined));
     env(FACT.HOLDS, one(facts.holds), TYPE.INTEGER);
+    env(FACT.HOLDS_ABOVE, one(facts.holdsAbove), TYPE.INTEGER);
     env(FACT.HOSTS, one(facts.hostCount), TYPE.INTEGER);
     env(FACT.ATTESTATION, one(facts.attestation));
     env(FACT.ATTESTATION_REQUIRED, one(facts.attestationRequired),
         TYPE.BOOLEAN);
     env(FACT.COMPROMISED, one(facts.compromised), TYPE.BOOLEAN);
+    env(FACT.COMPROMISED_ABOVE, one(facts.compromisedAbove), TYPE.BOOLEAN);
     env(AGENT.RISK, one(facts.risk));
     env(FACT.CREDENTIAL, one(facts.credential));
     env(FACT.FIRST_USE, one(facts.firstUse), TYPE.BOOLEAN);

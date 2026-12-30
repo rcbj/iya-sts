@@ -43,7 +43,7 @@
 //
 // EVERY GATEWAY RUNS even where an earlier one failed, and the job fails
 // naming each that did. A world that passed is removed; one that failed is
-// kept. `E2E_GATEWAYS=lab,obot` is a hand run over some.
+// kept. `E2E_GATEWAYS=lab,contextforge` is a hand run over some.
 //
 // Not a job.
 // ---------------------------------------------------------------------------

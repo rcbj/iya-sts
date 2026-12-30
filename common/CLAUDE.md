@@ -20,6 +20,7 @@ more than one family needs it, not because it felt general.
 | `http_status.ts` | **`HttpStatus`, THE HTTP STATUS CODES BY THE NAMES RFC 9110 GIVES THEM.** One static field per code in section 15, plus 429 (RFC 6585), 507 (RFC 4918) and 508 (RFC 5842). Callers use the field: `res.status`, `writeHead`, `sendStatus`, `redirect`'s status argument, a comparison or assignment of `status` or `statusCode`, an object property of those names, an assertion of one, and the argument of a parameter named `status`. A range check that only asks whether a number is a three-digit status (`status < 100`, `status > 999`, `status <= 599`) stays numeric. A leaf with no require and no method, so a `web_*.ts` bundle may import it. `tests/http_status.js` fails when a number returns to one of those places. |
 | `response_handler.ts` | **`ResponseHandler`, THE DOOR EVERY RESPONSE LEAVES THROUGH.** `bind()` wraps `writeHead` from the first line of `enterRealm()` (nothing may sit above that middleware), from the debugger's first middleware, from the plain-HTTP revocation listener and from the inter-cell listener. The security-header flush calls `prepare()` before its own checks. `registerHeader(name, fn)` adds a header for a future feature through `set(name, value)`: a header the security doors own is ignored, a value that would split a line is stripped, and a header already set is left. With none registered the bytes are unchanged, including a parser refusal and a CONNECT. `offer(stage, err, req, res, builtin)` is what the body-parser error middleware (`parser`), `response_models.answerExceptions()` (`route`), the parser-refusal socket and the worker's directory refusal call. `registerErrorHandler(name, fn, { stage, place })` plugs a handler in `before` the built-in (the default) or `after` it. The built-in is the caller's own function, the same audit row and the same JSON shape and the same `next(err)`, and it runs whenever no plug-in returns true. A plug-in that throws is contained and the built-in still answers. `tests/response_handler.js`. |
 | `memory_protection.ts` | **KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30).** The flags `process_memory.ts`'s re-exec adds for OpenSSL's secure heap (`keys.secureHeapBytes`) and RLIMIT_CORE 0 (`/bin/sh -c 'ulimit -c 0 && exec …'`), the start's report of both, `status()` for `/admin-api/encryption`'s `memory`, and the per-process job `keys.memory-residency` (idle data keys dropped through `keystore.evictIdleDeks()`, the arena watched). A static utility class; `crypto` and `keystore` only lazily. See *THE KEYS IN MEMORY*. |
+| `background_compilers.js` | **A PROCESS THAT CALLS `process.exit()` EXITS (#3562, 2026-12-29).** `off()` turns off Maglev and concurrent Sparkplug, V8's two compilers that can wait on a worker thread for a collection the exiting main thread never runs. First thing after the re-exec in `server.js`, first thing in `tests/run.js`, and preloaded into every process the runners start (`tests/tools/exit-cleanly.js`). A leaf; the header has the stacks, the rate and why it is no command-line flag. Node 24.24.0 hangs the same way |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
@@ -94,7 +95,7 @@ more than one family needs it, not because it felt general.
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. **ONE REFERENCE NAMES ONE AGENT ON EVERY NODE**: where processes share a store, `bindAlone()` claims the reference, hears the others' writes and judges the whole act again, so `issue()` and `rotate()` answer a promise there; `STS-AGENT-0850` and `0851` are its 503s. `tests/agent_register_races.js`. |
 | `agent_registration.ts` | **AN AGENT THAT REGISTERS ITSELF (#3309)**: RFC 7591 and one extension member, whose specification is `docs/v1.3.x/agent-registration.md` — a change to what is read here is a change to that page. It makes a client and a PENDING agent, or neither, under one claim per realm. The agent's owner and sponsor are the person `agents.registrationSponsor` names, never the ones the request names; an empty setting is the extension off. Whose agents may is the policy's act `register`. `tests/agent_registration.js`. |
-| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. Its `rules` (#3517) only take scopes away, and one that cannot be read makes the registration match nothing. `tests/agent_platforms.js`. |
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
@@ -107,7 +108,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_held_calls.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
-| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
+| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271), AND EACH HOST'S (#3523).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **A host that names `supervisors` replaces the realm's for its agents** (`supervisesHost()`, `supervisesAgent()`: any of the agent's hosts; no host is the realm's; unreadable hosts are nobody's), and `listFor({ agent, host })` is who a notice goes to. Groups are read at every question. `agent_hosts.ts` indexes `supervisor:<key>` and `supervised`, so who supervises which host is never a walk. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
@@ -934,10 +935,20 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   stored**: it is read only at a build, and a stored value reads as an
   operator's choice and switches off each use case's preference
   (`algorithmsForUseCase()`).
-* **What a specification fixes stays.** An ID Token without a registered
+* **What a specification fixes stays.** ~~An ID Token without a registered
   `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
-  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
-  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  certification)~~ — **REVERSED BY #3598 (rcbj, 2026-12-29): such an ID
+  Token is ES384 too**, by `oauth2.idTokenSigningAlg` (`ES384`, per realm,
+  RS256 a setting away; it departs from Registration section 2 knowingly).
+  `helpers.idTokenDefaultAlg()` is its one reader, asked after the client's
+  registration and FAPI's PS256, by `idToken()`, the groups endpoint, the
+  Back-Channel Logout Token and the Command Token (each signed as the
+  client's ID Token is); an algorithm the realm may not sign with is RS256
+  (`STS-KEYS-0302`, once), never `defaultJoseAlg()`. The conformance suite
+  asks RS256 only of a client that registers it (`oidcc-idtoken-rs256`). No
+  upgrade pin: an upgraded install moves too, and the release note says how
+  to put RS256 back. `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, is still NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
   (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
   has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
   has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP
@@ -2028,6 +2039,7 @@ request worker possible at all.
 | 0 | `common/compiled_tree` | Before everything (#50): refuses a tree whose TypeScript is not compiled, and requires nothing of this service. Called by `server.js` itself rather than listed in `protocol_stack.ts`. | `common/CLAUDE.md` |
 | 1 | `common/config_file` | First of all that configures anything; every reader of `CONFIG_FILE` is below it. | `common/CLAUDE.md` |
 | 1a | `common/process_memory` | Right after `config_file` (#341), called by `server.js` itself: it may re-execute the process with a heap limit before anything else is loaded. A leaf. | `common/CLAUDE.md` |
+| 1b | `common/background_compilers` | Right after 1a (#3562), called by `server.js` itself: a flag set before the re-exec would be lost with the process it replaces. A leaf. | `common/CLAUDE.md` |
 | 2 | `common/app` | Before every protocol module and every `register()` call: routes are registered against it, and middleware applies only to routes added after it. Also installs the JWT recorder (rule 3e). | `common/CLAUDE.md` |
 | 2a | `common/realms` | No line of its own (loaded by `app` and `helpers`), but above every setting read and every store: requiring it fills `config.js`'s realm slot (rule 3m). | `common/CLAUDE.md` |
 | 3–4 | `common/helpers`, `common/config` | `config.js` is below `helpers.js` and requires nothing here. | `common/CLAUDE.md` |
@@ -2307,6 +2319,8 @@ made that collision harmless.
 | `common/crypto_impl/x509.js` | `setExternalSigner` (a certificate, CRL or OCSP answer signed by a key x509.js does not hold — a CA key in the HSM — through `crypto.js`'s `hsmX509SignatureAsync()`), filled by `common/pki.js` at load, through `crypto.js`'s `x509SetExternalSigner()` since #2647 P3: x509.js may require nothing outside its directory, and `crypto.js`, which loads it through `crypto_impl/door_pki.js`, leaves the fill to the PKI so it happens when it always did (ASVS 5.0.0 13.3.3) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
 | `common/crypto.js` | `setPkcs11KeyResolver` (an HSM signing key's reference found on a token this thread holds, in place or, asked `{ async: true }`, off the event loop), filled by `common/secrets.js` at load, which requires `crypto.js` and so cannot be required back (#1955 P8) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
 | `common/crypto.js` | `setXmlRsaGrandfathered` (whether an RSA key under the XML signature floor was registered before 1.2.0, and for which partner; EMPTY IS NOBODY GRANDFATHERED), filled by `common/xml_rsa_grandfathered.js` at load. Both ways round: `crypto.js` is a leaf (rule 3r), and requiring the record would pull `realms` minted stores, the directory and the federation register into every signature check's load; the record requires `crypto.js` for the key digest, so a require back is a cycle (#2404) | `common/CLAUDE.md` (item 8 of *Held to Wycheproof*) |
+
+| `oauth-oidc/dpop.ts` | `setEndedCheck` (whether an access token's client's tokens ended, or in product it is not registered: `oauth2.ts`'s `endedWithClient()`, the question introspection asks; EMPTY REFUSES NOTHING), filled by `oauth-oidc/oauth2.ts` in `registerRoutes()` (#3426) | `oauth-oidc/dpop.ts`'s comment above the slot |
 
 **`setTruststore()` is the one slot not filled by the module that owns what
 it carries** — `common/protocol_stack.ts` fills it, because the owner is first
@@ -5609,6 +5623,155 @@ with `Cannot find module` naming a file the operator never mentioned.
    do; the drill-down pages its ATTRIBUTE list under `attributesPage` rather
    than the bare `page`, which is `pagingOf()`'s convention for a view holding a
    list that is not the top-level one.
+
+   **WHO REGISTERED AN ENTRY IS READ IN ONE PLACE, `registeredByOf()`
+   (#3426).** `forgetRegistration()` clears `appRegisteredBy` for every value a
+   client writes for itself (`rfc7591`, `oidfed-automatic`, `oidfed-explicit`)
+   and keeps an administrator's, LDAP's and the seeding's. A value that only a
+   client's own federation registration writes counts only while
+   `appRegistered` is TRUE; an administrator's, LDAP's and the seeding's count
+   whatever it says, since an entry an administrator made has it FALSE. The
+   public keys stay on a withdrawn entry: being registered is what decides.
+
+   **ONE ENTRY ANSWERS FOR A client_id, `loadClient()` (#3426)**: whether the
+   client is registered, its credentials and its metadata are read off the same
+   one. An administrator may list a client_id on an entry of another name, and
+   that is a registration of its own. The order is `byStanding()`'s, for
+   `forClientId()` too: a registered entry before one that is not, then the one
+   named like the client_id, then the identifier. The entry of that name gives
+   way only where its own `oauthClientId` holds other names and another
+   registered entry lists this one. It reads stored values only, so every node
+   answers the same, and never when an entry was last used. The withdrawal's
+   answer names the other entry.
+   **THE REQUEST SAYS WHETHER IT PRESENTS A client_id, `presentsClientId`**,
+   and only then is the name read that way: at OAuth 2.0 and OpenID Connect
+   with everything that carries a client_id (device, CIBA, PAR, the exchange,
+   UMA, the token endpoint). The issuance gate resolves it once, as
+   `applicationEntry`, and the policy, the audit log and the sentences keep
+   `application`, the name presented. A question that does not say so reads the
+   entry of that identifier, so **every door says one or the other**;
+   `tests/withdrawn_registrations.js` M goes through them. A sign-in carries
+   the flag on its record. `requiredRolesOf()`, `declaredFamiliesFor()` and
+   `settingFor()` take an identifier; a caller holding a client_id resolves it
+   first (`clientIdentifierOf()`, `settingForClient()`), and `clientOf()`
+   answers the entry. `get()` is for an identifier: an entry's own page, a
+   SAML, WS-Federation, WS-Trust, Kerberos or GNAP party,
+   and RFC 7592 (`registrationOf()`), which manages the entry's own
+   registration. A certificate this realm issued to the entry named like the
+   client_id is the client's only while that entry answers for it
+   (`certificateNamesParty()`).
+
+   **A Trust Chain on an entry nobody registered writes what it writes on a new
+   one**: what client metadata carries is replaced (`CARRIED_BY_METADATA` and
+   `applyRegistrationFields()`), and what only an administrator sets stays.
+
+   **A WITHDRAWN OR DELETED APPLICATION'S TOKENS END (#3426, rcbj 2026-12-28)**,
+   in every mode, and a renewal ends nothing. Two halves, as consent withdrawal
+   has: at the act, `revokeEndedTokens()` revokes what the register files under
+   `c:<name>` for the identifier and every client_id the entry lists
+   (`admin_stats.revokeWhere()`, bounded by the index's page, so not alone
+   enough, and reaching only what this cell minted); at use, `tokensEnded()`
+   holds a token's grant instant (`origin_at`, `grant_at`, a code's
+   `granted_at`, a device code's, CIBA request's or pushed request's
+   `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
+   recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
+   a token exchange's and Native SSO's subject and actor (an ID Token by its
+   `azp`, else by every `aud`, any one ended ending it; a SAML 2.0 or 1.1
+   assertion this realm issued, by the application its audience names, else
+   the presenting client, and by the audience name itself, whose end is a
+   row of its own keyspace, `aud:<name>` for the entry's entityID, AppliesTo
+   values and WS-Federation realms, asked by nothing else and walked by
+   nothing (`audienceTokensEnded()`), at its IssueInstant, and refused where
+   that cannot be read: `OAuth2Server.ownAssertionEndedCode()`),
+   introspection, and
+   every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
+   (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
+   `common/protocol_stack.ts`; unfilled, product refuses every token under
+   `STS-OAUTH-1062`; `dpop.endedTokenCode()` for the doors that read a token
+   without `presentedAccessToken()`: UMA, Transaction Tokens, AuthZEN's token
+   door, the remote PEP's, a GNAP subject assertion and an UMA claim token; and
+   `common/token_standing.ts` for `/admin-api`, `/account-api`, `/report-api`
+   and Envoy external authorization). What an exchange of a client's own token,
+   a device code or a CIBA request mints carries `origin_at`, the instant it
+   descends from, unchanged through every refresh; it is not `grant_at`, which
+   consent is judged by. Every name the entry answers to ends, a client_id
+   another entry also lists included, whichever entry answers for it now or
+   later (`endedNamesOf()`): the rule for that changes, and an end does not rest
+   on it. A row is `{ endedAt, registeredAt }`, merged to the latest of each
+   under the store's lock, global across cells, kept after the entry is deleted,
+   and removed by the cluster job `applications.token-ends-sweep` (a global job)
+   once the longest a token or a request can live, by its settings' `max`, has
+   passed since the end — 365 days and a minute, `uma.pctLifetimeS`'s `max`. The
+   chain limit does not bound it: a chain stops at the end, because its next
+   refresh is refused. What bounds the rows is `applications.tokenEndsMax`:
+   while a realm holds that many, a registration a client makes for itself (RFC
+   7591, an OpenID Federation's that is not a renewal) is refused
+   `temporarily_unavailable` under `STS-REG-0386` (`tokenEndsFull()`); a
+   withdrawal and a deletion never are, and no row is dropped early, because
+   either would leave an ended token good. Within the second a client registered
+   again in, an instant read off `iat` is placed by the register's millisecond
+   (`OAuth2Server.endedPreciseOf()`) or an approval's `approved_at`, and counts
+   as before the end where neither says. The end is written BEFORE the entry; a
+   minute's margin covers a token signed beside it (the margin
+   `authorization_revocation.ts` argues), and a registration again
+   (`register()`, `createApplication()`) sets `registeredAt`, after which what
+   is issued is the new registration's. In product a token of a client that is
+   not registered now is inactive too, which is how a client withdrawn before
+   the store existed ends at first use.
+
+   **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
+   rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's
+   ID Token, A's ID Token as an UMA claim token or a GNAP user assertion, a
+   GNAP token derived from A's (RFC 9767, the derived grant listing the
+   original grant's client at the instant that grant was made), and an
+   identity assertion from a token that descends from A: what is issued
+   carries `sts_origin_clients`, `[{ client_id, at }]` (on the access token, an
+   ID Token and an identity assertion; inside the refresh token's JWE; on the
+   UMA PCT row and the GNAP grant), carried through every refresh and every
+   further issuance, so a chain A to B to C ends at A. `endedWithClient()`, the
+   refresh grant, the PCT and GNAP's `tokenProblem()` ask `tokensEnded()` of
+   each, one keyed read per client and no walk of B's tokens. The instant is
+   the source's own (`origin_at`, `grant_at`, the register's millisecond, else
+   the FIRST millisecond of its `iat` second); a client listed twice keeps the
+   earlier one, and a list past `ORIGIN_CLIENTS_MAX` (16) refuses the issuance
+   under `STS-OAUTH-1063` rather than drop a client. `oauth-oidc/token_origins.ts`
+   is the leaf that holds it, so UMA and GNAP ask it without requiring
+   `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
+   and the reader, so the form a signed token carries the list in is
+   decided there. A token issued from A's before the upgrade that brought
+   this carries no list and runs until it expires. A Transaction Token
+   carries the list of the access token it was made from, for whoever issues
+   from it, and asks nothing about clients itself after it is signed; a
+   WS-Trust token is not covered. The agent paths are in
+   `oauth-oidc/CLAUDE.md` (*A client's end*).
+
+   **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
+   `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,
+   the access token, the ID Token and an identity assertion carry the plain
+   `sts_origin_clients`, which a resource server or relying party can read.
+   On, `stamp()` writes `sts_oc` instead: the list as a compact JWE under the
+   realm's refresh-token encryption keys and algorithms
+   (`refresh_token_crypto.ts`'s `sealValue()`, its own `cty` so a sealed list
+   and a refresh token never open as each other). `of()` reads either form
+   whatever the setting says, so switching it strands nothing; an `sts_oc`
+   that does not open fails CLOSED, read as ended at every door and issuing
+   nothing (`from()` answers null). The refresh token's JWE and the stored
+   rows keep the plain list (`plain()`), being handed to nobody.
+   `token_origins.ts` requires `refresh_token_crypto` lazily, at the seal and
+   the open, so it joins no require cycle.
+
+   **NOTHING BENEATH THE PROTOCOL LAYER NAMES THE LIST.** A merge keeps a
+   lower layer's member the protocol layer lacks, and `read()` prefers
+   `sts_oc`, so an `sts_oc` copied into a claim set, a resource server's
+   claims or an assertion would replace a stamped plain list. Both names are
+   refused by a JWT claim set, never carried from an RFC 7523 or RFC 7522
+   assertion (`extraClaimsFrom()`), and after the merge
+   `TokenOrigins.keepStamped()` leaves the access token and the ID Token
+   holding the protocol layer's form alone; a token that carries both forms,
+   or any `sts_oc` that does not open, is read as ended. A name a token
+   issued to no client carries (`namesNoClient()`) is refused as an
+   application's identifier and `oauthClientId` (`STS-REG-0387`) and filed
+   by no sighting.
 
    **WHAT MAY BE CHANGED IS DECLARED AND NOT DERIVED, and the line is the
    `EDITABLE` table here rather than a judgement at each call site.** Declared is
@@ -17152,7 +17315,7 @@ SCIM client across cells*):
 | `cell_people.ts` | **THE PEOPLE BEHIND AN AGENT, HOMED ELSEWHERE (#3259).** The agents' checks read people synchronously, out of `getEntry()`, `entryByUuid()` and `existingUserEntry()`; so a door calls `prepare()` first, which asks each home ONE `person-standing` question for everybody the request needs, and those three readers answer from it for the rest of the request (an `AsyncLocalStorage` context `app.js` opens; nothing outlives it, so a revocation at home holds at the next check). The home answers enabled or not and the groups that COUNT, after `releaseDecision()` (purpose `agent-standing`) per person. **No answer is never "nobody"**: the read throws `PersonUnanswered`, `guard()` turns the door's refusal into a 503 (`STS-CELL-0219`, `-0220`), and what only stops an agent reads nobody. `about()` wraps an operation of the management and account APIs, which runs again when it missed somebody; a token endpoint does not, because it spends things, **so a new door that reads an agent's people calls `prepare()` before it does**. LDAP and scheduler jobs do not ask, and read such a person as before. `without()` is for a question about RESIDENCY, which a person told of must not answer. `tests/agent_home_cell.js`, `tests/protocol/sts_cells_agents.js`. |
 | `cell_approvals.ts` | **WHAT WAITS IN ANOTHER CELL FOR A PERSON HOMED HERE (#3259).** An approval request is a row of the cell the agent asked in and is spent there by one claim, so it is never copied: the person's home asks (`agent-approvals-waiting`, every peer at once, one limit, only when the person opens the list) and sends the answer (`agent-approval-answer`). **The holding cell decides everything**: that the asker is the person's home (the routing index), who they are (the UUID; the name sent is only a hint for "nothing here"), its own policy, and the age of the sign-in by its own clock and setting. `releaseDecision()` (purpose `agent-approval`, home = the holder) lets the rows leave; without it only counts do, and the person opens the holder's page through home (`?region=`), unless `serveDecision()` refuses that too. **A silent cell is said, never counted as nothing**, and nor is a process that is behind: the listener of the cells is the front's and the request was written by a worker, so each operation is registered with `{ reads: true }` and first reads what the cell has committed (`cell_channel.upToDate()`, two seconds at most, shared by those that arrive together, once for a list however long), and without that it is unanswered. `cell_people.ts`' question does the same. An answer is dialled with `once` (`cell_channel.ts`): no second node gets it, `guard()` does not run the operation again (`cell_people.acted()`), and a lost reply is "not known" (`STS-CELL-0224`) unless nothing was connected to (`notSent`, `-0225`). It runs under `writeScope.durably()`, so what is acknowledged is stored. A `region` is a keyed tag over realm, person and cell, so another person's names nothing. `tell()` hands a notice to the person's home. Two cells asking for one transaction are one request (#3282): `AgentApprovals.ASK_SCOPE`, `SPEND_SCOPE` and the counter of `agent_standing.ts` are in the global tier (`persistence/tiers.js`), and the first claim's holder is `<cell>`, a bar and a digest of the contents, which is how the other cell tells "elsewhere" (`STS-AGENT-0585`) from a mismatch. `tests/agent_approvals_across_cells.js`, `tests/protocol/sts_cells_agents.js`. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
-| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
+| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. **A rename at home**: home sends the projection under the new name, and it takes the old entry's place here (`place()`), so one person never has two. Home is asked by `urn:uuid:` subject wherever the caller has one; an entry copied from another cell with no projection left is refused and not taken for somebody homed here. Every refresh and every exchange about a person asks, Native SSO's included; a browser's session is asked about once `cells.subjectCheckS` has passed. A changed projection is read again each time it is sent (`refreshNow()`), so a late try tells how the person is and not how they were. An entry is taken out only while it is that person's copy. Somebody whose place another's rename takes first is held under their entryUUID until their own arrives, and one sent to the place of somebody homed here is held so instead (`hold()`). |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
 
 **WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
@@ -20489,6 +20652,31 @@ of the subject token, and nobody was ever asked. Three rules follow:
 * **Two claims, not one**: the answer has its own, so two people cannot both
   answer, and withdrawing an approval takes the SPEND's, so a payment is
   withdrawn or spent and never both.
+
+**`agent_carry_over.ts` IS THE ONE PLACE THAT SAYS WHETHER ANOTHER AGENT'S
+APPROVAL COUNTS (#3585, rcbj 2026-12-29: "Make this configurable. Default to
+'yes'.")**: a gateway also registered as an agent, directly below the
+approved agent in the stored chain and named in `oauthAgentGateway` on that
+agent's application, for the same transaction and audience, where the person
+who answered is the chain's principal (`AgentApprovers.principalOf()`). Every
+door asks it: `settle()` (and so every `settleIssuance()` door),
+`authzen/agent_decision.ts` (AuthZEN and external authorization) and
+`oauth2.ts`'s `approvedSubject()`. It decides WHO may use the approval and
+never WHEN it is spent: a use by the gateway's agent spends the approved
+agent's own row, under its own key and claim, so it is once whichever of the
+two gets there. At AuthZEN a spent carried row is #3560's `spends` with the
+row's id, found only with an asker and only where `carries()` says, so the
+service's yes claims it in `heldOnce()` exactly as it would for the approved
+agent, and external authorization, with no asker, finds nothing to spend.
+**An approved row that is not yet spent carries only at a token exchange**
+(`settle()`, which spends it); a decision door answers that an approval is
+required until then, or every question about the gateway's agent would be a
+yes nobody claims (the #3595 review). Holds and the rest are the asking
+agent's chain's, which holds the approved link. The gateway is read at each
+use, so changing `oauthAgentGateway` moves the carry-over.
+`agents.approvalCarriesToGateway` off is exactly the behaviour before it, for
+every use from then on; a token already issued on a carried approval lives
+out `agents.approvedTokenLifetimeS`. `tests/agent_approval_carry_over.js`.
 
 **`agent_held_calls.ts` IS FOR A CALL THAT NAMES NO TRANSACTION (#3328)**: an
 agent's tool call, held by asking the agent to send it again. It makes the

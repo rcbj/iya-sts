@@ -325,6 +325,7 @@ function sectionN(t, k) {
       return { allowed: true, why: '' };
     } }, authn: { sessionById: function () { return null; } } },
     issuanceSubjectOf: proto.issuanceSubjectOf,
+    unnamed: proto.unnamed,
     issuanceKindsOf: function () { return ['access_token']; }
   };
   let thrown = null;

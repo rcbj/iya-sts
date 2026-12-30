@@ -131,6 +131,55 @@ import capabilities = require('../cluster/cluster_capabilities');
 // A JSON-shaped value: a proof's header and claims, a refusal, a result.
 type Json = any;
 
+// ---------------------------------------------------------------------------
+// THE ENDED-CLIENT CHECK (#3426), A SLOT (rule 3e). An access token whose
+// client's registration was withdrawn or whose entry was deleted after its
+// grant, or (in product) whose client is not registered now, is refused by
+// every resource server here, so it is asked HERE, at the one check they
+// share — UserInfo, the groups endpoint, SCIM, the OpenID4VCI endpoints, the
+// VC API, Grant Management and the Shared Signals endpoints — and not beside
+// each, where a door nobody updated would still answer it.
+//
+// WHY A SLOT AND NOT A REQUIRE, BOTH WAYS ROUND. The question is
+// `OAuth2Server.endedWithClient()`: `applications.tokensEnded()` and the
+// product rule `unregisteredClientRefusal()`, which is the authorization
+// server's and must be the same one introspection asks. Requiring
+// `oauth2.ts` from here closes a cycle at once, since it requires this file
+// at its top. Requiring `common/applications.js` instead would split the
+// question in two: the end here and the product rule there, the copy rule 3
+// exists to prevent, and it would bring that module's load-time effects
+// (its stores and slot fills) to whatever loads this library first. So the
+// authorization server, which already requires this file, FILLS it from
+// `registerRoutes()` in every process that builds the stack — the front and
+// each request worker — and `common/protocol_stack.ts` refuses to start a
+// stack in which it is not filled. Unfilled (a library loaded on its own, in
+// a test), the question cannot be asked: where only a registered client's
+// token is served (product, `mode.issuesToUnregisteredApplications()` false)
+// every token is refused (`STS-OAUTH-1062`), because a check that cannot be
+// read is not one that passed; in development nothing is refused for it.
+//
+// The filler answers '' for a token that stands, or the error code it is
+// refused under. `kind` is 'id_token' where the caller knows it holds one,
+// whose client is its `azp` or its audiences.
+// ---------------------------------------------------------------------------
+let endedCheck: ((claims: Json, kind?: string) => string) | null = null;
+
+// What the slot answers: the filler's answer, or, unfilled, the refusal in
+// product and '' in development.
+function askEndedCheck(claims: Json, kind?: string): string {
+  helpers.log.debug("Entering askEndedCheck().");
+  if (endedCheck) {
+    const code = endedCheck(claims, kind);
+    helpers.log.debug("Leaving askEndedCheck(). " + (code || 'Stands.'));
+    return code;
+  }
+  const refuses = !require('../common/mode')
+    .issuesToUnregisteredApplications();
+  helpers.log.debug("Leaving askEndedCheck(). Unfilled; " +
+                    (refuses ? 'refused.' : 'development.'));
+  return refuses ? 'STS-OAUTH-1062' : '';
+}
+
 // The express request and response, as far as this file reads them.
 type Req = any;
 type Res = any;
@@ -1537,6 +1586,23 @@ class Dpop {
       return null;
     }
 
+    // A TOKEN WHOSE CLIENT'S TOKENS ENDED (#3426), through the slot above:
+    // asked of a token this service verified, before what it is for, as a
+    // revocation is.
+    const endedCode = verified ? askEndedCheck(claims) : '';
+    if (endedCode) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      log.debug("Leaving Dpop.presentedAccessToken(). Its client's tokens " +
+                "ended.");
+      errorCodes.mark(res, endedCode);
+      // error-code: none — marked on the line above
+      vciError(res, 401, 'invalid_token',
+        'This access token was issued to a client whose registration was ' +
+        'withdrawn or whose entry was deleted since, or that is not ' +
+        'registered.');
+      return null;
+    }
+
     // RFC 9068 SECTION 4 — THE TYPE, THE ISSUER AND THE AUDIENCE
     // (2026-09-13), for a token this service VERIFIED, and before anything
     // else is read off it: a token that is not an access token, or not one of
@@ -1865,5 +1931,47 @@ export = {
   issueNonce: slot.forward('issueNonce'),
   nonceIsCurrent: slot.forward('nonceIsCurrent'),
   state: slot.forward('state'),
-  presentedAccessToken: slot.forward('presentedAccessToken')
+  presentedAccessToken: slot.forward('presentedAccessToken'),
+  /**
+   * Fills the ended-client slot (#3426): the authorization server's
+   * question, asked of every access token this file accepts.
+   *
+   * @param check - answers '' for a token that stands, or the code it is
+   *   refused under
+   */
+  setEndedCheck: (check: (claims: Json, kind?: string) => string): void => {
+    helpers.log.debug("Entering setEndedCheck().");
+    if (typeof check !== 'function') {
+      helpers.log.debug("Leaving setEndedCheck(). Not a function.");
+      throw new TypeError('setEndedCheck() takes a function');
+    }
+    endedCheck = check;
+    helpers.log.debug("Leaving setEndedCheck().");
+  },
+  /**
+   * Asks the ended-client slot about a token's claims: what a door that
+   * reads an access token without `presentedAccessToken()` asks (#3426).
+   *
+   * @param claims - the token's verified claims
+   * @param kind - 'id_token' for an ID Token, whose client is its `azp` or
+   *   its audiences
+   * @returns '' when it stands, or the code it is refused under
+   */
+  endedTokenCode: (claims: Json, kind?: string): string => {
+    helpers.log.debug("Entering endedTokenCode().");
+    const code = askEndedCheck(claims, kind);
+    helpers.log.debug("Leaving endedTokenCode().");
+    return code;
+  },
+  /**
+   * Whether the ended-client slot is filled: what the composition root
+   * asks before it lets a stack start.
+   *
+   * @returns true once `setEndedCheck()` has run
+   */
+  hasEndedCheck: (): boolean => {
+    helpers.log.debug("Entering hasEndedCheck().");
+    helpers.log.debug("Leaving hasEndedCheck().");
+    return !!endedCheck;
+  }
 };

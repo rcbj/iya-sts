@@ -553,6 +553,21 @@ async function run(t) {
   log.debug('Leaving run().');
 }
 
+// Every host here names the application of its client id (#3521): the
+// shared register of hosts reads the one in which each identifier is an
+// application whose client id is the same string, until the test ends.
+async function hosted(t) {
+  log.debug('Entering hosted().');
+  const register = hosts.deps.applications;
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
+  try {
+    await run(t);
+  } finally {
+    hosts.deps.applications = register;
+  }
+  log.debug('Leaving hosted().');
+}
+
 module.exports = {
   name: 'agent_hold_grant',
   describe: 'The restriction hold on an agent grant, an approval and ' +
@@ -560,5 +575,5 @@ module.exports = {
     'is ignored, the bound host is used, and a non-agent request ' +
     'is unchanged',
   run: require('./tools/operation_classes').during('read=read',
-    run)
+    hosted)
 };

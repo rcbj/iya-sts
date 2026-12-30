@@ -1604,6 +1604,242 @@ function sweepJob(t) {
   log.debug('Leaving sweepJob().');
 }
 
+// THE APPLICATION BY EITHER NAME (#3426): `ledger`, whose client_id is
+// `ledger-client`; and `desk`, whose client_id `wiki-n` is also the
+// identifier of another application.
+const NAMED = [['ledger', 'ledger-client'], ['wiki-n', 'elsewhere'],
+               ['desk', 'wiki-n']];
+
+// What an OAuth 2.0 request naming the application by `name` is decided on,
+// as the issuance gate resolves it.
+function namedBy(name, extra) {
+  log.debug('Entering namedBy().');
+  const found = require('../common/applications').clientIdentifierOf(name);
+  const out = Object.assign({
+    kind: 'issue-access-token', application: name, now: NIGHT,
+    applicationEntry: found === name ? '' : found,
+    subject: { kind: 'user', name: 'ada' }
+  }, extra || {});
+  log.debug('Leaving namedBy().');
+  return out;
+}
+
+// The one policy of a case, on the application's name.
+function onName(effect, name, negate, actions) {
+  log.debug('Entering onName().');
+  ca.reset();
+  on();
+  const saved = ca.save({
+    id: 'named', name: 'named', effect: effect, actions: actions || [],
+    conditions: [{ type: 'application.id', op: 'eq', values: [name],
+                   negate: negate === true }]
+  }, 'ada');
+  log.debug('Leaving onName().');
+  return saved.ok ? '' : errorsOf(saved);
+}
+
+function eitherName(t) {
+  log.debug('Entering eitherName().');
+  const applications = require('../common/applications');
+  const created = NAMED.map(function (one) {
+    const out = applications.createApplication({ identifier: one[0],
+      protocols: ['oauth2'], fields: { oauthClientId: [one[1]] } });
+    return out.ok ? '' : JSON.stringify(out.errors);
+  }).filter(Boolean);
+  t.check(!created.length && applications.clientIdentifierOf('wiki-n') ===
+          'desk' && applications.clientIdentifierOf('ledger-client') ===
+          'ledger', 'the applications, and which one answers for a client_id',
+          JSON.stringify(created));
+  const DENY = [{ type: 'deny' }];
+  const FACTOR = [{ type: 'step-up', factor: 'mfa' }];
+  const CAP = [{ type: 'restrict-session', maxAgeSeconds: 50 }];
+  const NONE = 'no policy matched';
+  // [what, effect, the name in the policy, negated, actions, the name in the
+  //  request, the outcome]
+  [
+    ['a deny naming the identifier holds for its client_id',
+     'deny', 'ledger', false, DENY, 'ledger-client', 'STS-CA-0003'],
+    ['a deny naming the client_id holds for a request that presents it',
+     'deny', 'ledger-client', false, DENY, 'ledger-client', 'STS-CA-0003'],
+    ['a permit naming the identifier holds for its client_id',
+     'permit', 'ledger', false, [], 'ledger-client', 'permit'],
+    ['a deny for every application except the identifier leaves the ' +
+     'client_id out', 'deny', 'ledger', true, DENY, 'ledger-client', NONE],
+    ['a deny for every application except the client_id leaves it out',
+     'deny', 'ledger-client', true, DENY, 'ledger-client', NONE],
+    ['and holds for the application by another name', 'deny', 'desk', true,
+     DENY, 'ledger-client', 'STS-CA-0003'],
+    // A client_id that is another application's identifier.
+    ['a permit naming it does not match', 'permit', 'wiki-n', false, [],
+     'wiki-n', NONE],
+    ['a deny naming it matches', 'deny', 'wiki-n', false, DENY, 'wiki-n',
+     'STS-CA-0003'],
+    ['a permit for every application except it leaves the client out',
+     'permit', 'wiki-n', true, [], 'wiki-n', NONE],
+    ['a deny for every application except it does not exempt the client',
+     'deny', 'wiki-n', true, DENY, 'wiki-n', 'STS-CA-0003'],
+    ['a deny for every application except the client\'s own identifier does',
+     'deny', 'desk', true, DENY, 'wiki-n', NONE],
+    ['a permit that asks for a second factor and names it matches',
+     'permit', 'wiki-n', false, FACTOR, 'wiki-n', 'STS-CA-0005'],
+    ['a permit that shortens the session and names it matches',
+     'permit', 'wiki-n', false, CAP, 'wiki-n', 'permit'],
+    ['a second factor asked of every application except it is asked of ' +
+     'the client', 'permit', 'wiki-n', true, FACTOR, 'wiki-n', 'STS-CA-0005']
+  ].forEach(function (row) {
+    const refused = onName(row[1], row[2], row[3], row[4]);
+    const finding = ca.decideContext(namedBy(row[5]), prior());
+    const said = !finding ? NONE :
+      (finding.allowed ? 'permit' : finding.code);
+    // A simulation says the same, from the request's own name.
+    const like = ca.simulate({ kind: 'issue-access-token', now: NIGHT,
+      application: row[5], subject: { kind: 'user', name: 'ada' } }, 'ada');
+    const simulated = !like.ok ? errorsOf(like) :
+      (!like.matched.length ? NONE :
+        (like.decision === 'permit' ? 'permit' : 'refused'));
+    t.check(!refused && said === row[6] && simulated ===
+            (/^STS/.test(row[6]) ? 'refused' : row[6]),
+            row[0] + ', in a simulation too',
+            JSON.stringify([refused, said, simulated]));
+  });
+  // The gate hands on the entry it resolved, and for a name that is no
+  // client_id the entry of that identifier.
+  const issuance = require('../common/issuance_gate');
+  const previous = issuance.deciderInstalled();
+  const previousCa = issuance.caDeciderInstalled();
+  try {
+    onName('deny', 'desk', false, DENY);
+    issuance.setConditionalAccess(ca.decide.bind(ca));
+    issuance.setDecider(function () {
+      return { allowed: true, decision: 'Permit', why: 'roles' };
+    });
+    const said = [true, false].map(function (presents) {
+      return issuance.check({ kind: 'issue-access-token',
+        application: 'wiki-n', presentsClientId: presents, claims: null,
+        subject: { kind: 'user', name: 'ada', authenticated: true } })
+        .allowed;
+    });
+    t.equal(said.join(), 'false,true', 'the issuance gate reads the policy ' +
+            'by the entry a client_id names, and by no other for a name ' +
+            'that is none');
+  } finally {
+    issuance.setConditionalAccess(previousCa);
+    issuance.setDecider(previous);
+  }
+  ca.reset();
+  log.debug('Leaving eitherName().');
+}
+
+// The stored session cap of an application a client_id names (#3426).
+function capsOfEitherName(t) {
+  log.debug('Entering capsOfEitherName().');
+  ca.reset();
+  on();
+  const keyOf = function (name) {
+    return CaStore.restrictionKey(adaUuid(), 'user', 'app:' + name);
+  };
+  const live = function (names) {
+    return names.map(function (name) {
+      return (CaStore.restriction(keyOf(name)) || {}).maxAgeSeconds || '-';
+    }).join();
+  };
+  const LEDGER = ['ledger', 'ledger-client'];
+  const DESK = ['desk', 'wiki-n'];
+  // The cap holds on a LOW risk, and a permit without one on a HIGH risk.
+  const saved = [ca.save({
+    id: 'cap', name: 'cap', effect: 'deny',
+    conditions: [{ type: 'risk.level', op: 'eq', values: ['low'] }],
+    actions: [{ type: 'restrict-session', maxAgeSeconds: 50 }]
+  }, 'ada'), ca.save({
+    id: 'open', name: 'open', effect: 'permit',
+    conditions: [{ type: 'risk.level', op: 'eq', values: ['high'] }]
+  }, 'ada')];
+  const asks = function (name, level, seconds) {
+    const finding = ca.decideContext(namedBy(name, {
+      kind: 'start-session', risk: { score: 1, level: level },
+      session: { ageSeconds: seconds } }), prior());
+    return finding ? finding.code || 'permit' : 'none';
+  };
+  const row = function (seconds) {
+    return { maxAgeSeconds: seconds,
+             policies: [{ id: 'cap',
+                          revision: CaStore.policy('cap').revision }] };
+  };
+  asks('ledger-client', 'low', 10);
+  t.check(saved[0].ok && saved[1].ok && live(LEDGER) === '50,-' &&
+          liveRestrictions() === 1,
+          'a session cap is stored once, under the identifier',
+          live(LEDGER));
+  t.equal([asks('ledger-client', 'medium', 80), asks('ledger', 'medium', 80)]
+    .join(), 'STS-CA-0015,STS-CA-0015', 'and holds under either name');
+  // As an older build stored it.
+  CaStore.setRestriction(keyOf('ledger-client'), row(20), Date.now());
+  t.equal([asks('ledger-client', 'medium', 30),
+           asks('ledger-client', 'medium', 10)].join(), 'STS-CA-0015,none',
+          'of a cap under the identifier and one an older build stored ' +
+          'under the client_id, the shorter holds');
+  CaStore.setRestriction(keyOf('ledger-client'), row(90), Date.now());
+  t.equal(asks('ledger-client', 'medium', 60), 'STS-CA-0015',
+          'whichever of the two it is');
+  // A lift that fails half way.
+  const lift = CaStore.liftRestriction;
+  let calls = 0;
+  CaStore.liftRestriction = function () {
+    calls += 1;
+    if (calls === 2) {
+      throw new Error('the store is gone');
+    }
+    return lift.apply(CaStore, arguments);
+  };
+  const audited = [];
+  const auditModule = require('../common/audit');
+  const failure = auditModule.failure;
+  auditModule.failure = function (code) {
+    audited.push(code);
+    return failure.apply(auditModule, arguments);
+  };
+  const realAudit = auditModule.audit;
+  auditModule.audit = function (one) {
+    audited.push(one && one.errorCode);
+    return realAudit.apply(auditModule, arguments);
+  };
+  try {
+    asks('ledger-client', 'high', 10);
+  } finally {
+    CaStore.liftRestriction = lift;
+    auditModule.failure = failure;
+    auditModule.audit = realAudit;
+  }
+  t.check(calls === 2 && live(LEDGER) === '50,-' &&
+          audited.indexOf('STS-CA-0002') >= 0 &&
+          asks('ledger-client', 'medium', 80) === 'STS-CA-0015',
+          'a lift that fails between the two leaves the cap that holds, ' +
+          'and is recorded', JSON.stringify([calls, live(LEDGER), audited]));
+  CaStore.setRestriction(keyOf('ledger-client'), row(90), Date.now());
+  t.equal([asks('ledger-client', 'high', 10), live(LEDGER),
+           asks('ledger-client', 'medium', 80)].join(), 'permit,-,-,none',
+          'a permit without a cap lifts both');
+  CaStore.setRestriction(keyOf('ledger-client'), row(20), Date.now());
+  asks('ledger-client', 'low', 10);
+  t.equal(live(LEDGER), '50,-', 'a cap stored now takes the place of the ' +
+          'one an older build stored');
+  // A client_id that is another application's identifier: that one's cap.
+  CaStore.setRestriction(keyOf('wiki-n'), row(20), Date.now());
+  t.equal([asks('wiki-n', 'medium', 30), asks('wiki-n', 'high', 10),
+           live(DESK)].join(), 'STS-CA-0015,permit,-,20',
+          'the cap of an application of that name is read for the client ' +
+          'and not lifted by it');
+  asks('wiki-n', 'low', 10);
+  t.equal(live(DESK), '50,20', 'nor taken away by a cap of the client\'s ' +
+          'own');
+  const cleared = ca.act('clear', { username: 'ada' }, 'root');
+  t.check(cleared.ok && live(LEDGER.concat(DESK)) === '-,-,-,-',
+          'an administrator\'s clear lifts every one',
+          live(LEDGER.concat(DESK)));
+  ca.reset();
+  log.debug('Leaving capsOfEitherName().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   clocks(t);
@@ -1636,6 +1872,8 @@ function run(t) {
         signals(t);
         merges(t);
         names(t);
+        eitherName(t);
+        capsOfEitherName(t);
         limits(t);
         setIndeterminate(t);
         sweepJob(t);

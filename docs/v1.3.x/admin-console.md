@@ -241,6 +241,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
 | Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
 | Naming the realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor) (`roles.agentSupervisorGroup`), or adding a member to their group | always |
+| Creating an agent host with [Agent Supervisors of its own](agent-governance.md#a-hosts-own-agent-supervisors), or changing a host's | always |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
@@ -1687,8 +1688,13 @@ issued to.
   one under `ou=applications`, a **rectangle with a figure inside** a party that
   is both, and a **hexagon** this service, labelled with the trust realm.
 * A **rectangle with a robot's head inside** is an [AI agent](agents.md),
-  under its display name, with where it is in its lifecycle. An agent and the
-  client it authenticates as are one box, which leads to the agent's page.
+  under its display name, with where it is in its lifecycle, and it leads
+  to the agent's page. An agent is drawn **inside the box of the
+  application it acts through** (the application of its OAuth client): the
+  application's name across the top and its agents in one row under it, as
+  many as there are. A line that names an agent ends on the agent's own
+  box; a line that names the application ends on the outer box. An agent
+  with no application is a box of its own.
 * *Acts for* is the delegation relationship — amber for an impersonation,
   green for a delegation. *Reaches* is what the credential was FOR: its
   audience. A dashed grey line from the hexagon is this service having issued

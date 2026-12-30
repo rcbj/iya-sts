@@ -91,6 +91,9 @@ interface Resolution {
   // the delegation policy reads when a client is issued tokens for them with
   // nobody asked. Null when no verified assertion carried one.
   mayAct?: any;
+  // The clients the verified ID Tokens descend from (#3426,
+  // `oauth-oidc/token_origins.ts`): the grant ends with any of them.
+  originClients?: any[];
   errorCode?: string;
   why?: string;
   gnapError?: string;
@@ -532,16 +535,23 @@ class GnapSubject {
     let verified = false;
     let mayAct = null;
     let elsewhere = false;
+    let unproved = false;
+    const originSources: any[] = [];
     (user.assertions || []).forEach(function (assertion) {
       const name = self.usernameFromAssertion(assertion, context);
       if (name.ok) {
         named.push(name.username);
         verified = true;
+        if (name.claims) {
+          originSources.push({ claims: name.claims, kind: 'id_token' });
+        }
         if (!mayAct && name.mayAct) {
           mayAct = name.mayAct;
         }
       } else if (name.audience) {
         elsewhere = true;
+      } else if (name.unproved) {
+        unproved = true;
       }
     });
     const assertionProblems = (user.assertions || []).length && !verified;
@@ -556,6 +566,13 @@ class GnapSubject {
                           'to another client, and only the client it was ' +
                           'issued to may present it (RFC 9635 sections 2.4 ' +
                           'and 11.13).');
+    }
+    if (assertionProblems && unproved) {
+      log.debug("Leaving GnapSubject.resolveUser(). An assertion bound to " +
+                "another key.");
+      return this.refusal('STS-GNAP-0074', 'the user assertion is bound to ' +
+                          'a key (cnf.jwk, OpenID Connect Key Binding) that ' +
+                          'did not sign this request.');
     }
     if (assertionProblems) {
       log.debug("Leaving GnapSubject.resolveUser(). No assertion verified.");
@@ -582,11 +599,21 @@ class GnapSubject {
                           'assertions name more than one person (RFC 9635 ' +
                           'section 2.2).', 'invalid_request');
     }
+    // WHAT THE GRANT DESCENDS FROM (#3426): a verified ID Token is another
+    // client's word about the person, and the grant ends with that client.
+    const originClients = require('../oauth-oidc/token_origins').from(
+      originSources, require('../common/admin_stats'));
+    if (!originClients) {
+      log.debug("Leaving GnapSubject.resolveUser(). Too many clients.");
+      return this.refusal('STS-OAUTH-1063', 'the user assertions descend ' +
+                          'from more clients than a grant made from them ' +
+                          'may.', 'invalid_request');
+    }
     log.debug("Leaving GnapSubject.resolveUser(). username=" +
         (distinct[0] || '(none)') + ", " +
         "verified=" + verified);
     return { ok: true, username: distinct[0] || null, verified: verified,
-             mayAct: mayAct };
+             mayAct: mayAct, originClients: originClients };
   }
 
   // The name a recorded user reference's person has NOW: through its subject
@@ -780,7 +807,9 @@ class GnapSubject {
                     ctx?: any): { ok: boolean; format?: string;
                                   name?: string | null;
                                   sub?: string | null;
-                                  audiences?: string[]; mayAct?: any } {
+                                  audiences?: string[]; mayAct?: any;
+                                  cnf?: any;
+                                  claims?: any } {
     const { log } = this;
     const { helpers } = this.deps;
     const context = ctx || {};
@@ -843,7 +872,8 @@ class GnapSubject {
     return { ok: true, format: format,
              name: claims.preferred_username || null,
              sub: String(claims.sub), audiences: audiences,
-             mayAct: mayAct };
+             mayAct: mayAct, cnf: claims.cnf || null,
+             claims: claims };
   }
 
   // THE EXPENSIVE HALF: the signature, and what is read from the element it
@@ -878,6 +908,15 @@ class GnapSubject {
         out = { ok: true,
                 claims: helpers.verifyOwnCompactJws(value,
                   { algorithms: ['RS256'] }).claims };
+        // AN ID TOKEN WHOSE CLIENT'S TOKENS ENDED (#3426), by its `azp` or
+        // its audiences: it no longer says who signed in. Read as one that
+        // did not verify.
+        if (require('../oauth-oidc/dpop').endedTokenCode(out.claims,
+                                                         'id_token')) {
+          log.debug("GnapSubject.signedReadOf(): its client's tokens " +
+                    "ended.");
+          out = { ok: false };
+        }
       } catch (e) {
         log.debug("Caught in GnapSubject.signedReadOf(): " +
                   ((e && e.message) || e));
@@ -958,13 +997,29 @@ class GnapSubject {
     return { ok: true, name: named || null, audiences: audiences };
   }
 
+  // AN ID TOKEN BOUND TO A KEY (OpenID Connect Key Binding, `cnf.jwk`) is
+  // presented by proving that key, and what proves a key here is the grant
+  // request's own signature: the client instance's key has to be the token's.
+  // One named by a certificate thumbprint is never it.
+  private unprovedKey(claims: any, ctx: any): boolean {
+    const { log } = this;
+    log.debug("Entering GnapSubject.unprovedKey().");
+    const identity = String((ctx && ctx.keyIdentity) || '');
+    const unproved = !!this.deps.loadOauth2().boundIdTokenRefusal(claims,
+      identity.indexOf('jkt:') === 0 ? identity.slice('jkt:'.length) : '');
+    log.debug("Leaving GnapSubject.unprovedKey(). " + unproved);
+    return unproved;
+  }
+
   // Who an inbound assertion names, for the grant it is presented with: the
   // one reader above, then section 11.13's question of whether the
   // presenting client is its audience.
   private usernameFromAssertion(assertion: any,
                                 ctx: any): { ok: boolean; username?: string;
                                              mayAct?: any;
-                                             audience?: boolean } {
+                                             audience?: boolean;
+                                             unproved?: boolean;
+                                             claims?: any } {
     const { log } = this;
     const { helpers } = this.deps;
     log.debug("Entering GnapSubject.usernameFromAssertion(). format=" +
@@ -980,13 +1035,20 @@ class GnapSubject {
                 "assertion's audience is another client.");
       return { ok: false, audience: true };
     }
+    if (this.unprovedKey(read, ctx)) {
+      log.debug("Leaving GnapSubject.usernameFromAssertion(). Bound to " +
+                "another key.");
+      return { ok: false, unproved: true };
+    }
     const name = read.format === 'id_token'
       ? (read.name || helpers.nameForSubject(read.sub))
       : read.name;
     log.debug("Leaving GnapSubject.usernameFromAssertion(). " + read.format +
               " for " + name);
     return name ? { ok: true, username: this.normaliseName(name),
-                    mayAct: read.mayAct || null } :
+                    mayAct: read.mayAct || null,
+                    claims: read.format === 'id_token' ? read.claims
+                                                       : undefined } :
            { ok: false };
   }
 

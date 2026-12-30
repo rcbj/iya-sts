@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "The embedded directory, the trust realms and the settings changed here are written down (",
   "shell.persisted.after": ") and come back on the next start. Everything this service MINTS is still held in memory and dies with the process — the sessions, the tokens, the artifacts and the tickets — like the signing key it regenerates on every start, because a token that outlived the key it was signed under would verify against nothing.",
+  "shell.persisted.afterKeys": ") and come back on the next start, and so do the keys this service signs with. What it issues is still held in memory: its record of the sessions and the tokens is lost when the process stops.",
+  "shell.persisted.afterIssued": ") and come back on the next start. So do the sessions, the tokens and the other records of what this service issued, until each expires, and the keys it signs with.",
   "shell.memory.before": "Everything on these pages is held in memory and dies with the process, like the signing key this service regenerates on every start. A statistics file that outlived the key that signed the tokens it described would be worse than none — though the directory, the trust realms and the settings changed here CAN be kept, which is ",
   "shell.memory.link": "Persistence",
   "shell.memory.after": " and is off by default.",

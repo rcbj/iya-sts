@@ -521,8 +521,12 @@ function childMain() {
          'STS-AGENT-0874', brief(asked2));
     const admin = { dn: 'cn=admin', name: 'admin', administrator: true,
                     groups: [], realm: 'default' };
+    // A host names an application of its own (#3521).
+    applications.createApplication({ identifier: TOKEN + '-host-app',
+                                     kind: 'oauth2-client' });
     const made = hosts.create(admin, { displayName: TOKEN + ' host',
-      owners: [entryOf(ALICE).dn], operators: [], roles: [] });
+      owners: [entryOf(ALICE).dn], operators: [], roles: [],
+      application: TOKEN + '-host-app' });
     asked2 = await people(BOB);
     note(made.ok === true && asked2.status === HttpStatus.OK &&
          uidsOf(asked2).join() === BOB && uidsOf(await people(TOKEN))

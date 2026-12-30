@@ -107,12 +107,18 @@ function childMain() {
       'federation.release-index', 'gnap.signatures',
       'krb5.authenticator-replay', 'oauth2.redeemed-codes',
       'oauth2.client-jwks', 'oauth2.request-uri', 'oauth2.signed-metadata',
+      // The metadata a registered agent platform's issuer publishes (#3517).
+      'oauth2.issuer-metadata',
+      // What an assertion issuer's domain says it may assert (#3513), each
+      // for as long as its answer may be used.
+      'oauth2.issuer-authorization-policies',
       // The challenges a client attestation's PoP carries (#229).
       'oauth2.attestation-challenges',
       'oauth2.used-assertions', 'oid4vci.nonces', 'oid4vci.status-entries',
       // OpenID Federation's resolved Trust Chains (#132), and the Entity
-      // Collections a process made without fetching (#136).
-      'oidfed.collections', 'oidfed.resolutions',
+      // Collections a process made without fetching (#136), and the
+      // entities whose registration was just refused (#3426).
+      'oidfed.collections', 'oidfed.refusals', 'oidfed.resolutions',
       'passwords.breach-ranges', 'passwords.breach-verdicts',
       'oid4vci.status-list-tokens', 'oid4vp.sign-in-register',
       'oid4vp.status-lists-fetched', 'oid4vp.transactions',
@@ -159,7 +165,7 @@ function childMain() {
       return !/^test\./.test(n);
     });
     note(JSON.stringify(ejecting) === JSON.stringify(expected),
-         'B1. exactly the forty-eight stores whose entries expire eject them',
+         'B1. exactly the fifty stores whose entries expire eject them',
          JSON.stringify({ missing: expected.filter(function (n) {
            return ejecting.indexOf(n) < 0;
          }), extra: ejecting.filter(function (n) {

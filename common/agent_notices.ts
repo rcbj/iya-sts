@@ -113,6 +113,13 @@ interface AnnounceInput extends Omit<NoticeInput, 'person'> {
   people?: string[];
   /** Whether the administrators are left out. */
   only?: boolean;
+  /**
+   * What it is about, for whom the Agent Supervisors are (#3523): the
+   * agent, whose hosts' own supervisors are told, or the realm's where one
+   * names none; or the host, likewise. Neither is the realm's.
+   */
+  agent?: string;
+  host?: string;
 }
 
 interface NoticeOk {
@@ -136,8 +143,12 @@ interface NoticeDeps {
   username(name: string): string;
   /** The usernames of the ambient realm's administrators. */
   administrators(): string[];
-  /** The enabled Agent Supervisors of the ambient realm. */
-  supervisors(limit: number): { names: string[], more: boolean };
+  /**
+   * The enabled Agent Supervisors of an agent or a host, or of the ambient
+   * realm where neither is named (#3523).
+   */
+  supervisors(limit: number, where: { agent?: string, host?: string }):
+    { names: string[], more: boolean };
   mail(): Json;
   audit(): Json;
 }
@@ -226,8 +237,9 @@ class AgentNotices {
           return String(m.username);
         });
       },
-      supervisors: function (limit: number) {
-        return require('./agent_supervisors').list(limit);
+      supervisors: function (limit: number,
+          where: { agent?: string, host?: string }) {
+        return require('./agent_supervisors').listFor(where || {}, limit);
       },
       mail: function (): Json {
         return require('./mail');
@@ -408,7 +420,8 @@ class AgentNotices {
     const out = { told: 0, mailed: 0, failed: failed };
     const names = this.audience(input.people ||
       [String(input.person || '')], input.only === true, failed,
-      !!(KINDS[String(input.kind)] || { supervised: false }).supervised);
+      !!(KINDS[String(input.kind)] || { supervised: false }).supervised,
+      { agent: input.agent, host: input.host });
     names.forEach(function (name) {
       const kept = self.record(Object.assign({}, input, { person: name }));
       if (kept.ok) {
@@ -433,19 +446,23 @@ class AgentNotices {
   }
 
   /**
-   * The people, and the realm's Agent Supervisors or its administrators,
-   * each once. The administrators are told what a supervisor is told where
-   * the realm has no enabled supervisor, and where that cannot be read
-   * (#3271); so the last one who leaves is missed by nobody.
+   * The people, and the Agent Supervisors or the administrators, each once.
+   * The supervisors are those of the agent's hosts, or of the host, each
+   * host's own where it names any and the realm's where it names none
+   * (#3523). The administrators are told what a supervisor is told where
+   * nobody supervises it, and where that cannot be read (#3271); so the last
+   * one who leaves is missed by nobody.
    *
    * @param people - whom the act is about
    * @param only - whether the administrators are left out
    * @param failed - where a roster that names nobody is recorded
    * @param supervised - whether supervisors are told of such a notice
+   * @param where - the agent or the host it is about
    * @returns the names
    */
   private audience(people: string[], only: boolean, failed: string[],
-      supervised: boolean): string[] {
+      supervised: boolean, where: { agent?: string, host?: string }):
+      string[] {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.audience().");
     const self = this;
@@ -474,7 +491,8 @@ class AgentNotices {
     let more = false;
     try {
       const found = supervised
-        ? this.deps.supervisors(AgentNotices.ADMINISTRATOR_CAP) : null;
+        ? this.deps.supervisors(AgentNotices.ADMINISTRATOR_CAP, where)
+        : null;
       roster = found ? found.names : [];
       more = !!found && found.more;
     } catch (e) {

@@ -42,6 +42,7 @@
   "grant.tokenExchange": "OAuth 2.0 Token Exchange (RFC 8693): isang token na ipinapalit sa iba, para sa delegation o impersonation.",
   "grant.preAuthorizedCode": "Ang pre-authorized code grant ng OpenID4VCI: ipinapalit ng wallet ang code na dala ng isang Credential Offer.",
   "grant.jwtBearer": "Isang JWT bilang authorization grant (RFC 7523 section 2.1). Naka-off kung saan naka-off ang oauth2.jwtBearerGrant.",
+  "grant.jwtDpop": "Ang parehong assertion, iniharap kasama ang DPoP proof ng susing pinagtalian nito (draft-parecki-oauth-jwt-dpop-grant). Naka-off kung saan naka-off ang oauth2.jwtBearerGrant.",
   "grant.saml2Bearer": "Isang SAML 2.0 assertion bilang authorization grant (RFC 7522 section 2.1). Naka-off kung saan naka-off ang oauth2.saml2BearerGrant.",
   "grant.ciba": "OpenID Connect Client-Initiated Backchannel Authentication (CIBA): inaaprubahan ng tao sa ibang device. Naka-off maliban kung naka-on ang oauth2.ciba.",
   "grant.deviceCode": "Ang device authorization grant (RFC 8628): nagpapakita ang device na walang browser ng code na inilalagay ng tao sa ibang lugar. Naka-off maliban kung naka-on ang oauth2.deviceAuthorization.",

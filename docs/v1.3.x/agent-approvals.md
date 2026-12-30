@@ -116,6 +116,52 @@ Approving does not widen the delegation. An action outside it stays refused.
 An approval is for one operation on one resource, and it counts for no other,
 at an enforcement point too.
 
+### What the token is for
+
+The token issued on an approval is for the service the transaction's
+resource is, or is under. That service is the nearest address over the
+resource, from the resource itself up to its origin, that an application
+names as its audience or as its permission base. A resource whose path has
+more than 32 segments is not looked through: asked for with no audience,
+it gets a token for the resource itself.
+
+Of the scopes that name an operation, the token keeps the approved one and
+those the realm classes only `read`. The approved operation's scope is kept
+in one of two forms:
+
+* its bare name (`pay`), where every audience of the token is that service;
+* the permission's whole identifier, where the permission's base is that
+  service or an address over the resource.
+
+A permission is the operation of its own name. A permission
+`orders.send` is the operation `orders.send`, not `send`: a transaction
+approved for `send` does not keep it. **Name the operation in the
+transaction (`actions`) and in `agents.operationClasses` as the permission
+is named**, or name the permission after its operation.
+
+An application's permission is not kept by its whole identifier when its
+permission base is another address than the one it serves. That
+identifier names the base as the token's audience, and the token is for
+the transaction's service alone. The token is still issued, with its
+operation and its transaction. **Give an application that agents are
+approved for a permission base under its resource address**, or have the
+agent ask for the bare name with the application's audience as the
+`resource`. Over CIBA, a request whose only operation scopes are such
+identifiers leaves nothing to approve, and is refused before anybody is
+asked (`STS-AGENT-0490`).
+
+A transaction's resource can be a name rather than an address (anything
+but an `http` or `https` URL, `urn:` names included), such as the
+MCP tool `pay` in [a call that needs an approval](external-authorization.md#a-call-that-needs-an-approval).
+A name is under no address, so the token is for the application the
+request names: its one `resource` (or `audience`) must be the address of
+one application whose gateway rules name that tool for the transaction's
+operation. The token is for that application alone, with only its
+scopes. A request with no audience, with several, with an address no
+application answers to, or with an application whose rules do not name
+the tool, is refused with `invalid_target` (`STS-AGENT-0985`). The name
+itself is never the token's audience.
+
 ### Through a gateway
 
 The approval belongs to the agent's delegation, and the agent asks for it. A

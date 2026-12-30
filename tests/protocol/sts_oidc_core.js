@@ -18,7 +18,8 @@
 //   a. DISCOVERY: pairwise, every prompt value, display values, the address
 //      and phone scopes and their claims.
 //   b. at_hash AND c_hash WITH THE HASH OF THE ID TOKEN'S alg — RS256, RS384,
-//      PS512, ES512, EdDSA and ML-DSA-44 — computed here independently.
+//      ES384 (the default since iya-sts #3598), PS512, ES512, EdDSA and
+//      ML-DSA-44 — computed here independently.
 //  b2. THE SAME METADATA ON A CLIENT /admin-api CREATED (#290): an ES256 ID
 //      Token and an ES256-signed UserInfo response for a client no
 //      registration made, from `oauthIdTokenSignedResponseAlg` and
@@ -104,8 +105,9 @@ const BOB = names.usernameFor("oc-bob");
 // OIDC Core 3.1.3.6's table, and this service's choice where it is silent —
 // written out here rather than read from the service, so the test is a
 // second opinion rather than a copy.
-const HASH_OF = { RS256: "sha256", RS384: "sha384", PS512: "sha512",
-                  ES512: "sha512", EdDSA: "sha512", "ML-DSA-44": "sha256" };
+const HASH_OF = { RS256: "sha256", RS384: "sha384", ES384: "sha384",
+                  PS512: "sha512", ES512: "sha512", EdDSA: "sha512",
+                  "ML-DSA-44": "sha256" };
 
 // Whether RFC 9700 mode is on in the realm — product mode implies it — which
 // refuses every response type that returns an access token from the

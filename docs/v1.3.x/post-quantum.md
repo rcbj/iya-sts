@@ -61,9 +61,10 @@ minutes.
 **The classical defaults are kept on purpose.** Every
 [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
 verifies ML-DSA, SLH-DSA and the composite algorithms this service
-publishes for its protocol. A new realm still signs access tokens ES384
-and ID Tokens RS256: OpenID Connect Discovery requires RS256, and a
-relying party outside that set may not verify ML-DSA yet.
+publishes for its protocol. A new realm still signs access tokens and ID
+Tokens ES384 (`oauth2.idTokenSigningAlg` puts ID Tokens back on RS256,
+which OpenID Connect Discovery requires to be offered), and a relying
+party outside that set may not verify ML-DSA yet.
 [Post-quantum migration plan](post-quantum-migration.md) moves a realm one
 reversible step at a time.
 
@@ -84,7 +85,7 @@ post-quantum signature side by side.
 
 | Use case | Post-quantum | Hybrid | Default | Standards | Settings | More |
 |---|---|---|---|---|---|---|
-| OAuth 2.0 and OpenID Connect: ID Tokens, access tokens, UserInfo, introspection, JARM and logout tokens | ML-DSA-44/65/87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s | the seven JOSE composites | **Published and verified**; signs ES384 (ID Tokens RS256) unless chosen | RFC 9964; draft-ietf-jose-pq-composite-sigs | `keys.postQuantumSigning`, `keys.signingAlgorithms`, `keys.pqcOnly`, `oauth2.accessTokenSigningAlg` (or a named authorization server's `access_token_signing_alg`), a client's `*_signed_response_alg` | [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support) |
+| OAuth 2.0 and OpenID Connect: ID Tokens, access tokens, UserInfo, introspection, JARM and logout tokens | ML-DSA-44/65/87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s | the seven JOSE composites | **Published and verified**; signs ES384 unless chosen | RFC 9964; draft-ietf-jose-pq-composite-sigs | `keys.postQuantumSigning`, `keys.signingAlgorithms`, `keys.pqcOnly`, `oauth2.accessTokenSigningAlg` (or a named authorization server's `access_token_signing_alg`), `oauth2.idTokenSigningAlg`, a client's `*_signed_response_alg` | [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support) |
 | Client authentication, request objects, RFC 7523 grants | the same, verified | the same | **Accepted** | RFC 9964 | `keys.acceptedSigningAlgorithms` | [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support) |
 | DPoP proofs, and Key Binding's bound ID Tokens | every post-quantum JWS algorithm | the seven JOSE composites | **Accepted** | RFC 9449, RFC 9964 | `keys.postQuantumSigning` | [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support) |
 | Refresh tokens: the signed JWT inside the JWE | ML-DSA-44/65/87, SLH-DSA | the seven JOSE composites | The access token's algorithm | RFC 9964 | `oauth2.refreshTokenSigningAlg` (or a named authorization server's `refresh_token_signing_alg`); the JWE is the next row | [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support) |

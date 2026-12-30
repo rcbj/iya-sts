@@ -90,6 +90,9 @@ require('./common/config_file').resolveConfigFile();
 // against NODE_OPTIONS and a launcher.
 // ---------------------------------------------------------------------------
 require('./common/process_memory').reexecWithHeapLimit();
+// THEN THE TWO BACKGROUND COMPILERS THAT CAN KEEP `process.exit()` FROM
+// RETURNING (#3562), after the re-exec, which would start them again.
+require('./common/background_compilers').off();
 // ---------------------------------------------------------------------------
 // AND THE SECRETS DELIVERED AS FILES (#254): every `<ENV>_FILE` naming one of
 // `common/delivered_secrets.ts`'s settings is read and deleted HERE — after

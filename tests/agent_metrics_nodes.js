@@ -70,6 +70,9 @@ function rowOf(report) {
 async function first(t, node, handed) {
   log.debug("Entering first().");
   const hosts = require('../common/agent_hosts');
+  // The client id is its own application's (#3521); this is a child of its
+  // own, so nothing else reads the register.
+  hosts.deps.applications = hosts.constructor.namesakeApplications;
   // Somebody of the directory: a host names who has the DN.
   require('../ldap/ldap_server').createUser('alice', { invent: false,
     attributes: { cn: 'alice', givenName: 'Alice', sn: 'Metrics',

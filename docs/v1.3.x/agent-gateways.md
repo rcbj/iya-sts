@@ -48,7 +48,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | Step | What happens | If it fails |
 |---|---|---|
 | 1 | An administrator registers the agent, with Alice as owner and sponsor, and [activates it](agents.md#lifecycle) | A pending agent gets nothing |
-| 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
+| 2 | The agent's OAuth client is recorded as its credential, and the host it runs on as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
 | 5 | The agent asks to pay, and is told that [a person has to approve it](agents.md#why-it-was-decided). The agent asks the realm for a token for that one payment, and Alice [approves](agent-approvals.md) it in the user portal | Without her answer, no token |
@@ -117,7 +117,7 @@ once.
 
 ## Tested gateways
 
-Four gateways are run in front of tools, unmodified, with a realm of this
+Three gateways are run in front of tools, unmodified, with a realm of this
 service issuing every token and making every decision. These are the versions
 that are tested:
 
@@ -125,16 +125,17 @@ that are tested:
 |---|---|---|---|---|
 | [agentgateway](https://agentgateway.dev) | 1.8.1 | a token of the realm, addressed to the gateway | token exchange, for each call | the gateway |
 | [ContextForge](https://ibm.github.io/mcp-context-forge/) | 1.1.3 | a token of the realm, addressed to the gateway | token exchange, kept until the token expires | the tool |
-| [Bifrost](https://docs.getbifrost.ai) (open source) | 2.9.2 | a virtual key of Bifrost's | the person signs in at the realm for each tool server | the tool |
-| [Obot](https://docs.obot.ai) | 0.30.0 | an agent key of Obot's | one person signs in at the realm for each tool server | the tool |
+| [ToolHive](https://github.com/stacklok/toolhive) Virtual MCP Server | 0.82.0 | a token of the realm, addressed to the gateway | token exchange, for each call | the tool |
 
-With all four:
+With each of them:
 
 - a tool is listed, and called, only when the realm says so, and those are two
   questions;
 - the tool receives a token with itself as the only audience, never the
   person's token, the gateway's, or a key;
-- a hold on the gateway's host, or a revoked delegation, stops the next call;
+- a hold on the agent's host, or a revoked delegation, stops the next call,
+  and a hold on the agent's host also stops a gateway that is an agent
+  itself, below the agent's delegation;
 - when the realm cannot be reached, nothing runs.
 
 **A person's approval belongs to the agent's delegation, not to the
@@ -143,7 +144,7 @@ the one transaction, and calls through the gateway with that token once the
 person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
-the Resource Authorization Server. None of the four asks for an approval
+the Resource Authorization Server. No gateway here asks for an approval
 itself, with the transaction in its own token exchange. That way is not
 available yet.
 
@@ -154,37 +155,121 @@ person itself, and the agent sends
 tested with agentgateway and Envoy, with an agent that speaks MCP 2026-07-28
 and holds its own token for the tool server.
 
-Three of them also stand in front of other agents, and all four in front of a
-model provider. What each does there, as tested:
+agentgateway and ContextForge also stand in front of other agents, and in front of a model provider.
+What each does there, as tested:
 
 | Gateway | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
 |---|---|---|---|---|
 | agentgateway | yes, with its own key for the provider | a token of the realm | yes | yes, before the message goes on |
 | ContextForge | yes, with its own key for the provider | a token of the realm | yes, with `AUTH_HEADER_NAME` set | no, the agent has to |
-| Bifrost (open source) | yes, with its own key for the provider | a virtual key of Bifrost's | yes | no, the agent has to |
-| Obot | yes, with its own key for the provider | an agent key of Obot's | no | |
 
 The provider receives the gateway's key and nothing of the person's.
 
-**Have the tool introspect the token it receives, on every call.** Three of
-the four keep a token for some time. Introspection is what makes a hold or a
-revocation take effect at once.
+**Have the tool introspect the token it receives, on every call.**
+ContextForge keeps a token for some time. Introspection is what makes a hold
+or a revocation take effect at once.
 
-**At the model there is nobody to introspect.** None of the four asks the realm
+**At the model there is nobody to introspect.** Neither asks the realm
 again before it passes a request to the model provider. An agent whose
 delegation is suspended, or that is held, is refused at the next tool call and
-can still ask the model with what it has: a token until it expires, a
-gateway's own key until it is taken away. Keep the gateway's tokens short,
-and take the key away too. As they are set up here, none of the four receives
+can still ask the model with its token until that expires, so keep the gateway's
+tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
-**After a stop, two of the four want the person back.** When the delegation is
-resumed or the hold lifted, an agent that calls through agentgateway or ContextForge works
-again by itself. Obot has by then dropped the person's authorization and asks
-them to sign in again. **Bifrost keeps the token the realm ended and lists it as
-active**, and its `connect` tool answers that it is already connected. Its
-administrator starts the sign-in with `POST /api/mcp/sessions/{id}/reauth`, and
-the person follows the link in the answer.
+**A service that asks for the decision itself can wait for a person's
+approval behind such a gateway.** It asks over
+[AuthZEN](authzen.md) and sends the transaction its token carries. Iya-STS
+finds the approval by that transaction when all of this holds:
+
+* **The realm names the service for the gateway.** The gateway's application
+  lists the service's application in `appAllowedToDelegateTo`. Without that,
+  no approval is carried through, and the answer is that a person has to
+  approve the call.
+* **The approved resource is at that service.** An address belongs to the
+  application registered for the nearest address above it. A tool's name
+  belongs to the service whose gateway rules define it, or to the only
+  service listed. Two services that define the same name are neither.
+* **That service asks**: its own application, or an enforcement point that the
+  realm lets ask about it. The gateway's own question does not count. Do not
+  give the gateway's own process a credential in `AUTHZEN_PEPS` that is scoped
+  to the services behind it: that credential would count as an enforcement
+  point for those services.
+
+**The approval is used up by the service's yes, and only by that.** A no from
+any policy leaves it for the next question. A gateway that asks by external
+authorization is answered yes once as well, and leaves the service's yes to
+the service.
+
+**Keep each `transaction_id`, and carry out each one once.** An answer to the
+approved token itself, one that no gateway exchanged, is repeated until the
+approval's lifetime ends. So a service that pays has to recognize a
+`transaction_id` it has already carried out, and not pay again.
+
+A gateway
+[also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
+delegation of its own. The agent's approval counts for it too, while
+`agents.approvalCarriesToGateway` is on, once the approval has been spent by
+a token exchange. The service's yes then uses it up in the same way, once,
+whichever of the two agents the question is about.
+
+**After a stop, the agent works again by itself.** When the delegation is
+resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
+new sign-in of the person's.
+
+### A gateway also registered as an agent
+
+**A gateway is always registered as an application.** That is enough for the
+set-up this page describes, and it is the simpler one. It can also be
+registered as an [agent](agents.md), with a [host](agents.md#agent-hosts) of
+its own and a delegation passed on from the calling agent's. The tests run
+each gateway both ways. The second works with all three, and differs in this:
+
+| | An application only | Also an agent |
+|---|---|---|
+| What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
+| Whose session and host a tool's token is of | the agent's | the gateway's |
+| The depth the person's delegation needs | 1 | 2 |
+| A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
+| An approval of the agent's | is used by the gateway | carries over (below) |
+
+**The approval carries over only to the gateway directly below the agent.**
+The gateway's agent has to be on a delegation passed on by that agent, and
+registered as its gateway in `oauthAgentGateway`. The call has to be for the
+same transaction, with every member the same, and for an audience the
+approval was given for or the service its resource is under. The person who
+approved has to be the one the delegation begins with. A member of a backup
+approver group who approved gives no carry-over (`STS-AGENT-1020`), and the
+same `transaction_id` with any member changed is refused (`STS-AGENT-1021`).
+
+**Only a token exchange spends an approval, and the service's yes claims
+it.** Until an exchange has spent the approval, by the agent or by the
+gateway's agent, AuthZEN, external authorization and a search still answer
+that a person has to approve the call, however often they are asked. Once it
+is spent, the service's yes is given once, by the same claim as for the agent
+itself, whichever of the two agents the question is about. External
+authorization does not use that yes up. A hold, a suspension, a revocation or
+a compromise mark anywhere in the chain still refuses. The audit rows name
+both agents. An agent further below, or one not named in
+`oauthAgentGateway`, needs an approval of its own.
+
+**The gateway is read when the approval is used, not when it is given.**
+Changing `oauthAgentGateway` on the agent's application moves the carry-over
+to the gateway it now names. Turning `agents.approvalCarriesToGateway` off
+stops every carry-over at once, but a token the gateway's agent was already
+issued on a carried approval stays good until it expires, at most
+`agents.approvedTokenLifetimeS` (300 seconds by default).
+
+Revoking the person's delegation stops the next call either way.
+
+**A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)
+itself has to be registered as an agent as well** in the domain of the tool. In that flow the person
+signs in to the gateway, the gateway exchanges their ID Token for an assertion,
+and it redeems that at the tool's authorization server. Iya-STS issues the
+assertion to either, and redeems it only for the client of an agent
+(`STS-AGENT-0627`): the assertion does not say which agent a gateway that is an
+application only stands in for. The tool's token then names the gateway as the agent, and not the
+assistant that called it. To keep the assistant in the token, let it redeem the
+assertion itself and let the gateway exchange the token.
 
 ### A back end that takes no token
 
@@ -226,17 +311,10 @@ agentgateway can.
 
 An agent can [pass part of its delegation](agent-delegation.md) to another
 agent: fewer scopes, fewer operations, a shorter time. What holds the second
-agent to that part depends on the gateway in front of the tools:
-
-- **With agentgateway and ContextForge** the tool's token names the person and
-  every agent of the chain. The second agent is refused what it was not
-  handed, and revoking the person's delegation ends the hand-off with it.
-- **With Bifrost and Obot**, set up as [below](#bifrost), the gateway carries
-  only model traffic. Each agent calls the tool servers itself, with a token
-  of its own that names the person and every agent of the chain, so the
-  second agent is held to its part in the same way. Neither gateway can carry
-  those tool calls in its place: it does not accept a token of the Resource
-  Authorization Server at its gate, and does not exchange one.
+agent to that part is the tool's token. With agentgateway and ContextForge it
+names the person and every agent of the chain. The second agent is refused what
+it was not handed, and revoking the person's delegation ends the hand-off with
+it.
 
 An exchanging gateway adds no agent to the chain. It is an application named
 in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
@@ -356,6 +434,29 @@ It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set
 [`keys.signingAlgorithms`](configuration.md) to `RS256,ES384`.
 
+### ToolHive
+
+Its Virtual MCP Server is one program and one configuration file.
+[`tests/agent-gateways/toolhive.yaml`](https://github.com/rcbj/iya-sts/blob/develop/tests/agent-gateways/toolhive.yaml)
+is the file the tests fill in.
+
+- In `incomingAuth`, set `type: oidc` with the realm's issuer and the
+  gateway's audience.
+- In `outgoingAuth`, give each tool server `type: token_exchange` with the
+  realm's token endpoint, the server's audience and
+  `subjectTokenType: access_token`. It authenticates with
+  `client_secret_basic`, so set that on the gateway's client.
+- Run one for each tool server. The realm holds an agent's token to the first
+  audience it is exchanged for, and one virtual server over two tool servers
+  would exchange one token for both.
+- Its image has no shell, and it reads its file only when it starts.
+- Give the realm
+  [`keys.signingAlgorithms`](configuration.md) of `RS256,ES256`, as tested.
+
+It asks no AuthZEN decision point, so the tool has to. It takes a token as
+`Authorization: Bearer` and checks no proof of a key. It was not tested in
+front of a model provider or of another agent.
+
 ### ContextForge
 
 - Add the realm as an SSO provider with `trusted_for_api_auth` and the
@@ -387,61 +488,3 @@ It asks no AuthZEN decision point, so the tool has to. **Its catalog is shared
 by its callers**: it is filled by one caller's refresh and shows what the realm
 let that caller see. A tool another caller may not use can be listed to them,
 and is refused when they call it.
-
-### Bifrost
-
-- Register each tool server with `auth_type: per_user_oauth`,
-  `per_user_discovery: true` and the gateway's client in `oauth_config`. Its
-  callback is `/api/oauth/callback`.
-- List the hosts of the realm and the tool servers in
-  `mcp_oauth_private_allowlist` when they are inside your network.
-- Set each tool server's `oauthAudience` to the server's address. Bifrost asks
-  for a token by that address (RFC 8707).
-- **Behind a proxy that ends TLS**, set `mcp_external_client_url` to the https
-  address people use, and register the callback at that address. Product mode
-  sends no answer to an `http` address. Bifrost sends the browser on from its
-  callback to an `http` address of the same host, whatever
-  `X-Forwarded-Proto` says, so let the proxy correct the `Location` header. In
-  nginx that is `proxy_redirect http://$http_host/ https://$http_host/;`.
-
-**Bifrost's open-source edition has no token exchange of its own**, and it
-does not accept a token of the payroll Resource Authorization Server at its
-gate. The settings above make Bifrost sign a person in at the realm with the
-gateway's client, so the tool's token is the gateway's client's and does not
-name the agent that called Bifrost, which Bifrost knows only by its virtual
-key. To keep the agent named in every tool's token, set Bifrost up for the
-agent's model traffic only:
-
-- Give the agent a virtual key of Bifrost's, and give Bifrost the model
-  provider's key. The provider receives Bifrost's key and nothing of the
-  person's.
-- The agent calls each tool server itself, with its own token for that
-  server, redeemed at the Resource Authorization Server and bound to the
-  agent's key, as over agentgateway.
-- The person delegates to the agent alone. Bifrost is an application, and
-  nobody delegates to it.
-
-### Obot
-
-- Register each tool server as a remote catalog entry that requires static
-  OAuth, with the gateway's client as its credentials. Its callback is
-  `/oauth/mcp/callback`.
-- Add `offline_access` to `oauthAllowedScope` of the gateway's application,
-  beside the scopes of the tools. Obot always asks for it, and product mode
-  refuses the sign-in with `invalid_scope` when it is not listed. Without the
-  `refresh_token` grant it still gets no refresh token.
-- **Behind a proxy that ends TLS**, set `OBOT_SERVER_HOSTNAME` to the https
-  address people use, and register the callback at that address.
-- Set each tool server's `oauthAudience` to the server's address.
-- Put the entries in a vMCP whose profile names the agent, and authorize each
-  component. The person who signs in then is the person every call is made for.
-
-Obot sends the token it stored on its server for each tool server, the same
-one whoever calls, and that token does not name the agent that called Obot.
-Obot does not accept a token of the payroll Resource Authorization Server at
-its gate, and does not exchange one. To keep the agent named in every tool's
-token, set it up as Bifrost is above: for the agent's model traffic only, with
-the agent calling the tool servers itself, and with the person delegating to
-the agent alone. Obot can also have each person sign in for
-themselves, through its own approval pages; that is not tested. It needs a
-Docker or Kubernetes endpoint to start, even when every tool server is remote.

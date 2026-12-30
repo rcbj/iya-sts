@@ -903,6 +903,34 @@
     "en": "3bfa4ec2d7a5b1f4",
     "text": "Tills något under sfärens ou=applications ändras; nästa läsning bygger det då på nytt."
   },
+  "caches.store.oauth2.issuer-authorization-policies.title": {
+    "en": "d081dd115f0a4af3",
+    "text": "Domäners policyer för behöriga utfärdare"
+  },
+  "caches.store.oauth2.issuer-authorization-policies.description": {
+    "en": "a6fa80e057b11450",
+    "text": "Vad ägaren till en e-postdomän har publicerat om vilka identitetsleverantörer som får tala för dess personer, och att en domän inte har publicerat något."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.bound": {
+    "en": "84743f1345e2f2ca",
+    "text": "Upprätthållen: 1000 domäner per sfär, där den äldsta släpps och slås upp igen nästa gång den behövs."
+  },
+  "caches.store.oauth2.issuer-authorization-policies.lifetime": {
+    "en": "08114e2bd9df4bfc",
+    "text": "vad DNS och policyns värd tillåter, högst ett dygn; en timme längre när ingen av dem kan tillfrågas."
+  },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Hämtade utfärdarmetadata"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Metadatadokumentet som en registrerad agentplattform publicerar hos sin utfärdare (RFC 8414 eller OpenID Connect Discovery), så att dess nycklar hittas utan en hämtning per intyg (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Upprätthållen: 128 dokument per sfär, där det äldsta släpps och hämtas igen nästa gång det behövs."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Ogenomskinliga åtkomsttoken"
@@ -1146,6 +1174,18 @@
   "caches.store.oidfed.collections.lifetime": {
     "en": "04891ecb8bc94b6c",
     "text": "oidfed.collectionCacheS."
+  },
+  "caches.store.oidfed.refusals.title": {
+    "en": "44a242874c6a000d",
+    "text": "Avvisade förlitande parter i OpenID Federation"
+  },
+  "caches.store.oidfed.refusals.description": {
+    "en": "a629d9973c001185",
+    "text": "Förlitande parter vars automatiska registrering avvisades nyss, så att en som fortsätter att fråga inte slås upp och granskas för varje begäran."
+  },
+  "caches.store.oidfed.refusals.bound": {
+    "en": "bfcc1db051bc0ae4",
+    "text": "Upprätthållen: 1000 per sfär, där den äldsta trängs ut först."
   },
   "caches.store.oidfed.resolutions.title": {
     "en": "491967416029bead",

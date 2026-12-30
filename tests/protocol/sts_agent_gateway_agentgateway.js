@@ -18,7 +18,7 @@
 // 2. What a caller sees and what it may call are two answers of the realm's.
 //    Both are read back in the realm's own record of its decisions.
 // 3. The tool gets a token of its own, with the person, the gateway and the
-//    worker in it, in the gateway's own execution session for that tool
+//    worker in it, in the worker's execution session for that tool
 //    server. No other token reaches it, and a token exchanged for one tool
 //    server buys nothing at the other.
 // 4. A denied tool does not run, whether or not the caller was shown it.
@@ -111,6 +111,11 @@ async function setUp() {
         HttpStatus.UNAUTHORIZED;
     });
   await tokens();
+  // The last realm's configuration answers until this one is read.
+  await gateways.until('agentgateway reads this realm\'s', 30,
+    async function () {
+      return (await w.mcp.open()).status === HttpStatus.OK;
+    });
   log.debug('Leaving setUp().');
 }
 
@@ -296,6 +301,7 @@ async function unreachable() {
 }
 
 gateways.play(NAME, log, w, async function () {
+  job.checks = 0;
   await setUp();
   await doors();
   await seeing();

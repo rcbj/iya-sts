@@ -22,7 +22,9 @@
 //      first, and changes nothing;
 //   5. a hold is placed on a person and lifted;
 //   6. neither supervisor has the admin console, and the audit log names
-//      each of them.
+//      each of them;
+//   7. once the host names Agent Supervisors of its own (#3523), only they
+//      find its agent: the realm's group no longer does.
 //
 // EVERY CHECK RUNS, and the job fails at the end with all that did not hold.
 //
@@ -269,6 +271,31 @@ async function holds(w) {
   log.debug('Leaving holds().');
 }
 
+// Who finds the agent by its owner on the supervision page.
+async function finds(who, w) {
+  log.debug('Entering finds().');
+  await who.open(PAGE);
+  await who.press('the search', { form: 'form[method="get"][action$="' +
+    PAGE + '"]', values: { find: w.own.username } });
+  const found = await rows(who);
+  log.debug('Leaving finds(). ' + found.length);
+  return found.length;
+}
+
+async function ownSupervisors(w) {
+  log.debug('Entering ownSupervisors().');
+  const before = [await finds(w.sue, w), await finds(w.sam, w)];
+  const set = await kit.call('POST', BASE + '/admin-api/agent-hosts/update',
+    { host: w.host.id, supervisors: [w.sam.username] });
+  const after = [await finds(w.sue, w), await finds(w.sam, w)];
+  check('7. a host that names its own supervisors is theirs alone',
+    function () {
+      assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
+      assert.deepStrictEqual([before, after], [[1, 1], [0, 1]]);
+    });
+  log.debug('Leaving ownSupervisors().');
+}
+
 async function named(w) {
   log.debug('Entering named().');
   const got = await kit.auditRows(BASE, 'action=agent.supervision&per=200',
@@ -329,6 +356,7 @@ async function main() {
     await quarantines(w);
     await holds(w);
     await named(w);
+    await ownSupervisors(w);
   } finally {
     for (const name of ['sue', 'sam', 'own']) {
       if (w[name]) {

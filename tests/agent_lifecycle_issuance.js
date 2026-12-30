@@ -91,7 +91,10 @@ function act(action, agent) {
 
 function clientFor(agent, clientId, ownerDn) {
   log.debug('Entering clientFor().');
-  applications.createApplication({ identifier: clientId });
+  // The application registers its client id, which is what finds its host
+  // (#3521). One a case made already keeps what it registers.
+  applications.createApplication({ identifier: clientId,
+    protocols: ['oauth2'], fields: { oauthClientId: [clientId] } });
   const issued = agents.act('issueCredential', {
     id: agent.id, kind: 'oauth-client', ref: clientId }, ACTOR);
   const host = hosts.create({ administrator: true, name: ACTOR,

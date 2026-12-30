@@ -71,6 +71,10 @@ interface Caller {
   again?: () => Caller;
   // What the caller's acts are part of, where that is one: `review`.
   within?: string;
+  // Whether they are in the realm's group of Agent Supervisors (#3271), read
+  // for this request. Never a standing: what they supervise is a relation to
+  // each object (#3523, `supervision()`).
+  realmSupervisor?: boolean;
 }
 
 /** What is asked. */
@@ -118,6 +122,8 @@ interface AgentAdministrationDeps {
   stewards: () => Json;
   cells: () => Json;
   supervises: (name: string, groups: string[]) => boolean;
+  // Who supervises what (`agent_supervisors.ts`).
+  supervisors: () => Json;
   effectiveRoles: (claims: Json, scopes: string[], realm: string) => Json;
   verifyOwnJws: (token: string) => Json;
 }
@@ -215,7 +221,15 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
       'An operator cannot change the roles.'],
     'only-caller': ['STS-AGENT-0252',
       'The owners cannot be only the caller.'],
-    'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.']
+    'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.'],
+    'own-host-supervisor': ['STS-AGENT-0927', 'An owner or an operator of ' +
+      'a host is not one of its Agent Supervisors.'],
+    'portal-supervisors': ['STS-AGENT-0928', 'An administrator changes the ' +
+      'Agent Supervisors of a host.'],
+    // A host's own operation classes (#3584), which an operator does not
+    // change and a Security Administrator does.
+    'operator-limits': ['STS-AGENT-1012', 'An operator cannot change the ' +
+      'operation classes of a host.']
   },
   'agent-hold': {
     'agent': ['STS-AGENT-0470', 'An agent does not place or lift a hold.'],
@@ -358,6 +372,11 @@ class AgentAdministration {
         log.debug("Leaving supervises().");
         return require('./agent_supervisors').holds(name, groups);
       },
+      supervisors: function supervisors(): Json {
+        log.debug("Entering supervisors().");
+        log.debug("Leaving supervisors().");
+        return require('./agent_supervisors');
+      },
       effectiveRoles: function effectiveRoles(claims: Json,
           scopes: string[], realm: string): Json {
         log.debug("Entering effectiveRoles().");
@@ -448,10 +467,12 @@ class AgentAdministration {
           out.kind = 'person';
           out.dn = found.dn;
           out.keys = found.keys;
-          // The role is used in the portal and nowhere else (#3271).
+          // The role is used in the portal and nowhere else (#3271). It is
+          // no standing: whether they supervise an object is a relation to
+          // it, which a host's own supervisors replace (#3523).
           if (out.door === 'portal' && this.deps.supervises(name,
             (found.groups || []).map((one: Json) => String(one.cn)))) {
-            out.standing.push('supervisor');
+            out.realmSupervisor = true;
           }
         }
       }
@@ -720,12 +741,53 @@ class AgentAdministration {
     const out = {
       relations: this.relations(counted, { owner: held.owner,
         operator: held.operator, deputy: deputy,
-        sponsor: held.sponsor }),
+        sponsor: held.sponsor }).concat(kind === 'agent-host' ? []
+        : this.supervision(caller, kind, id)),
       state: [].concat(held.state || []).filter(Boolean)
         .concat(deputy.length ? this.ownerState(held.owner) : [])
     };
     log.debug("Leaving AgentAdministration.objectFacts().");
     return out;
+  }
+
+  /**
+   * Whether the caller supervises an object (#3523): `['supervisor']` or
+   * none. An agent is supervised through any host it runs on, each host by
+   * its own supervisors where it names any and otherwise by the realm's, and
+   * an agent on no host by the realm's (`agent_supervisors.ts`). A hold is
+   * asked about by its host. An empty id is the supervision pages
+   * themselves, which are anybody's who supervises something. Only a person
+   * in the portal is asked about, where the role is used; what reading the
+   * hosts costs is the agent's own hosts, and never a walk. Where they
+   * cannot be read nobody supervises it.
+   *
+   * @param caller - who asks
+   * @param kind - `agent` or `agent-hold`
+   * @param id - the agent's id, the hold's host, or ''
+   * @returns the relation, or none
+   */
+  supervision(caller: Caller, kind: string, id: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.supervision(). " + kind);
+    let yes = false;
+    if (caller.door === 'portal' && caller.kind === 'person') {
+      try {
+        const supervisors = this.deps.supervisors();
+        if (!id) {
+          yes = supervisors.supervisesAny(caller);
+        } else if (kind === 'agent-hold') {
+          yes = supervisors.supervisesHost(caller, id);
+        } else if (kind === 'agent') {
+          yes = supervisors.supervisesAgent(caller, id);
+        }
+      } catch (e) {
+        log.debug("Caught in AgentAdministration.supervision(): " +
+          ((e && (e as Error).message) || e));
+        yes = false;
+      }
+    }
+    log.debug("Leaving AgentAdministration.supervision(). " + yes);
+    return yes ? ['supervisor'] : [];
   }
 
   // The caller's keys and those of every group above them, at any depth. It
@@ -926,6 +988,7 @@ export = {
   fromPortal: instance.fromPortal.bind(instance),
   relations: instance.relations.bind(instance),
   objectFacts: instance.objectFacts.bind(instance),
+  supervision: instance.supervision.bind(instance),
   ownerState: instance.ownerState.bind(instance),
   decide: instance.decide.bind(instance)
 };

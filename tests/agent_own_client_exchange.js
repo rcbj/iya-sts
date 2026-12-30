@@ -277,7 +277,10 @@ function prepare(t) {
   const madeBob = personOf(bob);
   const personDn = madeAda && madeAda.dn ? madeAda.dn : '';
   const sponsorDn = madeBob && madeBob.dn ? madeBob.dn : '';
-  const app = applications.createApplication({ identifier: CLIENT });
+  // The application registers its client id, which is what finds the
+  // agent's host (#3521).
+  const app = applications.createApplication({ identifier: CLIENT,
+    fields: { oauthClientId: [CLIENT] } });
   const made = agentOf(ada, bob, 'own-client-3028 primary');
   const agentId = made && made.agent ? made.agent.id : '';
   const turned = agentId ? activate(agentId) : null;
@@ -441,9 +444,9 @@ function standsIn(t, ctx) {
   applications.updateApplication(CLIENT, { attribute:
     'appAllowedToDelegateTo', mode: 'remove', value: CLIENT_GW,
     actor: ACTOR });
-  // The agent's application and the gateway's are found by client_id.
-  applications.updateApplication(CLIENT, { attribute: 'oauthClientId',
-    mode: 'add', value: CLIENT, actor: ACTOR });
+  // The agent's application and the gateway's are found by client_id. The
+  // agent's lists its client_id from the start, which finds its host
+  // (#3521).
   applications.updateApplication(CLIENT_GW, { attribute: 'oauthClientId',
     mode: 'add', value: CLIENT_GW, actor: ACTOR });
   const named = applications.updateApplication(CLIENT, { attribute:
@@ -582,7 +585,8 @@ function faultWithChain(t, ctx) {
 function twoAgents(t, ctx) {
   log.debug('Entering twoAgents().');
   const app = applications.createApplication({
-    identifier: CLIENT_B
+    identifier: CLIENT_B,
+    fields: { oauthClientId: [CLIENT_B] }
   });
   const left = agentOf(ctx.sponsorName, ctx.sponsorName,
     'own-client-3028 left');

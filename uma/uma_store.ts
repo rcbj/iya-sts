@@ -592,8 +592,11 @@ class UmaStore {
     log.debug("Entering UmaStore.issuePct().");
     const value = randomId(32);
     const now = nowSec();
+    // `issuedAtMs` beside the second (#3426): what a client's end is judged
+    // by, which a second cannot place when the client registered again in it.
     const kept = Object.assign({}, row || {}, {
-      key: this.handleKey(value), issuedAt: now, updatedAt: now,
+      key: this.handleKey(value), issuedAt: now, issuedAtMs: Date.now(),
+      updatedAt: now,
       expiresAt: now + Math.max(1, Number(lifetimeS) || 1) });
     stores.pcts.set(kept.key, kept);
     this.prune(stores.pcts);

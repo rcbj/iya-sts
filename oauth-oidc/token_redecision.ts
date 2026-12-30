@@ -209,6 +209,7 @@ interface TokenRedecisionDeps {
   stats: {
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
     governedKey(kind: string, value: string): string;
+    personNameOf(record: Json): string;
   };
   gate: {
     ISSUANCE: Record<string, string>;
@@ -248,7 +249,8 @@ class TokenRedecision {
   private questionKey(record: Json): string {
     return JSON.stringify([
       String(record.kind || ''), String(record.client_id || ''),
-      String(record.username || ''), String(record.sub || ''),
+      String(record.username || record.person || ''),
+      String(record.sub || ''),
       String(record.scope || ''), String(record.grant || ''),
       String(record.sessionId || ''), record.sessionAuthenticated !== false,
       record.roles || [], record.authorizationDetails || null,
@@ -296,7 +298,7 @@ class TokenRedecision {
     const application = record.grant === 'client_credentials';
     const subject = application
       ? { kind: 'application', name: clientId, authenticated: true }
-      : { kind: 'user', name: String(record.username || ''),
+      : { kind: 'user', name: this.deps.stats.personNameOf(record),
           authenticated: record.sessionAuthenticated !== false };
     if (!subject.name) {
       log.debug("Leaving TokenRedecision.issuanceRefusal(). No subject.");
@@ -341,6 +343,7 @@ class TokenRedecision {
     for (let i = 0; i < kinds.length; i++) {
       const answer = issuance.check(Object.assign({
         application: clientId,
+        presentsClientId: true,
         kind: kinds[i],
         subject: subject,
         scopes: String(record.scope || '').split(/\s+/).filter(Boolean),
@@ -385,7 +388,8 @@ class TokenRedecision {
       stage: 'refresh', clientId: String(record.client_id),
       subject: application
         ? { id: String(record.client_id), kind: 'application' }
-        : { id: String(record.username || record.sub || ''), kind: 'user' },
+        : { id: this.deps.stats.personNameOf(record) ||
+                String(record.sub || ''), kind: 'user' },
       grantType: String(record.grant || ''),
       dryRun: true });
     const why = refused && refused.outcome === 'deny' ? 'fga' : '';
@@ -398,7 +402,7 @@ class TokenRedecision {
     const { log } = this.deps;
     log.debug("Entering TokenRedecision.eligibilityRefusal().");
     const roles = Array.isArray(record.roles) ? record.roles : [];
-    const username = String(record.username || '');
+    const username = this.deps.stats.personNameOf(record);
     if (!roles.length || !username || record.grant === 'client_credentials') {
       log.debug("Leaving TokenRedecision.eligibilityRefusal(). Nothing.");
       return '';

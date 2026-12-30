@@ -63,6 +63,16 @@
 // `credentials.preparePassword()` directly, so a door that did not screen
 // still refuses one.
 //
+// **AND THE COMMON LONG ONES** (#3635, 2026-12-29): `common_passwords_long.txt`,
+// the 10,000 best-placed passwords of 12 characters or more, product mode's
+// minimum, in SecLists' `Pwdb_top-1000000.txt` and
+// `xato-net-10-million-passwords-1000000.txt` (MIT, the same commit), each
+// taken at the better of its two places. The ten thousand most common of any
+// length are nearly all shorter than the policy accepts, so with the API out
+// of reach they alone screened very little. Printable ASCII, lower-cased,
+// without the first list's, and without what reads as an address, a site or
+// a digest. The two are one set here.
+//
 // **AN UNANSWERED API SETS THE PASSWORD UNLESS THE OPERATOR SAYS
 // OTHERWISE** (#3040): `risk.breachCheckFailClosed`, off by default in
 // every mode, refuses a password the range API could not be asked about
@@ -93,6 +103,7 @@ const VERDICT_MS = CommonProperties.VERDICT_MS;
 // The most verdicts one process holds; the oldest go first.
 const MAX_VERDICTS = CommonProperties.MAX_VERDICTS;
 const COMMON_PASSWORDS_FILE = CommonProperties.COMMON_PASSWORDS_FILE;
+const LONG_PASSWORDS_FILE = CommonProperties.LONG_PASSWORDS_FILE;
 
 // prefix -> { at, counts: Map<suffix, count> }
 const ranges = new Map<string, Json>();
@@ -230,8 +241,10 @@ class BreachedPasswords {
                                                                        opts);
       },
       readCommonPasswords: function (): string {
-        return fs.readFileSync(path.join(__dirname, COMMON_PASSWORDS_FILE),
-                               'utf8');
+        return [COMMON_PASSWORDS_FILE, LONG_PASSWORDS_FILE]
+          .map(function (file: string): string {
+            return fs.readFileSync(path.join(__dirname, file), 'utf8');
+          }).join('\n');
       }
     };
   }
@@ -266,8 +279,9 @@ class BreachedPasswords {
         log.debug("Caught in BreachedPasswords.listed(): " +
                   ((e && e.message) || e));
         log.warn(errorCodes.tag('STS-AUTHN-0647') + 'breached passwords: ' +
-                 'the bundled list of common passwords (' +
-                 COMMON_PASSWORDS_FILE + ') could not be read (' +
+                 'the bundled lists of common passwords (' +
+                 COMMON_PASSWORDS_FILE + ', ' + LONG_PASSWORDS_FILE +
+                 ') could not be read (' +
                  String((e && e.message) || e) + '); only the range API ' +
                  'screens passwords in this process.');
       }

@@ -61,6 +61,8 @@
 // ===========================================================================
 
 import helpers = require('../common/helpers');
+import realms = require('../common/realms');
+import cacheRegistry = require('../common/cache_registry');
 import loopSlices = require('../common/loop_slices');
 import config = require('../common/config');
 import stsCrypto = require('../common/crypto');
@@ -91,6 +93,43 @@ const EXPIRE_JOB = 'oidfed.registrations-expire';
 // Ended registrations removed between two turns of the loop (#704).
 import OidfedProperties = require('./properties');
 const REMOVE_SLICE = OidfedProperties.REMOVE_SLICE;
+
+// THE RELYING PARTIES THAT WERE REFUSED A MOMENT AGO, per realm, by client_id:
+// until when, and the refusal itself where it is about the relying party and
+// not about one request (its Trust Chain, walked for, did not resolve). Only
+// one with an entry that nobody registered is held: such a client that goes on
+// asking costs one resolution and one audit row in that time. A cache: per
+// process, unpersisted, its expiry checked at the read.
+const refusals = realms.map();
+const refusalCount = cacheRegistry.register({
+  name: 'oidfed.refusals',
+  title: 'OpenID Federation relying parties refused',
+  description: 'Relying parties whose automatic registration was refused a ' +
+    'moment ago, so that one that keeps asking is not resolved and audited ' +
+    'for each request.',
+  owner: 'oidfed/oidfed_registration.ts',
+  scope: 'realm',
+  kind: 'cache',
+  maxEntries: function (): number {
+    return OidfedProperties.MAX_REFUSED;
+  },
+  bound: 'Enforced: ' + OidfedProperties.MAX_REFUSED + ' per realm, the ' +
+    'oldest evicted first.',
+  lifetime: function (): string {
+    return (OidfedProperties.REFUSED_FOR_MS / 1000) + ' seconds.';
+  },
+  eject: cacheRegistry.realmMapEjector(realms, refusals,
+    function (value: Json, key: unknown, now: number): boolean {
+      return !value || Number(value.until) <= now;
+    }),
+  entries: function (): unknown[] {
+    return cacheRegistry.realmMapRows(realms, refusals,
+      function (value: Json, key: unknown): object {
+        return { key: cacheRegistry.digestKey(key),
+                 validUntil: Number(value && value.until) || 0 };
+      });
+  }
+});
 
 interface RegistrationDeps {
   log: typeof helpers.log;
@@ -201,23 +240,36 @@ class OidfedRegistration {
   // registered") — and the realm accepts automatic registration. A
   // registration that has ended is no registration (12.3), so the same
   // client registers again.
+  //
+  // AN ENTRY IS NOT A REGISTRATION (#3426). One nobody registered — a
+  // withdrawn registration, or in development a client_id a request named —
+  // registers when the request carries a proof to register with; without one
+  // it is answered as any client with no registration is. An entry an
+  // administrator, an LDAP client or the seeding registered is never this
+  // client's to replace.
   // -------------------------------------------------------------------------
   /**
    * Answers whether a request is one to register automatically (12.1.1.1.2):
    * the client_id is a URL this OP has no live registration for, and the realm
-   * accepts automatic registration.
+   * accepts automatic registration. A client_id with an entry nobody
+   * registered needs a proof in the request as well.
    *
    * @param req - the request
    * @param clientId - the request's client_id
+   * @param proof - `request` or `clientAssertion`, as for `automatic()`
    * @returns true when it should register automatically
    */
-  wants(req: Req, clientId: Json): boolean {
+  wants(req: Req, clientId: Json, proof?: Json): boolean {
     const { log, applications } = this.deps;
     log.debug("Entering OidfedRegistration.wants().");
-    const out = typeof clientId === 'string' &&
-      EntityStatement.isEntityId(clientId) &&
-      this.types().indexOf('automatic') >= 0 &&
-      !applications().clientConfigOf(clientId).known;
+    let out = false;
+    if (typeof clientId === 'string' &&
+        EntityStatement.isEntityId(clientId) &&
+        this.types().indexOf('automatic') >= 0) {
+      const standing = applications().federationStandingOf(clientId);
+      out = standing === 'absent' || (standing === 'unregistered' &&
+        !!(proof && (proof.request || proof.clientAssertion)));
+    }
     log.debug("Leaving OidfedRegistration.wants(). " + out);
     return out;
   }
@@ -583,6 +635,38 @@ class OidfedRegistration {
     log.debug("Leaving OidfedRegistration.audited().");
   }
 
+  // A refusal of an automatic registration: its audit row, once in a while
+  // for one relying party, and where `kept` is given, what the next request
+  // is answered without resolving.
+  private refused(clientId: string, summary: string, code: string,
+                  kept?: Outcome): void {
+    const { log } = this.deps;
+    log.debug("Entering OidfedRegistration.refused(). " + code);
+    if (this.deps.applications().federationStandingOf(clientId) !==
+        'unregistered') {
+      this.audited('oidfed.registration-refused', clientId, summary, code);
+      log.debug("Leaving OidfedRegistration.refused(). Not held.");
+      return;
+    }
+    const at = this.deps.now();
+    const held: Json = refusals.get(clientId);
+    const live = held && Number(held.until) > at;
+    if (!live) {
+      this.audited('oidfed.registration-refused', clientId, summary, code);
+      cacheRegistry.makeRoom(refusals, OidfedProperties.MAX_REFUSED, {
+        counter: refusalCount, expired: function (v: Json): boolean {
+          return !v || Number(v.until) <= at;
+        } });
+    }
+    if (!live || (kept && !held.outcome)) {
+      refusals.set(clientId, {
+        until: live ? held.until : at + OidfedProperties.REFUSED_FOR_MS,
+        outcome: kept || null });
+    }
+    log.debug("Leaving OidfedRegistration.refused(). " +
+              (live ? 'Counted.' : 'Recorded.'));
+  }
+
   // -------------------------------------------------------------------------
   // AUTOMATIC REGISTRATION (12.1). `proof.request` a request object, or
   // `proof.clientAssertion` a private_key_jwt (PAR only). Resolves, verifies
@@ -607,8 +691,8 @@ class OidfedRegistration {
     const jwt = p.request ? String(p.request) : String(p.clientAssertion || '');
     const kind = p.request ? 'request' : 'assertion';
     if (!jwt) {
-      this.audited('oidfed.registration-refused', clientId, 'automatic ' +
-                   'registration without a proof', 'STS-OIDFED-0054');
+      this.refused(clientId, 'automatic registration without a proof',
+                   'STS-OIDFED-0054');
       log.debug("Leaving OidfedRegistration.automatic(). No proof.");
       return this.refuse('STS-OIDFED-0054', 'invalid_request', clientId +
                          ' is not registered here, and an automatic ' +
@@ -620,32 +704,37 @@ class OidfedRegistration {
     const header = EntityStatement.decode(jwt).header || {};
     const presented = kind === 'request' && Array.isArray(header.trust_chain)
       ? header.trust_chain : null;
+    const held: Json = presented ? null : refusals.get(clientId);
+    if (held && held.outcome && Number(held.until) > this.deps.now()) {
+      log.debug("Leaving OidfedRegistration.automatic(). Refused a moment " +
+                "ago.");
+      return held.outcome;
+    }
     const rp = await this.resolveRp(req, clientId, presented);
     if (!rp.ok) {
-      this.audited('oidfed.registration-refused', clientId, String(
-        rp.description), rp.code);
+      this.refused(clientId, String(rp.description), String(rp.code),
+                   presented ? undefined : rp);
       log.debug("Leaving OidfedRegistration.automatic(). Not resolved.");
       return rp;
     }
     const keys = await this.rpKeys(rp.rp, rp.resolved, clientId);
     if (!keys.ok) {
-      this.audited('oidfed.registration-refused', clientId, String(
-        keys.description), keys.code);
+      this.refused(clientId, String(keys.description), String(keys.code));
       log.debug("Leaving OidfedRegistration.automatic(). No keys.");
       return keys;
     }
     const opId = oidfed().entityId(req);
     const checked = await this.verifyProof(jwt, kind, keys, clientId, opId);
     if (!checked.ok) {
-      this.audited('oidfed.registration-refused', clientId, String(
-        checked.description), checked.code);
+      this.refused(clientId, String(checked.description),
+                   String(checked.code));
       log.debug("Leaving OidfedRegistration.automatic(). The proof.");
       return checked;
     }
     const registration = this.registrationOf(rp.rp, keys, 'automatic');
     if (!registration.ok) {
-      this.audited('oidfed.registration-refused', clientId, String(
-        registration.description), registration.code);
+      this.refused(clientId, String(registration.description),
+                   String(registration.code));
       log.debug("Leaving OidfedRegistration.automatic(). The metadata.");
       return registration;
     }
@@ -654,12 +743,14 @@ class OidfedRegistration {
       registration.doc, { type: 'automatic', expiresAt: expiresAt,
                           trustAnchor: rp.resolved.anchor });
     if (!stored.ok) {
-      this.audited('oidfed.registration-refused', clientId,
-                   String(stored.description), stored.code);
+      this.refused(clientId, String(stored.description),
+                   String(stored.code));
       log.debug("Leaving OidfedRegistration.automatic(). Refused.");
       return this.refuse(String(stored.code), String(stored.error),
-                         String(stored.description));
+                         String(stored.description),
+                         Number(stored.status) || undefined);
     }
+    refusals.delete(clientId);
     this.audited('oidfed.registered', clientId, clientId + ' registered ' +
                  'automatically through ' + rp.resolved.anchor + ' until ' +
                  new Date(expiresAt * 1000).toISOString());
@@ -799,7 +890,8 @@ class OidfedRegistration {
                    String(stored.description), stored.code);
       log.debug("Leaving OidfedRegistration.explicit(). Refused.");
       return this.refuse(String(stored.code), String(stored.error),
-                         String(stored.description));
+                         String(stored.description),
+                         Number(stored.status) || undefined);
     }
     const signer = await keys.signer();
     if (!signer) {
@@ -930,6 +1022,7 @@ export = {
   automatic: slot.forward('automatic'),
   explicit: slot.forward('explicit'),
   resolveRp: slot.forward('resolveRp'),
+  rpKeys: slot.forward('rpKeys'),
   verifyProof: slot.forward('verifyProof'),
   expireRegistrations: slot.forward('expireRegistrations')
 };

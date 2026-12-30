@@ -142,6 +142,26 @@ class AgentHostPages {
   }
 
   /**
+   * The host's own Agent Supervisors (#3523), by name, or that the realm's
+   * supervise its agents. Nobody changes them here.
+   *
+   * @param host - the host
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static supervisors(host: Json, t: Json): string {
+    const list: string[] = host.supervisors || [];
+    return '<h3>' + t.html('portalAgents.host.supervisors') + '</h3>' +
+      (list.length ? '<ul>' + list.map((dn: string): string =>
+        '<li title="' + kit.esc(dn) + '">' +
+        kit.esc(AgentHostPages.nameIn(dn)) + '</li>').join('') + '</ul>'
+        : '<p class="sub">' + t.html('portalAgents.host.realmSupervisors') +
+          '</p>') +
+      '<p class="sub">' + t.html('portalAgents.host.supervisorsNote') +
+      '</p>';
+  }
+
+  /**
    * The name in a DN, for a person who is shown another's.
    *
    * @param dn - the DN
@@ -212,6 +232,7 @@ class AgentHostPages {
         : '') +
       '<h3>' + rolesLabel + '</h3>' +
       AgentHostPages.listed(host.roles, t) +
+      AgentHostPages.supervisors(host, t) +
       '<p class="sub">' + t.html('portalAgents.host.policyNote') + '</p>' +
       '</div>';
   }

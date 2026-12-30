@@ -71,6 +71,14 @@
     "en": "5d2a6fa6da169458",
     "text": "Pinaaalalahanan ang mga taong may pananagutan sa ahente dalawang linggo bago ang takdang pagsusuri nito, at iniuulat ang pagsusuring lampas na sa takda (#3028)."
   },
+  "sched.jobs.applications.token-ends-sweep.title": {
+    "en": "4b7135c4c6a2dfb9",
+    "text": "Paglilinis ng mga natapos na token ng application"
+  },
+  "sched.jobs.applications.token-ends-sweep.describe": {
+    "en": "e1eae7b1e72cce07",
+    "text": "Tinatanggal ang talaan na natapos ang mga token ng isang application (binawi ang pagpaparehistro nito o binura ang entry nito) kapag wala nang naibigay bago ang pagtatapos ang maaari pang maging balido: ang pinakamatagal na maaaring mabuhay ng isang token o kahilingan, at isang minuto."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Mga attribute source: nakaiskedyul na refresh"
@@ -518,6 +526,14 @@
   "sched.jobs.oauth2.grant-management-purge.describe": {
     "en": "46dabea2677465d2",
     "text": "Inaalis ang bawat OAuth grant na nag-expire na ang huling token, at ang record ng bawat token na na-mint sa ilalim ng isang grant kapag nag-expire ito (#142)."
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.title": {
+    "en": "13d8606b2b5f5855",
+    "text": "Identity continuation: mga expired na chain"
+  },
+  "sched.jobs.oauth2.identity-continuation-purge.describe": {
+    "en": "548b3f5519d71432",
+    "text": "Tinatanggal ang bawat chain ng ipinagpatuloy na gawain kapag nag-expire na ito, kasama ang mga hakbang at bilang nito, at ang bawat sagot na itinago para sa retry (#3513)."
   },
   "sched.jobs.oauth2.used-assertion-purge.title": {
     "en": "1b76c505917f3b58",
