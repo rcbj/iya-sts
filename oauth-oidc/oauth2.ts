@@ -17240,6 +17240,15 @@ class OAuth2Server {
           'its client was withdrawn or its entry deleted, and that ended ' +
           'it.');
       }
+      // A CODE GRANTED BEFORE EVERY SESSION WAS ENDED ended with its own.
+      if (authn.grantEndedWithEverySession(record.session_id,
+                                           record.granted_at)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This authorization code was issued on a sign-on session that has ' +
+          'ended.');
+      }
       // GRANT MANAGEMENT (#142): a merge or replace whose grant was revoked
       // since the code was issued has nothing left to change.
       const grantGone = self.deps.grantManagement.redemptionRefusal(
@@ -17463,6 +17472,13 @@ class OAuth2Server {
       // be a client nobody registered being judged as one.
       const tokenClientId = String(client.client_id || '') ||
         ANONYMOUS_WALLET_CLIENT_ID;
+      if (authn.grantEndedWithEverySession(record.sessionId, record.madeAt)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This Credential Offer was made on a sign-on session that has ' +
+          'ended.');
+      }
       // The End-User was identified out of band, so there is a subject and no
       // sign-on session — and the users page has to be able to say that
       // difference rather than report a missing session as an unknown one.
@@ -18945,6 +18961,13 @@ class OAuth2Server {
                           'was withdrawn or its entry deleted, and that ' +
                           'ended it.');
       }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: every session " +
+                  "ended.");
+        return cibaRefuse('STS-OAUTH-1135', 'invalid_grant', 'This request ' +
+                          'was approved on a sign-on session that has ended.');
+      }
       const person = self.provisionedPerson(asked.user.username);
       const cibaGrantGone = self.deps.grantManagement.redemptionRefusal(
         record.grantManagement || null);
@@ -19039,6 +19062,14 @@ class OAuth2Server {
                             'code was issued before the registration of its ' +
                             'client was withdrawn or its entry deleted, and ' +
                             'that ended it.');
+      }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Device: every session " +
+                  "ended.");
+        return deviceRefuse('STS-OAUTH-1135', 'invalid_grant', 'This device ' +
+                            'code was approved on a sign-on session that ' +
+                            'has ended.');
       }
       // A device code bound to a DPoP key at the device authorization
       // request is redeemed only by that key (Key Binding section 3).

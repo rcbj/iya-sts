@@ -1801,7 +1801,9 @@ function childMain() {
     // when they were made.
     const polling = await federated('polling');
     await automatic(polling);
-    const begin = async function () {
+    const begin = async function (sessionId) {
+      const facts = Object.assign({}, proved,
+                                  sessionId ? { sessionId: sessionId } : {});
       helpers.log.debug("Entering begin().");
       const device = await request('POST', P + '/oauth2/device_authorization',
                                    { form: authed(polling, { scope: SCOPE }) });
@@ -1812,9 +1814,9 @@ function childMain() {
         const made = deviceN.byUserCode(device.json.user_code || '');
         const asked = cibaN.get(ciba.json.auth_req_id || '');
         const d = await deviceN.answer(device.json.user_code || '', PERSON,
-                                       true, proved);
+                                       true, facts);
         const c = await cibaN.answer(ciba.json.auth_req_id || '', PERSON,
-                                     true, proved);
+                                     true, facts);
         return { ok: !!(d && d.ok !== false && c && c.ok !== false),
                  deviceAt: made && made.createdAt,
                  cibaAt: asked && asked.createdAt };
@@ -1861,6 +1863,37 @@ function childMain() {
          fromPush.codes.indexOf('STS-OAUTH-1060') >= 0,
          'O3. and so is a request_uri pushed before it',
          [brief(pushed), fromPush.status, fromPush.codes.join()]);
+
+    // O3b. GRANTED ON A SESSION THAT ENDED WITH EVERY OTHER: a code, a
+    // device code and a CIBA request held from before the act are refused
+    // after it, and a grant made after it is not.
+    const heldCode = await codeFor(polling);
+    const heldPolls = await begin('a-session-of-wr');
+    const looseP = await begin('');
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 5);
+    });
+    inRealm(function () {
+      config.setOverride('authn.sessionsEndedBefore', String(Date.now()));
+    });
+    const afterAct = [await redeem(polling, heldCode)]
+      .concat(await pollWith(heldPolls));
+    note(!!heldCode.code && heldPolls.ok && afterAct.every(function (r) {
+      return r.status === 400 &&
+        r.json.error === 'invalid_grant' &&
+        r.codes.indexOf('STS-OAUTH-1135') >= 0;
+    }), 'O3b. a code, a device code and a CIBA request granted before every ' +
+         'session ended are refused', afterAct.map(brief));
+    const freshGot = [await redeem(polling, await codeFor(polling))]
+      .concat(await pollWith(await begin('a-later-session-of-wr')))
+      .concat(await pollWith(looseP));
+    note(freshGot.every(function (r) {
+      return r.status === 200;
+    }), 'O3b. one granted after it is redeemed, and so is an approval that ' +
+         'was made on no session', freshGot.map(brief));
+    inRealm(function () {
+      config.clearOverride('authn.sessionsEndedBefore');
+    });
 
     // O4. Two entries list one client_id, and the end holds through either:
     // the withdrawal of the entry that lists it ends it, and so does the
