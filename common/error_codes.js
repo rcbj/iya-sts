@@ -28836,6 +28836,58 @@ const CODES = [
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
     spec: 'HTTP 400 invalid_grant' },
+  // 1013-1034 are taken by work on other branches.
+  { code: 'STS-AGENT-1035',
+    summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
+      'domain this realm holds a bundle for, expired, without an exp, or ' +
+      'not addressed to this realm\'s token endpoint or issuer (#3597, ' +
+      'common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1036',
+    summary: 'A verified JWT-SVID names no active credential of exactly one ' +
+      'active agent: no agent records the SPIFFE ID, the credential is ' +
+      'suspended or revoked, the agent may not act, or the entry changed ' +
+      'between the register\'s check and its read (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1037',
+    summary: 'The agent a JWT-SVID names runs on no agent host here: none ' +
+      'of its active credentials maps to a host that names an ' +
+      'application (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1038',
+    summary: 'An agent proved itself, and it does not run on the host whose ' +
+      'application is the client that authenticated (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1039',
+    summary: 'A client whose host runs several agents sent no proof of ' +
+      'which agent it is; once a second agent is on a host, every agent on ' +
+      'it proves itself with its own credential (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1040',
+    summary: 'No agent runs on a host whose application is this client, or ' +
+      'no one host names it (#3597). A door that also serves ordinary ' +
+      'clients reads this as "not an agent\'s client".',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1041',
+    summary: 'A client sent no proof, and the one agent on its host may not ' +
+      'act now: the agent, or its binding to the host\'s client, is not ' +
+      'active (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1042',
+    summary: 'An agent offered a proof of a kind this release does not ' +
+      'check yet (an actor_token signed with its own key, mutual TLS with ' +
+      'its own certificate, or its own key as the DPoP key); only a ' +
+      'JWT-SVID is checked so far (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1043',
+    summary: 'An agent\'s proof was asked about with no client named, or a ' +
+      'proof that is not an object of a known kind (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1044',
+    summary: 'Which agent a proof or a client names could not be read: the ' +
+      'agent register, a host, an entry\'s credentials or the realm did not ' +
+      'answer, so nothing was decided (#3597).',
+    spec: 'refused at the door that asked, as an unreadable register' },
   // ===== KAIF ==============================================================
   { code: 'STS-KAIF-0001',
     summary: 'A KAIF request was refused because oauth2.kaif is off in ' +

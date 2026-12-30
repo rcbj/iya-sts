@@ -5985,6 +5985,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
 | `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
 | `STS-AGENT-1013` | An identity assertion was not issued because the token presented is about nobody this realm holds now. Nothing was signed. | HTTP 400 invalid_grant |
+| `STS-AGENT-1035` | An agent's JWT-SVID did not verify: not signed by a trust domain this realm holds a bundle for, expired, without an exp, or not addressed to this realm's token endpoint or issuer (#3597, common/agent_proof.ts). | refused at the door that asked |
+| `STS-AGENT-1036` | A verified JWT-SVID names no active credential of exactly one active agent: no agent records the SPIFFE ID, the credential is suspended or revoked, the agent may not act, or the entry changed between the register's check and its read (#3597). | refused at the door that asked |
+| `STS-AGENT-1037` | The agent a JWT-SVID names runs on no agent host here: none of its active credentials maps to a host that names an application (#3597). | refused at the door that asked |
+| `STS-AGENT-1038` | An agent proved itself, and it does not run on the host whose application is the client that authenticated (#3597). | refused at the door that asked |
+| `STS-AGENT-1039` | A client whose host runs several agents sent no proof of which agent it is; once a second agent is on a host, every agent on it proves itself with its own credential (#3597). | refused at the door that asked |
+| `STS-AGENT-1040` | No agent runs on a host whose application is this client, or no one host names it (#3597). A door that also serves ordinary clients reads this as "not an agent's client". | refused at the door that asked |
+| `STS-AGENT-1041` | A client sent no proof, and the one agent on its host may not act now: the agent, or its binding to the host's client, is not active (#3597). | refused at the door that asked |
+| `STS-AGENT-1042` | An agent offered a proof of a kind this release does not check yet (an actor_token signed with its own key, mutual TLS with its own certificate, or its own key as the DPoP key); only a JWT-SVID is checked so far (#3597). | refused at the door that asked |
+| `STS-AGENT-1043` | An agent's proof was asked about with no client named, or a proof that is not an object of a known kind (#3597). | refused at the door that asked |
+| `STS-AGENT-1044` | Which agent a proof or a client names could not be read: the agent register, a host, an entry's credentials or the realm did not answer, so nothing was decided (#3597). | refused at the door that asked, as an unreadable register |
 
 ## STS-KAIF
 
