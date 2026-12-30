@@ -8578,7 +8578,7 @@ const CODES = [
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
       'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
-      'it is on the bundled list of the most common passwords (#3040).',
+      'it is on a bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -10214,8 +10214,9 @@ const CODES = [
       'again; the password itself was not found wanting.',
     spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
   { code: 'STS-AUTHN-0647',
-    summary: 'The bundled list of common passwords ' +
-      '(common/common_passwords.txt) could not be read, so this process ' +
+    summary: 'The bundled lists of common passwords ' +
+      '(common/common_passwords.txt and common/common_passwords_long.txt) ' +
+      'could not be read, so this process ' +
       'checks only the Pwned Passwords range API until it restarts (#3040). ' +
       'The image is incomplete.',
     spec: '' },

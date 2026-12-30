@@ -11096,8 +11096,8 @@
     "text": "Avvisa lösenord som är kända från dataintrång"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett lösenord på den medföljande listan över de tiotusen vanligaste lösenorden avvisas utan att någon tillfrågas, så kontrollen fungerar även utan utgående åtkomst. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas, om inte risk.breachCheckFailClosed är på. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
+    "en": "8f065be1dd4950bf",
+    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett lösenord på någon av de medföljande listorna (de tiotusen vanligaste lösenorden och de tiotusen vanligaste med minst 12 tecken) avvisas utan att någon tillfrågas, så kontrollen fungerar även utan utgående åtkomst. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas, om inte risk.breachCheckFailClosed är på. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",

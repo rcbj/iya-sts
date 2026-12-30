@@ -39,7 +39,8 @@
 // provider's either: `common/common_passwords.txt`, SecLists' list of the ten
 // thousand most common passwords, under the MIT licence, which binds a
 // redistributor only to carry its notice (`LICENSE.md` does). It is not
-// Pwned Passwords. The check below names it too, for the same reason.
+// Pwned Passwords. `common/common_passwords_long.txt` (#3635) is a selection
+// from two more of its lists, the same. The check below names them too, for the same reason.
 //
 // Code and documentation that NAME a provider (this file, `risk/*.ts`, the
 // CLAUDE.md files) are not data files and are not refused; synthetic
@@ -113,6 +114,7 @@ async function run(t) {
           !offending('tests/no_third_party_datasets.js') &&
           !offending('admin-ui/natural_earth/countries.json') &&
           !offending('common/common_passwords.txt') &&
+          !offending('common/common_passwords_long.txt') &&
           !offending('risk/risk_datasets.ts'),
           'and the rule refuses a provider\'s file by its name and format, ' +
           'not the code that reads one');
