@@ -367,6 +367,69 @@ class ScimAgents {
     return yes;
   }
 
+  /**
+   * Whether a request is a PATCH whose every operation names `onwardOnly` of
+   * this service's extension and nothing else, by its path or by its value.
+   * A body that cannot be read is not one.
+   *
+   * @param req - the request, its body the text app.js parsed it as
+   * @returns true when it is
+   */
+  static onlyOnward(req: Json): boolean {
+    helpers.log.debug("Entering ScimAgents.onlyOnward().");
+    let yes = false;
+    try {
+      const method = String((req && req.method) || '').toUpperCase();
+      yes = method === 'PATCH' && typeof req.body === 'string' &&
+        ScimAgents.onwardMessage(JSON.parse(req.body));
+    } catch (e) {
+      // Not JSON: scimmy refuses it, and this is no reason to read.
+      helpers.log.debug("Caught in ScimAgents.onlyOnward(): " +
+        ((e && (e as Error).message) || e));
+      yes = false;
+    }
+    helpers.log.debug("Leaving ScimAgents.onlyOnward(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether a PatchOp message's every operation names `onwardOnly` of this
+   * service's extension and nothing else, by its path or by its value.
+   *
+   * @param message - the PatchOp message
+   * @returns true when it does
+   */
+  static onwardMessage(message: Json): boolean {
+    helpers.log.debug("Entering ScimAgents.onwardMessage().");
+    const ops = message && Array.isArray(message.Operations) ?
+      message.Operations : [];
+    const member = (EXTENSION + ':onwardOnly').toLowerCase();
+    const plain = function (value: Json): boolean {
+      return !!value && typeof value === 'object' && !Array.isArray(value) &&
+        Object.keys(value).length > 0;
+    };
+    const own = function (value: Json): boolean {
+      return plain(value) &&
+        Object.keys(value).every(function (key: string): boolean {
+          const at = key.toLowerCase();
+          if (at === member) {
+            return true;
+          }
+          const inner = value[key];
+          return at === EXTENSION.toLowerCase() && plain(inner) &&
+            Object.keys(inner).every(function (name: string): boolean {
+              return name.toLowerCase() === 'onwardonly';
+            });
+        });
+    };
+    const yes = ops.length > 0 && ops.every(function (op: Json): boolean {
+      const path = String((op && op.path) || '');
+      return path ? path.toLowerCase() === member : own(op && op.value);
+    });
+    helpers.log.debug("Leaving ScimAgents.onwardMessage(). " + yes);
+    return yes;
+  }
+
   // Throws unless the caller may read: one agent, or (no id) the list.
   private readable(req: Json, id: string): void {
     const { log } = this.deps;
@@ -374,7 +437,13 @@ class ScimAgents {
     if (!this.readerMay(req)) {
       const sentence = 'Reading agents needs ADMIN_READ, or the ownership ' +
         'of the one agent asked for.';
-      const barred = this.barred(this.callerFor(req), 'read', id,
+      // The read a PATCH makes first is asked as the act the PATCH is when
+      // it says nothing but `onwardOnly` (#3676), so a Security
+      // Administrator does here what they do on /admin-api. What it writes
+      // is asked again, as its own act, by `ingress()`.
+      const action = id && ScimAgents.onlyOnward(req) ? 'setOnwardOnly' :
+        'read';
+      const barred = this.barred(this.callerFor(req), action, id,
         'STS-AGENT-0671', sentence);
       if (barred) {
         log.debug("Leaving ScimAgents.readable(). Refused.");
@@ -1092,9 +1161,12 @@ class ScimAgents {
           throw self.refusal('STS-AGENT-0673', HttpStatus.BAD_REQUEST,
             'invalidSyntax', 'A PATCH must be one PatchOp message.');
         }
-        // WHO, before the agent is read for them.
+        // WHO, before the agent is read for them. A PATCH of `onwardOnly`
+        // and nothing else is the Security Administrator's act (#3676);
+        // what it writes is asked again, as its own act, by `ingress()`.
         self.offered();
-        self.actorFor((ctx || {}).req, 'update', String((this as Json).id));
+        self.actorFor((ctx || {}).req, ScimAgents.onwardMessage(message) ?
+          'setOnwardOnly' : 'update', String((this as Json).id));
         const attributes = (this as Json).attributes;
         const whole: Json = new (AgentResource as Json)(
           String((this as Json).id));

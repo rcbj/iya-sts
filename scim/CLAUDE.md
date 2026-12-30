@@ -464,8 +464,14 @@ of an agent entry stays refused, the section above.
   the policy's `SECURITY_ACTS` decides; `scim:write` alone is never it. A
   Security Administrator who is not an administrator passes the first
   question as that act, and any other change they write is asked again as
-  the act it is. A PUT that leaves it out keeps it; a PATCH that removes it
-  takes the mark off. `tests/agent_scim_resource.js` section J.
+  the act it is. **A PATCH whose every operation names `onwardOnly` and
+  nothing else is asked as `setOnwardOnly`, before the agent is read and at
+  the read** (`ScimAgents.onwardMessage()`, `onlyOnward()`), so a caller
+  holding SECURITY_ADMIN alone does over SCIM what it does on `/admin-api`; a
+  PATCH that names anything else beside it is asked as `update`, and is
+  refused to them. A PUT that leaves it
+  out keeps it; a PATCH that removes it takes the mark off.
+  `tests/agent_scim_resource.js` section J.
 * The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
   draft (checked 2026-12-23). No conformance is claimed.
 * **The governance extension (#3028, section 23) is `scim_agent_governance.ts`**,

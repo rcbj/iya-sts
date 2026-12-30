@@ -27,7 +27,8 @@
 //      and a state it does not reach refused with nothing stored;
 //   J. onwardOnly (#3676) is read, and written only by a Security
 //      Administrator: marking revokes a person's direct delegation, a PUT
-//      that leaves it out keeps it, a PATCH that removes it takes it off.
+//      that leaves it out keeps it, a PATCH that removes it takes it off; a
+//      Security Administrator with no other role changes it, and only it.
 //
 // The child's console output is its report, so childMain() uses nothing of
 // this file and has no Entering/Leaving pair.
@@ -775,6 +776,41 @@ function childMain() {
         register(onwardNew.json.id).onwardOnly === true,
       'J7. a Security Administrator creates one onward only',
       onwardNew.status + onwardNew.text);
+      // A Security Administrator who holds nothing else (#3676).
+      ldap.createUser('asr-guard', { invent: false });
+      ldap.addGroupMember(securityGroup, 'asr-guard', { actor: 'test' });
+      const guard = as('asr-guard');
+      const g2 = await fresh();
+      r = await guard('PATCH', '/Agents/' + g2,
+        set(EXT + ':onwardOnly', true));
+      const byValue = await guard('PATCH', '/Agents/' + g2, patch([
+        { op: 'replace', value: { [EXT]: { onwardOnly: false } } }]));
+      note(r.status === HttpStatus.OK && r.json[EXT].onwardOnly === true &&
+        byValue.status === HttpStatus.OK &&
+        register(g2).onwardOnly === false,
+      'J8. a Security Administrator with no other role sets and takes off ' +
+        'the mark, by path and by value', r.status + r.text + byValue.text);
+      // A Security Administrator holds Admin Read on the roster, so reads.
+      const guardRead = await guard('GET', '/Agents/' + g2);
+      const renamed = await guard('PATCH', '/Agents/' + g2,
+        set('displayName', 'Renamed by guard'));
+      const mixed = await guard('PATCH', '/Agents/' + g2, patch([
+        { op: 'replace', path: EXT + ':onwardOnly', value: true },
+        { op: 'replace', path: 'displayName', value: 'Renamed by guard' }]));
+      note(guardRead.status === HttpStatus.OK &&
+        renamed.status === HttpStatus.FORBIDDEN &&
+        mixed.status === HttpStatus.FORBIDDEN &&
+        register(g2).onwardOnly === false &&
+        register(g2).displayName === 'Governed',
+      'J9. and changes nothing else, alone or beside the mark',
+      guardRead.status + ' ' + renamed.status + ' ' +
+        mixed.status + mixed.text);
+      const putBack = await admin('GET', '/Agents/' + g2);
+      const put = await guard('PUT', '/Agents/' + g2, Object.assign({},
+        putBack.json, { displayName: 'Put by guard' }));
+      note(put.status === HttpStatus.FORBIDDEN &&
+        register(g2).displayName === 'Governed',
+      'J10. nor by a PUT', put.status + put.text);
     });
     server.close();
     finish();

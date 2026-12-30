@@ -20894,7 +20894,9 @@ whether it takes a delegation only from another agent handing one on**
   `agent.update` row carries `revoked`, the count. An onward delegation to the
   agent (its delegator an agent) is not touched. A row that could not be
   stored makes the answer `STS-AGENT-0373`, the mark stored, and saying it
-  again finishes it.
+  again finishes it, with an `agent.update` row for what it finished; saying
+  it again with nothing left records nothing (`tests/agent_onward_only.js`
+  section 8).
 * **A GRANT RACING THE MARK.** The mark is stored FIRST and the index read
   after it, and read again after a pass that revoked something
   (`AGENT_ONWARD_PASSES`), so a grant stored while the first pass ran is

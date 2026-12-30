@@ -430,7 +430,9 @@ the same audit rows:
 * a read of one agent needs `ADMIN_READ`, `ADMIN_WRITE`, or that ownership. A
   list needs one of the two roles;
 * a change of `onwardOnly` needs a caller holding the Security Administrator
-  role, `SECURITY_ADMIN`, whatever else it holds;
+  role, `SECURITY_ADMIN`, whatever else it holds. A caller that holds only
+  that role may send a `PATCH` whose every operation is `onwardOnly`, and
+  nothing else;
 * **an agent is always refused**, whatever role it holds and whoever it acts
   for.
 

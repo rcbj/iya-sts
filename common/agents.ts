@@ -3090,7 +3090,9 @@ class Agents {
       revoked = ended.revoked;
       complete = ended.complete;
     }
-    if (value !== held.onwardOnly) {
+    // Saying it again after an unfinished revocation records what it
+    // finished; saying it again with nothing left records nothing.
+    if (value !== held.onwardOnly || revoked > 0) {
       this.recorded('agent.update', held.identifier, actor.name,
         'changed onwardOnly', { changed: ['onwardOnly'],
           previous: held.onwardOnly ? 'onward only' : 'direct allowed',

@@ -40,6 +40,9 @@
 //  7. A GRANT RACING THE MARK: one made at the same moment is refused or
 //     revoked; one stored between two reads of the delegate index is found
 //     by the second; one stored after the last read is refused at its use.
+//  8. A REVOCATION THAT COULD NOT ALL BE STORED: the answer is
+//     STS-AGENT-0373, the mark stays and the row left is refused at its
+//     use; setting the mark again finishes the job and records it.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -484,6 +487,68 @@ async function racing(t, alice) {
   log.debug('Leaving racing().');
 }
 
+async function unfinished(t, alice) {
+  log.debug('Entering unfinished().');
+  t.log.info('=== 8. a revocation that could not all be stored ===');
+  const stuck = agentOf(alice, 'stuck ' + RUN);
+  const carol = person('carol');
+  const one = agents.delegate(terms(alice, stuck),
+    { actor: INTERNAL, through: 'management' });
+  const two = agents.delegate(terms(carol, stuck),
+    { actor: INTERNAL, through: 'management' });
+  t.check(one.ok === true && two.ok === true,
+    'fixture: two people delegate to it directly');
+  // The store fails the first revoke it is asked for, and no other.
+  const real = delegations.revoke;
+  let failed = '';
+  delegations.revoke = function (id, by) {
+    if (!failed) {
+      failed = String(id);
+      throw new Error('the store is unavailable');
+    }
+    return real.call(delegations, id, by);
+  };
+  let first;
+  try {
+    first = await mark(stuck.id, true);
+  } finally {
+    delegations.revoke = real;
+  }
+  const left = [one, two].filter(function (made) {
+    return statusOf(made.relationship.id) === 'active';
+  });
+  t.check(first.status >= HttpStatus.BAD_REQUEST &&
+    first.code === 'STS-AGENT-0373',
+  '8. the answer is STS-AGENT-0373 when a revoke could not be stored',
+  JSON.stringify(first));
+  t.check(agents.one(stuck.id).onwardOnly === 'TRUE' && left.length === 1 &&
+    left[0].relationship.id === failed,
+  '8. the mark stays, and only the one that failed is still live',
+  failed + ' ' + left.map(function (made) {
+    return made.relationship.id;
+  }).join());
+  const refused = left.length ?
+    agents.issuanceRefusal(stuck.urn, left[0].relationship) : null;
+  t.check(!!refused && errorCodes.codeOf(refused) === ONWARD,
+    '8. which is refused at its use meanwhile', JSON.stringify(refused));
+  const before = changes(stuck.id).length;
+  const again = await mark(stuck.id, true);
+  t.check(again.status === HttpStatus.OK &&
+    /1 direct delegation was revoked/.test(String(again.body.message)) &&
+    statusOf(one.relationship.id) === 'revoked' &&
+    statusOf(two.relationship.id) === 'revoked',
+  '8. setting it again finishes the job', JSON.stringify(again.body));
+  const rows = changes(stuck.id).slice(before);
+  t.check(rows.length === 1 && rows[0].detail &&
+    rows[0].detail.revoked === 1,
+  '8. and records what it finished', JSON.stringify(rows));
+  const quiet = await mark(stuck.id, true);
+  t.check(quiet.status === HttpStatus.OK &&
+    changes(stuck.id).length === before + 1,
+  '8. once nothing is left, saying it again records nothing');
+  log.debug('Leaving unfinished().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const alice = person('alice');
@@ -500,6 +565,7 @@ async function run(t) {
   onward(t, alice, first, specialist);
   await earlier(t, alice);
   await racing(t, alice);
+  await unfinished(t, alice);
   log.debug('Leaving run().');
 }
 
