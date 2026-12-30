@@ -152,6 +152,9 @@ var config = {
     actorChainDepth: 4,                            // Most actors in one chain
     actorProfile: "off",                           // Actors in identity assertions
     identityContinuation: "off",                   // Continue work at a further authorization server
+    kaif: "off",                                   // Kindred Agent Identity Framework (KAIF, draft)
+    kaifClientAuthentication: "required",          // Client authentication of a KAIF token exchange
+    kaifClockSkewS: 10,                            // KAIF clock skew (s)
     continuationHops: 16,                          // Most steps in a chain of continued work
     continuationFanOut: 0,                         // Most branches from one step of continued work
     continuationRate: 0,                           // Most continuations a minute

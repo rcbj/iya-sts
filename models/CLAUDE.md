@@ -230,6 +230,7 @@ undeclared one is a compile error. A new fact about an attribute is added there.
 * **`oauthIdentityAssertionAudience` (2100)** is the application's list of authorization servers its client may be issued an identity assertion for (2026-12-28). 2100 starts a range clear of the 1600s to 2019 that open branches number from. It is not added to `oid_register.released.json` until a build carrying it is published.
 * **`oauthSealOriginClients` (2130)** is #3587's: whether an identity assertion's origin list is sealed for a server outside the realm (`oauth-oidc/CLAUDE.md`). TRUE, or anything else for no. 2130 is clear of the 2110s and 2120s that open branches number from. Not in `oid_register.released.json` until a build carrying it is published.
 * **`stsAgentAuthorizationTier` (2140)** is #3625's: an agent's KAIF authorization tier, 0 to 1 (`oauth-oidc/kaif_rules.ts`). Absent is 0. 2140 is clear of the 2130s. Not in `oid_register.released.json` until a build carrying it is published.
+* **`oauthKaifClockSkewS` (2141)** is #3625's: the clock skew one application is allowed for KAIF, 1 to 300 seconds, over the realm's `oauth2.kaifClockSkewS`. Not in `oid_register.released.json` until a build carrying it is published.
 
 `tests/tools/regenerate-model-docs.sh` rewrites the TypeSpec and the reading
 pages, and a change to the model owes it. `tests/model_directory.js` and

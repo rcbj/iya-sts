@@ -38281,6 +38281,11 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0391',
+    summary: 'A console or /admin-api write put a value on ' +
+      'oauthKaifClockSkewS that is not a whole number of seconds from 1 to ' +
+      '300 (#3625).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

@@ -320,6 +320,7 @@
   "oauthSamlAssertionSigningCertificate": 302,
   "oauthSamlAssertionThumbprint": 303,
   "oauthSealOriginClients": 2130,
+  "oauthKaifClockSkewS": 2141,
   "oauthScope": 304,
   "oauthSectorIdentifierUri": 305,
   "oauthSoftwareStatementIssuer": 306,

@@ -7964,6 +7964,36 @@ const SETTINGS = [
                  'what it accepted as the authorization server of an API. ' +
                  'Turning it on allows nothing until the record of an ' +
                  'authorization server says who may continue and to where.' },
+  // THE KINDRED AGENT IDENTITY FRAMEWORK (#3625, draft-lundholm-kaif-00).
+  { key: 'oauth2.kaif', group: 'OAuth 2.0 / OIDC',
+    label: 'Kindred Agent Identity Framework (KAIF, draft)',
+    env: 'STS_OAUTH2_KAIF', type: 'enum',
+    dflt: 'off', runtime: true, enumValues: ['off', '00'],
+    description: 'Whether a person may authorize an AI agent by the Kindred ' +
+                 'Agent Identity Framework, a draft: the person gets a ' +
+                 'signed delegation grant, and the agent exchanges it, with ' +
+                 'its SPIFFE JWT-SVID, for an access token. `00` is that ' +
+                 'draft\'s revision, draft-lundholm-kaif-00. With it off, no ' +
+                 'KAIF endpoint answers, no KAIF grant is exchanged, and ' +
+                 'nothing about it is published.' },
+  { key: 'oauth2.kaifClientAuthentication', group: 'OAuth 2.0 / OIDC',
+    label: 'Client authentication of a KAIF token exchange',
+    env: 'STS_OAUTH2_KAIF_CLIENT_AUTHENTICATION', type: 'enum',
+    dflt: 'required', runtime: true, enumValues: ['required', 'optional'],
+    description: 'Whether the application the agent runs in has to ' +
+                 'authenticate as a client when a KAIF grant is exchanged. ' +
+                 '`required` asks for it beside the agent\'s JWT-SVID. ' +
+                 '`optional` accepts the JWT-SVID alone, as the draft\'s ' +
+                 'example does, so whoever holds a grant and an SVID that ' +
+                 'has not expired gets a token.' },
+  { key: 'oauth2.kaifClockSkewS', group: 'OAuth 2.0 / OIDC',
+    label: 'KAIF clock skew (s)',
+    env: 'STS_OAUTH2_KAIF_CLOCK_SKEW_S', type: 'int',
+    dflt: 10, runtime: true, min: 1, max: 300,
+    description: 'How far a clock may be off when the times in a KAIF grant, ' +
+                 'token or JWT-SVID are checked. An application\'s own ' +
+                 'oauthKaifClockSkewS is used in its place. No other ' +
+                 'protocol reads it.' },
   { key: 'oauth2.continuationHops', group: 'OAuth 2.0 / OIDC',
     label: 'Most steps in a chain of continued work',
     env: 'STS_OAUTH2_CONTINUATION_HOPS', type: 'int',

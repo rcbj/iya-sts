@@ -7979,6 +7979,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0386` | A registration a client makes for itself (RFC 7591, or through an OpenID Federation) was refused: the realm holds applications.tokenEndsMax records of ended tokens. A withdrawal or a deletion is never refused; the records go as the sweep removes them. | RFC 7591 section 3.2.2 has no error for it; temporarily_unavailable, 503 |
 | `STS-REG-0387` | A create or an edit of an application gave as its oauthClientId a name this service puts on a token issued to no client (an OpenID4VCI wallet that named none, or an agent platform grant that named none). No application may hold one. Nothing was written. | HTTP 400 |
 | `STS-REG-0390` | A value for oauthWorkloadGrantAudience was refused: it is not one authorization server's issuer identifier (an absolute http(s) URL with no query, no fragment, no user information, no comma and no white space, written in its canonical spelling) (#3517). | HTTP 400 (the management API) |
+| `STS-REG-0391` | A console or /admin-api write put a value on oauthKaifClockSkewS that is not a whole number of seconds from 1 to 300 (#3625). | the caller's refusal (errors on a console or /admin-api reply) |
 
 ## STS-DBG
 

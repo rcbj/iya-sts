@@ -83,6 +83,9 @@ model OAuthClient {
 
   @fromAttr(#{attr: "oauthSealOriginClients"})
   `sealOriginClients`?: string;
+
+  @fromAttr(#{attr: "oauthKaifClockSkewS"})
+  `kaifClockSkewS`?: string;
   @fromAttr(#{attr: "oauthWorkloadGrantAudience"})
   `workloadGrantAudience`?: string[];
 

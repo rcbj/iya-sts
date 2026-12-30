@@ -670,6 +670,7 @@ declare namespace IyaDomain {
     allowedScope?: string[];
     identityAssertionAudience?: string[];
     sealOriginClients?: string;
+    kaifClockSkewS?: string;
     workloadGrantAudience?: string[];
     permissionBaseUri?: string;
     permission?: string[];
