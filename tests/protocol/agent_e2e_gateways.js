@@ -869,7 +869,8 @@ const contextforge = {
   },
   // A person is made on their agent's first call, with nothing granted. The
   // role is what filling the catalog, calling a tool and asking a model ask
-  // for. Then the agent fills the catalog, with a token exchanged for it.
+  // for. Then the agent fills the catalog, with a token exchanged for it
+  // from the person's token of the kind its tasks show.
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
@@ -883,8 +884,9 @@ const contextforge = {
         url: gateways.gatewayUrl(CF) + '/gateways/' + state.gateways[name] +
           '/tools/refresh',
         access: { audience: w.audience, scope: wanted.join(' '),
-                  header: contextforge.header },
-        subjectToken: await w.signIn(who) });
+                  header: contextforge.header,
+                  subjectTokenType: w.subjectTokenType },
+        subjectToken: await w.subjectOf(who) });
       log.debug('Leaving refresh(). ' + r.json.status);
       return r.json;
     };

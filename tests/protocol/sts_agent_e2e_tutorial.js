@@ -553,7 +553,7 @@ async function reads(s, grant, ras, jwks) {
       assert.ok(yes.indexOf('true') >= 0, yes.join(' '));
     });
   log.debug('Leaving reads().');
-  return { said: said, mine: mine };
+  return { said: said, mine: mine, served: c };
 }
 
 // A DPoP proof (RFC 9449) of `pair` for one POST to `url`.
@@ -784,6 +784,15 @@ async function supervised(s, ask) {
   log.debug('Leaving supervised().');
 }
 
+// The address a person is mailed at here, in the catcher's domain. A world
+// whose gateway knows people by an address has usernames that are one
+// already, so only the part before it is kept.
+function mailOf(username) {
+  log.debug('Entering mailOf().');
+  log.debug('Leaving mailOf().');
+  return String(username).replace(/@.*$/, '') + '@suite.example.test';
+}
+
 // What a person was mailed since `since`, where the run has a mail catcher.
 async function mailed(s, username, subject, since, name) {
   log.debug('Entering mailed(). ' + username);
@@ -795,7 +804,7 @@ async function mailed(s, username, subject, since, name) {
   let found = [];
   for (let i = 0; i < 40 && !found.length; i++) {
     const r = await kit.call('GET', MAILPIT + '/api/v1/search?query=' +
-      encodeURIComponent('to:' + username + '@suite.example.test'));
+      encodeURIComponent('to:' + mailOf(username)));
     found = ((r.json || {}).messages || []).filter(function (one) {
       return subject.test(String(one.Subject)) &&
         Date.parse(one.Created) >= since - 1000;
@@ -846,9 +855,13 @@ async function revoked(s, grant, ask) {
   // gateway that checks the token first is (STS-AUTHZEN-0189).
   // Or the realm refused the token itself when it was read, as it does once
   // the revocation has reached the process that answers: no decision is
-  // recorded then, and the gateway hands the realm's refusal back.
+  // recorded then, and the gateway hands the realm's refusal back. A
+  // gateway that exchanges the token and asks nobody is refused at the
+  // token endpoint, the token being no longer good (STS-AGENT-0395).
   const refusedDecision = refusals.some(function (one) {
-    return one.indexOf('authzen.decision ') === 0;
+    return one.indexOf('authzen.decision ') === 0 ||
+      (one.indexOf('protocol.call STS-AGENT-0395 ') === 0 &&
+       one.indexOf('/oauth2/token') >= 0);
   }) || (late.steps || []).some(function (one) {
     return one.step === 'call' && one.ok === false &&
       String(one.error).indexOf('invalid_token') >= 0;
@@ -958,6 +971,9 @@ async function waits(s, own) {
 // back. An approval is for one payment, and taking the delegation back
 // after it leaves nothing of it standing: the token the assistant already
 // holds is refused, and a new payment is refused outright, not put to Alice.
+// Her reading delegation went in scene 9, so this was her last one to the
+// assistant, and the sign-in application is the assistant's credential:
+// her next sign-in there is refused, and the task with it (`tried()`).
 async function takenBack(s, paying, ask) {
   log.debug('Entering takenBack().');
   const again = await ask({ pauseAt: 'call' });
@@ -967,9 +983,15 @@ async function takenBack(s, paying, ask) {
   const late = await s.goOn('assistant', again);
   await s.stopped(late, 'payroll-read', '11. its next call is refused with ' +
                   'the token it already had');
-  const paid = await paying.askPay('invoice-1043');
+  const paid = await tried(paying.askPay, 'invoice-1043');
   await s.stopped(paid, 'payroll-pay', '11. paying again is refused, and ' +
                   'nobody is paid');
+  s.check('11. what refused it is her sign-in, with no delegation left',
+    function () {
+      assert.ok(paid.refused === undefined ||
+                paid.refused.indexOf('sign-in was refused') >= 0,
+                paid.refused);
+    });
   const asked = await rowsOf(s, 'agent.approval.requested', since);
   s.check('11. the paying delegation is revoked, and Alice is not asked',
     function () {
@@ -1031,7 +1053,7 @@ async function scenario(s) {
     for (const who of ['alice', 'dana']) {
       await kit.admin(s.base, '/users/set-mail', {
         username: s.people[who].username,
-        mail: s.people[who].username + '@suite.example.test' });
+        mail: mailOf(s.people[who].username) });
     }
   }
   await registered(s);
@@ -1057,7 +1079,11 @@ async function scenario(s) {
   if (paying) {
     await takenBack(s, paying, ask);
   }
-  await record(s, first.mine.sessionId);
+  // The decisions are in the session of the token they were asked about:
+  // the assistant's where the gateway asks, and the one the gateway's
+  // exchange opened where the service asks (`s.decided()`).
+  await record(s, (s.gateway.can.asksAuthzen ? first.mine : first.served)
+    .sessionId);
   s.check('4. an audience that names no authorization server, or names a ' +
     'client, is not issued an assertion', function () {
     Object.keys(s.audiences).forEach(function (name) {

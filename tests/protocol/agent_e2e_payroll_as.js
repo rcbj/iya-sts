@@ -176,6 +176,12 @@ async function signInApplication(s, jwks, n = '3. ') {
   assert.ok(host, 'the assistant has no host');
   const moved = await kit.admin(s.base, '/agent-hosts/update', {
     id: host, clientId: w.web });
+  // So the assistant's own client is on no host now, and a token it
+  // exchanged itself would be refused (STS-AGENT-0215). It shows her ID
+  // Token from here on, which the sign-in application is issued an
+  // assertion for: in every task, and where a gateway fills its catalog
+  // or proves a gap, which name no subject token type of their own.
+  w.subjectTokenType = ID_TOKEN;
   // The application the assistant signs in through names the gateway, as
   // the video's Payroll assistant entry does.
   await kit.admin(s.base, '/applications/add', { application: w.web,
@@ -217,6 +223,11 @@ function signsInAtOwnResource(s, own) {
     const landed = new URL(await w.people[who].visit(address, w.landing));
     assert.strictEqual(landed.searchParams.get('state'), state, who +
       '\'s sign-in ended with ' + landed.searchParams.get('error') + ' ' +
+      landed.searchParams.get('error_description'));
+    // The sign-in application is the assistant's credential, so a person
+    // with no live delegation to it is refused here, before any code.
+    assert.ok(landed.searchParams.get('code'), who + '\'s sign-in was ' +
+      'refused: ' + landed.searchParams.get('error') + ' ' +
       landed.searchParams.get('error_description'));
     const got = await w.token(w.web, { grant_type: 'authorization_code',
       code: landed.searchParams.get('code'), redirect_uri: w.landing,

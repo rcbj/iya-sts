@@ -1232,18 +1232,10 @@ async function make(root, spec, gateway, state) {
    */
   w.ask = async function (agent, asked) {
     log.debug('Entering ask(). ' + agent);
-    const body = await taskOf(agent, asked, async function () {
-      log.debug('Entering subject().');
-      const token = asked.person ? await w.signIn(asked.person) : undefined;
-      const type = String(asked.subjectTokenType || '');
-      log.debug('Leaving subject().');
-      // The access token stays the subject unless the caller asked for the
-      // ID token. Catalog refresh never asks, and keeps today's token.
-      if (token && /id_token$/.test(type)) {
-        assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
-        return w.rawIdToken;
-      }
-      return token;
+    const type = asked.subjectTokenType || w.subjectTokenType;
+    const body = await taskOf(agent, Object.assign({}, asked,
+      { subjectTokenType: type }), function () {
+      return asked.person ? w.subjectOf(asked.person, type) : undefined;
     });
     const r = await w.at('/agents/' + agent + '/task', body);
     assert.strictEqual(r.status, HttpStatus.OK, agent + '\'s task: ' +
@@ -1251,6 +1243,28 @@ async function make(root, spec, gateway, state) {
     assert.ok(r.text.indexOf('eyJ') < 0, 'a token was answered');
     log.debug('Leaving ask(). ' + r.json.status);
     return r.json;
+  };
+
+  /**
+   * The token an agent exchanges for a person, from a new sign-in in their
+   * browser: the access token, or the ID Token of the same sign-in where
+   * the type asked for names one. A world whose agent shows the ID Token
+   * whenever it is not told otherwise says so in `w.subjectTokenType`.
+   *
+   * @param {string} who - the person
+   * @param {string} [type] - the subject token type the agent shows
+   * @returns {Promise<string>} the token
+   */
+  w.subjectOf = async function (who, type) {
+    log.debug('Entering subjectOf(). ' + who);
+    const token = await w.signIn(who);
+    if (/id_token$/.test(String(type || w.subjectTokenType || ''))) {
+      assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
+      log.debug('Leaving subjectOf(). The ID token.');
+      return w.rawIdToken;
+    }
+    log.debug('Leaving subjectOf().');
+    return token;
   };
 
   /**
