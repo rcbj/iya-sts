@@ -832,7 +832,7 @@ class SecurityOperations {
       return { kind: 'agent-operations', detail: 'it changes ' +
         moved.join(', ') + ' of ' + identifier + ', which moves agents ' +
         'onto or off the agent host ' + bound.join(', ') + ', and that ' +
-        'host names Agent Supervisors of its own' };
+        'host names Agent Supervisors or operation classes of its own' };
     }
     return changed.length
       ? { kind: 'reference', detail: 'it changes the policy the application ' +

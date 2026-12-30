@@ -2326,7 +2326,9 @@ class AgentHosts {
 
   /**
    * The hosts an application is bound to that name rules of their own for
-   * its agents: Agent Supervisors of their own (#3523). A change of the
+   * its agents: Agent Supervisors of their own (#3523), or operation
+   * classes of their own (#3584), whose reach is the application's names
+   * (#3589). A change of the
    * names the application answers to moves agents onto or off such a host,
    * so it is a Security Administrator's act (#3586). By the index: the hosts
    * that name the application, and those stored before #3521 under one of
@@ -2343,7 +2345,8 @@ class AgentHosts {
     const out: string[] = [];
     const add = function (id: string): void {
       const row = hosts.get(id);
-      if (row && (row.supervisors || []).length && out.indexOf(id) < 0) {
+      if (row && ((row.supervisors || []).length ||
+          (row.operationClasses || []).length) && out.indexOf(id) < 0) {
         out.push(id);
       }
     };
@@ -2364,6 +2367,27 @@ class AgentHosts {
     });
     log.debug("Leaving AgentHosts.ownRuleHostsOf(). " + out.length);
     return out.sort();
+  }
+
+  /**
+   * What an approver of a change to an application's names agrees to about
+   * these hosts (#3586): each one's Agent Supervisors, operation classes and
+   * whom the classes reach, in one form. A host that is not there is `[id]`.
+   *
+   * @param ids - the hosts
+   * @returns one entry per host, in the order given
+   */
+  rulesOf(ids: string[]): unknown[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.rulesOf().");
+    const out = (ids || []).map((id) => {
+      const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+      return row ? [id, (row.supervisors || []).slice().sort(),
+        (row.operationClasses || []).slice().sort(),
+        (row.classesReach || []).slice().sort()] : [id];
+    });
+    log.debug("Leaving AgentHosts.rulesOf(). " + out.length);
+    return out;
   }
 
   /**
@@ -2467,7 +2491,10 @@ class AgentHosts {
    * it now, sorted. A name nobody holds, or whose holder cannot be read, is
    * left out: an agent bound to it later takes the classes only where they
    * ask for more. No classes reach nobody. The cost is the application's
-   * names, each one index lookup.
+   * names, each one index lookup. A GNAP instance identifier is not one of
+   * them (#3586): an agent's credential names a GNAP client by its
+   * application's identifier, which is, and `issueCredential` refuses an
+   * instance identifier, so no agent could hold one.
    *
    * @param application - the host's application
    * @param clientId - the host's client id

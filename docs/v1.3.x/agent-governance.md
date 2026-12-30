@@ -243,7 +243,10 @@ only make an operation stricter, never laxer:
 - the host of a credential that is revoked or suspended;
 - the host of an outside platform's credential;
 - a host reached through a client id added to its application later, or a
-  client bound to another agent since.
+  client bound to another agent since;
+- a host the agent was issued on that its credential no longer finds,
+  because a name left the host's application or the application was deleted.
+  A hold there still stops the agent too.
 
 For example, if the realm says `wipe=consequential` and host A says
 `wipe=read`, an agent with no active credential on A still needs an approval
@@ -257,6 +260,14 @@ depth bounds. A host that cannot be read, or whose classes cannot be read
 an operation's class matters: the approval an operation needs, the scopes a
 token keeps, a token for one approved transaction, AuthZEN and external
 authorization, token exchange, and the operations the user portal offers.
+
+An agent of a GNAP client that registers no OAuth client id is on its host
+through the application's identifier, which its credential names, and takes
+the host's classes the same way. A host with classes of its own counts as a
+host with rules of its own for its application: changing the application's
+names, deleting the application or creating one the host names is a Security
+Administrator's act, held under two-person approval, and the approval rests
+on the host's classes too.
 
 Only a Security Administrator names or changes a host's classes, as with the
 realm's setting; an operator never does (`STS-AGENT-1012`). Pointing a host

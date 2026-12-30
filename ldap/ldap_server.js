@@ -14146,8 +14146,8 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   }
   // THE NAMES OF AN APPLICATION BOUND TO A HOST WITH RULES OF ITS OWN
   // (#3586): a modify of them, or a rename of the entry, moves agents onto or
-  // off a host that names Agent Supervisors of its own. See
-  // ownRuleHostsOfEntry().
+  // off a host that names Agent Supervisors or operation classes of its own.
+  // See ownRuleHostsOfEntry().
   // An add of one such a host already names, and a delete of one, move its
   // agents the same way: a delete and an add would otherwise be a re-point
   // that needed no Security Administrator.
@@ -14167,8 +14167,8 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
         }))) && ownRuleHostsOfEntry(entryNow).length) {
     log.debug('Leaving securityNeedOf(). A host with rules of its own.');
     return 'it changes the names of an application whose agent host names ' +
-           'Agent Supervisors of its own, which moves agents onto or off ' +
-           'that host';
+           'Agent Supervisors or operation classes of its own, which moves ' +
+           'agents onto or off that host';
   }
   if (isUnder(dn, applicationsDn()) && target !== normalizeDn(
       applicationsDn()) && (operation !== 'modify' ||
@@ -25686,10 +25686,11 @@ function repointLdapRefusal(req, operation, stored, before, after, afterDn) {
   return ldapRefusal(req, 'STS-AGENT-1032', (operation === 'add' ? 'an '
     : 'a ') + operation + ' of ' +
     stored.dn + ' would change the names of an application whose agent ' +
-    'host names Agent Supervisors of its own, while two-person approval is ' +
-    'on', coded('STS-AGENT-1032', new ldap.UnwillingToPerformError(
-      'This change moves agents onto or off an agent host that names Agent ' +
-      'Supervisors of its own.' + TWO_PERSON_WAITS)), stored.dn);
+    'host names Agent Supervisors or operation classes of its own, while ' +
+    'two-person approval is on', coded('STS-AGENT-1032',
+      new ldap.UnwillingToPerformError('This change moves agents onto or ' +
+      'off an agent host that names Agent Supervisors or operation classes ' +
+      'of its own.' + TWO_PERSON_WAITS)), stored.dn);
 }
 
 // The same, for a username the write brings that would be written like

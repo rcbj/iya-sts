@@ -447,6 +447,22 @@ function applicationNamesNow(body: Json): { row: Json;
   return { row: row, current: current, clientIds: current('oauthclientid') };
 }
 
+// What an approver agrees to about those hosts (#3586, #3589): each one's
+// supervisors, classes and whom the classes reach, so an approval given
+// before any of them changes is stale. Unreadable is its own basis.
+function hostRulesNow(ids: string[]): unknown[] {
+  log.debug("Entering hostRulesNow().");
+  let out: unknown[];
+  try {
+    out = require('../common/agent_hosts').rulesOf(ids);
+  } catch (e) {
+    log.debug("Caught in hostRulesNow(): " + ((e && e.message) || e));
+    out = ['(unreadable)'];
+  }
+  log.debug("Leaving hostRulesNow().");
+  return out;
+}
+
 function ownRuleHostsNow(names: { row: Json; clientIds: string[] }):
     string[] {
   log.debug("Entering ownRuleHostsNow().");
@@ -480,7 +496,7 @@ function repointBasis(body: Json): string {
   return names ? JSON.stringify([
     ['appidentifier', 'gnapinstanceid', 'oauthclientid'].map(function (one) {
       return names.current(one).slice(0).sort();
-    }), ownRuleHostsNow(names)]) : 'null';
+    }), hostRulesNow(ownRuleHostsNow(names))]) : 'null';
 }
 
 // The rows of the four acts that write an application's names.
@@ -489,7 +505,7 @@ function repointRow(operationId: string, action: string): HeldRow {
   log.debug("Leaving repointRow().");
   return { operationId: operationId,
     what: 'Change the names of an application whose agent host names ' +
-          'Agent Supervisors of its own',
+          'Agent Supervisors or operation classes of its own',
     when: function (body: Json): boolean {
       return repointsOwnRuleHost(action, body);
     },
@@ -538,7 +554,8 @@ function arrivalRow(operationId: string, action: string): HeldRow {
   log.debug("Leaving arrivalRow().");
   return { operationId: operationId,
     what: (action === 'forget' ? 'Delete' : 'Create') + ' an application ' +
-          'an agent host with Agent Supervisors of its own names',
+          'an agent host with Agent Supervisors or operation classes of ' +
+          'its own names',
     when: function (body: Json): boolean {
       return arrivalHostsNow(action, body).length > 0;
     },
@@ -552,7 +569,8 @@ function arrivalRow(operationId: string, action: string): HeldRow {
       // of an application holding it.
       return JSON.stringify([SecurityOperations.applicationArrivals(action,
         body || {}, current), names ? ['appidentifier', 'gnapinstanceid',
-        'oauthclientid'].map(current) : [], arrivalHostsNow(action, body)]);
+        'oauthclientid'].map(current) : [],
+      hostRulesNow(arrivalHostsNow(action, body))]);
     } };
 }
 

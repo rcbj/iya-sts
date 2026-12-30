@@ -28841,7 +28841,8 @@ const CODES = [
   { code: 'STS-AGENT-1032',
     summary: 'An LDAP write that changes the identifier, a GNAP instance ' +
       'identifier or an OAuth client id of an application bound to an ' +
-      'agent host naming Agent Supervisors of its own was refused while ' +
+      'agent host naming Agent Supervisors or operation classes of its ' +
+      'own (#3584) was refused while ' +
       'two-person approval is on; the console and /admin-api hold it for a ' +
       'second administrator (#3586). An add of an application such a host ' +
       'already names, and a delete of one it names, are refused the same ' +

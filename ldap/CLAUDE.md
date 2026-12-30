@@ -3449,8 +3449,11 @@ client_id is the remote Entity Identifier, a name another writer could be
 giving another application at the same moment. `writeApplication()` itself is
 synchronous and cannot wait for a claim, so its async callers take it.
 
-**On an application that a host with Agent Supervisors of its own names, a
-change of those names is a Security Administrator's** (`ownRuleHostsOf()`). The
+**On an application that a host with Agent Supervisors or operation classes
+of its own names, a change of those names is a Security Administrator's**
+(`ownRuleHostsOf()`; the classes since #3589 merged). What an approver agrees
+to includes each such host's supervisors, classes and whom they reach
+(`AgentHosts.rulesOf()`). The
 console holds it for two-person approval, in `admin-core/dual_control.ts`'s
 four `repointRow`s. This socket cannot hold anything, so it refuses the change
 while `admin.dualControl` is on (`repointLdapRefusal()`, STS-AGENT-1032), and

@@ -25,6 +25,12 @@ Federation registration claims its client_id the same way
 (`STS-AGENT-1033`). Two applications now rarely share an OAuth client id,
 because the first is usually named by it.
 
+An agent host's own operation classes count the same way: an agent of a GNAP
+client takes them through the application's identifier, a host with classes
+makes its application's names a Security Administrator's to change, and a
+host the agent was issued on that a name has left, or whose application was
+deleted, can still make an operation stricter for it, never laxer.
+
 **Upgrading:** a realm that already holds two applications answering to one
 name keeps working. Restoring it into a fresh realm, or moving it, refuses
 the second import (`STS-AGENT-1030`). Before exporting, take the shared name
