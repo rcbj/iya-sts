@@ -1941,7 +1941,8 @@ class AdminActions {
             'subject or a username.'] });
       }
       const bySubject = function (record) {
-        return record.sub === subject || record.username === subject;
+        return record.sub === subject || record.username === subject ||
+          (!!record.person && record.person === subject);
       };
       const via = 'the admin console (everything for ' + subject + ')';
       const subjectAnswer = function (count: number) {
@@ -1987,7 +1988,7 @@ class AdminActions {
             'user, as the users page names them.'] });
       }
       const byUser = function (record) {
-        return stats.holderKeyOf(record.username, record.sub) === key;
+        return stats.holderOfRecord(record) === key;
       };
       const userAnswer = function (count: number) {
         return { ok: true, revoked: count, user: key,

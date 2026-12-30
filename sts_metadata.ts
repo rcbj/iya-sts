@@ -2226,12 +2226,17 @@ const SPECS: Spec[] = [
   { id: 'wag', name: 'Workload Authorization Grant (draft 02)',
     where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
       'doc/draft-carleton-workload-authz-grant/',
-    coverage: 'partial: a registered agent platform\'s grant (typ ' +
-              'oauth-wag+jwt) presented as an RFC 7523 assertion at the ' +
-              'token endpoint, good once, bound to a DPoP or certificate ' +
-              'key, for one resource. No refresh token, and the token does ' +
-              'not outlive the grant. No platform registered, no grant ' +
-              'accepted.' },
+    coverage: 'partial: issued, for an agent about itself, by token ' +
+              'exchange with requested_token_type wag, for an ' +
+              'authorization server its client\'s application lists and ' +
+              'for at most five minutes. A registered agent platform\'s ' +
+              'grant (typ oauth-wag+jwt) is redeemed as an RFC 7523 ' +
+              'assertion at the token endpoint, good once, for one ' +
+              'resource, and bound to a DPoP or certificate key unless its ' +
+              'registration needs none. No refresh token, and the token ' +
+              'does not outlive the grant. aud_tenant and the token ' +
+              'endpoint as aud are not supported. No platform registered, ' +
+              'no grant accepted.' },
   { id: 'mcp-authorization', name: 'Model Context Protocol (2025-11-25), ' +
       'Authorization',
     where: 'Model Context Protocol (Agentic AI Foundation)',
@@ -3287,7 +3292,12 @@ const SPECS: Spec[] = [
               'with token_endpoint_auth_signing_alg enforced; a code bound ' +
               'to its client and redirect_uri and exact redirect_uri ' +
               'matching for a registered client in every mode. Section ' +
-              '10.2\'s encrypted ID Token. Section 11\'s offline_access: ' +
+              '10.2\'s encrypted ID Token. An ID Token whose client ' +
+              'registered no id_token_signed_response_alg is signed ES384 ' +
+              '(oauth2.idTokenSigningAlg, #3598), a deliberate departure ' +
+              'from section 3.1.3.7\'s and Registration\'s RS256; setting ' +
+              'it to RS256 restores the specification\'s default. Section ' +
+              '11\'s offline_access: ' +
               'ignored without a code and without prompt=consent or a ' +
               'recorded consent, and a refresh token without it ends with ' +
               'the sign-on session. Section 12\'s refresh keeps auth_time, ' +
@@ -3448,7 +3458,10 @@ const SPECS: Spec[] = [
               'consent screens, the logo loaded by the person\'s browser and ' +
               'never fetched by this service. Not covered: a language-tagged ' +
               'logo_uri, policy_uri or tos_uri (section 2.1) is kept as sent ' +
-              'and not drawn.' },
+              'and not drawn. DEPARTS from section 2 on purpose: a client ' +
+              'that omits id_token_signed_response_alg is signed ES384, not ' +
+              'RS256, unless oauth2.idTokenSigningAlg is set back to RS256 ' +
+              '(#3598); RS256 stays supported and listed.' },
   { id: 'oidc-logout', name: 'OpenID Connect RP-Initiated Logout 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-connect-rpinitiated-1_0.html',

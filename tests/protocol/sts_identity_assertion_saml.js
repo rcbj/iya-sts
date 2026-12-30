@@ -13,7 +13,8 @@
 // signs in to it by SAML. Its client exchanges the assertion of that sign-in
 // for a refresh token, and the refresh token for an ID-JAG, so that nobody is
 // asked to sign in again. Another client's assertion, a changed one and one
-// of a session that is over are worth nothing.
+// of a session that is over are worth nothing, and so is one issued to an
+// application since deleted, whichever application has its entity ID now.
 //
 // The registration rule of ID-JAG section 8 is asked here too: a client that
 // names the profile names the grants it consists of.
@@ -35,18 +36,19 @@ const ACS = 'https://sp.identity-assertion-saml.example/acs';
 const AUDIENCE = 'https://apis-' + K.STAMP + '.example.com';
 const MINE = 'ias-mine-' + K.STAMP;
 const OTHER = 'ias-other-' + K.STAMP;
+const NEXT = 'ias-next-' + K.STAMP;
 const WHO = 'ias-person';
 const secrets = {};
 let D = null;
 
-function application(identifier) {
+function application(identifier, entityId) {
   log.debug('Entering application(). ' + identifier);
   secrets[identifier] = 'Secret-' + K.rand(18);
   log.debug('Leaving application().');
   return K.ok(K.rb(D) + '/admin-api/applications/create', {
     identifier: identifier, name: identifier,
     protocols: ['saml2', 'oauth2', 'oidc'],
-    fields: { samlEntityId: ['urn:' + identifier],
+    fields: { samlEntityId: [entityId || 'urn:' + identifier],
       samlAssertionConsumerService: [ACS], oauthClientId: [identifier],
       oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
@@ -176,6 +178,35 @@ async function deletion() {
   log.debug('Leaving deletion().');
 }
 
+// ANOTHER application given the entity ID of one that was deleted is not the
+// one an earlier assertion was issued to (#3426).
+async function succession() {
+  log.debug('Entering succession().');
+  const old = await signIn(K.browser(), MINE);
+  const before = await refresh(MINE, old);
+  await K.ok(K.rb(D) + '/admin-api/applications/forget',
+             { application: MINE }, 'deleted ' + MINE);
+  await application(NEXT, 'urn:' + MINE);
+  const after = await refresh(NEXT, old);
+  const direct = await exchange(NEXT, {
+    requested_token_type: TYPE + 'id-jag', audience: AUDIENCE,
+    subject_token: Buffer.from(old).toString('base64url'),
+    subject_token_type: TYPE + 'saml2' });
+  const again = await refresh(NEXT, await signIn(K.browser(), MINE));
+  K.check('6. an assertion issued to an application since deleted is worth ' +
+    'nothing to another that has its entity ID, and a new sign-in\'s is ' +
+    'taken', function () {
+    assert.strictEqual(before.status, HttpStatus.OK, K.shown(before));
+    [after, direct].forEach(function (one) {
+      assert.ok(one.status === HttpStatus.BAD_REQUEST &&
+        one.json.error === 'invalid_request' && !one.json.access_token &&
+        /its entry deleted/.test(one.json.error_description), K.shown(one));
+    });
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
+  });
+  log.debug('Leaving succession().');
+}
+
 async function registration() {
   log.debug('Entering registration().');
   const register = function (grants) {
@@ -212,8 +243,9 @@ async function test() {
   await K.person(D, WHO, 'Ias-Passw0rd!-' + K.rand(3));
   await exchanges();
   await deletion();
+  await succession();
   await registration();
   log.debug('Leaving test().');
 }
 
-K.main(test, 10);
+K.main(test, 11);

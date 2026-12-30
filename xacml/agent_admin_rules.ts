@@ -51,9 +51,11 @@ const ADVICE = NS + 'refusal';
 
 // The acts on an agent that are a Security Administrator's: the name of its
 // approval policy, what it counts as while nobody has assessed its risk, and
-// a version of its schemas.
+// a version of its schemas. And on an agent host, the operation classes of
+// its own (#3584), which replace the realm's for its agents and so may make
+// an operation laxer, as only a Security Administrator's setting may.
 const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk',
-  'registerSchema', 'clearCompromise'];
+  'registerSchema', 'clearCompromise', 'setOperationClasses'];
 
 /** The attributes of a question about agent administration. */
 const ATTRIBUTE = {
@@ -150,7 +152,8 @@ const PARAMETERS = [
     help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor`, ' +
           '`operators`, `forbiddenOperations`, `forbiddenResources`, ' +
           '`operationClasses`, `pauseRules` and `pauseConditions` of an ' +
-          'agent; `owners`, `operators` and `roles` of an agent host. An ' +
+          'agent; `owners`, `operators`, `roles` and `operationClasses` of ' +
+          'an agent host. An ' +
           'operator is a person listed as one who is neither its owner ' +
           'nor an administrator.' },
   { name: 'agentCredentialRelations',

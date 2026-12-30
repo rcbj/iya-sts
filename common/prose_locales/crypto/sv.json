@@ -972,8 +972,8 @@
     "text": "Den hash som en biljett eller PCT lagras under"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "Varje åtkomsttoken och uppdateringstoken, och ID Token, med sfärens RSA-nyckel som RS256. En klient som registrerar `id_token_signed_response_alg` får den algoritmen i stället, för sin ID Token och sin Logout Token för back-channel likaså (avsnitt 2.4: samma nycklar som ID Tokens), ur den delade JWS-tabellen — varje kurva, båda Edwards-kurvorna, och de postkvanta och sammansatta. Ett signerat UserInfo-svar på samma sätt, plus HMAC-familjen (signerad med den klientens egen `client_secret`, vilket är varför den inte behöver någon publicerad nyckel) och `none`. **OCH ETT RFC 9701-JWT-INTROSPEKTIONSSVAR** (2026-09-13), typat `token-introspection+jwt`, i RS256 eller den `introspection_signed_response_alg` som resursservern registrerade — samma tabell och HMAC-familjen, aldrig `none`. **OCH ETT RESURSSVAR** (#178): en RFC 9421-HTTP-meddelandesignatur märkt `fapi-2-response`, med den sfärnyckel som `oauth2.httpSignatureResponseAlg` namnger (ES256 som standard; ML-DSA erbjuds), över svaret och, genom `;req`, den begäran det besvarar."
+    "en": "b6fb12e185c4a4ff",
+    "text": "Varje åtkomsttoken och uppdateringstoken med `oauth2.accessTokenSigningAlg`, och ID Token med `oauth2.idTokenSigningAlg` (båda ES384 som standard; RS256 återställer OpenID Connects eget standardvärde för ID Token). En klient som registrerar `id_token_signed_response_alg` får den algoritmen i stället, för sin ID Token och sin Logout Token för back-channel likaså (avsnitt 2.4: samma nycklar som ID Tokens), ur den delade JWS-tabellen — varje kurva, båda Edwards-kurvorna, och de postkvanta och sammansatta. Ett signerat UserInfo-svar på samma sätt, plus HMAC-familjen (signerad med den klientens egen `client_secret`, vilket är varför den inte behöver någon publicerad nyckel) och `none`. **OCH ETT RFC 9701-JWT-INTROSPEKTIONSSVAR** (2026-09-13), typat `token-introspection+jwt`, i RS256 eller den `introspection_signed_response_alg` som resursservern registrerade — samma tabell och HMAC-familjen, aldrig `none`. **OCH ETT RESURSSVAR** (#178): en RFC 9421-HTTP-meddelandesignatur märkt `fapi-2-response`, med den sfärnyckel som `oauth2.httpSignatureResponseAlg` namnger (ES256 som standard; ML-DSA erbjuds), över svaret och, genom `;req`, den begäran det besvarar."
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "ID-token"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "Klienten väljer, genom att registrera `id_token_signed_response_alg`; en som inte anger något får en RS256-signatur, som OpenID Connect Discovery kräver. Varje postkvant- och sammansatt algoritm som sfären får signera med annonseras och kan registreras."
+    "en": "2d6c3f2b60526c48",
+    "text": "Klienten väljer, genom att registrera `id_token_signed_response_alg`; en som inte namnger något signeras med `oauth2.idTokenSigningAlg` (ES384 som standard; RS256, som OpenID Connect Discovery kräver, erbjuds alltid). Varje postkvantsäker och sammansatt algoritm som denna sfär får signera med annonseras och kan registreras."
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

@@ -35,6 +35,7 @@
 
 import helpers = require('../common/helpers');
 import config = require('../common/config');
+import TokenOrigins = require('./token_origins');
 
 type Json = any;
 
@@ -260,10 +261,12 @@ class ActorProfile {
    *   7523 check of a client assertion, as whether it holds;
    *   `tokenProblem(claims)`, why an access token is not the client's to act
    *   with, or null; and `dpopJkt` and `x5t`, the keys proved
-   * @returns the actor, or the problem
+   * @returns the actor, or the problem; and in `origins` the clients an
+   *   access token descends from, whose end is the end of what is issued for
+   *   that actor too (#3426, `token_origins.ts`)
    */
   static async credential(given: Json):
-      Promise<{ actor?: Actor, problem?: Problem }> {
+      Promise<{ actor?: Actor, problem?: Problem, origins?: Json[] }> {
     log.debug("Entering ActorProfile.credential().");
     const input = Object.assign({}, given,
       { agentId: ActorProfile.agentOf(given.clientId) });
@@ -276,7 +279,7 @@ class ActorProfile {
       return { problem: ActorProfile.problem('STS-AGENT-0950',
         'invalid_request', sentence) };
     };
-    let out: { actor?: Actor, problem?: Problem };
+    let out: { actor?: Actor, problem?: Problem, origins?: Json[] };
     if (claims.act !== undefined) {
       out = invalid('The actor_token carries an act, so it does not name ' +
         'its own holder.');
@@ -357,7 +360,7 @@ class ActorProfile {
   // token bound to a key is used with that key.
   private static accessToken(input: Json, token: string,
       invalid: (sentence: string) => { problem: Problem }):
-      { actor?: Actor, problem?: Problem } {
+      { actor?: Actor, problem?: Problem, origins?: Json[] } {
     log.debug("Entering ActorProfile.accessToken().");
     let claims: Json = null;
     try {
@@ -388,7 +391,8 @@ class ActorProfile {
     }
     log.debug("Leaving ActorProfile.accessToken(). " + (live && proven));
     return live && proven
-      ? { actor: ActorProfile.actorOf(input, claims.iss, claims.sub) }
+      ? { actor: ActorProfile.actorOf(input, claims.iss, claims.sub),
+          origins: TokenOrigins.of(claims) }
       : invalid('The actor_token is not a live access token this server ' +
         'issued to the calling client about itself, used with its key.');
   }

@@ -919,6 +919,18 @@
     "en": "08114e2bd9df4bfc",
     "text": "ce que le DNS et l’hôte de la politique autorisent, au plus un jour ; une heure de plus lorsqu’aucun des deux ne peut être interrogé."
   },
+  "caches.store.oauth2.issuer-metadata.title": {
+    "en": "79c2e852ce79d71f",
+    "text": "Métadonnées d’émetteur récupérées"
+  },
+  "caches.store.oauth2.issuer-metadata.description": {
+    "en": "7b54f9820677d537",
+    "text": "Le document de métadonnées qu’une plateforme d’agents enregistrée publie à son émetteur (RFC 8414 ou OpenID Connect Discovery), afin que ses clés soient trouvées sans une récupération par assertion (#3517)."
+  },
+  "caches.store.oauth2.issuer-metadata.bound": {
+    "en": "c17d179f336071f8",
+    "text": "Appliquée : 128 documents par domaine, le plus ancien étant supprimé puis récupéré à nouveau lorsqu’il est de nouveau nécessaire."
+  },
   "caches.store.oauth2.opaque-access-tokens.title": {
     "en": "f5521031758787e4",
     "text": "Jetons d’accès opaques"

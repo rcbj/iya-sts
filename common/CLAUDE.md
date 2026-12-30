@@ -20,6 +20,7 @@ more than one family needs it, not because it felt general.
 | `http_status.ts` | **`HttpStatus`, THE HTTP STATUS CODES BY THE NAMES RFC 9110 GIVES THEM.** One static field per code in section 15, plus 429 (RFC 6585), 507 (RFC 4918) and 508 (RFC 5842). Callers use the field: `res.status`, `writeHead`, `sendStatus`, `redirect`'s status argument, a comparison or assignment of `status` or `statusCode`, an object property of those names, an assertion of one, and the argument of a parameter named `status`. A range check that only asks whether a number is a three-digit status (`status < 100`, `status > 999`, `status <= 599`) stays numeric. A leaf with no require and no method, so a `web_*.ts` bundle may import it. `tests/http_status.js` fails when a number returns to one of those places. |
 | `response_handler.ts` | **`ResponseHandler`, THE DOOR EVERY RESPONSE LEAVES THROUGH.** `bind()` wraps `writeHead` from the first line of `enterRealm()` (nothing may sit above that middleware), from the debugger's first middleware, from the plain-HTTP revocation listener and from the inter-cell listener. The security-header flush calls `prepare()` before its own checks. `registerHeader(name, fn)` adds a header for a future feature through `set(name, value)`: a header the security doors own is ignored, a value that would split a line is stripped, and a header already set is left. With none registered the bytes are unchanged, including a parser refusal and a CONNECT. `offer(stage, err, req, res, builtin)` is what the body-parser error middleware (`parser`), `response_models.answerExceptions()` (`route`), the parser-refusal socket and the worker's directory refusal call. `registerErrorHandler(name, fn, { stage, place })` plugs a handler in `before` the built-in (the default) or `after` it. The built-in is the caller's own function, the same audit row and the same JSON shape and the same `next(err)`, and it runs whenever no plug-in returns true. A plug-in that throws is contained and the built-in still answers. `tests/response_handler.js`. |
 | `memory_protection.ts` | **KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30).** The flags `process_memory.ts`'s re-exec adds for OpenSSL's secure heap (`keys.secureHeapBytes`) and RLIMIT_CORE 0 (`/bin/sh -c 'ulimit -c 0 && exec …'`), the start's report of both, `status()` for `/admin-api/encryption`'s `memory`, and the per-process job `keys.memory-residency` (idle data keys dropped through `keystore.evictIdleDeks()`, the arena watched). A static utility class; `crypto` and `keystore` only lazily. See *THE KEYS IN MEMORY*. |
+| `background_compilers.js` | **A PROCESS THAT CALLS `process.exit()` EXITS (#3562, 2026-12-29).** `off()` turns off Maglev and concurrent Sparkplug, V8's two compilers that can wait on a worker thread for a collection the exiting main thread never runs. First thing after the re-exec in `server.js`, first thing in `tests/run.js`, and preloaded into every process the runners start (`tests/tools/exit-cleanly.js`). A leaf; the header has the stacks, the rate and why it is no command-line flag. Node 24.24.0 hangs the same way |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
@@ -94,7 +95,7 @@ more than one family needs it, not because it felt general.
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. **ONE REFERENCE NAMES ONE AGENT ON EVERY NODE**: where processes share a store, `bindAlone()` claims the reference, hears the others' writes and judges the whole act again, so `issue()` and `rotate()` answer a promise there; `STS-AGENT-0850` and `0851` are its 503s. `tests/agent_register_races.js`. |
 | `agent_registration.ts` | **AN AGENT THAT REGISTERS ITSELF (#3309)**: RFC 7591 and one extension member, whose specification is `docs/v1.3.x/agent-registration.md` — a change to what is read here is a change to that page. It makes a client and a PENDING agent, or neither, under one claim per realm. The agent's owner and sponsor are the person `agents.registrationSponsor` names, never the ones the request names; an empty setting is the extension off. Whose agents may is the policy's act `register`. `tests/agent_registration.js`. |
-| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. Its `rules` (#3517) only take scopes away, and one that cannot be read makes the registration match nothing. `tests/agent_platforms.js`. |
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
@@ -934,10 +935,20 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   stored**: it is read only at a build, and a stored value reads as an
   operator's choice and switches off each use case's preference
   (`algorithmsForUseCase()`).
-* **What a specification fixes stays.** An ID Token without a registered
+* **What a specification fixes stays.** ~~An ID Token without a registered
   `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
-  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
-  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  certification)~~ — **REVERSED BY #3598 (rcbj, 2026-12-29): such an ID
+  Token is ES384 too**, by `oauth2.idTokenSigningAlg` (`ES384`, per realm,
+  RS256 a setting away; it departs from Registration section 2 knowingly).
+  `helpers.idTokenDefaultAlg()` is its one reader, asked after the client's
+  registration and FAPI's PS256, by `idToken()`, the groups endpoint, the
+  Back-Channel Logout Token and the Command Token (each signed as the
+  client's ID Token is); an algorithm the realm may not sign with is RS256
+  (`STS-KEYS-0302`, once), never `defaultJoseAlg()`. The conformance suite
+  asks RS256 only of a client that registers it (`oidcc-idtoken-rs256`). No
+  upgrade pin: an upgraded install moves too, and the release note says how
+  to put RS256 back. `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, is still NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
   (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
   has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
   has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP
@@ -2028,6 +2039,7 @@ request worker possible at all.
 | 0 | `common/compiled_tree` | Before everything (#50): refuses a tree whose TypeScript is not compiled, and requires nothing of this service. Called by `server.js` itself rather than listed in `protocol_stack.ts`. | `common/CLAUDE.md` |
 | 1 | `common/config_file` | First of all that configures anything; every reader of `CONFIG_FILE` is below it. | `common/CLAUDE.md` |
 | 1a | `common/process_memory` | Right after `config_file` (#341), called by `server.js` itself: it may re-execute the process with a heap limit before anything else is loaded. A leaf. | `common/CLAUDE.md` |
+| 1b | `common/background_compilers` | Right after 1a (#3562), called by `server.js` itself: a flag set before the re-exec would be lost with the process it replaces. A leaf. | `common/CLAUDE.md` |
 | 2 | `common/app` | Before every protocol module and every `register()` call: routes are registered against it, and middleware applies only to routes added after it. Also installs the JWT recorder (rule 3e). | `common/CLAUDE.md` |
 | 2a | `common/realms` | No line of its own (loaded by `app` and `helpers`), but above every setting read and every store: requiring it fills `config.js`'s realm slot (rule 3m). | `common/CLAUDE.md` |
 | 3–4 | `common/helpers`, `common/config` | `config.js` is below `helpers.js` and requires nothing here. | `common/CLAUDE.md` |
@@ -5664,7 +5676,14 @@ with `Cannot find module` naming a file the operator never mentioned.
    `createdAt`, an UMA persisted claims token's issue, else `iat`) to the end
    recorded in `applications.tokenEnds`, at the refresh grant, every redemption,
    a token exchange's and Native SSO's subject and actor (an ID Token by its
-   `azp`, else by every `aud`, any one ended ending it), introspection, and
+   `azp`, else by every `aud`, any one ended ending it; a SAML 2.0 or 1.1
+   assertion this realm issued, by the application its audience names, else
+   the presenting client, and by the audience name itself, whose end is a
+   row of its own keyspace, `aud:<name>` for the entry's entityID, AppliesTo
+   values and WS-Federation realms, asked by nothing else and walked by
+   nothing (`audienceTokensEnded()`), at its IssueInstant, and refused where
+   that cannot be read: `OAuth2Server.ownAssertionEndedCode()`),
+   introspection, and
    every resource server through `oauth-oidc/dpop.ts`'s ended-client slot
    (`setEndedCheck()`, filled by `oauth2.ts`, and asserted filled by
    `common/protocol_stack.ts`; unfilled, product refuses every token under
@@ -5720,9 +5739,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `oauth2.ts`; its `stamp()`, `plain()` and `of()` are the only writers
    and the reader, so the form a signed token carries the list in is
    decided there. A token issued from A's before the upgrade that brought
-   this carries no list and runs until it expires. A Transaction Token, which is issued from an access token and
-   asks nothing about clients after it is signed, and a WS-Trust token, are
-   not covered.
+   this carries no list and runs until it expires. A Transaction Token
+   carries the list of the access token it was made from, for whoever issues
+   from it, and asks nothing about clients itself after it is signed; a
+   WS-Trust token is not covered. The agent paths are in
+   `oauth-oidc/CLAUDE.md` (*A client's end*).
 
    **THE LIST IS READABLE BY WHOEVER HOLDS THE TOKEN UNLESS
    `oauth2.sealOriginClients` IS ON (rcbj, 2026-12-28; off by default).** Off,

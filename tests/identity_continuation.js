@@ -456,6 +456,138 @@ function childMain() {
     note((await go(word((await root()).identity_continuation_handle)))
       .ok === true, '8. and another client\'s chain goes on');
 
+    // What descends from another client's token ends with that client: the
+    // chain, whichever it hangs on, and it stays ended.
+    const Origins = w.load('oauth-oidc/token_origins');
+    const dpop = w.load('oauth-oidc/dpop');
+    const Issue = w.load('oauth-oidc/identity_assertion_issue');
+    const source = client('source');
+    const from = function (at) {
+      return { sts_origin_clients: [{ client_id: source, at: at }] };
+    };
+    const issuedAt = Date.now();
+    const signed8 = await root({}, from(issuedAt));
+    const step8 = await go(word(signed8.identity_continuation_handle));
+    const next8 = step8.ok ? read(step8.response.access_token) : {};
+    const listed8 = Origins.of(next8);
+    note(Origins.of(signed8).length === 1 &&
+      listed8.some((one) => one.client_id === source &&
+                            one.at === issuedAt) &&
+      listed8.some((one) => one.client_id === app && one.at >= issuedAt),
+    '8. an ID-JAG of a later step lists what the first one descends from, ' +
+      'and the client of each step above it', JSON.stringify(listed8));
+    // The refresh token's grant, as `refreshClaims()` answers for one.
+    const bcp = w.load('oauth-oidc/oauth2_bcp');
+    const readGrant = bcp.grantMembersRead;
+    bcp.grantMembersRead = function (family, jti) {
+      return { unread: false, jtis: new Set([jti]) };
+    };
+    const opened = Issue.refreshClaims;
+    Issue.refreshClaims = function () {
+      nth += 1;
+      return { ok: true, claims: Object.assign({ typ: 'Refresh',
+        client_id: app, sub: aliceSub, username: alice, jti: 'rt-' + nth,
+        scope: 'offline_access ' + w.READ, grant_at: issuedAt,
+        iat: Math.floor(issuedAt / 1000),
+        exp: Math.floor(issuedAt / 1000) + 600 }, from(issuedAt)) };
+    };
+    const granted = await root({ subjectTokenType: T + 'refresh_token' });
+    Issue.refreshClaims = opened;
+    const grantHandle = granted.identity_continuation_handle;
+    note(!!grantHandle && chainOf(grantHandle).chain.anchor.kind ===
+      'grant' && (await go(word(grantHandle))).ok === true,
+    '8. fixture: a chain that hangs on a grant goes on',
+    JSON.stringify(granted).slice(0, 300));
+    const passed = function () {
+      const now = Math.floor(Date.now() / 1000);
+      nth += 1;
+      const jti = 'at-txn-' + w.stamp + '-' + nth;
+      helpers.signJwt({ iss: w.ISSUER, sub: aliceSub, aud: gateway,
+        client_id: app, typ: 'Bearer', scope: w.READ, iat: now,
+        exp: now + 600, jti: jti }, { grant: 'test', client_id: app,
+        continuation: { iss: w.ISSUER, handle: handle, jkt: w.JKT,
+                        eligible: true } });
+      return helpers.signJwt(Object.assign({ iss: w.ISSUER, aud: w.ISSUER,
+        iat: now, exp: now + 300, txn: 't-' + nth, sub: aliceSub,
+        scope: w.READ, req_wl: gateway, rctx: { client: app },
+        tctx: { subject_token: jti,
+                identity_continuation: { handle: handle } } },
+      from(issuedAt)), undefined, { header: {
+        typ: helpers.TRANSACTION_TOKEN_TYPE } });
+    };
+    const attestTxn = function (given) {
+      return Attester.issue({ issuer: w.ISSUER, resourceAs: { issuers: [
+        { issuer: w.ISSUER, federation: 'f',
+          continuation: { lifetime: 90 } }] }, clientId: gateway,
+        clientAuthenticated: true, subjectToken: given,
+        subjectTokenType: T + 'txn_token', sent: [], repeated: '',
+        dpopJkt: w.JKT });
+    };
+    const txn = passed();
+    const txnBefore = attestTxn(txn);
+    note(txnBefore.ok === true, '8. fixture: a Transaction Token is ' +
+      'attested', JSON.stringify(txnBefore).slice(0, 300));
+    // THE LIST ENCRYPTED PER APPLICATION (#3587): plain by default, and
+    // sealed for a server outside the realm where the client, or one it
+    // lists, asks for it. It says and ends the same.
+    const wants = function (id, value) {
+      w.must(applications.updateApplication(id, { mode: 'set',
+        attribute: 'oauthSealOriginClients', value: value }),
+      'the option of ' + id);
+    };
+    const formOf = function (claims) {
+      return [claims.sts_oc !== undefined,
+              claims.sts_origin_clients !== undefined].join();
+    };
+    const step9 = async function (extra) {
+      const got9 = await go(word(signed8.identity_continuation_handle),
+                            extra);
+      return got9.ok ? read(got9.response.access_token) : { bad: got9 };
+    };
+    note(formOf(signed8) === 'false,true' && formOf(next8) === 'false,true',
+      '8. the list is readable by default');
+    wants(app, 'FALSE');
+    note(formOf(await step9()) === 'false,true', '8. and with FALSE');
+    wants(app, 'TRUE');
+    const hidden = await step9();
+    note(formOf(hidden) === 'true,false' && JSON.stringify(Origins.of(hidden)
+      .map((one) => one.client_id).sort()) === JSON.stringify([app, source]
+      .sort()), '8. an earlier step\'s client has it encrypted on a later ' +
+        'client\'s assertion', JSON.stringify(hidden).slice(0, 300));
+    note(formOf(await root({}, from(issuedAt))) === 'true,false',
+      '8. and on its own');
+    const inside = function (realm) {
+      return { serverOf: function () {
+        return { trusts: true, realm: realm };
+      } };
+    };
+    note(formOf(await step9(inside(w.load('common/realms').currentId()))) ===
+      'false,true' && formOf(await step9(inside('another'))) ===
+      'true,false', '8. a server of this realm reads it, and one of ' +
+        'another realm does not');
+    wants(app, '');
+    wants(source, 'TRUE');
+    note(formOf(await root({}, from(issuedAt))) === 'true,false',
+      '8. nor where the application it came from asks');
+    const bad = applications.updateApplication(app, { mode: 'set',
+      attribute: 'oauthSealOriginClients', value: 'yes' });
+    note(bad.ok === false && codes.codeOf(bad) === 'STS-REG-0121',
+      '8. anything but TRUE or FALSE is refused', JSON.stringify(bad));
+    w.must(applications.deleteApplication(source), 'the source is deleted');
+    note(dpop.endedTokenCode(hidden) === 'STS-OAUTH-1060',
+      '8. an encrypted list ends the assertion just the same');
+    await ended('a session\'s chain that descends from a deleted client',
+      signed8.identity_continuation_handle);
+    await ended('a grant\'s chain that descends from it', grantHandle);
+    note(chainOf(grantHandle).chain.ended === 'grant' &&
+      chainOf(signed8.identity_continuation_handle).chain.ended ===
+        'session', '8. and both are written down as ended');
+    refused('8. an attestation from a Transaction Token that descends ' +
+      'from it', 'STS-AGENT-0964', 'invalid_request', attestTxn(txn));
+    note(dpop.endedTokenCode(next8) === 'STS-OAUTH-1060',
+      '8. and so does the ID-JAG of the later step');
+    bcp.grantMembersRead = readGrant;
+
     // --- 9. The server that accepted one.
     const row = Object.assign({ issuer: w.ISSUER, federation: 'f' },
       { continuation: { lifetime: 90, identities: [{ client: gateway,

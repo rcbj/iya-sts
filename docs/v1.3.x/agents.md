@@ -686,7 +686,7 @@ question is about:
 |---|---|
 | `session` | An execution session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
-| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [behind the gateway](agent-gateways.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover
@@ -853,11 +853,42 @@ A registration is for one of two grants:
 | Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
 | Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is. On a Resource Authorization Server, that relationship is the one the server configured for the assertion's issuer, not the registration's |
 
-Each one has the issuer, its public keys (a JWKS or an https URL of one), and
-the scopes and audiences its agents may be given at most. When one issuer
+Each one has the issuer, its public keys, and the scopes and audiences its
+agents may be given at most. The keys are a JWKS, an https URL of one, or are
+found from the metadata the issuer publishes at its own identifier (RFC 8414,
+or else OpenID Connect Discovery). The `issuer` in that metadata has to be the
+registered one exactly. When one issuer
 serves several tenants, each tenant is a registration of its own, told apart
 by a claim and its value. The sponsor is a person of the realm. A group cannot
 be one.
+
+**Who may present an assertion** is the registration's binding:
+
+| Binding | Who may present an assertion |
+|---|---|
+| `assertion` | Only the holder of the key the assertion names in `cnf`. A stolen assertion is useless, so choose this where the platform can do it. The console proposes it for a new registration |
+| `request` | Whoever proves a key with a DPoP proof or a client certificate. The token is bound to that key. This is what a registration made through `/admin-api` has when it does not say |
+| `none` | Anybody, and the token is a bearer token. For a `wag` platform whose agents hold no key |
+
+An assertion that names a key can only be used by its holder, whatever the
+binding is.
+
+**Claim rules** let what a `wag` platform says about its agent decide which of
+the registration's scopes it gets. Each rule is a claim, the value it has or
+lists, the scopes, and the audiences they are for if not all of them:
+
+```json
+[
+  { "claim": "roles", "value": "reader", "scopes": ["records.read"] },
+  { "claim": "roles", "value": "editor", "scopes": ["records.write"],
+    "audiences": ["https://records.example.com"] }
+]
+```
+
+With any rule, a scope no rule allows is not issued, and a grant for which no
+rule holds is refused. A rule never adds to what the registration, the
+delegation and the policies allow. With none, a platform's claims change
+nothing.
 
 A `wag` registration may also create an agent the first time the platform
 names it. That is off by default, and needs a limit of 1 to 100 agents
@@ -949,8 +980,11 @@ whose credential names the old name must then be given the new one.
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,
-`spiffeIds` and `supervisors`, the host's
-[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors). In place of `application` it takes a `clientId`, and the host
+`spiffeIds`, `supervisors`, the host's
+[own Agent Supervisors](agent-governance.md#a-hosts-own-agent-supervisors), and
+`operationClasses`, the host's
+[own operation classes](agent-governance.md#a-hosts-own-operation-classes),
+which a Security Administrator names. In place of `application` it takes a `clientId`, and the host
 names the one application that registers that client id; a client id no
 application registers, or two do, is refused. The application has to be in
 the realm's register.
@@ -1405,8 +1439,8 @@ refuses without it, and the create is `POST /admin-api/agents/create`.
 **Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
 search, and says of each whether it reports: a session of its client is live,
 one was, or none has been opened yet. The page of one host has a tab for its
-settings, the agents that run on it, its live sessions, its owners,
-operators and Agent Supervisors, and its removal.
+settings and its own operation classes, the agents that run on it, its live
+sessions, its owners, operators and Agent Supervisors, and its removal.
 
 **End** ends one session and revokes the tokens issued in it. **Delete the
 host** ends all of them and removes the holds at the host, and its agents are

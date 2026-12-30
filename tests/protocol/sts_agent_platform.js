@@ -206,8 +206,6 @@ async function exchanged() {
     ['STS-AGENT-0604', 'a workload grant as the subject_token',
       { subject_token: signed({}, platforms.WAG),
         subject_token_type: JWT }],
-    ['STS-AGENT-0603', 'a request for a workload grant',
-      { requested_token_type: exchanges.TYPE + 'wag' }],
     ['STS-AGENT-0902', 'a request for an identity assertion made from ' +
       'an access token',
       { requested_token_type: exchanges.TYPE + 'id-jag' }]
@@ -218,6 +216,11 @@ async function exchanged() {
     }, refused('invalid_request'));
     job.check('4. an exchange refuses ' + one[1], function () {});
   }
+  await kit.refusedAs(BASE, 'STS-AGENT-0973', function () {
+    return swap({ requested_token_type: exchanges.TYPE + 'wag' });
+  }, refused('unauthorized_client'));
+  job.check('4. an ordinary client is issued no workload grant',
+    function () {});
   // The agent's own client holds a live delegation from this person.
   await kit.refusedAs(BASE, 'STS-AGENT-0602', function () {
     return state.world.exchange(state.agent.client, signed({}),

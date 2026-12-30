@@ -163,7 +163,14 @@ class AgentIssuance {
   // said it is (`AgentOperations.scopeOperation()`). A scope the delegation
   // lists as an operation is one: `delegated` is that list where `wanted`
   // does not carry it as its own operations (`mayIssue()`).
-  private static questions(wanted: Json, delegated?: unknown): Question[] {
+  //
+  // IN THE CLASSES OF THE CHAIN ASKED ABOUT (#3584): `about` is what
+  // `gather()` read, whose classes layer the hosts of the chain over the
+  // realm's, so an operation a host of it classes is one. Facts that could
+  // not be read are refused by the verdict whatever is asked, so the
+  // questions are then those of the realm's layer, as before #3584.
+  private static questions(wanted: Json, delegated?: unknown,
+      about?: Gathered): Question[] {
     helpers.log.debug("Entering AgentIssuance.questions().");
     const operations = require('./agent_operations');
     const out: Question[] = [];
@@ -171,12 +178,14 @@ class AgentIssuance {
       (wanted.resources || []).indexOf(one) >= 0);
     const audiences = (wanted.audiences || []).map(String);
     const listed = delegated !== undefined ? delegated : wanted.operations;
+    const classes = about && about.ok === true
+      ? (about.facts as Json).classes : undefined;
     LISTS.forEach(function (one) {
       new Set<string>((wanted[one[1]] || []).map(String))
         .forEach(function (value) {
           const named = one[0] === 'scope'
             ? operations.scopeOperation(value, { operations: listed,
-              audiences: audiences }) : '';
+              audiences: audiences, classes: classes }) : '';
           if (both.indexOf(value) < 0) {
             out.push(one[0] === 'scope' &&
               ((wanted.actions || []).indexOf(value) >= 0 || named)
@@ -355,7 +364,7 @@ class AgentIssuance {
     const action = asks ? ACTION.OPEN_SESSION : ACTION.ISSUE;
     const questions = AgentIssuance.questions(Object.assign({}, wanted, {
       operations: wanted.operations || (facts.chain && facts.chain[0] &&
-        facts.chain[0].operations) || [] }));
+        facts.chain[0].operations) || [] }), undefined, about);
     const verdict = this.deps.verdicts.ask({ action: action, about: about,
                                              questions: questions });
     const left = verdict.ok
@@ -396,7 +405,9 @@ class AgentIssuance {
    * behalf (#3513): the scopes and addresses its delegation and the policies
    * leave of a request. The assertion that carries them is redeemed there,
    * where an approval is settled, so none is asked for here, no operation is
-   * decided and no session is opened.
+   * decided and no session is opened. A scope that names an operation needing
+   * an approval is carried only with the `transaction` to be approved, as
+   * `issue()` has it: with none, there is nothing to put to a person there.
    *
    * @param wanted - as `issue()`'s
    * @returns `{ ok: true, scopes, targets }`, or a refusal marked with its
@@ -491,7 +502,8 @@ class AgentIssuance {
     log.debug("Entering AgentIssuance.issueItself().");
     const about = this.deps.question.gather(wanted);
     const verdict = this.deps.verdicts.ask({ action: ACTION.ISSUE,
-      about: about, questions: AgentIssuance.questions(wanted) });
+      about: about, questions: AgentIssuance.questions(wanted, undefined,
+        about) });
     const left = verdict.ok ? AgentIssuance.missing(verdict, '') : null;
     if (left) {
       verdict.ok = false;
@@ -576,7 +588,7 @@ class AgentIssuance {
     const questions = AgentIssuance.questions({ scopes: wanted.scopes,
       audiences: wanted.audiences, targets: wanted.targets,
       actions: wanted.actions }, wanted.operations ||
-      AgentIssuance.delegatedOperations(about));
+      AgentIssuance.delegatedOperations(about), about);
     if (approved) {
       questions.push({ operation: approved.operation,
                        resource: approved.resource });

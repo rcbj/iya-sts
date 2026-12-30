@@ -319,6 +319,7 @@
   "oauthSamlAssertionPrivateKey": 301,
   "oauthSamlAssertionSigningCertificate": 302,
   "oauthSamlAssertionThumbprint": 303,
+  "oauthSealOriginClients": 2130,
   "oauthScope": 304,
   "oauthSectorIdentifierUri": 305,
   "oauthSoftwareStatementIssuer": 306,
@@ -919,6 +920,8 @@
   "stsAgentPlatformStatus": 1795,
   "stsAgentPlatformCreatedBy": 1796,
   "stsAgentPlatformOperation": 1797,
+  "stsAgentPlatformIssuerMetadata": 1798,
+  "stsAgentPlatformBinding": 1799,
   "stsAgentValidFrom": 1800,
   "stsAgentAutonomyLevel": 1801,
   "stsAgentDeputy": 1802,
@@ -936,7 +939,9 @@
   "stsDelegationUnattended": 1840,
   "stsDelegationOperationClass": 1808,
   "oauthResourceAuthorizationServer": 2019,
-  "oauthAgentGateway": 2110
+  "oauthAgentGateway": 2110,
+  "stsAgentPlatformRule": 2120,
+  "oauthWorkloadGrantAudience": 2121
  },
  "classes": {
   "spiffeAgent": 1,

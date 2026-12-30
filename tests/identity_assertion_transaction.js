@@ -12,6 +12,9 @@
 //    is put in the assertion's `authorization_details`. Two entries, an
 //    entry of another kind, an ordinary client and an operation the
 //    delegation does not cover are refused, and nothing is signed.
+//    The scope of an operation that needs an approval is carried with the
+//    transaction to be approved, and left out without one (#3593). The
+//    classes are those of the agent's hosts over the realm's (#3584).
 // 2. Redeeming (`AgentPlatformGrant.redeem()`): the person is asked, the
 //    grant answers `authorization_pending` until they approve, the token
 //    then names that operation alone, carries the entry, is not renewed,
@@ -62,8 +65,8 @@ function childMain() {
           jti: 'id-' + require('crypto').randomBytes(8).toString('hex') }, {
           grant: 'test', client_id: client });
       };
-      const issue = function (client, details) {
-        return Issue.issue({ profileId: '', issuer: w.ISSUER,
+      const issue = function (client, details, extra) {
+        return Issue.issue(Object.assign({ profileId: '', issuer: w.ISSUER,
           clientId: client, clientAuthenticated: true, audiences: [RAS],
           resources: [], scope: w.WRITE, details: details,
           subjectToken: idToken(client), subjectTokenType: ID_TOKEN,
@@ -79,7 +82,7 @@ function childMain() {
           },
           sessionLive: function () {
             return true;
-          } });
+          } }, extra || {}));
       };
       const claimsOf = function (made) {
         return made && made.ok === true ? JSON.parse(Buffer.from(
@@ -121,6 +124,81 @@ function childMain() {
       refused('1. a resource the delegation does not cover',
         'STS-AGENT-0911', issue(desk.client,
           [tx({ identifier: 'https://elsewhere.agk.test/accounts/1' })]));
+
+      // A scope that names an operation a person has to approve is carried
+      // with the transaction to be approved, where the delegation itself asks
+      // for no approval, and is left out without one. Another operation that
+      // needs an approval is never carried with it.
+      const config = w.load('common/config');
+      const teller = w.agent('teller');
+      const PURGE = 'records.purge';
+      // An address no application here has, so it maps to no server.
+      const FILES = 'https://files.agk.test/' + w.stamp;
+      w.delegate(w.alice, teller, { approval: 'none',
+        operations: [w.READ, w.WRITE, PURGE],
+        scopes: [w.READ, w.WRITE, PURGE],
+        heldScopes: [w.READ, w.WRITE, PURGE],
+        audiences: [w.AUDIENCE, FILES], resources: [w.AUDIENCE, FILES] });
+      config.setOverride('agents.operationClasses', [w.READ + '=read',
+        w.WRITE + '=consequential', PURGE + '=consequential']);
+      const every = { scope: [w.READ, w.WRITE, PURGE].join(' ') };
+      const writes = tx({ actions: [w.WRITE] });
+      const alone = claimsOf(issue(teller.client, null, every));
+      note(alone.scope === w.READ, '1. with no transaction, the scope of an ' +
+        'operation that needs an approval is left out',
+      JSON.stringify(alone.scope));
+      const approvable = claimsOf(issue(teller.client, [writes], every));
+      note(approvable.scope === w.READ + ' ' + w.WRITE &&
+        approvable.authorization_details.length === 1,
+      '1. with one to be approved, its scope is carried, and that of ' +
+        'another operation is not', JSON.stringify(approvable));
+      const addressed = claimsOf(issue(teller.client,
+        [tx({ actions: [w.WRITE], identifier: FILES })],
+        Object.assign({ resources: [FILES] }, every)));
+      note(addressed.scope === w.READ + ' ' + w.WRITE,
+        '1. and so it is where the request names the resource',
+      JSON.stringify(addressed));
+      const free = claimsOf(issue(teller.client, [tx({ actions: [w.READ] })],
+                                  every));
+      note(free.scope === w.READ, '1. but not with one that needs no ' +
+        'approval', JSON.stringify(free.scope));
+      const purging = issue(teller.client, [writes], { scope: PURGE });
+      note(purging.ok === false && purging.code === 'STS-AGENT-0942' &&
+        !purging.response, '1. a request for another operation\'s scope ' +
+        'alone is refused, not issued with no scope',
+      JSON.stringify(purging).slice(0, 300));
+      config.setOverride('agents.neverOperations', [w.WRITE]);
+      const never = issue(teller.client, [writes], every);
+      note(never.ok === false && never.code === 'STS-AGENT-0942' &&
+        !never.response,
+      '1. and one nobody may approve is refused',
+      JSON.stringify(never).slice(0, 300));
+      config.clearOverride('agents.neverOperations');
+      // The classes are the chain's, not the realm's alone (#3584): the
+      // agent's own host classing an operation `read` carries its scope
+      // beside the transaction's, and classing one more than `read` leaves
+      // its scope out.
+      const SECURITY = { standing: ['administrator',
+        'security-administrator'], kind: 'person', name: 'agk-security',
+      dn: 'uid=agk-security,o=test', keys: ['uid=agk-security,o=test'],
+      door: 'admin-api' };
+      const hostClasses = function (list) {
+        w.must(w.hosts.update(SECURITY, teller.host,
+          { operationClasses: list }), 'host classes');
+      };
+      hostClasses([PURGE + '=read']);
+      const hostLax = claimsOf(issue(teller.client, [writes], every));
+      note(hostLax.scope === [w.READ, w.WRITE, PURGE].join(' '),
+        '1. an operation the agent\'s host classes read is carried with ' +
+        'the transaction, though the realm says it needs an approval',
+      JSON.stringify(hostLax.scope));
+      hostClasses([w.READ + '=consequential']);
+      const hostStrict = claimsOf(issue(teller.client, [writes], every));
+      note(hostStrict.scope === w.WRITE,
+        '1. and one it classes consequential is left out, though the ' +
+        'realm says read', JSON.stringify(hostStrict.scope));
+      hostClasses([]);
+      config.clearOverride('agents.operationClasses');
 
       // --- 2. Redeeming.
       const issuer = w.outside.issuer('https://login.agk.test/' + w.stamp);
@@ -194,6 +272,40 @@ function childMain() {
         got.asks === undefined && got.lifetimeCapS >= 1,
       '2. for that operation alone, carrying the transaction, with no ' +
         'refresh token, on the delegation', JSON.stringify(got));
+      // Where the operation's class asks, and not the delegation: the token
+      // has the approved operation's scope. Another operation's, which the
+      // registration does not allow here, is not on it.
+      config.setOverride('agents.operationClasses', [w.READ + '=read',
+        w.WRITE + '=consequential', PURGE + '=consequential']);
+      const classed = async function (id, scopes) {
+        const assertion = function () {
+          return jag({ client_id: teller.client, scope: scopes.join(' '),
+            authorization_details: [tx({ transaction_id: id + w.stamp,
+              actions: [w.WRITE] })] });
+        };
+        const who = { clientId: teller.client, clientAuthenticated: true,
+                      scope: '' };
+        const before = await w.ask(assertion(), who);
+        const open = approvals.waitingFor(alice);
+        if (open.length) {
+          await approvals.answer(open[0].id, alice, true, {});
+        }
+        return { before: before, after: await w.ask(assertion(), who) };
+      };
+      const narrow = await classed('class-1-', [w.READ, w.WRITE]);
+      note(narrow.before.error === 'authorization_pending' &&
+        narrow.after.ok === true &&
+        narrow.after.grant.scope === w.READ + ' ' + w.WRITE &&
+        JSON.stringify(narrow.after.grant.operations) ===
+          JSON.stringify([w.WRITE]),
+      '2. a transaction its class asks about is approved, and the token has ' +
+        'its scope', JSON.stringify(narrow).slice(0, 900));
+      const wide = await classed('class-2-', [w.READ, w.WRITE, PURGE]);
+      note(wide.after.ok === true &&
+        wide.after.grant.scope === w.READ + ' ' + w.WRITE,
+      '2. and not the scope of another operation the assertion names',
+      JSON.stringify(wide).slice(0, 900));
+      config.clearOverride('agents.operationClasses');
       const spent = await w.ask(jag(), mine);
       note(spent.ok === false && spent.code === 'STS-AGENT-0495',
         '2. the approval is spent once', JSON.stringify(spent));
