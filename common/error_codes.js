@@ -28812,6 +28812,20 @@ const CODES = [
       'ran on could not be recorded first (#3028).',
     spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
       'unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1010',
+    summary: 'An agent host was created or changed with operation classes ' +
+      'of its own that are not a list of operation=class, each class ' +
+      'read, reversible or consequential, at most 64 (#3584).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-1011',
+    summary: 'The operation classes an agent host stores could not be ' +
+      'read, so nothing was decided about an agent of a chain that runs ' +
+      'on it (#3584). The host has to be given classes that are ones.',
+    spec: 'refused at the door that asked, as an unreadable register' },
+  { code: 'STS-AGENT-1012',
+    summary: 'An operator of an agent host tried to change its operation ' +
+      'classes, which a Security Administrator changes (#3584).',
+    spec: 'HTTP 403 on /admin-api/agent-hosts' },
   { code: 'STS-AGENT-1013',
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
@@ -37585,7 +37599,8 @@ const CODES = [
     spec: 'invalid_client_metadata (HTTP 400)' },
   { code: 'STS-REG-0121',
     summary: 'A console or /admin-api write put a value other than TRUE or ' +
-      'FALSE on oauthRequirePushedAuthorizationRequests or (#178) ' +
+      'FALSE on oauthRequirePushedAuthorizationRequests, on ' +
+      'oauthSealOriginClients (#3587) or (#178) ' +
       'oauthHttpSignedRequests.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0130',

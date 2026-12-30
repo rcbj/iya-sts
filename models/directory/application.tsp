@@ -617,6 +617,20 @@ model Application {
     what: "THE AUTHORIZATION SERVERS THIS CLIENT MAY BE ISSUED AN IDENTITY ASSERTION FOR (draft-ietf-oauth-identity-assertion-authz-grant): one issuer identifier per value, an absolute http(s) URL with no query, no fragment and no user information, in its canonical spelling (a lower-case host, no default port, no dot segment, no slash alone at the root; STS-REG-0384 otherwise), compared exactly with the `audience` of a token exchange that asks for urn:ietf:params:oauth:token-type:id-jag. An audience not listed here is refused invalid_target (STS-AGENT-0908), and a value holding a comma or white space is refused as a list (STS-AGENT-0906). A server of this realm (its issuer, or a path below it) must also be a Resource Authorization Server that trusts the issuing server's issuer (STS-AGENT-0907). An outside server is declared by being listed. Empty, the client is issued none."
   })
   oauthIdentityAssertionAudience?: string[];
+  // WHETHER ANOTHER REALM'S SERVER CAN READ WHERE AN ASSERTION CAME FROM
+  // (#3587, rcbj 2026-12-29): the origin list is plain by default, and an
+  // administrator has it encrypted per application. `false` or empty leaves
+  // `oauth2.sealOriginClients` to decide (`oauth-oidc/token_origins.ts`).
+  @protectedField(#{why: "It says whether an authorization server outside the realm can read which applications an identity assertion came from."})
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    from: "the console, the management API, or by hand",
+    families: #["oauth2", "oidc"],
+    familyWhy: "Only an OAuth client is issued an identity assertion, or is listed on one.",
+    what: "TRUE: the list of applications an identity assertion was issued from is encrypted (`sts_oc`), so that only this service can read it, on an assertion issued to this application, or that lists this application, for an authorization server outside this trust realm. Anything else: the list is the plain claim `sts_origin_clients`, which that server can read, unless oauth2.sealOriginClients encrypts it on every token of the realm. The assertion ends with those applications either way. Not settable by a registration."
+  })
+  oauthSealOriginClients?: string;
   // THE AUTHORIZATION SERVERS AN AGENT MAY GO TO AS ITSELF (#3517). Apart
   // from the list above, because taking a person's identity somewhere and
   // going there as oneself are two permissions

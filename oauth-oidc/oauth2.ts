@@ -2833,10 +2833,10 @@ class OAuth2Server {
    * @param req - the token request
    * @param issuer - the issuing server's issuer identifier
    * @param audience - the one audience asked for
-   * @returns `{ trusts }`, or null for an outside server
+   * @returns `{ trusts, realm }`, or null for an outside server
    */
   private identityAssertionServer(req: Req, issuer: string,
-      audience: string): { trusts: boolean } | null {
+      audience: string): { trusts: boolean, realm: string } | null {
     const { log, authorizationServers, baseUrlOf } = this.deps;
     log.debug("Entering OAuth2Server.identityAssertionServer().");
     let url: URL;
@@ -2895,7 +2895,7 @@ class OAuth2Server {
       const trusts = trustsIn(id, null);
       log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
                 "pinned issuer of " + id + ": " + trusts);
-      return { trusts: trusts };
+      return { trusts: trusts, realm: id };
     }
     const pins = pinned.pins;
     const known = [originOf(baseUrlOf(req)),
@@ -2926,7 +2926,7 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.identityAssertionServer(). Of " +
               realmId + ": " + trusts);
-    return { trusts: trusts };
+    return { trusts: trusts, realm: realmId };
   }
 
   private profileOf(req: Req): string {
@@ -10169,7 +10169,8 @@ class OAuth2Server {
     options.scope = OAuth2Server.transactionScopes(
       String(options.scope || '').split(' ').filter(Boolean),
       String(entry.actions[0]), String(entry.identifier),
-      held.ok === true ? held.relationship : null, audiences);
+      held.ok === true ? held.relationship : null, audiences,
+      { clientIds: [String(input.clientId || '')] });
     Object.assign(options, { audience: this.audienceClaim(audiences),
       resources: audiences, grantResources: audiences });
     const finished: Json = { agentId: claims.actor, skip: false,
@@ -10621,7 +10622,7 @@ class OAuth2Server {
       ? OAuth2Server.transactionScopes(asAsked,
         String(carriedEarly.transaction.actions[0]),
         String(carriedEarly.transaction.identifier), relationship,
-        audiences).split(' ').filter(Boolean)
+        audiences, { clientIds: [clientId] }).split(' ').filter(Boolean)
       : asAsked;
     const resources = (Array.isArray(input.resources) ?
       input.resources : []).map(function (one: Json): string {
@@ -10917,9 +10918,12 @@ class OAuth2Server {
     // The approved operation's scope is the one at the transaction's own
     // service, or its bare name (`namesApproved()`): another application's
     // permission of the same name is another operation.
+    // The chain's classes, read once for every scope (#3584).
+    const classes = OAuth2Server.chainClasses(relationship,
+      { clientIds: [String(input.clientId || '')] });
     const namesOperation = function (one: string): boolean {
       return OAuth2Server.namesApproved(one, operation, resource,
-                                        relationship, audiences);
+                                        relationship, audiences, classes);
     };
     const scope = OAuth2Server.transactionScopes(
       String(input.scope || '').split(' ').filter(function (one: string):
@@ -10931,7 +10935,8 @@ class OAuth2Server {
           names.some(function (name: string): boolean {
             return allowed.indexOf(name) >= 0;
           }));
-      }), operation, resource, relationship, audiences);
+      }), operation, resource, relationship, audiences,
+      { clientIds: [String(input.clientId || '')] });
     const out = Object.assign({}, finished, { approved: true,
       renewable: false, scope: scope, audiences: audiences,
       operations: t.actions.slice(), carriedDetails: [carried.entry],
@@ -11219,29 +11224,30 @@ class OAuth2Server {
    * `read`, and one that names the transaction's operation at the
    * transaction's own service (`namesApproved()`). A reversible operation
    * is left out too: the policy may say it needs an approval, and this
-   * token was approved for one thing. Where the realm's classes cannot be
-   * read, every scope names an operation (`scopeOperation()`), so only the
+   * token was approved for one thing. Where the classes cannot be read,
+   * every scope names an operation (`scopeOperation()`), so only the
    * approved operation's is kept.
+   *
+   * THE CLASSES ARE THE CHAIN'S (#3584): those `classesFor()` gives for the
+   * delegation, the strictest of the hosts of its agents over the realm's,
+   * so a scope a host classes as more than `read` is left out too.
    *
    * @param scopes - the scopes it would carry
    * @param operation - the transaction's operation
    * @param resource - the transaction's resource
    * @param relationship - the delegation
    * @param audiences - the token's audiences
+   * @param door - optional; the door's `hostIds` or `clientIds`, whose
+   *   hosts' classes only add (#3589)
    * @returns the scope, as a string
    */
   static transactionScopes(scopes: string[], operation: string,
-      resource: string, relationship: Json, audiences: string[]): string {
+      resource: string, relationship: Json, audiences: string[],
+      door?: Json): string {
     helpers.log.debug("Entering OAuth2Server.transactionScopes().");
     const operations = require('../common/agent_operations');
-    let classes: Json[] | null = null;
-    try {
-      classes = operations.ofRealm().classes;
-    } catch (e) {
-      // Unread, no operation is taken for a read.
-      helpers.log.debug("Caught in OAuth2Server.transactionScopes(): " +
-                        ((e && e.message) || e));
-    }
+    // Unread, no operation is taken for a read.
+    const classes = OAuth2Server.chainClasses(relationship, door);
     const applications = require('../common/applications');
     const out = scopes.filter(function (one: string): boolean {
       // Another application's permission is for another service, whatever
@@ -11254,10 +11260,11 @@ class OAuth2Server {
         return false;
       }
       const named = operations.scopeOperation(one, {
-        operations: (relationship || {}).operations, audiences: audiences });
+        operations: (relationship || {}).operations, audiences: audiences,
+        classes: classes });
       return named === '' ||
         OAuth2Server.namesApproved(one, operation, resource, relationship,
-                                   audiences) ||
+                                   audiences, classes) ||
         (named.toLowerCase() !== operation.toLowerCase() &&
          classes !== null && operations.wordsFor(classes, named)
           .every(function (word: string): boolean {
@@ -11265,6 +11272,39 @@ class OAuth2Server {
           }));
     }).join(' ');
     helpers.log.debug("Leaving OAuth2Server.transactionScopes().");
+    return out;
+  }
+
+  /**
+   * The classes of the operations of a delegation's stored chain (#3584):
+   * the one resolver's, over the hosts of every agent of it. No delegation
+   * is the realm's layer. The door's host, or its client's, only adds
+   * (#3589), as at the question.
+   *
+   * @param relationship - the delegation, or null
+   * @param door - optional; `hostIds` or `clientIds` the door was asked by
+   * @returns the classes, or null when they could not be read
+   */
+  static chainClasses(relationship: Json, door?: Json): Json[] | null {
+    helpers.log.debug("Entering OAuth2Server.chainClasses().");
+    const id = String((relationship || {}).id || '');
+    const named = (value: unknown): string[] =>
+      (Array.isArray(value) ? value : []).map(String).filter(Boolean);
+    let out: Json[] | null = null;
+    if (id) {
+      out = require('../common/agent_question').classesFor(
+        { relationshipId: id, hostIds: named((door || {}).hostIds),
+          clientIds: named((door || {}).clientIds) });
+    } else {
+      try {
+        out = require('../common/agent_operations').forChain([]);
+      } catch (e) {
+        helpers.log.debug("Caught in OAuth2Server.chainClasses(): " +
+                          ((e && e.message) || e));
+        out = null;
+      }
+    }
+    helpers.log.debug("Leaving OAuth2Server.chainClasses(). " + !!out);
     return out;
   }
 
@@ -11280,15 +11320,20 @@ class OAuth2Server {
    * @param resource - the transaction's resource
    * @param relationship - the delegation
    * @param audiences - the token's audiences
+   * @param classes - optional; the chain's classes (`chainClasses()`), read
+   *   here where they are left out
    * @returns whether it is
    */
   static namesApproved(scope: string, operation: string, resource: string,
-      relationship: Json, audiences: string[]): boolean {
+      relationship: Json, audiences: string[],
+      classes?: Json[] | null): boolean {
     helpers.log.debug("Entering OAuth2Server.namesApproved().");
     const wanted = String(scope || '').trim();
     const named = require('../common/agent_operations').scopeOperation(
       wanted, { operations: (relationship || {}).operations,
-                audiences: audiences });
+                audiences: audiences,
+                classes: classes === undefined
+                  ? OAuth2Server.chainClasses(relationship) : classes });
     // A permission is the operation of its own NAME (`scopeOperation()`,
     // `AgentIssuance.actNamed()`): `orders.send` is not `send`. Reading
     // the name's last part as the operation would let one approval of
@@ -11642,7 +11687,7 @@ class OAuth2Server {
         scope: OAuth2Server.transactionScopes(
           String(finished.scope || '').split(' ').filter(Boolean),
           String(named.transaction.actions[0]), resource, relationship,
-          audiences) });
+          audiences, { clientIds: [String(input.clientId || '')] }) });
     }
     const settled: Json = await approvals.settleIssuance({
       agentId: finished.agentId, relationship: relationship,
