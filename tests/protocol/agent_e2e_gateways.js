@@ -770,6 +770,8 @@ const CF = 'contextforge';
 const CF_ADMIN = 'admin@example.com';
 
 const CF_HEADER = 'X-Gateway-Authorization';
+// The role the realm's provider gives every person (its `default_role`).
+const CF_ROLE = 'agent-caller';
 
 const contextforge = {
   name: CF, tag: 'cf', title: 'ContextForge',
@@ -812,7 +814,16 @@ const contextforge = {
       MCPGATEWAY_A2A_ENABLED: 'true', AUTH_HEADER_NAME: CF_HEADER,
       ENABLE_HEADER_PASSTHROUGH: 'true',
       ENABLE_SENSITIVE_HEADER_PASSTHROUGH: 'true',
-      SSRF_ALLOWED_NETWORKS: JSON.stringify(inside) });
+      SSRF_ALLOWED_NETWORKS: JSON.stringify(inside),
+      // Where it shares the realm's network namespace (the hands-on
+      // tutorial, tests/agent-gateways/contextforge-demo.sh), the realm and
+      // the companion are on its own loopback, and nothing else is.
+      SSRF_ALLOW_LOCALHOST: inside.some(function (one) {
+        return /^127\./.test(one);
+      }) ? 'true' : 'false',
+      // One process: its default is 16, and they would share one SQLite
+      // file, where a request can wait for a lock until it times out.
+      GUNICORN_WORKERS: '1' });
     let admin = '';
     Object.assign(state, manager(CF, function () {
       return { [CF_HEADER]: 'Bearer ' + admin };
@@ -824,8 +835,30 @@ const contextforge = {
           .json.access_token;
       });
     w.secrets['the gateway administrator\'s password'] = state.password;
+    // Its own sign-in page wants a secret; nobody signs in to it here.
     const client = { client_id: w.gatewayClient,
                      client_secret: w.secretOf(w.gatewayClient) };
+    // How it says who it is when it exchanges: its secret, or, in a realm
+    // that asks every client for a public key (`w.strict`), a key of its
+    // own, the public half of which the realm holds.
+    state.client = !w.strict ? Object.assign({
+      token_endpoint_auth_method: 'client_secret_post' }, client) : {
+      client_id: w.gatewayClient,
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_signing_alg: 'ES384',
+      private_key: String(w.keyFor(w.gatewayClient).privateKey.export({
+        format: 'pem', type: 'pkcs8' })),
+      private_key_jwt_kid: w.keyFor(w.gatewayClient).jwk.kid };
+    // The one role a person of the realm gets, made once. The provider names
+    // it as its default, so a person ContextForge never saw has it from
+    // their first call (`provider_metadata.default_role`), and nobody grants
+    // it per person. It is what filling the catalog, calling a tool and
+    // asking a model ask for.
+    await state.managed('POST', '/rbac/roles', { name: CF_ROLE,
+      description: 'Calls tools for a person', scope: 'global',
+      permissions: ['gateways.read', 'gateways.update', 'servers.read',
+        'servers.use', 'tools.read', 'tools.execute', 'llm.read',
+        'llm.invoke', 'a2a.read', 'a2a.invoke'] });
     await state.managed('POST', '/auth/sso/admin/providers', Object.assign({
       id: 'realm', name: 'realm', display_name: 'The realm',
       provider_type: 'oidc',
@@ -835,19 +868,19 @@ const contextforge = {
       jwks_uri: w.metadata.jwks_uri, ca_certificate: root,
       auto_create_users: true, trusted_for_api_auth: true,
       api_audience: w.audience,
-      provider_metadata: { email_claim: 'username' } }, client));
+      provider_metadata: { email_claim: 'username', default_role: CF_ROLE } },
+    client));
     for (const service of services(w)) {
       state.gateways[service.name] = (await state.managed('POST', '/gateways',
         { name: service.name, url: service.url, transport: 'STREAMABLEHTTP',
           visibility: 'public', auth_type: 'oauth',
           oauth_config: Object.assign({ grant_type: 'token-exchange',
             token_url: w.metadata.token_endpoint,
-            token_endpoint_auth_method: 'client_secret_post',
             target_audience: service.audience,
             scopes: scopesOf(w, service),
             subject_token_type:
-              'urn:ietf:params:oauth:token-type:access_token' }, client)
-        })).id;
+              'urn:ietf:params:oauth:token-type:access_token' },
+          state.client) })).id;
     }
     state.peers = {};
     for (const name of Object.keys(w.peers)) {
@@ -867,14 +900,12 @@ const contextforge = {
     }
     log.debug('Leaving setUp().');
   },
-  // A person is made on their agent's first call, with nothing granted. The
-  // role is what filling the catalog, calling a tool and asking a model ask
-  // for. Then the agent fills the catalog, with a token exchanged for it
+  // A person is made on their agent's first call, with the provider's default
+  // role. Then the agent fills the catalog, with a token exchanged for it
   // from the person's token of the kind its tasks show.
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
-    const person = w.people[who];
     const wanted = w.permissions(w.audience, (w.grants[agent] || {}).scopes ||
       w.scopes);
     const said = {};
@@ -884,7 +915,7 @@ const contextforge = {
         url: gateways.gatewayUrl(CF) + '/gateways/' + state.gateways[name] +
           '/tools/refresh',
         access: { audience: w.audience, scope: wanted.join(' '),
-                  header: contextforge.header,
+                  header: contextforge.header, scheme: 'Bearer',
                   subjectTokenType: w.subjectTokenType },
         subjectToken: await w.subjectOf(who) });
       log.debug('Leaving refresh(). ' + r.json.status);
@@ -898,19 +929,6 @@ const contextforge = {
       log.debug('Leaving connect(). Known.');
       return;
     }
-    const first = await refresh(names[0]);
-    assert.strictEqual(first.status, HttpStatus.FORBIDDEN, 'a person ' +
-      'ContextForge never saw filled its catalog: ' + JSON.stringify(first));
-    if (!state.role) {
-      state.role = (await state.managed('POST', '/rbac/roles', {
-        name: 'agent-caller', description: 'Calls tools for a person',
-        scope: 'global', permissions: ['gateways.read', 'gateways.update',
-          'servers.read', 'servers.use', 'tools.read', 'tools.execute',
-          'llm.read', 'llm.invoke', 'a2a.read', 'a2a.invoke'] })).id;
-    }
-    await state.managed('POST', '/rbac/users/' +
-      encodeURIComponent(person.username) + '/roles',
-    { role_id: state.role, scope: 'global' });
     for (const name of names) {
       const filled = said[name] = await refresh(name);
       assert.strictEqual(filled.status, HttpStatus.OK, 'the catalog of ' +
@@ -922,14 +940,22 @@ const contextforge = {
         return (one.gatewayId || one.gateway_id) === state.gateways[name];
       }), 'the catalog of ' + name + ' is empty: ' + JSON.stringify(
         [tools, said[name], await w.arrived()]).slice(0, 3000));
-      state.known[name] = (await state.managed('POST', '/servers', { server: {
-        name: name + ' for ' + who, associated_tools: tools.filter(
-          function (one) {
-            return (one.gatewayId || one.gateway_id) ===
-              state.gateways[name];
-          }).map(function (one) {
-          return one.id;
-        }) }, visibility: 'public' })).id;
+      const ids = tools.filter(function (one) {
+        return (one.gatewayId || one.gateway_id) === state.gateways[name];
+      }).map(function (one) {
+        return one.id;
+      });
+      // One virtual server for each service, for every caller: nothing in
+      // ContextForge is made for one person. A later caller's catalog can
+      // hold a tool the first one's did not, and the server then has it too.
+      if (state.known[name]) {
+        await state.managed('PUT', '/servers/' + state.known[name],
+                            { associated_tools: ids });
+      } else {
+        state.known[name] = (await state.managed('POST', '/servers', {
+          server: { name: name, associated_tools: ids },
+          visibility: 'public' })).id;
+      }
     }
     state.met[who] = (state.met[who] || []).concat(names);
     log.debug('Leaving connect().');

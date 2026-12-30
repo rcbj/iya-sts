@@ -101,6 +101,13 @@ const PORTAL_HOPS = 2;
 // The forms of an exchanging gateway (above), the default first.
 const GATEWAY_FORMS = ['application', 'agent'];
 const HOPS = 'agents.personDelegationDepth';
+// The rules a product realm has on that the suite's stack turns down for
+// every realm (tests/CLAUDE.md), turned back on for one world: `strict` in
+// its spec, or `E2E_RULES=on`. The bound-token rule stays off.
+const RULES = { 'oauth2.accessTokenRequireSenderConstraint': false,
+  'oauth2.requirePushedAuthorizationRequests': true,
+  'oauth2.authorizationDetailsRequirePar': true,
+  'oauth2.requirePublicKeyClientAuthentication': true };
 // What a person's token from another organization's issuer is called.
 const IDENTITY = 'identity token';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -282,6 +289,80 @@ async function make(root, spec, gateway, state) {
   const landing = w.front.at(lab + '/landed');
   Object.assign(w, { web: web, site: site, landing: landing });
 
+  // With the rules on, a client this program is signs with a key of its own.
+  w.strict = w.mode === 'product' &&
+    (spec.strict === true || process.env.E2E_RULES === 'on');
+  w.keys = {};
+  w.keyFor = function (identifier) {
+    log.debug('Entering keyFor().');
+    if (!w.keys[identifier]) {
+      const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+      w.keys[identifier] = { privateKey: pair.privateKey,
+        jwk: Object.assign(pair.publicKey.export({ format: 'jwk' }),
+          { kid: crypto.randomUUID(), alg: 'ES384', use: 'sig' }) };
+    }
+    log.debug('Leaving keyFor().');
+    return w.keys[identifier];
+  };
+  const signed = function (key, header, claims) {
+    log.debug('Entering signed().');
+    const part = function (value) {
+      return Buffer.from(JSON.stringify(value)).toString('base64url');
+    };
+    const text = part(header) + '.' + part(claims);
+    log.debug('Leaving signed().');
+    return text + '.' + crypto.sign('sha384', Buffer.from(text),
+      { key: key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  };
+  const dpopKey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  /** A proof of the sign-in application's key for one request (RFC 9449). */
+  w.proof = function (method, url) {
+    log.debug('Entering proof().');
+    log.debug('Leaving proof().');
+    return signed(dpopKey.privateKey, { typ: 'dpop+jwt', alg: 'ES384',
+      jwk: dpopKey.publicKey.export({ format: 'jwk' }) },
+    { jti: crypto.randomUUID(), htm: method, htu: url,
+      iat: Math.floor(Date.now() / 1000) });
+  };
+  /** How a client whose key or secret is here says who it is. */
+  w.clientAuth = function (identifier) {
+    log.debug('Entering clientAuth().');
+    if (!w.strict) {
+      log.debug('Leaving clientAuth(). Secret.');
+      return { client_id: identifier, client_secret: secrets[identifier] };
+    }
+    const held = w.keyFor(identifier);
+    const now = Math.floor(Date.now() / 1000);
+    log.debug('Leaving clientAuth(). Key.');
+    return { client_id: identifier, client_assertion_type:
+      'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+    client_assertion: signed(held.privateKey, { alg: 'ES384', typ: 'JWT',
+      kid: held.jwk.kid }, { iss: identifier, sub: identifier,
+      aud: w.metadata.issuer, jti: crypto.randomUUID(), iat: now,
+      exp: now + 60 }) };
+  };
+  /**
+   * The address a browser is sent to. With the rules on, the request itself
+   * is pushed (RFC 9126), and the address only names it.
+   */
+  w.authorizeAt = async function (asked) {
+    log.debug('Entering authorizeAt().');
+    const at = w.metadata.authorization_endpoint + '?';
+    if (!w.strict) {
+      log.debug('Leaving authorizeAt().');
+      return at + new URLSearchParams(asked);
+    }
+    const url = w.metadata.pushed_authorization_request_endpoint;
+    const pushed = await kit.call('POST', url, new URLSearchParams(
+      Object.assign({}, asked, w.clientAuth(asked.client_id))),
+    { DPoP: w.proof('POST', url) });
+    assert.ok(pushed.json.request_uri, 'the pushed request: ' +
+      pushed.status + ' ' + pushed.text.slice(0, 400));
+    log.debug('Leaving authorizeAt(). Pushed.');
+    return at + new URLSearchParams({ client_id: asked.client_id,
+      request_uri: pushed.json.request_uri });
+  };
+
   async function application(identifier, jwk, fields) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = secrets[identifier] ||
@@ -350,13 +431,16 @@ async function make(root, spec, gateway, state) {
                     headers);
   };
 
-  /** One request to the token endpoint, as a client whose secret is here. */
+  /** One request to the token endpoint, as a client whose secret or key is
+   * here. */
   w.token = function (identifier, form, headers) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
-    return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
-      Object.assign({ client_id: identifier,
-        client_secret: secrets[identifier] }, form)), headers);
+    const url = base + '/oauth2/token';
+    return kit.call('POST', url, new URLSearchParams(
+      Object.assign(w.clientAuth(identifier), form)),
+    w.strict ? Object.assign({ DPoP: w.proof('POST', url) }, headers)
+      : headers);
   };
 
   w.secretOf = function (identifier) {
@@ -373,7 +457,8 @@ async function make(root, spec, gateway, state) {
   }
   await kit.admin(root, '/realms/create', { id: id,
     domain: id + '.example.net', name: spec.title + ', ' + gateway.title,
-    overrides: Object.assign({}, w.mode === 'product' ? AS_SHIPPED
+    overrides: Object.assign({}, w.strict ? RULES : {},
+      w.mode === 'product' ? AS_SHIPPED
       : { 'global.mode': w.mode }, {
       // Where the gateway is told of what changed.
       'security.outboundAllowedHosts': 'private,loopback,' +
@@ -475,7 +560,11 @@ async function make(root, spec, gateway, state) {
           const service = w.services[one.name];
           return { name: one.name, client: service.client,
             audience: service.audience, asks: !can.asksAuthzen,
-            application: own, records: recordsOf(one),
+            // A service that asks for itself asks about its own application:
+            // the realm counts an approval only for the question of the
+            // service it was given for, never the gateway's
+            // (authzen/agent_decision.ts, `carries()`).
+            application: service.client, records: recordsOf(one),
             secret: isAgent(one.name) ? secrets[service.client] : undefined,
             tools: one.tools.map(function (tool) {
               return Object.assign({ resource: w.resource(tool.name) }, tool,
@@ -645,7 +734,8 @@ async function make(root, spec, gateway, state) {
       }
     }
   }
-  await application(web, null, { oauthRedirectUri: [landing],
+  await application(web, w.strict ? w.keyFor(web).jwk : null,
+                    { oauthRedirectUri: [landing],
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
     oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
 
@@ -738,9 +828,12 @@ async function make(root, spec, gateway, state) {
     await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
       member: entry.json.dn || (entry.json.application || {}).dn });
     if (!can.asksAuthzen) {
-      // A service asks about the gateway's application too, and says which.
+      // A service asks about its own application, and says which.
       await kit.admin(base, '/xacml/authzen/set-scope',
-                      { caller: pep, applications: [own, pep] });
+                      { caller: pep, applications: [own, pep].concat(
+                        Object.keys(w.services).map(function (name) {
+                          return w.services[name].client;
+                        })) });
     }
   }
   await kit.admin(base, '/xacml/import-alfa', { name: 'e2e-open',
@@ -768,7 +861,8 @@ async function make(root, spec, gateway, state) {
     }
     await party(name, set.keys[clientOf(name)]);
   }
-  await party('gateway', gateway.inCompanion ? set.keys[own] : null,
+  await party('gateway', gateway.inCompanion ? set.keys[own]
+    : w.strict ? w.keyFor(own).jwk : null,
               Object.assign({
                 oauthAudience: [w.audience],
                 oauthPermissionBaseUri: w.audience,
@@ -1129,8 +1223,8 @@ async function make(root, spec, gateway, state) {
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
     const nonce = crypto.randomBytes(12).toString('hex');
-    const address = w.metadata.authorization_endpoint + '?' +
-      new URLSearchParams({ response_type: 'code', client_id: web,
+    const address = await w.authorizeAt({
+        response_type: 'code', client_id: web,
         redirect_uri: landing, scope: audience ? ['openid'].concat(
           w.permissions(audience, wanted || scopes)).join(' ') : 'openid',
         state: state, nonce: nonce, code_challenge: s256(verifier),
@@ -1274,9 +1368,13 @@ async function make(root, spec, gateway, state) {
     const model = through ? gateway.modelPlace(w) : { url: w.lab +
       '/model/v1', headers: { Authorization: 'Bearer ' + w.model.key } };
     body.model = { url: model.url, name: model.name || w.model.name,
+      // Sent as the tools' token is: a gateway that checks no key takes a
+      // token bound to one as a bearer token.
       access: through && can.modelTakesToken ? { audience: w.audience,
         scope: wanted.join(' '), header: gateway.header,
-        subjectToken: forGateway || await subject() }
+        subjectToken: forGateway || await subject(),
+        subjectTokenType: asked.subjectTokenType,
+        scheme: can.checksKey ? 'DPoP' : 'Bearer' }
         : { headers: model.headers } };
     log.debug('Leaving taskOf().');
     return body;

@@ -705,7 +705,7 @@ class Lab {
     const body = asked && typeof asked === "object" ? asked : {};
     const client = String(body.client || "");
     const secret = String(body.secret || "");
-    if (!client || !secret || !body.audience || !body.redeem) {
+    if (!client || !body.audience || !body.redeem) {
       log.debug("Leaving Lab.filmIdentity(). Incomplete.");
       return { status: HttpStatus.BAD_REQUEST,
                body: { ok: false, why: "incomplete" } };
@@ -718,9 +718,20 @@ class Lab {
     // The payroll token is issued by that server, so its issuer is not
     // the realm's default. The service accepts that one issuer as well.
     this.service.resourceIssuer = this.film.audience;
-    this.service.secrets.set(client, secret);
+    // With no secret the client signs in with a key of its own, which the
+    // realm has to be told of (a realm that asks every client for a public
+    // key, `oauth2.requirePublicKeyClientAuthentication`). Its assertion is
+    // for the issuer of the endpoint it is posted to.
+    if (secret) {
+      this.service.secrets.set(client, secret);
+    } else {
+      this.service.secrets.delete(client);
+    }
+    this.service.issuers.set(this.film.issue, this.service.issuer);
+    this.service.issuers.set(this.film.redeem, this.film.audience);
     log.debug("Leaving Lab.filmIdentity().");
-    return { status: HttpStatus.OK, body: { ok: true } };
+    return { status: HttpStatus.OK, body: { ok: true,
+      jwk: secret ? null : this.service.keyOf(client) } };
   }
 
   /**

@@ -72,6 +72,8 @@ class AgentLabService extends PepAppIdentity {
     this.secrets = new Map();
     this.held = { token: "", until: 0 };
     this.proofs = new ProofCheck();
+    // The issuer of each film token endpoint a client posts to with its key.
+    this.issuers = new Map();
     log.debug("Leaving AgentLabService.constructor().");
   }
 
@@ -130,6 +132,8 @@ class AgentLabService extends PepAppIdentity {
    * A client assertion (RFC 7523) for the realm, used once.
    *
    * @param {string} client - the client id, one `keyOf()` made a key for
+   * @param {string} [audience] - the issuer it is for, the realm's unless
+   *   said
    * @returns {string} the JWT
    */
   assertion(client, audience) {
@@ -165,7 +169,8 @@ class AgentLabService extends PepAppIdentity {
    * @param {object} form - the grant's parameters
    * @param {AgentKey} [key] - a key to bind the token to
    * @param {string} [endpoint] - a film's token URL; the client then
-   *   authenticates with the secret `filmIdentity` stored
+   *   authenticates with the secret `filmIdentity` stored, or with its key
+   *   where it stored none
    * @param {object} [server] - another authorization server of the realm,
    *   `{ endpoint, issuer }`, where the client still authenticates with its
    *   key, by an assertion addressed to that server
@@ -176,7 +181,7 @@ class AgentLabService extends PepAppIdentity {
     log.debug("Entering AgentLabService.token(). " + client);
     const other = server && server.endpoint ? server : null;
     // An explicit endpoint is the film's sign-in client, which keeps a
-    // secret. Every other caller still authenticates with private_key_jwt.
+    // secret or a key. Every other caller authenticates with private_key_jwt.
     // A key is proven either way: a redemption of an identity assertion
     // has to prove the key its token is bound to.
     const posted = endpoint ? String(endpoint) : "";
@@ -184,7 +189,11 @@ class AgentLabService extends PepAppIdentity {
       log.debug("Leaving AgentLabService.token(). No key.");
       return { error: "no-key" };
     }
-    if (posted && !this.secrets.has(client)) {
+    // A film client with no secret signs in with its key, for the issuer of
+    // the endpoint it posts to.
+    const keyed = posted && !this.secrets.has(client) &&
+      this.keys.has(client);
+    if (posted && !keyed && !this.secrets.has(client)) {
       log.debug("Leaving AgentLabService.token(). No secret.");
       return { error: "no-key" };
     }
@@ -192,10 +201,11 @@ class AgentLabService extends PepAppIdentity {
     try {
       const url = posted || (other ? String(other.endpoint)
         : this.base + "/oauth2/token");
-      const auth = posted ? { client_secret: this.secrets.get(client) } : {
+      const auth = posted && !keyed ? {
+        client_secret: this.secrets.get(client) } : {
         client_assertion_type: ASSERTION,
-        client_assertion: this.assertion(client,
-                                         other ? String(other.issuer) : "") };
+        client_assertion: this.assertion(client, other ? String(other.issuer)
+          : (posted ? String(this.issuers.get(posted) || "") : "")) };
       const r = await this.send(url, {
         method: "POST",
         headers: Object.assign({

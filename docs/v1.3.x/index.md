@@ -247,7 +247,8 @@ agent, and how a person passes it a limited authority.
 [Agent gateways](agent-gateways.md) ·
 [Governance of agents](agent-governance.md) ·
 [Video: agentgateway, end to end](agentgateway-tutorial-video.md) ·
-[Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md).
+[Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) ·
+[Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md).
 
 **Configuration recipes** — what to register, which settings to change and
 what the client sends, each given as admin console steps and as Management
