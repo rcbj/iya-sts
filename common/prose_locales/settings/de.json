@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "Der JWS-Algorithmus, mit dem Zugriffstoken signiert werden (und Aktualisierungstoken, solange oauth2.refreshTokenSigningAlg access-token ist), mit dem Schlüssel dieses Bereichs dafür – jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver kann seinen eigenen haben (access_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Standard-Signaturalgorithmus des ID Tokens"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "Der JWS-Algorithmus, mit dem ein ID Token signiert wird, wenn sein Client kein id_token_signed_response_alg registriert hat. Standardmäßig ES384. Der eigene Standard von OpenID Connect ist RS256 (Dynamic Client Registration 1.0 Abschnitt 2), und die Einstellung auf RS256 stellt ihn wieder her. Ein Client, der einen Algorithmus registriert hat, behält ihn, und RS256 bleibt in id_token_signing_alg_values_supported aufgeführt. Back-Channel Logout Tokens, Command Tokens und die Antwort des Gruppen-Endpunkts folgen demselben Standard. FAPI 1.0 Advanced und FAPI 2.0 signieren standardmäßig mit PS256, unabhängig von dieser Einstellung. Ein Algorithmus, mit dem der Vertrauensbereich nicht signieren darf (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning), signiert stattdessen mit RS256."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format des Access-Tokens"
@@ -3812,8 +3820,8 @@
     "text": "Zertifikats-Header des ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Ob ein ID TOKEN die Zertifikatskette des Schlüssels nennt, der es signiert hat, in RS256 und in dem id_token_signed_response_alg, den ein Client registriert hat — die Post-Quantum-Schlüssel eingeschlossen, sobald sie zertifiziert sind. `x5u` — der Standard — ist die Adresse der Kette auf diesem Dienst, `/pki/chain/{scope}/{sha256}.pem`, etwa hundert Bytes; `x5c` ist die Kette inline, das Leaf zuerst und die Root dieses Dienstes zuletzt, base64-DER, mehrere Kilobyte; `both` ist beides und `none` keines. So oder so ist es das, was eine Relying Party, die nur das Token hält, braucht, um die CRL-Verteilungspunkte, den OCSP-Responder und die caIssuers-Adresse jedes Zertifikats zu erreichen. Ein Schlüssel, der noch nicht unter der JOSE Issuing CA dieses Vertrauensbereichs zertifiziert ist, und eine HMAC-Signatur erhalten keines von beiden. RFC 7515 Abschnitt 4.1.5 verlangt, dass der Abruf von `x5u` TLS verwendet: Bei ausgeschaltetem global.https ist die Adresse `http://`, und ein strenger Prüfer wird sich weigern, ihr zu folgen. JWE-Header erhalten nie einen — kein zertifizierter Schlüssel dieses Dienstes verschlüsselt irgendetwas. Pro Vertrauensbereich setzbar."
+    "en": "9fd950299f964d1f",
+    "text": "Ob ein ID TOKEN die Zertifikatskette des Schlüssels nennt, der es signiert hat, im Standardalgorithmus (oauth2.idTokenSigningAlg) und in dem id_token_signed_response_alg, den ein Client registriert hat — die Post-Quantum-Schlüssel eingeschlossen, sobald sie zertifiziert sind. `x5u` — der Standard — ist die Adresse der Kette auf diesem Dienst, `/pki/chain/{scope}/{sha256}.pem`, etwa hundert Bytes; `x5c` ist die Kette inline, das Leaf zuerst und die Root dieses Dienstes zuletzt, base64-DER, mehrere Kilobyte; `both` ist beides und `none` keines. So oder so ist es das, was eine Relying Party, die nur das Token hält, braucht, um die CRL-Verteilungspunkte, den OCSP-Responder und die caIssuers-Adresse jedes Zertifikats zu erreichen. Ein Schlüssel, der noch nicht unter der JOSE Issuing CA dieses Vertrauensbereichs zertifiziert ist, und eine HMAC-Signatur erhalten keines von beiden. RFC 7515 Abschnitt 4.1.5 verlangt, dass der Abruf von `x5u` TLS verwendet: Bei ausgeschaltetem global.https ist die Adresse `http://`, und ein strenger Prüfer wird sich weigern, ihr zu folgen. JWE-Header erhalten nie einen — kein zertifizierter Schlüssel dieses Dienstes verschlüsselt irgendetwas. Pro Vertrauensbereich setzbar."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -11192,8 +11200,8 @@
     "text": "Passwörter ablehnen, die aus Datenpannen bekannt sind"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf der mitgelieferten Liste der zehntausend häufigsten Passwörter wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+    "en": "8f065be1dd4950bf",
+    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf einer der mitgelieferten Listen (die zehntausend häufigsten Passwörter und die zehntausend häufigsten mit 12 oder mehr Zeichen) wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15228,8 +15236,8 @@
     "text": "Vorgangsklassen"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Nur ein Sicherheitsadministrator darf dies ändern."
+    "en": "83a95900be15fae0",
+    "text": "Was ein Vorgang bewirkt, in der Form Vorgang=Klasse: read, reversible oder consequential. Die Zugriffsrichtlinie über KI-Agenten (agent-authorization) besagt, welche Klassen ein Agent allein ausführt: read und reversible, sofern sie nicht geändert wird. Ein Vorgang jeder anderen Klasse braucht die Genehmigung einer Person für genau diese Handlung, ebenso einer, der hier nicht aufgeführt ist. Leer, die Vorgabe, gilt dies für jeden Vorgang. Ein Agent oder eine Delegierung kann einen Vorgang nur strenger machen. Ein Agent-Host kann eigene Klassen nennen (Operation classes auf der Seite des Hosts oder operationClasses in /admin-api/agent-hosts, #3584): Jede ersetzt für die Agenten auf dem Host diese Klasse des Vorgangs, und ein Vorgang, den er nicht nennt, behält die Klasse von hier. Laufen die Agenten einer Delegierungskette auf mehreren Hosts oder auf keinem, zählt die strengste Klasse unter ihren Hosts und dieser Einstellung. Nur ein Sicherheitsadministrator darf dies ändern, oder die eines Hosts."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

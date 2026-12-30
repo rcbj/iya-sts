@@ -225,7 +225,11 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'own-host-supervisor': ['STS-AGENT-0927', 'An owner or an operator of ' +
       'a host is not one of its Agent Supervisors.'],
     'portal-supervisors': ['STS-AGENT-0928', 'An administrator changes the ' +
-      'Agent Supervisors of a host.']
+      'Agent Supervisors of a host.'],
+    // A host's own operation classes (#3584), which an operator does not
+    // change and a Security Administrator does.
+    'operator-limits': ['STS-AGENT-1012', 'An operator cannot change the ' +
+      'operation classes of a host.']
   },
   'agent-hold': {
     'agent': ['STS-AGENT-0470', 'An agent does not place or lift a hold.'],

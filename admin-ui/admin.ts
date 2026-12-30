@@ -398,6 +398,7 @@ const APP_BUILD_INFO = version.buildInfo(APP_VERSION);
 // asks for no slot, both ways round. `/admin/persistence` renders its
 // `status()` and `GET /admin/ldap/service` publishes the same object.
 import persistence = require('../persistence/persistence');
+import minted = require('../persistence/persistence_minted');
 // THE CLUSTER (2026-09-14, #46), for /admin/cluster's status block. Libraries:
 // they register no route, and every one of them is already loaded by
 // persistence.js, app.js or service_state.js, so these are cache hits.
@@ -2962,6 +2963,7 @@ interface AdminConsoleDeps {
   accessGate: typeof accessGate;
   mode: typeof mode;
   persistence: typeof persistence;
+  minted: typeof minted;
   cluster: typeof cluster;
   clusterSecrets: typeof clusterSecrets;
   clusterBarrier: typeof clusterBarrier;
@@ -3242,6 +3244,7 @@ class AdminConsole {
       accessGate: accessGate,
       mode: mode,
       persistence: persistence,
+      minted: minted,
       cluster: cluster,
       clusterSecrets: clusterSecrets,
       clusterBarrier: clusterBarrier,
@@ -5189,7 +5192,8 @@ class AdminConsole {
    * @returns the shell answer
    */
   shellJson(req, gate?, nav?) {
-    const { log, realms, rbac, gateStateFor, persistence } = this.deps;
+    const { log, realms, rbac, gateStateFor, persistence, keystore,
+      minted } = this.deps;
     log.debug("Entering AdminConsole.shellJson().");
     const navState = nav !== undefined ? nav
       : (req ? gateStateFor(req) : null);
@@ -5258,8 +5262,14 @@ class AdminConsole {
       // administrator gets the mode alone, nobody signed in gets nothing
       // (`WebShell.runtimeFooter()`'s two cases).
       runtime: this.shellRuntimeFacts(given),
+      // What a restart leaves, each asked of the layer that owns it: the
+      // footer says so on every page.
       persistence: { enabled: !!stored.enabled,
-                     mode: stored.enabled ? String(stored.mode || '') : '' },
+                     mode: stored.enabled ? String(stored.mode || '') : '',
+                     keepsSigningKeys: !!stored.enabled &&
+                       keystore.persists(),
+                     keepsIssued: !!stored.enabled && keystore.persists() &&
+                       minted.enabled() },
       version: { version: APP_VERSION.version,
                  stamped: APP_VERSION.stamped === true,
                  buildInfo: APP_BUILD_INFO }

@@ -107,6 +107,8 @@ Scope: `admin:console`.
 | `navLabels.{key}` | string |  |  |
 | `persistence` | object |  |  |
 | `persistence.enabled` | boolean |  |  |
+| `persistence.keepsIssued` | boolean |  |  |
+| `persistence.keepsSigningKeys` | boolean |  |  |
 | `persistence.mode` | string |  |  |
 | `portalHref` | string |  |  |
 | `realm` | object |  |  |
@@ -1171,6 +1173,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -1621,6 +1624,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -1928,6 +1932,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -2312,6 +2317,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |
@@ -2744,6 +2750,7 @@ As `application/json`:
 | `nodes[].kinds` | list |  |  |
 | `nodes[].kinds[]` | string |  |  |
 | `nodes[].lastAt` | number |  |  |
+| `nodes[].parent` | string |  |  |
 | `nodes[].presented` | string |  |  |
 | `nodes[].protocols` | list |  |  |
 | `nodes[].protocols[]` | string |  |  |
@@ -3113,6 +3120,7 @@ As `application/json`:
 | `graph.nodes[].kinds` | list |  |  |
 | `graph.nodes[].kinds[]` | string |  |  |
 | `graph.nodes[].lastAt` | number |  |  |
+| `graph.nodes[].parent` | string |  |  |
 | `graph.nodes[].presented` | string |  |  |
 | `graph.nodes[].protocols` | list |  |  |
 | `graph.nodes[].protocols[]` | string |  |  |

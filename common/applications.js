@@ -1748,6 +1748,8 @@ const BOOLEAN_ATTRIBUTES = [
   'oauthRevokeRefreshOnLogout', 'appNotDelegated', 'appGroupsClaim',
   // #693: the did claim to a pairwise or ephemeral client.
   'oauthDidClaimWithPairwise',
+  // #3587: the origin list of an identity assertion, encrypted.
+  'oauthSealOriginClients',
   'krb5TrustedForDelegation',
   'saml2SignAssertion', 'saml2SignResponse', 'saml11SignAssertion',
   'saml11SignResponse', 'gnapBearerTokens', 'gnapSkipInteraction',
@@ -7044,7 +7046,9 @@ function pushedAuthorizationAttributeProblem(attribute, value) {
     .trim();
   // FAPI 2.0 HTTP Signatures' flag (#178) is the same grammar, asked here so
   // a write of it is refused for the same reason in the same two places.
+  // And #3587's: a misspelt TRUE would leave the list readable in silence.
   if ((attribute !== 'oauthRequirePushedAuthorizationRequests' &&
+       attribute !== 'oauthSealOriginClients' &&
        attribute !== 'oauthHttpSignedRequests') || !text) {
     log.debug("Leaving pushedAuthorizationAttributeProblem(). Not asked.");
     return '';
@@ -20211,6 +20215,25 @@ function didClaimWithPairwiseOf(clientId) {
   return on;
 }
 
+/**
+ * Says whether an application has the origin list of an identity assertion
+ * encrypted for an authorization server outside the realm (#3587,
+ * `oauthSealOriginClients`).
+ *
+ * @param clientId - the client id
+ * @returns true only for TRUE on a known client
+ */
+function sealsOriginClients(clientId) {
+  log.debug("Entering sealsOriginClients().");
+  const who = String(clientId == null ? '' : clientId).trim();
+  const found = who ? (forClientId(who) || get(who)) : null;
+  const fields = (found && found.fields) || {};
+  const on = String(valuesOf(fields.oauthSealOriginClients)[0] || '')
+    .trim().toUpperCase() === 'TRUE';
+  log.debug("Leaving sealsOriginClients(). " + on);
+  return on;
+}
+
 // AN API AS A RESOURCE, NEVER A CLIENT (#1139): whether the entry a client_id
 // (or registry identifier) names is an `oauth2-resource-server` and NOT an
 // OAuth client as well. `oauth-oidc/oauth2.ts` refuses such a client_id at
@@ -22848,6 +22871,7 @@ module.exports = {
   nativeSsoOf: nativeSsoOf,
   httpSignaturesOf: httpSignaturesOf,
   didClaimWithPairwiseOf: didClaimWithPairwiseOf,
+  sealsOriginClients: sealsOriginClients,
   recordFromAttributes: recordFromAttributes,
   labelFor: labelFor,
   editableAttributes: editableAttributes,

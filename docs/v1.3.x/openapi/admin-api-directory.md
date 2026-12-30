@@ -1549,6 +1549,8 @@ Scope: `admin:read`.
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1638,6 +1640,8 @@ Scope: `admin:write`.
 | `application` | string |  | The application the host runs, by its registry identifier (#3521). Every host names one: omitted, the application that registers `clientId` is taken, and with neither it is refused (STS-AGENT-0922). One not in the realm's register is refused (STS-AGENT-0923), and so is one another host has (STS-AGENT-0926). |
 | `clientId` | string |  | An OAuth client id of the host's application. Omitted is none. Without `application`, it names the application that registers it, and one that no application, or more than one, registers is refused (STS-AGENT-0925); with it, it has to be one of that application's (STS-AGENT-0924). A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
+| `operationClasses` | list, or string |  |  |
+| `operationClasses[]` | string |  |  |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
 | `owners` | list, or string |  |  |
@@ -1659,6 +1663,8 @@ Scope: `admin:write`.
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1821,6 +1827,8 @@ Scope: `admin:write`.
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |
@@ -1927,6 +1935,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
 | `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
 | `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
+| `operationClasses` | list, or string |  |  |
+| `operationClasses[]` | string |  |  |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
 | `owners` | list, or string |  |  |
@@ -1948,6 +1958,8 @@ Scope: `admin:write`.
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
 | `host.live` | integer | yes |  |
+| `host.operationClasses` | list | yes | The host's own operation classes (#3584), each `operation=class`. For the agents on it each replaces the realm's class of that operation (`agents.operationClasses`), and an operation it does not name keeps the realm's; empty is the realm's. Where agents of several hosts are in one delegation chain, the strictest class of their hosts counts. |
+| `host.operationClasses[]` | string |  |  |
 | `host.operators` | list | yes |  |
 | `host.operators[]` | string |  |  |
 | `host.owners` | list | yes |  |

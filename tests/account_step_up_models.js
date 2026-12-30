@@ -23,6 +23,8 @@
 // validator the service runs (`ResponseModels.problemOf()`), and the
 // gate's answer itself is read from `AccountApi.stepUpAnswer()`, the one
 // place that builds it.
+//
+// In a process of its own (`tools/own_process.js`): it needs the whole stack.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -30,10 +32,11 @@ delete process.env.CONFIG_FILE;
 const log = require('bunyan').createLogger({ name: 'account_step_up_models',
   level: process.env.LOG_LEVEL || 'info' });
 const HttpStatus = require('../common/http_status');
+const { ownProcess } = require('./tools/own_process');
 
-async function run(t) {
-  log.debug("Entering run().");
-  t.log.info('=== the "sign in again" answer meets every model it is ' +
+async function inside(t) {
+  log.debug("Entering inside().");
+  log.info('=== the "sign in again" answer meets every model it is ' +
              'sent under (#2289) ===');
   require('../common/protocol_stack');
   const accountApi = require('../account-api/account_api');
@@ -77,12 +80,15 @@ async function run(t) {
   t.check(wrong.length === 0, 'every recentAuth operation\'s 200 model ' +
           'accepts the gate\'s answer, so it is sent rather than a 500',
           wrong.join('; '));
-  log.debug("Leaving run().");
+  log.debug("Leaving inside().");
 }
 
 module.exports = {
   name: 'account_step_up_models',
   describe: 'Every /account-api operation marked recentAuth has a 200 model ' +
             'that accepts the gate\'s "sign in again" answer (#2289)',
-  run: run
+  run: function (t) {
+    return ownProcess(t, __filename, 3);
+  },
+  inside: inside
 };

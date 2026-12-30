@@ -517,12 +517,36 @@ class PortalAgentDelegations {
                             targets: Json[]): Json[] {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.offeredOperations().");
-    const realm = this.deps.operations().ofRealm();
+    const lists = this.deps.operations();
+    const realm = lists.ofRealm();
     const never = realm.forbidden.operations.map((one: string) =>
       one.toLowerCase());
-    const rows: Json[] = realm.classes.filter((one: Json) =>
-      never.indexOf(one.operation.toLowerCase()) < 0).map((one: Json) =>
-      ({ name: one.operation, class: one.of, asks: null }));
+    // THE CLASSES OF THIS AGENT'S HOSTS OVER THE REALM'S (#3584), through
+    // the one resolver: an operation one of them classes is offered too,
+    // with the strictest class any of them gives it. UNREAD, NONE IS
+    // OFFERED (#3589): the realm's table would show an operation a host
+    // classes as more as less than it is, so the form offers nothing it
+    // cannot class, and the decision refuses what it cannot read anyway.
+    const classes: Json[] | null = this.deps.question().classesFor(
+      { agentId: agent });
+    if (!classes) {
+      log.debug("Leaving PortalAgentDelegations.offeredOperations(). " +
+        "Unread.");
+      return [];
+    }
+    const rank = lists.CLASSES as string[];
+    const strictest = new Map<string, Json>();
+    classes.filter((one: Json) => lists.isBase(one.from) &&
+      rank.indexOf(one.of) >= 0 &&
+      never.indexOf(one.operation.toLowerCase()) < 0).forEach((one: Json) => {
+      const key = one.operation.toLowerCase();
+      const held = strictest.get(key);
+      if (!held || rank.indexOf(one.of) > rank.indexOf(held.class)) {
+        strictest.set(key, { name: held ? held.name : one.operation,
+                             class: one.of, asks: null });
+      }
+    });
+    const rows: Json[] = Array.from(strictest.values());
     const audiences = PortalAgentDelegations.audiencesOf(targets);
     if (rows.length && audiences.length) {
       const names = rows.map((one) => one.name);

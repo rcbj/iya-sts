@@ -189,7 +189,7 @@ class AgentHostsPage {
     const words: Json = { displayName: { label: label('displayName'),
       attrs: { maxlength: 256, 'data-existing': 'hosts' } } };
     ['application', 'owners', 'operators', 'supervisors', 'spiffeIds',
-      'roles'].forEach((name) => {
+      'roles', 'operationClasses'].forEach((name) => {
         words[name] = AgentPeople.words(t, name, label(name), NEW,
           v.state.finds, word(t, 'gone'));
       });
@@ -267,6 +267,29 @@ class AgentHostsPage {
         'supervisors'), draft ? AgentPeople.held(draft, 'supervisors')
         : host.supervisors, PAGE, s.finds, AgentHostsPage.word(t, 'gone')) +
       '</div>', button));
+  }
+
+  /**
+   * The form of the host's own operation classes (#3584), each
+   * `operation=class` searched for. Where it names an operation its class
+   * replaces the realm's for the agents on it.
+   *
+   * @param t - the translator
+   * @param host - the host
+   * @param state - the page's state after a search
+   * @returns the HTML
+   */
+  static classesForm(t: Json, host: Json, state: Json): string {
+    const s = state || {};
+    const draft = AgentPeople.draftOf(s, 'update', 'operationClasses');
+    const button = AgentHostsPage.word(t, 'saveClasses');
+    return WebKit.frame(WebKit.note(AgentHostsPage.word(t, 'classesNote')) +
+      AgentHostsPage.form(host.id, 'update',
+        AgentPeople.defaultButton(button) + '<div class="fg">' +
+        AgentPeople.cell(t, 'operationClasses', AgentHostsPage.field(t,
+          'operationClasses'), draft ? AgentPeople.held(draft,
+          'operationClasses') : host.operationClasses, PAGE, s.finds, '') +
+        '</div>', button));
   }
 
   /**
@@ -386,6 +409,9 @@ class AgentHostsPage {
         : listed(host.supervisors)) +
       row('spiffeIds', listed(host.spiffeIds)) +
       row('roles', listed(host.roles)) +
+      row('operationClasses', listed(host.operationClasses) === '—'
+        ? AgentHostsPage.word(t, 'realmClasses')
+        : listed(host.operationClasses)) +
       row('reports', AgentHostsPage.reports(t, host)) +
       row('live', esc(String(host.live))) +
       row('unique', esc(String(host.unique))) +
@@ -395,7 +421,8 @@ class AgentHostsPage {
       '</tbody></table></div>';
     const panels: [string, string][] = [
       ['overview', WebKit.frame(table) +
-        (c.write ? AgentHostsPage.settingsForm(t, host, v.state) : '')],
+        (c.write ? AgentHostsPage.settingsForm(t, host, v.state) +
+          AgentHostsPage.classesForm(t, host, v.state) : '')],
       ['agents', AgentHostsPage.agents(t, v, params)],
       ['sessions', AgentHostsPage.sessions(t, v, params, c)],
       ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) +

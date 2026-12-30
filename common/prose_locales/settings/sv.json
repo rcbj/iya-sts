@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "JWS-algoritmen som åtkomsttoken signeras med (och uppdateringstoken, så länge oauth2.refreshTokenSigningAlg är access-token), med denna realms nyckel för den – var och en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation uppgraderad från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också avvisar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan ha en egen (access_token_signing_alg). De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av signerar realmens standardalgoritm i stället."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Standardalgoritm för signering av ID Token"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "JWS-algoritmen som en ID Token signeras med när dess klient inte registrerat något id_token_signed_response_alg. ES384 som standard. OpenID Connects eget standardvärde är RS256 (Dynamic Client Registration 1.0 avsnitt 2), och att sätta detta till RS256 återställer det. En klient som registrerat en algoritm behåller den, och RS256 finns kvar i id_token_signing_alg_values_supported. Back-Channel Logout Tokens, Command Tokens och gruppändpunktens svar följer samma standardvärde. FAPI 1.0 Advanced och FAPI 2.0 signerar med PS256 som standard oavsett vad detta anger. En algoritm som sfären inte får signera med (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning) signerar med RS256 i stället."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format för åtkomsttoken"
@@ -3812,8 +3820,8 @@
     "text": "Certifikathuvud för ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Om en ID TOKEN namnger certifikatkedjan för nyckeln som signerade den, i RS256 och i det id_token_signed_response_alg som en klient har registrerat — de postkvantsäkra nycklarna inräknade, när de väl certifierats. `x5u` — standardvärdet — är kedjans adress på den här tjänsten, `/pki/chain/{scope}/{sha256}.pem`, ungefär hundra byte; `x5c` är kedjan inline, lövcertifikatet först och tjänstens rotcertifikat sist, base64-kodad DER, flera kilobyte; `both` är båda och `none` ingen. I båda fallen är det vad en förlitande part som bara har token behöver för att nå varje certifikats CRL-distributionspunkter, OCSP-responder och caIssuers-adress. En nyckel som ännu inte certifierats under den här sfärens JOSE Issuing CA, och en HMAC-signatur, får ingetdera. RFC 7515 avsnitt 4.1.5 kräver att hämtningen via `x5u` använder TLS: med global.https av är adressen `http://` och en strikt verifierare vägrar följa den. JWE-huvuden får aldrig något — ingen certifierad nyckel i den här tjänsten krypterar något. Kan sättas per sfär."
+    "en": "9fd950299f964d1f",
+    "text": "Om en ID TOKEN namnger certifikatkedjan för nyckeln som signerade den, i standardalgoritmen (oauth2.idTokenSigningAlg) och i det id_token_signed_response_alg som en klient har registrerat — de postkvantsäkra nycklarna inräknade, när de väl certifierats. `x5u` — standardvärdet — är kedjans adress på den här tjänsten, `/pki/chain/{scope}/{sha256}.pem`, ungefär hundra byte; `x5c` är kedjan inline, lövcertifikatet först och tjänstens rotcertifikat sist, base64-kodad DER, flera kilobyte; `both` är båda och `none` ingen. I båda fallen är det vad en förlitande part som bara har token behöver för att nå varje certifikats CRL-distributionspunkter, OCSP-responder och caIssuers-adress. En nyckel som ännu inte certifierats under den här sfärens JOSE Issuing CA, och en HMAC-signatur, får ingetdera. RFC 7515 avsnitt 4.1.5 kräver att hämtningen via `x5u` använder TLS: med global.https av är adressen `http://` och en strikt verifierare vägrar följa den. JWE-huvuden får aldrig något — ingen certifierad nyckel i den här tjänsten krypterar något. Kan sättas per sfär."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -11192,8 +11200,8 @@
     "text": "Avvisa lösenord som är kända från dataintrång"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett lösenord på den medföljande listan över de tiotusen vanligaste lösenorden avvisas utan att någon tillfrågas, så kontrollen fungerar även utan utgående åtkomst. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas, om inte risk.breachCheckFailClosed är på. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
+    "en": "8f065be1dd4950bf",
+    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett lösenord på någon av de medföljande listorna (de tiotusen vanligaste lösenorden och de tiotusen vanligaste med minst 12 tecken) avvisas utan att någon tillfrågas, så kontrollen fungerar även utan utgående åtkomst. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas, om inte risk.breachCheckFailClosed är på. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15228,8 +15236,8 @@
     "text": "Åtgärdsklasser"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Vad en åtgärd gör, som åtgärd=klass: read, reversible eller consequential. Åtkomstpolicyn om AI-agenter (agent-authorization) säger vilka klasser en agent kör på egen hand: read och reversible om den inte ändras. En åtgärd av någon annan klass kräver att en person godkänner just den handlingen, och det gör även en som inte anges här. Tomt, standardvärdet, kräver alla åtgärder det. En agent eller en delegering kan bara göra en åtgärd strängare. Bara en säkerhetsadministratör får ändra detta."
+    "en": "83a95900be15fae0",
+    "text": "Vad en åtgärd gör, som åtgärd=klass: read, reversible eller consequential. Åtkomstpolicyn om AI-agenter (agent-authorization) säger vilka klasser en agent kör på egen hand: read och reversible om den inte ändras. En åtgärd av någon annan klass kräver att en person godkänner just den handlingen, och det gör även en som inte anges här. Tomt, standardvärdet, kräver alla åtgärder det. En agent eller en delegering kan bara göra en åtgärd strängare. En agentvärd kan namnge egna klasser (Operation classes på värdens sida, eller operationClasses i /admin-api/agent-hosts, #3584): var och en ersätter den här klassen för åtgärden för agenterna på värden, och en åtgärd den inte namnger behåller klassen här. När agenterna i en delegeringskedja körs på flera värdar, eller på ingen, räknas den strängaste klassen bland deras värdar och den här inställningen. Bara en säkerhetsadministratör får ändra detta, eller en värds."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

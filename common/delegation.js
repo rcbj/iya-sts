@@ -1086,30 +1086,144 @@ function kerberosApplicationOf(name) {
   return resolved.via === 'listed' ? resolved.application : null;
 }
 
-// AN AGENT ACTS THROUGH ITS CLIENT (#3028). A token exchange names the agent,
-// `urn:uuid:<id>`, and a configured pair names the agent's client: one party,
-// so one box, the client's. A person's `urn:uuid:` is no agent's and is left.
+// ---------------------------------------------------------------------------
+// AN AGENT IS A BOX INSIDE ITS APPLICATION'S BOX (#3622, rcbj 2026-12-29).
+//
+// #3314 drew an agent and the client it authenticates as as ONE box, the
+// client's, by keying the agent's `urn:uuid:` on the client's application.
+// It merged only where the agent's own credential named that client; where
+// the agent and an application were two boxes, each carried a fistful of
+// lines and nothing on the picture said how the two were related. rcbj:
+// "The delegation map has to show the agent within the application."
+//
+// So the agent keeps a box of its OWN, keyed by its `urn:uuid:` as any
+// presented identity is, and the graph says which application it acts
+// through by `parent` on its node. A line naming the agent ends on the
+// agent's box; a line naming the application (a client acting as itself, an
+// audience, a configured pair) ends on the application's. An application
+// that several agents act through holds several boxes. An agent with no
+// application has no `parent` and is a box of its own, as before.
+//
+// An agent no act named is still drawn inside the application box of a
+// client it holds: the application is that agent's whether or not this
+// picture's acts named it, and the box is how a reader learns so.
+//
+// A person's `urn:uuid:` is no agent's and is left alone. The register is
+// required lazily: it seeds policy when it is loaded, and its place is the
+// composition root's.
+// ---------------------------------------------------------------------------
 /**
- * Returns the application an agent authenticates as, or '' when the value is
- * no registered agent or it has no client.
+ * Returns the agent's id a value names, or '' when it is no registered agent.
  *
- * @param value - the identity as the act recorded it
- * @returns the registered application's identifier, or ''
+ * @param value - an identity as an act recorded it
+ * @returns the agent's id, lower case, or ''
+ */
+function agentIdOf(value) {
+  log.debug("Entering agentIdOf().");
+  const named = /^urn:uuid:([0-9a-f-]{36})$/i.exec(String(value || '').trim());
+  if (!named) {
+    log.debug("Leaving agentIdOf(). Not a uuid.");
+    return '';
+  }
+  const id = named[1].toLowerCase();
+  let held = null;
+  try {
+    held = require('./agents').one(id);
+  } catch (e) {
+    // A register that cannot be read decides nothing: the box is what the
+    // directory and the registry say it is.
+    log.debug("Caught in agentIdOf(): " + ((e && e.message) || e));
+    held = null;
+  }
+  log.debug("Leaving agentIdOf(). " + (held ? 'An agent.' : 'None.'));
+  return held ? id : '';
+}
+
+// THE APPLICATION AN AGENT ACTS THROUGH, AND THE ONE PLACE THAT SAYS SO.
+// Today it is the application of the agent's own OAuth client: the one in
+// use, else one it held before, so what a revoked client did is still drawn
+// inside the application it was. That is also the agent HOST's application,
+// because a host is found by a client id its application registers
+// (`agent_hosts.ts`, `hostsOfClient()`). When #3597 has an agent name its
+// host directly, the `client` line below becomes the host's application and
+// nothing else in the picture changes: every nesting reads this function.
+/**
+ * Returns the application an agent acts through, or '' when the value is
+ * no registered agent or it has none.
+ *
+ * @param value - the agent's id, or `urn:uuid:` and the id
+ * @returns the application's identifier, or ''
  */
 function agentApplicationOf(value) {
   log.debug("Entering agentApplicationOf().");
-  if (!/^urn:uuid:[0-9a-f-]{36}$/i.test(value)) {
-    log.debug("Leaving agentApplicationOf(). Not a uuid.");
+  const text = String(value || '').trim();
+  const id = agentIdOf(/^urn:uuid:/i.test(text) ? text : 'urn:uuid:' + text);
+  if (!id) {
+    log.debug("Leaving agentApplicationOf(). No agent.");
     return '';
   }
   let out = '';
   try {
-    out = applicationNameOf(require('./agents').clientOf(value));
+    const agents = require('./agents');
+    const client = agents.clientOf(id) ||
+      (agents.Agents.bundle(agents.one(id).records).credentials || [])
+        .filter(function (cred) {
+          return cred.kind === 'oauth-client' && cred.ref;
+        }).map(function (cred) {
+          return cred.ref;
+        })[0] || '';
+    out = client ? applicationNameOf(client) : '';
   } catch (e) {
     log.debug("Caught in agentApplicationOf(): " + ((e && e.message) || e));
     out = '';
   }
   log.debug("Leaving agentApplicationOf(). " + (out || 'None.'));
+  return out;
+}
+
+/**
+ * Returns the agents that act through an application box, by the client ids
+ * it is drawn under and its registry entry's: every agent recording one.
+ *
+ * @param node - an application's node of the graph
+ * @returns the agents' ids
+ */
+function agentsInApplication(node) {
+  log.debug("Entering agentsInApplication().");
+  const out = [];
+  try {
+    const agents = require('./agents');
+    const applications = require('./applications');
+    const entry = node.application ? applications.get(node.application) :
+      null;
+    let names = [node.application].concat(node.aliases || []);
+    (entry ? applications.identifiersOf(entry) : []).forEach(function (row) {
+      if (row.name === 'client_id') {
+        names = names.concat(row.values);
+      }
+    });
+    names.filter(function (name, index) {
+      return name && names.indexOf(name) === index;
+    }).forEach(function (name) {
+      // A realm where no agent records this client answers from a count,
+      // which is the ordinary application's case.
+      if (!agents.recordsClient(name)) {
+        return;
+      }
+      agents.holders('oauth-client', name).forEach(function (held) {
+        const id = String(held.identifier || '').toLowerCase();
+        if (id && out.indexOf(id) < 0) {
+          out.push(id);
+        }
+      });
+    });
+  } catch (e) {
+    // The register's own refusal to guess (STS-AGENT-0350): no box is
+    // nested, and the application is drawn as it was.
+    log.debug("Caught in agentsInApplication(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving agentsInApplication(). " + out.length);
   return out;
 }
 
@@ -1132,11 +1246,6 @@ function clientApplicationOf(presented) {
   if (!value) {
     log.debug("Leaving clientApplicationOf(). Nothing presented.");
     return '';
-  }
-  const agent = agentApplicationOf(value);
-  if (agent) {
-    log.debug("Leaving clientApplicationOf(). An agent's client.");
-    return agent;
   }
   let found = null;
   try {
@@ -1556,6 +1665,60 @@ function graph(rows, options) {
       }
     });
   }
+
+  // EACH AGENT INSIDE THE APPLICATION IT ACTS THROUGH (#3622) — see
+  // `agentApplicationOf()`. First the agents the acts named, then the agents
+  // of every application box that no act named, then each one's `parent`.
+  // A parent is an application box and never an agent's, so a nesting is
+  // one level deep, and a box is never its own parent.
+  const agentOfNode = {};
+  nodes.forEach(function (node) {
+    if (node.kind !== 'party') {
+      return;
+    }
+    const id = agentIdOf(node.presented) || agentIdOf(node.key);
+    if (id) {
+      agentOfNode[node.id] = id;
+    }
+  });
+  const parentOf = {};
+  const parentFor = function (id) {
+    log.debug("Entering parentFor().");
+    if (parentOf[id] === undefined) {
+      const application = agentApplicationOf(id);
+      parentOf[id] = application ?
+        { id: nodeIdOf({ application: application }),
+          application: application } : null;
+    }
+    log.debug("Leaving parentFor().");
+    return parentOf[id];
+  };
+  Array.from(nodes.values()).forEach(function (node) {
+    if (node.kind !== 'party' || agentOfNode[node.id] || !node.application) {
+      return;
+    }
+    agentsInApplication(node).forEach(function (id) {
+      const urn = 'urn:uuid:' + id;
+      const key = stats.identityKeyOf(urn);
+      const parent = parentFor(id);
+      // Only inside the application this agent acts through: a client it
+      // held at another application leaves it out of that one's box.
+      if (nodes.has(key) || !parent || parent.id !== node.id) {
+        return;
+      }
+      nodeFor(key, { key: key, presented: urn });
+      agentOfNode[key] = id;
+    });
+  });
+  Object.keys(agentOfNode).forEach(function (nodeId) {
+    const parent = parentFor(agentOfNode[nodeId]);
+    if (!parent || !parent.id || parent.id === nodeId ||
+        agentOfNode[parent.id]) {
+      return;
+    }
+    nodeFor(parent.id, { application: parent.application });
+    nodes.get(nodeId).parent = parent.id;
+  });
 
   const nodeList = Array.from(nodes.values()).map(function (node) {
     if (node.kind === 'sts') {

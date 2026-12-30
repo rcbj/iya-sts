@@ -972,8 +972,8 @@
     "text": "Ang digest kung saan iniimbak ang ticket o PCT"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "Bawat access token at refresh token, at ang ID Token, gamit ang RSA key ng realm bilang RS256. Ang client na nagre-register ng `id_token_signed_response_alg` ay nakakakuha ng algorithm na iyon sa halip, para sa ID Token nito at sa back-channel Logout Token nito (section 2.4: ang parehong mga key ng ID Token), mula sa shared JWS table — bawat curve, ang parehong Edwards curve, at ang mga post-quantum at composite. Ang pinirmahang UserInfo response sa parehong paraan, dagdag ang HMAC family (pinirmahan gamit ang sariling `client_secret` ng client na iyon, kaya hindi ito nangangailangan ng inilathalang key) at `none`. **AT ISANG RFC 9701 JWT INTROSPECTION RESPONSE** (2026-09-13), na may type na `token-introspection+jwt`, sa RS256 o sa `introspection_signed_response_alg` na ni-register ng resource server — ang parehong table at ang HMAC family, hindi kailanman `none`. **AT ISANG RESOURCE RESPONSE** (#178): isang RFC 9421 HTTP message signature na naka-tag na `fapi-2-response`, gamit ang realm key na pinangangalanan ng `oauth2.httpSignatureResponseAlg` (ES256 bilang default; inaalok ang ML-DSA), sa response at, sa pamamagitan ng `;req`, sa request na sinasagot nito."
+    "en": "b6fb12e185c4a4ff",
+    "text": "Bawat access token at refresh token gamit ang `oauth2.accessTokenSigningAlg`, at ang ID Token gamit ang `oauth2.idTokenSigningAlg` (ES384 bilang default para sa dalawa; ibinabalik ng RS256 ang sariling default ng OpenID Connect para sa ID Token). Ang client na nagre-register ng `id_token_signed_response_alg` ay nakakakuha ng algorithm na iyon sa halip, para sa ID Token nito at sa back-channel Logout Token nito (section 2.4: ang parehong mga key ng ID Token), mula sa shared JWS table — bawat curve, ang parehong Edwards curve, at ang mga post-quantum at composite. Ang pinirmahang UserInfo response sa parehong paraan, dagdag ang HMAC family (pinirmahan gamit ang sariling `client_secret` ng client na iyon, kaya hindi ito nangangailangan ng inilathalang key) at `none`. **AT ISANG RFC 9701 JWT INTROSPECTION RESPONSE** (2026-09-13), na may type na `token-introspection+jwt`, sa RS256 o sa `introspection_signed_response_alg` na ni-register ng resource server — ang parehong table at ang HMAC family, hindi kailanman `none`. **AT ISANG RESOURCE RESPONSE** (#178): isang RFC 9421 HTTP message signature na naka-tag na `fapi-2-response`, gamit ang realm key na pinangangalanan ng `oauth2.httpSignatureResponseAlg` (ES256 bilang default; inaalok ang ML-DSA), sa response at, sa pamamagitan ng `;req`, sa request na sinasagot nito."
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "Mga ID Token"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "Ang client ang pumipili, sa pagpaparehistro ng `id_token_signed_response_alg`; ang walang pinangalanan ay pinipirmahan ng RS256, na hinihingi ng OpenID Connect Discovery. Bawat post-quantum at composite na algorithm na maaaring ipampirma ng realm na ito ay ina-advertise at maaaring irehistro."
+    "en": "2d6c3f2b60526c48",
+    "text": "Ang client ang pumipili, sa pag-register ng `id_token_signed_response_alg`; ang walang pinangalanan ay pinipirmahan gamit ang `oauth2.idTokenSigningAlg` (ES384 bilang default; laging iniaalok ang RS256, na hinihingi ng OpenID Connect Discovery). Bawat post-quantum at composite na algorithm na maaaring ipampirma ng realm na ito ay inaanunsiyo at maaaring i-register."
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

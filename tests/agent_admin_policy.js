@@ -463,6 +463,12 @@ const RULES = [
    'own-host-supervisor'],
   ['agent-host', 'create', ADMIN, { attributes: ['supervisors'],
     state: ['supervises-own-host'] }, 'STS-AGENT-0927'],
+  // A host's own operation classes (#3584): a Security Administrator's,
+  // and never an operator's.
+  ['agent-host', 'setOperationClasses', SECURITY, {}, 'Permit'],
+  ['agent-host', 'setOperationClasses', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent-host', 'update', PERSON, { relations: ['operator'],
+    attributes: ['operationClasses'] }, 'STS-AGENT-1012'],
   ['agent-risk', 'compromise', WATCH, {}, WRITE],
   ['agent-standing', 'revoke', WATCH, {}, 'STS-AGENT-0206'],
   ['agent-platform', 'suspend', WATCH, {}, WRITE],

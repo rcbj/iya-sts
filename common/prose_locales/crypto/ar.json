@@ -972,8 +972,8 @@
     "text": "التجزئة التي تُخزَّن تحتها تذكرة أو PCT"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "كل رمز وصول ورمز تحديث، ورمز ID Token، بمفتاح RSA الخاص بنطاق الثقة بخوارزمية RS256. العميل الذي يسجّل `id_token_signed_response_alg` يحصل على تلك الخوارزمية بدلًا منها، لرمز ID Token ورمز Logout Token في القناة الخلفية على السواء (القسم 2.4: المفاتيح نفسها التي لرموز ID Token)، من جدول JWS المشترك — كل منحنى، ومنحنيا Edwards كلاهما، وما بعد الكم والمركّبة. واستجابة UserInfo الموقَّعة بالطريقة نفسها، إضافة إلى عائلة HMAC (تُوقَّع بـ `client_secret` الخاص بذلك العميل، ولهذا لا تحتاج إلى مفتاح منشور) و`none`. **واستجابة استبطان JWT وفق RFC 9701** (2026-09-13)، من النوع `token-introspection+jwt`، بخوارزمية RS256 أو بالخوارزمية `introspection_signed_response_alg` التي سجّلها خادم الموارد — الجدول نفسه وعائلة HMAC، وليس `none` أبدًا. **واستجابة مورد** (#178): توقيع رسالة HTTP وفق RFC 9421 موسوم بـ `fapi-2-response`، بمفتاح النطاق الذي يسمّيه `oauth2.httpSignatureResponseAlg` (ES256 افتراضيًا؛ ويُعرَض ML-DSA)، على الاستجابة، وبواسطة `;req`، على الطلب الذي تجيب عنه."
+    "en": "b6fb12e185c4a4ff",
+    "text": "كل رمز وصول ورمز تحديث بخوارزمية `oauth2.accessTokenSigningAlg`، ورمز ID Token بخوارزمية `oauth2.idTokenSigningAlg` (ES384 افتراضيًا لكليهما؛ وتعيد RS256 القيمة الافتراضية الخاصة بـ OpenID Connect لرمز ID Token). العميل الذي يسجّل `id_token_signed_response_alg` يحصل على تلك الخوارزمية بدلًا منها، لرمز ID Token ورمز Logout Token في القناة الخلفية على السواء (القسم 2.4: المفاتيح نفسها التي لرموز ID Token)، من جدول JWS المشترك — كل منحنى، ومنحنيا Edwards كلاهما، وما بعد الكم والمركّبة. واستجابة UserInfo الموقَّعة بالطريقة نفسها، إضافة إلى عائلة HMAC (تُوقَّع بـ `client_secret` الخاص بذلك العميل، ولهذا لا تحتاج إلى مفتاح منشور) و`none`. **واستجابة استبطان JWT وفق RFC 9701** (2026-09-13)، من النوع `token-introspection+jwt`، بخوارزمية RS256 أو بالخوارزمية `introspection_signed_response_alg` التي سجّلها خادم الموارد — الجدول نفسه وعائلة HMAC، وليس `none` أبدًا. **واستجابة مورد** (#178): توقيع رسالة HTTP وفق RFC 9421 موسوم بـ `fapi-2-response`، بمفتاح النطاق الذي يسمّيه `oauth2.httpSignatureResponseAlg` (ES256 افتراضيًا؛ ويُعرَض ML-DSA)، على الاستجابة، وبواسطة `;req`، على الطلب الذي تجيب عنه."
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "رموز الهوية (ID Tokens)"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "يختار العميل، بتسجيل `id_token_signed_response_alg`؛ ومن لا يسمّي شيئًا يُوقَّع له بـ RS256، الذي يتطلبه OpenID Connect Discovery. كل خوارزمية ما بعد الكم ومركّبة يجوز لهذا النطاق التوقيع بها مُعلنة ويمكن تسجيلها."
+    "en": "2d6c3f2b60526c48",
+    "text": "يختار العميل بتسجيل `id_token_signed_response_alg`؛ ومن لا يسمّي شيئًا يُوقَّع بخوارزمية `oauth2.idTokenSigningAlg` (ES384 افتراضيًا؛ وRS256، التي يشترطها OpenID Connect Discovery، معروضة دائمًا). كل خوارزمية ما بعد الكم ومركّبة يجوز لنطاق الثقة هذا التوقيع بها يُعلَن عنها ويجوز تسجيلها."
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

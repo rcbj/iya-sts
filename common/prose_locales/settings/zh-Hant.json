@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "存取權杖（以及在 oauth2.refreshTokenSigningAlg 為 access-token 時的重新整理權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "預設 ID Token 簽署演算法"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "用戶端未註冊 id_token_signed_response_alg 時，ID Token 所用的 JWS 簽署演算法。預設為 ES384。OpenID Connect 本身的預設值是 RS256（Dynamic Client Registration 1.0 第 2 節），將此項設為 RS256 即可恢復。已註冊演算法的用戶端保留其演算法，RS256 仍列於 id_token_signing_alg_values_supported。Back-Channel Logout Token、Command Token 與群組端點的回應遵循相同的預設值。無論此項如何設定，FAPI 1.0 Advanced 與 FAPI 2.0 預設以 PS256 簽署。領域不得用以簽署的演算法（keys.signingAlgorithms、keys.pqcOnly、keys.postQuantumSigning、keys.eddsaSigning）改以 RS256 簽署。"
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "存取權杖格式"
@@ -3812,8 +3820,8 @@
     "text": "ID Token 憑證標頭"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "「ID Token」是否指名簽署它之金鑰的憑證鏈，無論是 RS256 或用戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是憑證鏈在本服務上的位址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的憑證鏈，葉憑證在前、服務根憑證在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張憑證之 CRL 發佈點、OCSP 回應程式與 caIssuers 位址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時位址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
+    "en": "9fd950299f964d1f",
+    "text": "「ID Token」是否指名簽署它之金鑰的憑證鏈，無論是預設演算法（oauth2.idTokenSigningAlg）或用戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是憑證鏈在本服務上的位址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的憑證鏈，葉憑證在前、服務根憑證在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張憑證之 CRL 發佈點、OCSP 回應程式與 caIssuers 位址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時位址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -11192,8 +11200,8 @@
     "text": "拒絕已知外洩的密碼"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "在產品模式下，設定中的密碼會以 k-anonymity 方式對照 Have I Been Pwned 的 Pwned Passwords 檢查（#62 P6，NIST SP 800-63B section 3.1.1.2）：其 SHA-1 的前五個字元會送往 risk.breachApiUrl，曾出現在外洩事件中的密碼會被拒絕。密碼本身絕不會離開此服務。位於隨附的一萬個最常見密碼清單中的密碼會直接被拒絕，無需詢問任何服務，因此即使沒有對外連線，篩檢仍然有效。API 無法連線時，密碼會在未經篩檢的情況下設定，而不是被拒絕，除非已開啟 risk.breachCheckFailClosed。登入時也會詢問（risk.breachCheckAtSignIn）。開發模式不檢查任何密碼。"
+    "en": "8f065be1dd4950bf",
+    "text": "在產品模式下，設定中的密碼會以 k-anonymity 方式對照 Have I Been Pwned 的 Pwned Passwords 檢查（#62 P6，NIST SP 800-63B section 3.1.1.2）：其 SHA-1 的前五個字元會送往 risk.breachApiUrl，曾出現在外洩事件中的密碼會被拒絕。密碼本身絕不會離開此服務。位於隨附清單（一萬個最常見的密碼，以及一萬個最常見的 12 個字元或更長的密碼）中的密碼會直接被拒絕，無需詢問任何服務，因此即使沒有對外連線，篩檢仍然有效。API 無法連線時，密碼會在未經篩檢的情況下設定，而不是被拒絕，除非已開啟 risk.breachCheckFailClosed。登入時也會詢問（risk.breachCheckAtSignIn）。開發模式不檢查任何密碼。"
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15228,8 +15236,8 @@
     "text": "操作類別"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。只有安全管理員可以變更。"
+    "en": "83a95900be15fae0",
+    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。代理程式主機可以指定自己的類別（主機頁面上的 Operation classes，或 /admin-api/agent-hosts 中的 operationClasses，#3584）：每一項為該主機上的代理程式取代此處該操作的類別，主機未指定的操作保留此處的類別。委派鏈中的代理程式在多個主機上執行或不在任何主機上時，以其主機和此設定中最嚴格的類別為準。只有安全管理員可以變更此設定或主機的類別。"
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

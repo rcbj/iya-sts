@@ -255,6 +255,9 @@ interface HeldRow {
   // to the act as it was asked for, so one whose basis has changed since is
   // not run (STS-ADMIN-1140).
   basis?: (body: Json, ctx: RowContext) => string;
+  // What the approver is told beside `what`, read when it is held: what the
+  // act would do that its body does not say (#3589).
+  describe?: (body: Json) => string;
   // A realm, other than the one the act is made in, whose own setting also
   // holds it (a realm removed, or a realm's own settings written from
   // outside it).
@@ -405,6 +408,123 @@ function hostSupervisorsNow(body: Json): string[] | null {
     }))).sort();
 }
 
+// THE OPERATION CLASSES AN AGENT HOST NAMES (#3584), which replace the
+// realm's for its agents and so may make an operation laxer, as a change to
+// `agents.operationClasses` may. The classes a body gives, in one form; what
+// is not a list of them is held too, and refused by the register.
+function hostClassesIn(body: Json): string[] | null {
+  log.debug("Entering hostClassesIn().");
+  const given = (body || {}).operationClasses;
+  const out: string[] | null = require('../common/agent_operations').keyOf(
+    typeof given === 'string' ? [given] : given);
+  log.debug("Leaving hostClassesIn(). " + !!out);
+  return out;
+}
+
+// The classes the host a body names has now, in the same form; null for no
+// such host.
+function hostClassesNow(body: Json): string[] | null {
+  log.debug("Entering hostClassesNow().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const held: string[] | null = require('../common/agent_hosts')
+    .operationClassesOf(id);
+  const out: string[] | null = held === null ? null
+    : require('../common/agent_operations').keyOf(held);
+  log.debug("Leaving hostClassesNow(). " + !!out);
+  return out;
+}
+
+// Whether an update of a host changes its operation classes.
+function hostClassesChanged(body: Json): boolean {
+  log.debug("Entering hostClassesChanged().");
+  if (!Object.prototype.hasOwnProperty.call(body || {}, 'operationClasses')) {
+    log.debug("Leaving hostClassesChanged(). Not sent.");
+    return false;
+  }
+  const now = hostClassesNow(body);
+  const given = hostClassesIn(body);
+  const out = now === null || given === null ||
+    JSON.stringify(now) !== JSON.stringify(given);
+  log.debug("Leaving hostClassesChanged(). " + out);
+  return out;
+}
+
+// Whether an update points a host that has operation classes, or is given
+// them, at another application or client id (#3589): its classes then
+// reach other agents.
+function hostRepointed(body: Json): boolean {
+  log.debug("Entering hostRepointed().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const out: boolean = require('../common/agent_hosts').repoints(id, b);
+  log.debug("Leaving hostRepointed(). " + out);
+  return out;
+}
+
+// Whether an update takes a host's classes to agents they were not set for
+// (#3589): sending them again once another agent holds a client of it.
+function hostReachChanged(body: Json): boolean {
+  log.debug("Entering hostReachChanged().");
+  const b = body || {};
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const out: boolean = require('../common/agent_hosts').reachChanges(id, b);
+  log.debug("Leaving hostReachChanged(). " + out);
+  return out;
+}
+
+// How many of the agents a host's classes would reach a held request names.
+const REACH_SHOWN = 20;
+
+// Whether a body sends a host's operation classes at all.
+function hostClassesSent(body: Json): boolean {
+  log.debug("Entering hostClassesSent().");
+  const out = Object.prototype.hasOwnProperty.call(body || {},
+    'operationClasses');
+  log.debug("Leaving hostClassesSent(). " + out);
+  return out;
+}
+
+// Whom a host's classes would reach after an update that sends them or
+// points the host elsewhere, as the approver reads it (#3589); '' for
+// another update.
+function hostReachText(body: Json): string {
+  log.debug("Entering hostReachText().");
+  const b = body || {};
+  if (!hostClassesSent(b) && !hostRepointed(b)) {
+    log.debug("Leaving hostReachText(). Not written.");
+    return '';
+  }
+  const id = String(b.host === undefined ? (b.id || '') : b.host);
+  const reach: string[] | null = require('../common/agent_hosts')
+    .reachAfter(id, b);
+  const all = reach || [];
+  const pairs = all.slice(0, REACH_SHOWN).map((one) => {
+    const at = one.indexOf(' ');
+    return one.slice(0, at) + ' (agent ' + one.slice(at + 1) + ')';
+  });
+  const more = all.length > REACH_SHOWN
+    ? ' and ' + (all.length - REACH_SHOWN) + ' more' : '';
+  const out = '; its classes would be the own layer of ' +
+    (pairs.length ? pairs.join(', ') + more : 'no agent');
+  log.debug("Leaving hostReachText(). " + pairs.length);
+  return out;
+}
+
+// Whether an update of a host changes its Agent Supervisors (#3523).
+function hostSupervisorsChanged(body: Json): boolean {
+  log.debug("Entering hostSupervisorsChanged().");
+  if (!Object.prototype.hasOwnProperty.call(body || {}, 'supervisors')) {
+    log.debug("Leaving hostSupervisorsChanged(). Not sent.");
+    return false;
+  }
+  const now = hostSupervisorsNow(body);
+  const out = now === null ||
+    JSON.stringify(now) !== JSON.stringify(hostSupervisorsIn(body));
+  log.debug("Leaving hostSupervisorsChanged(). " + out);
+  return out;
+}
+
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
   'administrator role or supervises agents, or switch off the protection ' +
@@ -543,27 +663,46 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     alsoIn: function (): string {
       return realms.DEFAULT_ID;
     } },
-  // WHO SUPERVISES AN AGENT HOST'S AGENTS (#3523): a host created with
-  // supervisors of its own, and an update that changes them. A body that
-  // sends them back as they are is not held, so the console's form, which
-  // sends every field, holds only what it changes.
+  // WHO SUPERVISES AN AGENT HOST'S AGENTS (#3523), AND THE OPERATION CLASSES
+  // IT NAMES (#3584): a host created with either of its own, and an update
+  // that changes either. A body that sends them back as they are is not
+  // held, so the console's forms, which send every field of theirs, hold
+  // only what they change.
   { operationId: 'createAgentHost',
-    what: 'Create an agent host with Agent Supervisors of its own',
+    what: 'Create an agent host with Agent Supervisors or operation ' +
+      'classes of its own',
     when: function (body: Json): boolean {
-      return hostSupervisorsIn(body).length > 0;
+      const classes = hostClassesIn(body);
+      return hostSupervisorsIn(body).length > 0 || classes === null ||
+        classes.length > 0;
     } },
   { operationId: 'updateAgentHost',
-    what: 'Change the Agent Supervisors of an agent host',
+    what: 'Change the Agent Supervisors or the operation classes of an ' +
+      'agent host, or point a host with classes at another application',
     when: function (body: Json): boolean {
-      if (!Object.prototype.hasOwnProperty.call(body || {}, 'supervisors')) {
-        return false;
-      }
-      const now = hostSupervisorsNow(body);
-      return now === null ||
-        JSON.stringify(now) !== JSON.stringify(hostSupervisorsIn(body));
+      return hostSupervisorsChanged(body) || hostClassesChanged(body) ||
+        hostRepointed(body) || hostReachChanged(body);
     },
+    // What a host held before #3584 was approved on reads as it did: the
+    // supervisors alone, while the host names no classes and the body
+    // neither sends them nor points it elsewhere. Otherwise it was approved
+    // on its classes, on where it points and on whom its classes would
+    // reach after it (#3589): a host pointed elsewhere, or an agent bound to
+    // a client of it, since the request was held makes the approval stale.
     basis: function (body: Json): string {
-      return JSON.stringify(hostSupervisorsNow(body));
+      const classes = hostClassesNow(body);
+      const b = body || {};
+      const id = String(b.host === undefined ? (b.id || '') : b.host);
+      const hosts = require('../common/agent_hosts');
+      return (classes !== null && classes.length > 0) || hostClassesSent(b)
+        || hostRepointed(b)
+        ? JSON.stringify([hostSupervisorsNow(body), classes,
+          hosts.mappingOf(id), hosts.reachAfter(id, b)])
+        : JSON.stringify(hostSupervisorsNow(body));
+    },
+    // Whom the classes would reach, for the approver (#3589).
+    describe: function (body: Json): string {
+      return hostReachText(body);
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting, AND
   // WHICH GROUP HOLDS AN ADMINISTRATOR ROLE (#3279), whoever is in the group
@@ -1503,7 +1642,7 @@ class DualControl {
       status: 'pending',
       operationId: String(spec.operationId),
       what: String((spec.row && spec.row.what) || spec.operationId) +
-        String(spec.where || ''),
+        self.describedBy(spec) + String(spec.where || ''),
       // The realm it runs in, when it is not the one that holds it.
       realm: String(spec.realm || ''),
       // The other realm whose administrators may decide it.
@@ -1536,6 +1675,26 @@ class DualControl {
                             expiresAt: row.expiresAt } });
     log.debug("Leaving DualControl.hold(). " + row.id);
     return { held: true, request: self.viewOf(row) };
+  }
+
+  // What a held act's row tells the approver of it beside its `what`; ''
+  // where it says nothing more, or cannot be read.
+  private describedBy(spec: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.describedBy().");
+    let out = '';
+    try {
+      const row = spec.row as HeldRow | undefined;
+      out = row && typeof row.describe === 'function'
+        ? String(row.describe(spec.body || {}) || '') : '';
+    } catch (e) {
+      // The act is held on its basis either way: the text is only shown.
+      log.debug("Caught in DualControl.describedBy(): " +
+        ((e && (e as Error).message) || e));
+      out = '';
+    }
+    log.debug("Leaving DualControl.describedBy(). " + out.length);
+    return out;
   }
 
   // The audit row of an act that ran because nobody else could decide it.

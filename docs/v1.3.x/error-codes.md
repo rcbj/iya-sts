@@ -1000,6 +1000,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0301` | Something sealed under a new data key was not written, because the key's own row could not be (STS-KEYS-0093 says why). What was to be written is kept, and is tried again after the key row, so nothing is stored that a restart could not open (#3344). | HTTP 503 where a response waited for the write |
+| `STS-KEYS-0302` | oauth2.idTokenSigningAlg names an algorithm the realm may not sign with (keys.signingAlgorithms, keys.pqcOnly or a switch), so an ID Token whose client registered no algorithm was signed RS256, OpenID Connect's own default, instead. Logged once per realm (#3598). | none — the setting should name an algorithm the realm signs with |
 
 ## STS-PKI
 
@@ -1797,7 +1798,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0219` | An app password was not revoked: the person holds none with that id. | HTTP 400 (API), or 404 on the portal, where somebody else's is answered as one that does not exist |
 | `STS-AUTHN-0220` | The app passwords on a person's entry could not be read or written: the directory threw, refused the write, or holds a value this service did not write. A value it cannot read is refused rather than compared. | HTTP 400 (API), the page redrawn, or the door's wrong-password answer |
 | `STS-AUTHN-0221` | An app password was not made: the name is not a person in this realm's directory. An application authenticates with its own client credentials, and an app password is a person's. | HTTP 400 (API) |
-| `STS-AUTHN-0222` | A password being set was refused because it has appeared in a data breach: Pwned Passwords lists it (#62 P6, product mode), or it is on the bundled list of the most common passwords (#3040). | NIST SP 800-63B section 3.1.1.2 |
+| `STS-AUTHN-0222` | A password being set was refused because it has appeared in a data breach: Pwned Passwords lists it (#62 P6, product mode), or it is on a bundled list of the most common passwords (#3040). | NIST SP 800-63B section 3.1.1.2 |
 | `STS-AUTHN-0223` | A password was set in product mode by a door that did not screen it against Pwned Passwords first, so no breach verdict was there to read. The door is named in the line; it needs a screen(). | — |
 | `STS-AUTHN-0224` | The Pwned Passwords range API did not answer (off, unreachable, refused by the outbound rules, or too slow); a password was set unscreened, or refused when risk.breachCheckFailClosed is on (STS-AUTHN-0646). risk.breachApiUrl admits its own host for this request whatever security.outboundAllowedHosts names (#2619); in product a private address that host resolves to is still refused until the list admits it. | — |
 | `STS-AUTHN-0225` | The browser fingerprint script was asked for while risk.fingerprinting is off in the realm; nothing draws a page that uses it, so it is not served (#62 P6). | HTTP 404 |
@@ -2069,7 +2070,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0644` | A Continue was posted to /authn/leaving by a browser with no signed-in session in this realm: it ended, was signed out, or the cookie was not sent. A Continue ticket belongs to one session (#2982). | HTTP 400, plain text |
 | `STS-AUTHN-0645` | A Continue posted to /authn/leaving carried no ticket, or one that is not this session's or this realm's, has expired (five minutes), or names nothing Continue may follow. Only this service mints one, for the address the notice showed (#2982). | HTTP 400, plain text |
 | `STS-AUTHN-0646` | A password being set was refused because the Pwned Passwords range API did not answer (STS-AUTHN-0224 says why) and risk.breachCheckFailClosed is on (#3040). The person is asked to try again; the password itself was not found wanting. | NIST SP 800-63B section 3.1.1.2; the door's password refusal |
-| `STS-AUTHN-0647` | The bundled list of common passwords (common/common_passwords.txt) could not be read, so this process checks only the Pwned Passwords range API until it restarts (#3040). The image is incomplete. | — |
+| `STS-AUTHN-0647` | The bundled lists of common passwords (common/common_passwords.txt and common/common_passwords_long.txt) could not be read, so this process checks only the Pwned Passwords range API until it restarts (#3040). The image is incomplete. | — |
 
 ## STS-OAUTH
 
@@ -5943,7 +5944,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0941` | No identity assertion was issued: the client is an agent's own and the person has no live delegation to that agent, or the agent register could not be asked. Nothing was signed. | HTTP 400 access_denied |
 | `STS-AGENT-0942` | No identity assertion was issued: the person's delegation to the agent, or the agent policies, leave nothing of what was asked for. Nothing was signed. | HTTP 400 access_denied |
 | `STS-AGENT-0943` | No identity assertion was issued: this service has no identifier of the person that it may tell that authorization server. The client is pairwise or ephemeral and identity_assertion_targets names no relyingParty for the server, or the SAML name is transient. Nothing was signed. | HTTP 400 invalid_target |
-| `STS-AGENT-0944` | No identity assertion was issued: the SAML 2.0 assertion presented is not one this realm issued to the application of the client that asks, is outside its validity, or its sign-on session has ended. Nothing was signed. | HTTP 400 invalid_request |
+| `STS-AGENT-0944` | No identity assertion was issued: the SAML 2.0 assertion presented is not one this realm issued to the application of the client that asks, is outside its validity, or its sign-on session has ended. Nothing was signed. | HTTP 400 invalid_request; invalid_grant where the session ended while the request was judged |
 | `STS-AGENT-0945` | A JWT DPoP grant was refused: the request carries no DPoP proof. The assertion was not spent. | HTTP 400 invalid_dpop_proof |
 | `STS-AGENT-0946` | A JWT DPoP grant was refused: the assertion names no key, or another key than the DPoP proof's. The assertion was not spent. | HTTP 400 invalid_grant |
 | `STS-AGENT-0947` | A JWT bearer grant was refused: the assertion is bound to a DPoP key, so it has to be presented with the JWT DPoP grant type. The assertion was not spent. | HTTP 400 invalid_grant |
@@ -5961,7 +5962,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0959` | A client asked to continue work to an authorization server or a resource that the record, or the chain as it was begun, does not allow. Nothing was signed. | HTTP 400 invalid_target |
 | `STS-AGENT-0960` | A client asked to continue work with a scope that the record, or the chain as it was begun, does not allow, or with none where none is recorded. Nothing was signed. | HTTP 400 invalid_scope |
 | `STS-AGENT-0961` | Work was not continued because the cell the person is homed in refused it. Nothing was signed. | HTTP 400 unauthorized_client |
-| `STS-AGENT-0962` | A request about continued work could not be judged, because a register or the store shared by the processes could not be asked. Nothing was signed. | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0962` | A request for an identity assertion, or about continued work, could not be judged, because a register, the directory or the store shared by the processes could not be asked. Nothing was signed. | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0963` | The keys of an Identity Continuation Assertion's issuer could not be fetched from the jwksUri recorded for it. Nothing was signed. | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0964` | A client asked for an Identity Continuation Assertion with a token that is not one it can continue from: not an access token or Transaction Token of this server's for an API that client operates, no longer standing, or not issued for an identity assertion this server lets work go on from; or the request held a parameter it may not. Nothing was signed. | HTTP 400 invalid_request |
 | `STS-AGENT-0965` | A client asked for an Identity Continuation Assertion at an authorization server that is not configured to accept identity assertions. Nothing was signed. | HTTP 400 unauthorized_client |
@@ -6007,6 +6008,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1005` | A JWT authorization grant for another trust domain (RFC 10092) was asked for with an access token issued for one transaction, which is for that operation at its own service alone. | HTTP 400 invalid_request |
 | `STS-AGENT-1006` | A change that takes a client id off its application, or an agent host off its application, was refused because the hosts its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-hosts; the registry's own refusal; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
 | `STS-AGENT-1007` | A change to an agent platform registration's host, issuer or tenant, or its removal, was refused because the host its agents ran on could not be recorded first (#3028). | HTTP 400 on /admin-api/agent-platforms; LDAP unwillingToPerform (RFC 4511 section 4.1.9) |
+| `STS-AGENT-1010` | An agent host was created or changed with operation classes of its own that are not a list of operation=class, each class read, reversible or consequential, at most 64 (#3584). | HTTP 400 on /admin-api/agent-hosts |
+| `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
+| `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
+| `STS-AGENT-1013` | An identity assertion was not issued because the token presented is about nobody this realm holds now. Nothing was signed. | HTTP 400 invalid_grant |
 
 ## STS-HWTOKEN
 
@@ -7880,7 +7885,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0111` | A console or /admin-api write put a value on oauthAuthorizationDetailsTypes that is not a type name. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0112` | A console or /admin-api write put an unusable authorization_details type definition on oauthAuthorizationDetailsType: not a name or a JSON object, a stray member, a location that is not an absolute URI, a schema that does not compile, or the built-in openid_credential. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0120` | An RFC 7591 registration or RFC 7592 update gave require_pushed_authorization_requests a value that is not a boolean. | invalid_client_metadata (HTTP 400) |
-| `STS-REG-0121` | A console or /admin-api write put a value other than TRUE or FALSE on oauthRequirePushedAuthorizationRequests or (#178) oauthHttpSignedRequests. | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-REG-0121` | A console or /admin-api write put a value other than TRUE or FALSE on oauthRequirePushedAuthorizationRequests, on oauthSealOriginClients (#3587) or (#178) oauthHttpSignedRequests. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-REG-0130` | A registration gave an RFC 8705 certificate subject parameter a value that is not what it names (a DN, host name, URI, IP address or mailbox). | invalid_client_metadata (HTTP 400) |
 | `STS-REG-0131` | A registration gave more than one of RFC 8705 section 2.1.2's five certificate subject parameters. | invalid_client_metadata (HTTP 400) |
 | `STS-REG-0132` | A registration gave tls_client_certificate_bound_access_tokens a value that is not a boolean. | invalid_client_metadata (HTTP 400) |

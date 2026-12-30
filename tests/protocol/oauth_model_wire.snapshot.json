@@ -5354,7 +5354,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -5428,7 +5428,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -7987,7 +7987,7 @@
    "path": {
     "url": "/oauth2/logout",
     "query": [
-     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-conf\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"azp\":\"wire-conf\",\"jti\":\"<jti>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
+     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-conf\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"azp\":\"wire-conf\",\"jti\":\"<jti>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
      "state=s2",
      "post_logout_redirect_uri=https://rp.wire.example/bye"
     ],
@@ -27188,7 +27188,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -27312,7 +27312,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -27411,7 +27411,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27428,7 +27428,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27467,7 +27467,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27488,7 +27488,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27526,7 +27526,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27546,7 +27546,7 @@
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27580,7 +27580,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27596,7 +27596,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "id_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
+      "id_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"name\":\"wire-user (mock)\",\"family_name\":\"Mock\",\"given_name\":\"wire-user\",\"preferred_username\":\"wire-user\",\"email\":\"wire-user@example.com\",\"email_verified\":true,\"middle_name\":\"Priya\",\"nickname\":\"Rosa\",\"profile\":\"https://www.example.com/~wire-user/profile\",\"picture\":\"https://www.example.com/~wire-user/photo.jpg\",\"website\":\"https://www.example.com/~wire-user\",\"gender\":\"female\",\"birthdate\":\"1990-09-11\",\"zoneinfo\":\"America/New_York\",\"locale\":\"en\",\"updated_at\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}}",
       "state=st-flow",
       "iss=http://<port>"
      ],
@@ -27759,7 +27759,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
+      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
      ],
      "in": "fragment"
     },
@@ -27773,7 +27773,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
+      "response={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"code\":\"<code>\",\"id_token\":{\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"c_hash\":\"<c_hash>\",\"s_hash\":\"<s_hash>\"},\"signed\":true}},\"state\":\"st-flow\",\"iss\":\"http://<port>\",\"aud\":\"wire-flow\",\"exp\":\"<epoch>\",\"iat\":\"<epoch>\"},\"signed\":true}}"
      ],
      "in": "fragment"
     }
@@ -28331,7 +28331,7 @@
     "id_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -28380,7 +28380,7 @@
    "path": {
     "url": "/oauth2/logout",
     "query": [
-     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
+     "id_token_hint={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"JWT\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"wire-flow\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"auth_time\":\"<epoch>\",\"azp\":\"wire-flow\",\"jti\":\"<jti>\",\"amr\":[\"pwd\"],\"acr\":\"1\",\"nonce\":\"n-flow\",\"sid\":\"<sid>\",\"at_hash\":\"<at_hash>\"},\"signed\":true}}",
      "post_logout_redirect_uri=https://rp.wire.example/bye",
      "state=st-out"
     ],
@@ -28431,7 +28431,7 @@
     "logout_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "logout+jwt",
        "kid": "<kid>"
       },

@@ -1,6 +1,8 @@
 {
   "shell.persisted.before": "Das eingebettete Verzeichnis, die Vertrauensbereiche und die hier geänderten Einstellungen werden festgehalten (",
   "shell.persisted.after": ") und sind beim nächsten Start wieder da. Alles, was dieser Dienst ERZEUGT, liegt weiter im Speicher und stirbt mit dem Prozess — die Sitzungen, die Tokens, die Artefakte und die Tickets — wie der Signierschlüssel, den er bei jedem Start neu erzeugt, denn ein Token, das den Schlüssel überlebt, unter dem es signiert wurde, ließe sich gegen nichts prüfen.",
+  "shell.persisted.afterKeys": ") und sind beim nächsten Start wieder da, ebenso die Schlüssel, mit denen dieser Dienst signiert. Was er ausstellt, liegt weiter im Speicher: Seine Aufzeichnung der Sitzungen und der Tokens geht verloren, wenn der Prozess endet.",
+  "shell.persisted.afterIssued": ") und sind beim nächsten Start wieder da. Ebenso die Sitzungen, die Tokens und die übrigen Aufzeichnungen dessen, was dieser Dienst ausgestellt hat, jeweils bis zu ihrem Ablauf, und die Schlüssel, mit denen er signiert.",
   "shell.memory.before": "Alles auf diesen Seiten liegt im Speicher und stirbt mit dem Prozess, wie der Signierschlüssel, den dieser Dienst bei jedem Start neu erzeugt. Eine Statistikdatei, die den Schlüssel überlebt, der die Tokens signiert hat, die sie beschreibt, wäre schlimmer als keine — das Verzeichnis, die Vertrauensbereiche und die hier geänderten Einstellungen KÖNNEN jedoch behalten werden, und das ist ",
   "shell.memory.link": "Persistenz",
   "shell.memory.after": " und ist standardmäßig aus.",

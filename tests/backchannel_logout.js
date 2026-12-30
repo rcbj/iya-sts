@@ -226,10 +226,12 @@ async function library(t) {
                                                              planned[0]));
   const header = JSON.parse(Buffer.from(signed.split('.')[0], 'base64url')
     .toString('utf8'));
-  t.check(header.typ === 'logout+jwt' && header.alg === 'RS256' &&
+  // ES384 since #3598: oauth2.idTokenSigningAlg, the ID Token's default.
+  t.check(header.typ === 'logout+jwt' && header.alg === 'ES384' &&
           !!header.kid,
-          '1c3. the header is typ logout+jwt, RS256 (no alg registered), ' +
-          'with the kid of the realm key', JSON.stringify(header));
+          '1c3. the header is typ logout+jwt, ES384 (no alg registered: ' +
+          'the ID Token\'s default), with the kid of the realm key',
+          JSON.stringify(header));
 
   // --- d. an internal address the list does not admit: refused before a
   // socket opens. The stand-in mode is product for internal addresses, and
@@ -566,8 +568,9 @@ function childMain() {
       ? new URLSearchParams(okPosts[0].body).get('logout_token') : '';
     const head = partOf(token, 0);
     const body = partOf(token, 1);
-    note(head.typ === 'logout+jwt' && head.alg === 'RS256',
-         '2c2. the logout_token is typed logout+jwt and signed RS256',
+    note(head.typ === 'logout+jwt' && head.alg === 'ES384',
+         '2c2. the logout_token is typed logout+jwt and signed ES384 (the ' +
+         'ID Token\'s default, #3598)',
          JSON.stringify(head));
     note(body.iss === idToken.iss && body.aud === 'bcl-ok' &&
          body.sub === idToken.sub && body.sid === idToken.sid &&
@@ -584,9 +587,12 @@ function childMain() {
     let verified = false;
     try {
       const parts = token.split('.');
-      verified = !!jwk && crypto.verify('sha256',
+      // ES384, the ID Token's default since #3598: SHA-384 and the JWS
+      // r || s encoding.
+      verified = !!jwk && crypto.verify('sha384',
         Buffer.from(parts[0] + '.' + parts[1]),
-        crypto.createPublicKey({ key: jwk, format: 'jwk' }),
+        { key: crypto.createPublicKey({ key: jwk, format: 'jwk' }),
+          dsaEncoding: 'ieee-p1363' },
         Buffer.from(parts[2], 'base64url'));
     } catch {
       // A signature that does not verify is the answer, not an error.

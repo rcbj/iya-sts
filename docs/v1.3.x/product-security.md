@@ -272,8 +272,9 @@ and [OCSP stapling](tls.md#ocsp-stapling).
   and domain, and `security.passwordContextWords`. See
   [Words a password may not contain](password-words.md).
 * **Passwords known from data breaches are refused** (`risk.breachCheck`,
-  on by default). A password on the bundled list of the ten thousand most
-  common passwords is refused with no network access (#3040); any other is
+  on by default). A password on a bundled list, of the ten thousand most
+  common passwords (#3040) and of the ten thousand most common of 12
+  characters or more (#3635), is refused with no network access; any other is
   asked about at Pwned Passwords by k-anonymity. If that API does not
   answer, the password is set unchecked (`STS-AUTHN-0224`), unless you turn
   on `risk.breachCheckFailClosed`, which refuses it and asks to try again.

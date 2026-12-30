@@ -3135,6 +3135,14 @@
     "en": "d4a144d325a65d54",
     "text": "L'algorithme JWS avec lequel les jetons d'accès sont signés (et les jetons d'actualisation, tant que oauth2.refreshTokenSigningAlg vaut access-token), par la clé de ce domaine pour cet algorithme — chacune est publiée dans le JWKS. ES384 par défaut (#2529, la signature classique de CNSA 1.0 ; une installation mise à niveau depuis 1.1 conserve default). default est RS256, et PS256 sous FAPI 1.0 Advanced, qui refuse aussi tout autre algorithme que PS256 ou ES256. Un serveur d'autorisation nommé peut avoir le sien (access_token_signing_alg). Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, l'algorithme par défaut du domaine signe à la place."
   },
+  "oauth2.idTokenSigningAlg|label": {
+    "en": "63edbc36d7343a8a",
+    "text": "Algorithme de signature par défaut de l’ID Token"
+  },
+  "oauth2.idTokenSigningAlg|description": {
+    "en": "bc9761dd0b1b9dd4",
+    "text": "L’algorithme JWS avec lequel un ID Token est signé lorsque son client n’a enregistré aucun id_token_signed_response_alg. ES384 par défaut. La valeur par défaut d’OpenID Connect est RS256 (Dynamic Client Registration 1.0, section 2), et régler ce paramètre sur RS256 la rétablit. Un client qui a enregistré un algorithme le conserve, et RS256 reste listé dans id_token_signing_alg_values_supported. Les Back-Channel Logout Tokens, les Command Tokens et la réponse du point de terminaison des groupes suivent la même valeur par défaut. FAPI 1.0 Advanced et FAPI 2.0 signent en PS256 par défaut, quoi qu’indique ce paramètre. Un algorithme avec lequel le domaine ne peut pas signer (keys.signingAlgorithms, keys.pqcOnly, keys.postQuantumSigning, keys.eddsaSigning) signe en RS256 à la place."
+  },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
     "text": "Format du jeton d’accès"
@@ -3812,8 +3820,8 @@
     "text": "En-tête de certificat de l’ID Token"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "Indique si un ID TOKEN nomme la chaîne de certificats de la clé qui l’a signé, en RS256 et dans tout id_token_signed_response_alg qu’un client a enregistré — y compris les clés post-quantiques, une fois certifiées. `x5u` — la valeur par défaut — est l’adresse de la chaîne sur ce service, `/pki/chain/{scope}/{sha256}.pem`, une centaine d’octets ; `x5c` est la chaîne en ligne, la feuille en premier et la racine du service en dernier, en DER base64, plusieurs kilo-octets ; `both` donne les deux et `none` aucun. Dans les deux cas, c’est ce dont a besoin une partie de confiance qui ne détient que le jeton pour atteindre les points de distribution de CRL, le répondeur OCSP et l’adresse caIssuers de chaque certificat. Une clé pas encore certifiée sous l’AC émettrice JOSE de ce domaine, et une signature HMAC, n’en reçoivent aucun. RFC 7515 section 4.1.5 exige que la récupération `x5u` utilise TLS : avec global.https désactivé, l’adresse est en `http://` et un vérificateur strict refusera de la suivre. Les en-têtes JWE n’en reçoivent jamais — aucune clé certifiée de ce service ne chiffre quoi que ce soit. Réglable par domaine."
+    "en": "9fd950299f964d1f",
+    "text": "Indique si un ID TOKEN nomme la chaîne de certificats de la clé qui l’a signé, dans l’algorithme par défaut (oauth2.idTokenSigningAlg) et dans tout id_token_signed_response_alg qu’un client a enregistré — y compris les clés post-quantiques, une fois certifiées. `x5u` — la valeur par défaut — est l’adresse de la chaîne sur ce service, `/pki/chain/{scope}/{sha256}.pem`, une centaine d’octets ; `x5c` est la chaîne en ligne, la feuille en premier et la racine du service en dernier, en DER base64, plusieurs kilo-octets ; `both` donne les deux et `none` aucun. Dans les deux cas, c’est ce dont a besoin une partie de confiance qui ne détient que le jeton pour atteindre les points de distribution de CRL, le répondeur OCSP et l’adresse caIssuers de chaque certificat. Une clé pas encore certifiée sous l’AC émettrice JOSE de ce domaine, et une signature HMAC, n’en reçoivent aucun. RFC 7515 section 4.1.5 exige que la récupération `x5u` utilise TLS : avec global.https désactivé, l’adresse est en `http://` et un vérificateur strict refusera de la suivre. Les en-têtes JWE n’en reçoivent jamais — aucune clé certifiée de ce service ne chiffre quoi que ce soit. Réglable par domaine."
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
@@ -11192,8 +11200,8 @@
     "text": "Refuser les mots de passe connus de fuites de données"
   },
   "risk.breachCheck|description": {
-    "en": "8a3d4d385f3409ba",
-    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur la liste fournie des dix mille mots de passe les plus courants est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
+    "en": "8f065be1dd4950bf",
+    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur l’une des listes fournies (les dix mille mots de passe les plus courants, et les dix mille plus courants de 12 caractères ou plus) est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
   },
   "risk.breachCheckFailClosed|label": {
     "en": "4a3295f5b29c9da6",
@@ -15228,8 +15236,8 @@
     "text": "Classes d’opérations"
   },
   "agents.operationClasses|description": {
-    "en": "91c63f56b45136e4",
-    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Seul un administrateur de la sécurité peut modifier ce paramètre."
+    "en": "83a95900be15fae0",
+    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Un hôte d’agents peut nommer ses propres classes (Operation classes sur la page de l’hôte, ou operationClasses dans /admin-api/agent-hosts, #3584) : chacune remplace cette classe de l’opération pour les agents de l’hôte, et une opération qu’il ne nomme pas garde la classe d’ici. Quand les agents d’une chaîne de délégation s’exécutent sur plusieurs hôtes, ou sur aucun, c’est la classe la plus stricte parmi leurs hôtes et ce paramètre qui compte. Seul un administrateur de la sécurité peut modifier ce paramètre, ou celles d’un hôte."
   },
   "agents.neverOperations|label": {
     "en": "bf7ed8478cf1df35",

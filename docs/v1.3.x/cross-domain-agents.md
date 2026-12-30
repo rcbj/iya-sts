@@ -133,6 +133,17 @@ at its own service.
 The work ends when the sign-in or the grant it began from ends, after
 `oauth2.continuationLifetimeS`, or when somebody ends it.
 
+It also ends when an application it came from has its registration withdrawn or
+its entry deleted. For that, each assertion lists the client IDs of those
+applications, with the ones of the steps before it. Work that has come through
+more than 16 applications is refused, however long
+`oauth2.actorChainDepth` allows a chain to be. By default the authorization
+server that receives the assertion can read the list. To encrypt it for
+servers outside the realm, set `oauthSealOriginClients` to `TRUE` on an
+application: it covers every assertion issued to that application, and every
+one that lists it. `oauth2.sealOriginClients` encrypts it for the whole realm.
+Neither changes when the work ends.
+
 **Directory → Agents → Continued work** lists it, with every step. End the
 work, or revoke one step and those after it. The same is at
 `GET /admin-api/agent-sessions/continuations`, with `/end` and `/revoke`.
@@ -215,7 +226,7 @@ public suffix list and the hosts of the policies have to be in
 | A signal blocks the relationship for the person | The same, and no further assertion of that partner is redeemed for them |
 | The person's account here is disabled | No assertion is redeemed for them |
 | The delegation to the agent is revoked | The agent is issued nothing more |
-| An application is deleted, or its registration is withdrawn | No assertion is issued from its tokens or its SAML assertions, and its steps of a work end with everything after them |
+| An application is deleted, or its registration is withdrawn | No assertion is issued from its tokens or its SAML assertions, not even to another application given its SAML entity ID since, and its steps of a work end with everything after them |
 
 An assertion names no session of the partner's. So a signal about one session
 ends every token that rests on that partner's word about that person.

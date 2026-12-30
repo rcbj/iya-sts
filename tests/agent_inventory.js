@@ -72,7 +72,10 @@ function rows(broken) {
       { openedAt: '2026-12-01T00:00:00.000Z' }] }) }),
     hosts: () => ({ hostForClient: () => 'h1',
       get: () => ({ ok: true, host: { displayName: 'cellar' } }) }),
-    governance: { stateOf: () => 'active' } });
+    governance: { stateOf: () => 'active' },
+    // The realm's layer: these delegations are on no stored chain (#3584).
+    chainClasses: () => require('../common/agent_operations').forChain([])
+  });
   log.debug('Leaving rows().');
   return out;
 }

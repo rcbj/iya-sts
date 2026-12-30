@@ -21,6 +21,22 @@
 //     class is `unclassified`. The agent authorization policy
 //     (`xacml/agent_class_rule.ts`) says which classes run alone.
 //
+// AN AGENT HOST MAY CLASS OPERATIONS OF ITS OWN, OVER THE REALM'S (#3584,
+// rcbj 2026-12-29). Its entry for an operation REPLACES the realm's entry
+// for that operation, for the agents on it, and an operation it does not
+// name keeps the realm's class. That is a LAYER: the realm's table with the
+// host's entries in place of the realm's for the operations it names. In a
+// chain the operation is looked up in the layer of every agent's every host,
+// and in the realm's own table for an agent on no host, and THE STRICTEST
+// DECIDES: every class any layer gives counts, and an operation one layer
+// names and another does not is `unclassified` there, so a host lower in a
+// chain never relaxes what one above it said. `forChain()` is the ONE
+// resolver of those layers; every reader of the classes asks it, with the
+// hosts of the chain it is about (`agent_question.ts`'s `classesFor()`, or
+// `gather()`'s facts), and a reader with no chain asks it with none, which
+// is the realm's layer. `tests/agent_host_classes.js` holds that no other
+// module reads `agents.operationClasses`.
+//
 // WHAT CANNOT BE READ THROWS, and the caller refuses. A list that was written
 // and is not understood is never an empty one: both lists take something
 // away, so an empty one would give.
@@ -32,6 +48,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+import errorCodes = require('./error_codes');
 
 /** One class somebody gave one operation. */
 interface OperationClass {
@@ -39,6 +56,13 @@ interface OperationClass {
   from: string;
   operation: string;
   of: string;
+}
+
+/** The classes one agent host stores, by its id (#3584). */
+interface HostClasses {
+  id: string;
+  // `operation=class`, as stored; absent or empty inherits the realm's.
+  classes: unknown;
 }
 
 /** What is forbidden, as written. */
@@ -54,6 +78,12 @@ const UNCLASSIFIED = 'unclassified';
 
 const REALM = 'realm';
 
+/** What a host's own class is said to be from: `host:<id>` (#3584). */
+const HOST_PREFIX = 'host:';
+
+/** A host whose stored classes cannot be read (#3584). */
+const HOST_UNREADABLE_CODE = 'STS-AGENT-1011';
+
 const MOST = 64;
 const LONGEST = 1024;
 
@@ -66,6 +96,21 @@ class AgentOperations {
   static readonly CLASSES = CLASSES;
   static readonly UNCLASSIFIED = UNCLASSIFIED;
   static readonly REALM = REALM;
+  static readonly HOST_PREFIX = HOST_PREFIX;
+  static readonly HOST_UNREADABLE_CODE = HOST_UNREADABLE_CODE;
+
+  /**
+   * Whether a class is of a LAYER, the realm's or a host's, rather than an
+   * agent's or a delegation's, which only add to it.
+   *
+   * @param from - whose class it is
+   * @returns whether it is
+   */
+  static isBase(from: string): boolean {
+    // Asked of every class of every question: no Entering/Leaving pair,
+    // which would drown the log.
+    return from === REALM || String(from || '').indexOf(HOST_PREFIX) === 0;
+  }
 
   /**
    * One stored list as classes.
@@ -145,10 +190,175 @@ class AgentOperations {
     const out = {
       forbidden: AgentOperations.forbiddenOf(read('agents.neverOperations'),
                                              read('agents.neverResources')),
-      classes: AgentOperations.classesOf(REALM,
-                                         read('agents.operationClasses'))
+      // The realm's layer: the resolver asked about no chain.
+      classes: AgentOperations.forChain([])
     };
     helpers.log.debug("Leaving AgentOperations.ofRealm().");
+    return out;
+  }
+
+  /**
+   * The realm's own table, as the setting stores it.
+   *
+   * @returns its classes
+   * @throws when the setting cannot be read
+   */
+  private static realmTable(): OperationClass[] {
+    helpers.log.debug("Entering AgentOperations.realmTable().");
+    const value = require('./config').value('agents.operationClasses');
+    if (!Array.isArray(value)) {
+      throw new Error('the setting agents.operationClasses could not be ' +
+                      'read');
+    }
+    const out = AgentOperations.classesOf(REALM, value);
+    helpers.log.debug("Leaving AgentOperations.realmTable(). " + out.length);
+    return out;
+  }
+
+  /**
+   * ONE HOST'S LAYER (#3584): the realm's table, with the host's entry in
+   * place of the realm's for each operation the host names.
+   *
+   * @param realm - the realm's table
+   * @param host - the host's stored classes
+   * @returns the layer
+   * @throws, marked STS-AGENT-1011, when the host's classes are not ones
+   */
+  private static layerOf(realm: OperationClass[],
+      host: HostClasses): OperationClass[] {
+    helpers.log.debug("Entering AgentOperations.layerOf().");
+    let own: OperationClass[];
+    try {
+      own = AgentOperations.classesOf(HOST_PREFIX + String(host.id),
+                                      host.classes);
+    } catch (e) {
+      helpers.log.debug("Caught in AgentOperations.layerOf(): " +
+        ((e && (e as Error).message) || e));
+      const problem = new Error('the operation classes of the agent host ' +
+        String(host.id).slice(0, 80) + ' could not be read');
+      errorCodes.mark(problem, HOST_UNREADABLE_CODE);
+      helpers.log.debug("Leaving AgentOperations.layerOf(). Unread.");
+      throw problem;
+    }
+    const named = new Set(own.map((one) => one.operation.toLowerCase()));
+    const out = realm.filter((one) =>
+      !named.has(one.operation.toLowerCase())).concat(own);
+    helpers.log.debug("Leaving AgentOperations.layerOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * THE ONE RESOLVER OF THE CLASSES OF A CHAIN (#3584): every class the
+   * layer of each agent of the chain gives, the strictest deciding. An agent
+   * on hosts is looked up on each of them; one on none, in the realm's own
+   * table. Where the layers differ about whether an operation has a class at
+   * all, it is `unclassified` too. No chain at all is the realm's layer.
+   *
+   * The cost is one layer for each host, each host once, so it is bounded
+   * by the hosts of the chain, which the delegation depth bounds; nothing is
+   * read here but the realm's setting.
+   *
+   * @param places - for each agent of the chain, its hosts' stored classes;
+   *   an empty list is an agent on no host
+   * A HOST THAT ONLY ADDS (#3589). A host's classes reach only the agents
+   * holding an ACTIVE credential on it: those are its places. Any other
+   * host the question knows of, the one a door names and those of a
+   * credential that is revoked or suspended, is in `adding`: its own
+   * entries are put beside the layers, never in place of one, so it can
+   * make an operation need more and never less. An operation it names that
+   * some layer does not is `unclassified` there too.
+   *
+   * @param realm - the realm's table, where the caller has read it
+   * @param adding - the hosts whose own entries only add
+   * @returns the classes, each from `realm` or `host:<id>`
+   * @throws when the realm's setting or a host's classes cannot be read
+   */
+  static forChain(places: HostClasses[][], realm?: OperationClass[],
+      adding?: HostClasses[]): OperationClass[] {
+    helpers.log.debug("Entering AgentOperations.forChain(). " +
+      places.length);
+    const table = realm || AgentOperations.realmTable();
+    const layered = AgentOperations.layered(places, table);
+    const extra = (adding || []).filter((host) => !!String(host.id || ''));
+    if (!extra.length) {
+      helpers.log.debug("Leaving AgentOperations.forChain(). " +
+        layered.length);
+      return layered;
+    }
+    const out = layered.slice();
+    const known = new Set(out.filter((one) => AgentOperations.isBase(
+      one.from)).map((one) => one.operation.toLowerCase()));
+    const done = new Set<string>();
+    extra.forEach(function (host) {
+      const key = String(host.id).toLowerCase();
+      if (done.has(key)) {
+        return;
+      }
+      done.add(key);
+      const own = AgentOperations.layerOf(table, host).filter((one) =>
+        one.from === HOST_PREFIX + String(host.id));
+      own.forEach(function (one) {
+        out.push(one);
+        if (!known.has(one.operation.toLowerCase())) {
+          // No layer classes it: it stays unclassified beside this.
+          known.add(one.operation.toLowerCase());
+          out.push({ from: REALM, operation: one.operation,
+                     of: UNCLASSIFIED });
+        }
+      });
+    });
+    helpers.log.debug("Leaving AgentOperations.forChain(). " + out.length);
+    return out;
+  }
+
+  // The layers of the places, unioned: `forChain()` without its adding
+  // hosts.
+  private static layered(places: HostClasses[][],
+      table: OperationClass[]): OperationClass[] {
+    helpers.log.debug("Entering AgentOperations.layered(). " +
+      places.length);
+    const layers: OperationClass[][] = [];
+    const seen = new Set<string>();
+    let bare = places.length === 0;
+    places.forEach(function (place) {
+      if (!place.length) {
+        bare = true;
+      }
+      place.forEach(function (host) {
+        const key = String(host.id || '').toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          layers.push(AgentOperations.layerOf(table, host));
+        }
+      });
+    });
+    if (bare) {
+      layers.unshift(table);
+    }
+    if (layers.length === 1) {
+      helpers.log.debug("Leaving AgentOperations.layered(). One layer.");
+      return layers[0];
+    }
+    const out: OperationClass[] = [];
+    const spelt = new Map<string, string>();
+    layers.forEach(function (layer) {
+      layer.forEach(function (one) {
+        const key = one.operation.toLowerCase();
+        if (!spelt.has(key)) {
+          spelt.set(key, one.operation);
+        }
+        out.push(one);
+      });
+    });
+    // An operation one layer classes and another does not is unclassified
+    // in the other, and that counts too.
+    spelt.forEach(function (operation, key) {
+      if (layers.some((layer) => !layer.some((one) =>
+        one.operation.toLowerCase() === key))) {
+        out.push({ from: REALM, operation: operation, of: UNCLASSIFIED });
+      }
+    });
+    helpers.log.debug("Leaving AgentOperations.layered(). " + out.length);
     return out;
   }
 
@@ -169,7 +379,8 @@ class AgentOperations {
     const out = mine.map(function (one) {
       return one.of;
     });
-    if (!mine.some((one) => one.from === REALM)) {
+    // No layer gave it one: neither the realm nor a host of the chain.
+    if (!mine.some((one) => AgentOperations.isBase(one.from))) {
       out.push(UNCLASSIFIED);
     }
     helpers.log.debug("Leaving AgentOperations.wordsFor(). " + out.join());
@@ -182,22 +393,33 @@ class AgentOperations {
    * application maps it to (by its whole identifier, or by its bare name
    * under an audience's permission base), or the scope itself where the
    * delegation lists it as an operation or the realm gave it a class.
-   * Where the realm's classes cannot be read, every scope names one, so it
-   * is decided rather than issued.
+   * Where the classes cannot be read, every scope names one, so it is
+   * decided rather than issued.
+   *
+   * THE CLASSES ARE THE CHAIN'S (#3584): `classes` is what `forChain()`
+   * gave for the chain the token is for, so an operation a host of it
+   * classes is one there; null is classes that could not be read. Left out,
+   * it is the realm's layer, for a caller that has no chain.
    *
    * @param scope - one scope
-   * @param opts - the delegation's `operations`, and the token's `audiences`
+   * @param opts - the delegation's `operations`, the token's `audiences`,
+   *   and the chain's `classes`
    * @returns the operation, or '' for a scope that names none
    */
   static scopeOperation(scope: string, opts: { operations?: unknown,
-      audiences?: string[] }): string {
+      audiences?: string[], classes?: OperationClass[] | null }): string {
     helpers.log.debug("Entering AgentOperations.scopeOperation().");
     const wanted = String(scope || '').trim();
     let classified: string[];
     try {
-      classified = AgentOperations.ofRealm().classes.map(function (one) {
-        return one.operation.toLowerCase();
-      });
+      if (opts.classes === null) {
+        throw new Error('the classes of the chain could not be read');
+      }
+      classified = (opts.classes || AgentOperations.forChain([]))
+        .filter((one) => AgentOperations.isBase(one.from))
+        .map(function (one) {
+          return one.operation.toLowerCase();
+        });
     } catch (e) {
       helpers.log.debug("Caught in AgentOperations.scopeOperation(): " +
         ((e && (e as Error).message) || e));
@@ -251,6 +473,25 @@ class AgentOperations {
       }
     }
     return out.filter((one, i) => !!one && out.indexOf(one) === i);
+  }
+
+  /**
+   * Stored classes in one form, for a comparison (#3584): each entry as
+   * `take()` stores it, its operation without its case, each once, in one
+   * order. What is not a list of classes is null.
+   *
+   * @param list - `operation=class` entries
+   * @returns the form, or null
+   */
+  static keyOf(list: unknown): string[] | null {
+    helpers.log.debug("Entering AgentOperations.keyOf().");
+    const taken = AgentOperations.take(list, true);
+    const out = taken ? Array.from(new Set(taken.map(function (one) {
+      const cut = one.lastIndexOf('=');
+      return one.slice(0, cut).toLowerCase() + '=' + one.slice(cut + 1);
+    }))).sort() : null;
+    helpers.log.debug("Leaving AgentOperations.keyOf(). " + !!out);
+    return out;
   }
 
   /**

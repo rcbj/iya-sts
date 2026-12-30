@@ -116,6 +116,15 @@ interface Refused {
   extra?: Json;
 }
 
+// Why nobody is named: the person is gone, or the directory did not say.
+type Missing = 'gone' | 'unread';
+
+interface Person {
+  username: string;
+  localSub: string;
+  missing?: Missing;
+}
+
 /** Everything an assertion will say, before it is signed. */
 interface Prepared {
   ok: true;
@@ -126,7 +135,7 @@ interface Prepared {
   life: number;
   // What the subject token said, the person, and the agent whose client asks.
   claims: Json;
-  person: { username: string, localSub: string };
+  person: Person;
   agentId: string;
   /** The person's delegation to that agent, or ''. */
   relationshipId: string;
@@ -424,8 +433,18 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.prepare(). No key.");
       return bound;
     }
-    const person = input.opened ? input.opened.person
+    const person: Person = input.opened ? input.opened.person
       : IdentityAssertionIssue.personOf(claims, input);
+    if (person.missing) {
+      log.debug("Leaving IdentityAssertionIssue.prepare(). About nobody.");
+      return person.missing === 'unread'
+        ? IdentityAssertionIssue.refusal('STS-AGENT-0962',
+          'temporarily_unavailable', 'The request could not be judged. Try ' +
+          'again.', HttpStatus.SERVICE_UNAVAILABLE)
+        : IdentityAssertionIssue.refusal('STS-AGENT-1013', 'invalid_grant',
+          'The subject_token is about nobody this authorization server ' +
+          'holds now.');
+    }
     if (person.username && require('../common/account_state')
       .isDisabled(person.username)) {
       log.debug("Leaving IdentityAssertionIssue.prepare(). Disabled.");
@@ -492,7 +511,8 @@ class IdentityAssertionIssue {
         'What this request presents descends from more clients than an ' +
         'identity assertion issued from it may.');
     }
-    TokenOrigins.stamp(payload, origins);
+    TokenOrigins.stamp(payload, origins,
+      IdentityAssertionIssue.seals(origins, clientId, audience, input));
     // What was GRANTED, which may be less than was asked for (section
     // 4.3.3): the server that reads this has no other record of it.
     const scope = asked.scopes.join(' ');
@@ -531,6 +551,25 @@ class IdentityAssertionIssue {
       { origins: actors }], require('../common/admin_stats'));
     log.debug("Leaving IdentityAssertionIssue.descent(). " +
               (out ? out.length : 'Too many.'));
+    return out;
+  }
+
+  // Whether the list is sealed for that server (#3587, rcbj 2026-12-29): the
+  // application this is issued to, or one it lists, asks for it, and the
+  // server is outside this realm. A server of this realm has the key anyway.
+  private static seals(origins: Json[], clientId: string, audience: string,
+      input: Json): boolean {
+    log.debug("Entering IdentityAssertionIssue.seals().");
+    const applications = require('../common/applications');
+    const asked = origins.length > 0 && [clientId]
+      .concat(origins.map((one) => String(one.client_id)))
+      .some((one) => applications.sealsOriginClients(one));
+    const server = asked && typeof input.serverOf === 'function'
+      ? input.serverOf(audience) : null;
+    const out = asked &&
+      !(server && server.realm ===
+        String(require('../common/realms').currentId()));
+    log.debug("Leaving IdentityAssertionIssue.seals(). " + out);
     return out;
   }
 
@@ -636,16 +675,19 @@ class IdentityAssertionIssue {
   // Who the subject token is about: the username, and the public `sub`. A
   // pairwise `sub` is one-way, so the sign-on session says who it is; an
   // ephemeral one is mapped back. Neither known is nobody.
-  private static personOf(claims: Json, input: Json):
-      { username: string, localSub: string } {
+  private static personOf(claims: Json, input: Json): Person {
     log.debug("Entering IdentityAssertionIssue.personOf().");
     const sub = String(claims.sub || '');
     const ephemeral = String(require('./pairwise_subjects').localFor(sub) ||
                              '');
+    const now = IdentityAssertionIssue.nameNow(ephemeral || sub);
+    if (now.missing) {
+      log.debug("Leaving IdentityAssertionIssue.personOf(). " + now.missing);
+      return { username: '', localSub: '', missing: now.missing };
+    }
     const session = claims.sid && typeof input.sessionOf === 'function'
       ? input.sessionOf(String(claims.sid)) : null;
-    const username = String(claims.username ||
-      helpers.nameForSubject(ephemeral || sub) ||
+    const username = String(now.username || claims.username ||
       (session && session.username) || '');
     const own = username ? helpers.subjectForName(username) : '';
     log.debug("Leaving IdentityAssertionIssue.personOf(). " + !!username);
@@ -653,6 +695,68 @@ class IdentityAssertionIssue {
     // the one `sub` its token carries.
     return { username: username, localSub: String(own || ephemeral ||
       (/^urn:/i.test(sub) ? sub : '')) };
+  }
+
+  /**
+   * What the person a `urn:uuid:` subject names is called NOW. The subject is
+   * the entry and a name beside it may be an old one, or somebody else's by
+   * now, so the name is read off the subject wherever there is one.
+   *
+   * @param sub - the subject
+   * @returns `username`, '' for any other form of subject; and `missing`,
+   *   'gone' where the subject is nobody's and 'unread' where the directory
+   *   could not say
+   */
+  static nameNow(sub: string): { username: string, missing?: Missing } {
+    log.debug("Entering IdentityAssertionIssue.nameNow().");
+    let out: { username: string, missing?: Missing } = { username: '' };
+    try {
+      out.username = String(helpers.nameForSubjectOrThrow(sub) || '');
+      if (!out.username && /^urn:uuid:/i.test(sub)) {
+        out = { username: '', missing: 'gone' };
+      }
+    } catch (e) {
+      log.debug("Caught in IdentityAssertionIssue.nameNow(): " +
+                ((e && (e as Error).message) || e));
+      out = { username: '', missing: 'unread' };
+    }
+    log.debug("Leaving IdentityAssertionIssue.nameNow().");
+    return out;
+  }
+
+  /**
+   * Whom the subject token names, for the question that is asked before
+   * anything is judged (`IdentityContinuation.issue()`). It says nothing of
+   * whether the request is allowed: `prepare()` does, and reads it all again.
+   *
+   * @param input - `issue()`'s
+   * @returns `whoIs()`, or '' where the token is no good or names nobody
+   */
+  static namedBy(input: Json): string {
+    log.debug("Entering IdentityAssertionIssue.namedBy().");
+    const clientId = String(input.clientId || '');
+    const audience = IdentityAssertionIssue.oneAudience(input.audiences);
+    const opened = input.clientAuthenticated === true && clientId
+      ? IdentityAssertionIssue.subject(input, clientId, audience
+        ? Targets.issuerNamed(input.profileId, audience) : '') : null;
+    const who = opened && opened.ok === true ? IdentityAssertionIssue.whoIs(
+      IdentityAssertionIssue.personOf(opened.claims, input)) : '';
+    log.debug("Leaving IdentityAssertionIssue.namedBy(). " + !!who);
+    return who;
+  }
+
+  /**
+   * What a home cell is asked about a person by: their entry, which a rename
+   * does not change, and their name only where they have none.
+   *
+   * @param person - the person
+   * @returns their `urn:uuid:` subject, or their username, or ''
+   */
+  static whoIs(person: Person): string {
+    log.debug("Entering IdentityAssertionIssue.whoIs().");
+    log.debug("Leaving IdentityAssertionIssue.whoIs().");
+    return /^urn:uuid:/i.test(person.localSub) ? person.localSub
+      : person.username;
   }
 
   // The agent whose own client asks, and its live delegation from the
@@ -756,7 +860,8 @@ class IdentityAssertionIssue {
         'policy, does not allow what was asked for.');
     }
     const kept = transaction ? IdentityAssertionIssue.forTransaction(
-      left.scopes, left.targets, transaction, agent) : left.scopes;
+      left.scopes, left.targets, transaction, agent, String(who.clientId ||
+        '')) : left.scopes;
     if (left.scopes.length && !kept.length) {
       // An assertion that names no scope limits none where it is redeemed.
       log.debug("Leaving IdentityAssertionIssue.allowed(). No scope left.");
@@ -771,21 +876,86 @@ class IdentityAssertionIssue {
   // The scopes an assertion for one transaction carries, which are those the
   // token of an approved one has (`OAuth2Server.transactionScopes()`): of the
   // scopes that name an operation, the transaction's own at its service, and
-  // those the realm classes only `read`. The server that redeems it may not
-  // narrow it, so no other operation is put in front of it.
+  // those the chain's classes make only `read` (#3584): the hosts of the
+  // delegation's agents over the realm's, and the asking client's host,
+  // which only adds (#3589). The server that redeems it may not narrow it,
+  // so no other operation is put in front of it. Where the operation is at a
+  // service behind a gateway, the gateway's own scope for it is one that
+  // transaction needs too (`leadsTo()`). ONE APPROVAL IS FOR ONE PLACE:
+  // where the service's own scope is asked for beside it, or the scopes of
+  // two gateways that lead there, no gateway's is carried.
   private static forTransaction(scopes: string[], targets: string[],
-      transaction: Json, agent: Json): string[] {
+      transaction: Json, agent: Json, clientId: string): string[] {
     log.debug("Entering IdentityAssertionIssue.forTransaction().");
     const { OAuth2Server } = require('./oauth2');
     const held = require('../common/agent_delegations').liveById(
       agent.relationshipId);
     const { operation, resource } = transaction;
-    const out: string[] = String(OAuth2Server.transactionScopes(scopes,
-      operation, resource, held.ok === true ? held.relationship : null,
-      OAuth2Server.transactionAudiences(targets, resource, operation)))
+    const relationship = held.ok === true ? held.relationship : null;
+    const audiences = OAuth2Server.transactionAudiences(targets, resource,
+                                                        operation);
+    const classes = OAuth2Server.chainClasses(relationship,
+      clientId ? { clientIds: [clientId] } : undefined);
+    const own: string[] = String(OAuth2Server.transactionScopes(scopes,
+      operation, resource, relationship, audiences,
+      clientId ? { clientIds: [clientId] } : undefined))
       .split(' ').filter(Boolean);
+    const gateways = own.some(function (one: string): boolean {
+      return OAuth2Server.namesApproved(one, operation, resource,
+                                        relationship, audiences, classes);
+    }) ? [] : scopes.map(function (one: string): string {
+      return IdentityAssertionIssue.leadsTo(one, targets, transaction,
+                                            relationship, classes);
+    });
+    const single = new Set(gateways.filter(Boolean)).size === 1;
+    const out = scopes.filter(function (one: string, i: number): boolean {
+      return own.indexOf(one) >= 0 || (single && !!gateways[i]);
+    });
     log.debug("Leaving IdentityAssertionIssue.forTransaction(). " +
               out.length + " of " + scopes.length);
+    return out;
+  }
+
+  // The gateway whose permission a scope is for the transaction's operation
+  // at the service behind it, or ''. A gateway is called with a token of
+  // its own, so the scope the agent asks for is the gateway's, and the
+  // operation a person approves is the service's. All of it is the realm's
+  // word: the gateway's application lists the service
+  // (`appAllowedToDelegateTo`), the resource is at that service, and both
+  // define a permission of the operation's name. Another permission of the
+  // gateway's is for another call, whatever its class.
+  private static leadsTo(scope: string, targets: string[],
+      transaction: Json, relationship: Json, classes: Json[] | null): string {
+    log.debug("Entering IdentityAssertionIssue.leadsTo().");
+    const applications = require('../common/applications');
+    const { AgentDecision } = require('../authzen/agent_decision');
+    const operation = String(transaction.operation);
+    const asked = AgentDecision.applicationAt(targets);
+    const whole = applications.forPermission(scope);
+    // A bare name is a permission of the one application that is asked for.
+    const gateway = whole ? String(whole.identifier) : asked;
+    const defines = function (identifier: string): boolean {
+      log.debug("Entering defines().");
+      const entry = applications.get(identifier);
+      log.debug("Leaving defines().");
+      return !!entry && applications.permissionsOf(entry).some(
+        function (one: Json): boolean {
+          return String(one.name).toLowerCase() === operation.toLowerCase();
+        });
+    };
+    const named = String(require('../common/agent_operations').scopeOperation(
+      scope, { operations: (relationship || {}).operations,
+               audiences: targets, classes: classes }) || '');
+    if (!gateway || (targets.length && gateway !== asked) ||
+        named.toLowerCase() !== operation.toLowerCase()) {
+      log.debug("Leaving IdentityAssertionIssue.leadsTo(). Not its scope.");
+      return '';
+    }
+    const service = AgentDecision.serviceBehind(gateway,
+      String(transaction.resource), operation);
+    const out = service && defines(gateway) && defines(service) ? gateway
+      : '';
+    log.debug("Leaving IdentityAssertionIssue.leadsTo(). " + !!out);
     return out;
   }
 
@@ -964,12 +1134,17 @@ class IdentityAssertionIssue {
   }
 
   // ISSUED BEFORE ITS CLIENT'S TOKENS ENDED (#3426): the registration
-  // withdrawn or the entry deleted since, as at every exchange.
+  // withdrawn or the entry deleted since, as at every exchange. A SAML
+  // assertion names an entity ID and no client, so it is asked by that name
+  // as well: the entry that has it now may not be the one it was issued to.
   private static ended(opened: Opened | Refused, kind?: string):
       Refused | null {
     log.debug("Entering IdentityAssertionIssue.ended().");
-    const code = opened.ok === true
-      ? dpop.endedTokenCode(opened.claims, kind) : '';
+    const claims: Json = opened.ok === true ? opened.claims : null;
+    const code = !claims ? '' : dpop.endedTokenCode(claims, kind) ||
+      (claims.saml_audience && require('../common/applications')
+        .audienceTokensEnded(claims.saml_audience, claims.origin_at)
+        ? 'STS-OAUTH-1060' : '');
     log.debug("Leaving IdentityAssertionIssue.ended(). " + !!code);
     // error-code: none — the ended-client slot's own code, carried
     return code ? Object.assign(IdentityAssertionIssue.refusal(code,

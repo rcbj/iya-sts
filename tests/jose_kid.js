@@ -137,9 +137,10 @@ function childMain() {
     // RS256, AS BEFORE #2529: this file is about the kid's FORMAT, and every
     // check below is written around the RSA key (keys[0], helpers.STS),
     // which a new install no longer signs access tokens or signed_metadata
-    // with by default.
+    // with by default. The ID Token likewise since #3598.
     config.setOverride('oauth2.accessTokenSigningAlg', 'RS256');
     config.setOverride('oauth2.signedMetadataAlgorithm', 'RS256');
+    config.setOverride('oauth2.idTokenSigningAlg', 'RS256');
 
     const REALM = 'jkidrealm';
     const client = { client_id: 'jkid-client',

@@ -160,7 +160,7 @@ class AgentExchange {
    */
   evaluate(input: unknown, hostId?: unknown): Answer {
     log.debug("Entering AgentExchange.evaluate().");
-    const norm = this.normalize(input);
+    const norm = this.normalize(input, hostId);
     const presenter = this.presenterOf(norm);
     const refused = this.presented(norm) ||
       this.chainRefusal(norm, presenter);
@@ -596,12 +596,14 @@ class AgentExchange {
    * The door's input as one shape. An absent field is empty, which
    * the projection refuses, rather than a value copied from the
    * client id or the act chain. `host`, `hostId` and `hosts` are not
-   * copied: a host is `evaluate`'s second argument.
+   * copied: a host is `evaluate`'s second argument, and is given here
+   * only for the classes of the operations the scopes name (#3589).
    *
    * @param input - the caller's argument
+   * @param hostId - optional; the accepted host id
    * @returns the normalized fields
    */
-  private normalize(input: unknown): Norm {
+  private normalize(input: unknown, hostId?: unknown): Norm {
     log.debug("Entering AgentExchange.normalize().");
     const body = this.record(input) || {};
     const protocol = this.protocolOf(body);
@@ -635,7 +637,9 @@ class AgentExchange {
       door: DOORS[protocol] || protocol,
       grant: this.text(body.grant_type),
       actions: protocol === 'gnap' ? this.gnapAccess(body).actions
-        : this.operationScopes(scopes, body.relationship, audience),
+        : this.operationScopes(scopes, body.relationship, audience,
+          { hostIds: this.text(hostId) ? [this.text(hostId)] : [],
+            clientIds: clientId ? [clientId] : [] }),
       transaction: this.record(body.transaction),
       carried: protocol === 'rfc8693' ? this.carriedOf(body) : null,
       workload: this.record(body.workload),
@@ -961,24 +965,35 @@ class AgentExchange {
   /**
    * The scopes asked for that name an operation, each judged by that
    * operation's class as GNAP's actions are (`AgentOperations.
-   * scopeOperation()`). Any other scope (`openid`, say) is a scope.
+   * scopeOperation()`), in the classes of the delegation's chain (#3584).
+   * Any other scope (`openid`, say) is a scope.
    *
    * @param scopes - the scopes asked for
    * @param relationship - the delegation, where there is one
    * @param audience - the audience asked for
+   * @param door - the door's host or client, whose host's classes only
+   *   add (#3589)
    * @returns those scopes
    */
   private operationScopes(scopes: string[], relationship: unknown,
-      audience: unknown): string[] {
+      audience: unknown, door: { hostIds: string[];
+        clientIds: string[] }): string[] {
     log.debug("Entering AgentExchange.operationScopes().");
     const operations = require('../common/agent_operations');
     const listed = ((this.record(relationship) || {}).operations || []) as
       unknown[];
     const audiences = (Array.isArray(audience) ? audience : [audience])
       .filter(Boolean).map(String);
+    // An operation a host of the delegation's chain classes is one too
+    // (#3584): the chain's classes, read once for every scope; none read,
+    // every scope names one.
+    const id = String((this.record(relationship) || {}).id || '');
+    const classes = id ? require('../common/agent_question').classesFor(
+      { relationshipId: id, hostIds: door.hostIds,
+        clientIds: door.clientIds }) : undefined;
     const out = scopes.filter(function (scope: string): boolean {
       return operations.scopeOperation(scope, { operations: listed,
-        audiences: audiences }) !== '';
+        audiences: audiences, classes: classes }) !== '';
     });
     log.debug("Leaving AgentExchange.operationScopes(). " + out.length);
     return out;

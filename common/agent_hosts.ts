@@ -98,6 +98,18 @@
 // owns or operates a host is not made its supervisor by the same change: the
 // register tells the policy so (`supervises-own-host`), and the policy
 // refuses it.
+//
+// A HOST MAY CLASS OPERATIONS OF ITS OWN (#3584, rcbj 2026-12-29), in the
+// shape of the realm's `agents.operationClasses` and checked as it is
+// (`AgentOperations.take()`): `operation=class`, at most 64. Its entry for an
+// operation replaces the realm's for that operation, for the agents on it;
+// one it does not name keeps the realm's, and none at all is the realm's.
+// What a chain then needs is `AgentOperations.forChain()`'s, the strictest
+// of its hosts. A host's classes can make an operation laxer than the
+// realm's, so writing them is a Security Administrator's act
+// (`setOperationClasses`), as the realm's setting is, besides the update;
+// they merge by their own write count like every other field, and
+// two-person approval holds a change to them.
 // ---------------------------------------------------------------------------
 
 import stsCrypto = require('./crypto');
@@ -213,6 +225,13 @@ const TOO_MANY_ROLES = 'Name at most ' + LIST_CAP + ' roles.';
 
 const TOO_MANY_SPIFFE = 'Name at most ' + LIST_CAP + ' SPIFFE IDs.';
 
+const NAME_CLASSES = 'Name the operation classes as a list of ' +
+  'operation=class, each class read, reversible or consequential, at most ' +
+  LIST_CAP + '.';
+
+/** The act that writes a host's own operation classes (#3584). */
+const SET_CLASSES = 'setOperationClasses';
+
 const LIVE_FULL = 'This host already has ' + LIVE_CAP +
   ' live sessions.';
 
@@ -253,6 +272,11 @@ interface HostDeps {
   claims(): any;
   /** The realm's application register (`applications.js`). */
   applications(): HostApplications;
+  /**
+   * The agent holding an OAuth client (#3589): its id, '' for none, null
+   * when it cannot be said.
+   */
+  clientAgent(name: string): string | null;
   /**
    * Whether a restriction hold is in force at this host, for anybody
    * (`agent_holds.ts`). A register that cannot say is a yes.
@@ -298,6 +322,21 @@ interface HostRow {
    * host stored before them, which names none.
    */
   supervisors?: string[];
+  /**
+   * Its own operation classes (#3584), `operation=class`. Absent on a host
+   * stored before them, which inherits the realm's.
+   */
+  operationClasses?: string[];
+  /**
+   * WHO THE CLASSES WERE SET FOR (#3589): `name agent` of each client name
+   * of the host's application and the agent holding it, when a Security
+   * Administrator last set the classes or where the host points. Only these
+   * agents' credentials take the host's classes as their layer; any other
+   * credential on the host, a name added to the application later or a
+   * client bound to another agent since, takes them only where they ask for
+   * more (`AgentOperations.forChain()`'s `adding`).
+   */
+  classesReach?: string[];
   /**
    * The application's registry identifier (#3521). '' only on a host stored
    * before it, which is found by its client id.
@@ -351,6 +390,7 @@ interface HostView {
   operators: string[];
   roles: string[];
   supervisors: string[];
+  operationClasses: string[];
   application: string;
   clientId: string;
   spiffeIds: string[];
@@ -429,12 +469,31 @@ interface ListNo {
   result: Refused;
 }
 
-/** The fields an update changes, each merged by its own write count. */
+/**
+ * The fields an update changes, each merged by its own write count, except
+ * those of `CLASSES_UNIT`.
+ */
 const FIELDS = ['displayName', 'owners', 'operators', 'roles',
-  'spiffeIds', 'clientId', 'application', 'supervisors'];
+  'spiffeIds', 'clientId', 'application', 'supervisors', 'operationClasses',
+  'classesReach'];
+
+/**
+ * WHAT A HOST'S CLASSES ARE AND WHOM THEY REACH, MERGED AS ONE (#3589): the
+ * classes reach the agents of the application and client id they were set
+ * for, so a copy's classes taken with another copy's application would
+ * carry them to agents nobody approved them for. The four are written with
+ * one write count, and two copies' are merged whole, from one copy.
+ */
+const CLASSES_UNIT = ['application', 'clientId', 'operationClasses',
+  'classesReach'];
+
+/** The fields merged each by its own write count. */
+const APART = FIELDS.filter((name) => CLASSES_UNIT.indexOf(name) < 0);
 
 /** What a field a host stored before it was added holds. */
-const ABSENT: Record<string, unknown> = { application: '', supervisors: [] };
+const ABSENT: Record<string, unknown> = { application: '', supervisors: [],
+                                          operationClasses: [],
+                                          classesReach: [] };
 
 /**
  * What a host's claim is filed under: its application, or the client id of a
@@ -468,15 +527,39 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
     return held === undefined || held === null
       ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : held;
   };
-  FIELDS.forEach(function (name) {
+  APART.forEach(function (name) {
     // A host stored before #3521 has no `application` and no count of it,
-    // and one stored before #3523 no `supervisors`.
+    // one stored before #3523 no `supervisors`, and one stored before #3584
+    // no `operationClasses`.
     const one = AgentStore.later(
       { rev: mine.revs[name] || 0, value: valueOf(mine, name) },
       { rev: theirs.revs[name] || 0, value: valueOf(theirs, name) });
     target[name] = one.value;
     out.revs[name] = one.rev;
   });
+  // The unit, whole, from the copy that wrote it more often (#3589). A copy
+  // stored before #3589 counted each of its fields apart: the most of them
+  // is its count.
+  const unitOf = function (row: HostRow): { rev: number, value: unknown[] } {
+    return { rev: Math.max(...CLASSES_UNIT.map((name) =>
+      row.revs[name] || 0)), value: CLASSES_UNIT.map((name) =>
+      valueOf(row, name)) };
+  };
+  const ours = unitOf(mine);
+  const other = unitOf(theirs);
+  const unit = AgentStore.later(ours, other);
+  CLASSES_UNIT.forEach(function (name, i) {
+    target[name] = unit.value[i];
+    out.revs[name] = unit.rev;
+  });
+  // Two copies that each wrote the unit as often, differently, were written
+  // at once on two nodes, and one of the two writes is dropped whole: that
+  // is recorded, so a Security Administrator can look at the host again.
+  if (ours.rev === other.rev &&
+      JSON.stringify(ours.value) !== JSON.stringify(other.value)) {
+    recordDropped(String(mine.id || theirs.id || ''),
+      unit === ours ? other.value : ours.value, unit.value);
+  }
   // The claim goes with the application, or the client id, it took. Where
   // both have that one, the one that wrote it more often, and one order at a
   // tie.
@@ -494,6 +577,42 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   out.clientClaim = holders.length ? holders[0].clientClaim : null;
   helpers.log.debug("Leaving mergeHost().");
   return out;
+}
+
+/**
+ * The audit row of a merge that dropped one node's write of a host's
+ * classes, application, client id and reach (#3589). No log line: the row
+ * is the record. A row that cannot be written does not stop the merge.
+ *
+ * @param id - the host
+ * @param dropped - the unit not kept
+ * @param kept - the unit kept
+ */
+function recordDropped(id: string, dropped: unknown[], kept: unknown[]):
+    void {
+  helpers.log.debug("Entering recordDropped().");
+  const named = function (unit: unknown[]): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    CLASSES_UNIT.forEach(function (name, i) {
+      out[name] = unit[i];
+    });
+    return out;
+  };
+  try {
+    // A change of the host, by the cluster: the vocabulary's own action,
+    // told apart by its actor and by what it dropped.
+    require('./audit').audit({ action: 'agent.host.updated',
+      category: 'admin', actor: 'cluster', outcome: 'success',
+      target: id, summary: 'Two nodes changed an agent host\'s operation ' +
+        'classes, application or client id at once; one change was kept ' +
+        'whole and the other dropped.',
+      detail: { kept: named(kept), dropped: named(dropped) } });
+  } catch (e) {
+    // The merge is the store's: losing the row does not undo it.
+    helpers.log.debug("Caught in recordDropped(): " +
+      ((e && (e as Error).message) || e));
+  }
+  helpers.log.debug("Leaving recordDropped().");
 }
 
 /**
@@ -728,6 +847,17 @@ class AgentHosts {
       applications: function (): HostApplications {
         return require('./applications');
       },
+      clientAgent: function (name: string): string | null {
+        try {
+          const got = require('./agents').agentForOauthClient(name);
+          return got && got.ok === true ? String(got.agentId || '') : null;
+        } catch (e) {
+          // Not known is nobody's: the host's classes then only add.
+          helpers.log.debug("Caught in AgentHosts.clientAgent(): " +
+            ((e && (e as Error).message) || e));
+          return null;
+        }
+      },
       heldAt: function (hostId: string): boolean {
         return require('./agent_holds').inForceAt(hostId);
       },
@@ -743,14 +873,17 @@ class AgentHosts {
    * @returns stores no other instance sees
    */
   static localStores(): Pick<HostDeps, 'hosts' | 'sessions' | 'party' |
-      'applications'> {
+      'applications' | 'clientAgent'> {
     helpers.log.debug("Entering AgentHosts.localStores().");
     helpers.log.debug("Leaving AgentHosts.localStores().");
     return {
       hosts: AgentStore.local<HostRow>(HOST_ROWS),
       sessions: AgentStore.local<SessionRow>(SESSION_ROWS),
       applications: AgentHosts.namesakeApplications,
-      party: agentParty.AgentParty.asWritten()
+      party: agentParty.AgentParty.asWritten(),
+      clientAgent: function (): string {
+        return '';
+      }
     };
   }
 
@@ -1088,6 +1221,7 @@ class AgentHosts {
       operators: this.placesOf(row.operators),
       roles: row.roles.slice(),
       supervisors: this.placesOf(row.supervisors || []),
+      operationClasses: (row.operationClasses || []).slice(),
       application: row.application || '',
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
@@ -1182,6 +1316,29 @@ class AgentHosts {
     }
     log.debug("Leaving AgentHosts.parseDnList(). " + values.length);
     return { ok: true, values: values };
+  }
+
+  /**
+   * A host's own operation classes (#3584), checked as the realm's setting
+   * is: `operation=class`, each class `read`, `reversible` or
+   * `consequential`, at most 64 and each at most 1024 characters. A string
+   * is one entry; an empty list is none, which inherits the realm's.
+   *
+   * @param value - the body's member
+   * @returns the entries, or a refusal
+   */
+  private parseClasses(value: unknown): ListOk | ListNo {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.parseClasses().");
+    const taken = require('./agent_operations').take(
+      typeof value === 'string' ? [value] : value, true);
+    if (!taken) {
+      const refused = this.refuse('STS-AGENT-1010', NAME_CLASSES);
+      log.debug("Leaving AgentHosts.parseClasses(). Refused.");
+      return { ok: false, result: refused };
+    }
+    log.debug("Leaving AgentHosts.parseClasses(). " + taken.length);
+    return { ok: true, values: taken };
   }
 
   /**
@@ -1424,6 +1581,22 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.create(). Their own supervisor.");
       return ownRefused;
     }
+    let operationClasses: string[] = [];
+    if (this.has(body, 'operationClasses')) {
+      const parsed = this.parseClasses(body.operationClasses);
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.create(). Classes refused.");
+        return parsed.result;
+      }
+      operationClasses = parsed.values;
+    }
+    // Classes of its own can relax the realm's: a Security Administrator's.
+    const classesRefused = operationClasses.length
+      ? this.barred(caller, '', SET_CLASSES) : null;
+    if (classesRefused) {
+      log.debug("Leaving AgentHosts.create(). Not the classes.");
+      return classesRefused;
+    }
     let roles: string[] = [];
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -1471,6 +1644,9 @@ class AgentHosts {
       operators: this.boundOf(operators),
       roles: roles,
       supervisors: this.boundOf(supervisors),
+      operationClasses: operationClasses,
+      classesReach: this.reachOf(mapped.application, clientId,
+        operationClasses),
       application: mapped.application,
       clientId: clientId,
       spiffeIds: spiffeIds,
@@ -2055,6 +2231,229 @@ class AgentHosts {
   }
 
   /**
+   * A host's own operation classes (#3584), as stored.
+   *
+   * @param id - the host's id
+   * @returns `operation=class` entries, [] for a host that names none, and
+   *   null for no such host
+   */
+  operationClassesOf(id: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.operationClassesOf().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    const out = row ? (row.operationClasses || []).slice() : null;
+    log.debug("Leaving AgentHosts.operationClassesOf(). " +
+      (out && out.length));
+    return out;
+  }
+
+  /**
+   * The application and client id a host is mapped to (#3589), for what a
+   * held re-pointing was approved on; null for no such host.
+   *
+   * @param id - the host
+   * @returns `[application, clientId]`, or null
+   */
+  mappingOf(id: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.mappingOf().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    const out = row ? [row.application || '', row.clientId || ''] : null;
+    log.debug("Leaving AgentHosts.mappingOf(). " + !!out);
+    return out;
+  }
+
+  /**
+   * WHETHER AN UPDATE RE-POINTS A HOST WITH CLASSES (#3589): it names
+   * another application or client id for a host that has operation classes
+   * of its own, or will have them after it. A host's classes reach the
+   * agents whose credentials are its application's, so pointing it at
+   * another application carries its classes to other agents: the same act
+   * as setting them (`setOperationClasses`), and held as that is. An
+   * update that would be refused for its application re-points nothing.
+   *
+   * @param idIn - the host
+   * @param bodyIn - the update
+   * @returns whether it does
+   */
+  repoints(idIn: unknown, bodyIn: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.repoints().");
+    const row = this.deps.hosts.get(String(idIn || '').trim()
+      .toLowerCase());
+    const body = this.objectOf(bodyIn);
+    if (!row || !body) {
+      log.debug("Leaving AgentHosts.repoints(). No host.");
+      return false;
+    }
+    const out = this.repointed(body, row, this.classesAfter(body, row));
+    log.debug("Leaving AgentHosts.repoints(). " + out);
+    return out;
+  }
+
+  // The classes a host has after an update: the body's where they parse.
+  private classesAfter(body: Record<string, any>, row: HostRow): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.classesAfter().");
+    let after = row.operationClasses || [];
+    if (this.has(body, 'operationClasses')) {
+      const parsed = this.parseClasses(body.operationClasses);
+      after = parsed.ok === false ? after : parsed.values;
+    }
+    log.debug("Leaving AgentHosts.classesAfter(). " + after.length);
+    return after;
+  }
+
+  // Whether this body maps a host with these classes elsewhere.
+  private repointed(body: Record<string, any>, row: HostRow,
+      after: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.repointed().");
+    if (!(row.operationClasses || []).length && !after.length) {
+      log.debug("Leaving AgentHosts.repointed(). No classes.");
+      return false;
+    }
+    if (!this.has(body, 'application') && !this.has(body, 'clientId')) {
+      log.debug("Leaving AgentHosts.repointed(). Not named.");
+      return false;
+    }
+    const mapped = this.mapping(body, row);
+    const out = mapped.ok !== false &&
+      (mapped.application !== (row.application || '') ||
+       mapped.clientId !== (row.clientId || ''));
+    log.debug("Leaving AgentHosts.repointed(). " + out);
+    return out;
+  }
+
+  /**
+   * WHOM A HOST'S CLASSES ARE SET FOR (#3589): `name agent` of each client
+   * name of the application and of the client id, and the agent that holds
+   * it now, sorted. A name nobody holds, or whose holder cannot be read, is
+   * left out: an agent bound to it later takes the classes only where they
+   * ask for more. No classes reach nobody. The cost is the application's
+   * names, each one index lookup.
+   *
+   * @param application - the host's application
+   * @param clientId - the host's client id
+   * @param classes - the host's classes
+   * @returns the pairs
+   */
+  private reachOf(application: string, clientId: string,
+      classes: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.reachOf().");
+    if (!classes.length) {
+      log.debug("Leaving AgentHosts.reachOf(). No classes.");
+      return [];
+    }
+    const found = application ? this.deps.applications().get(application)
+      : null;
+    const given = found && found.fields ? found.fields.oauthClientId : [];
+    const names = [application, clientId].concat(Array.isArray(given) ?
+      given : [given]).map((one) => String(one || '').trim())
+      .filter((one, i, all) => !!one && all.indexOf(one) === i);
+    const out: string[] = [];
+    names.forEach((name) => {
+      const agent = this.deps.clientAgent(name);
+      if (agent) {
+        out.push(AgentHosts.reachKey(name, agent));
+      }
+    });
+    out.sort();
+    log.debug("Leaving AgentHosts.reachOf(). " + out.length);
+    return out;
+  }
+
+  // One pair of `classesReach`: the name and the agent, by its bare id.
+  private static reachKey(name: string, agent: string): string {
+    // On the path of every question about a host with classes: no
+    // Entering/Leaving pair, which would drown the log.
+    return String(name).trim().toLowerCase() + ' ' + String(agent).trim()
+      .toLowerCase().replace(/^urn:uuid:/, '').replace(/^agent:/, '');
+  }
+
+  /**
+   * Whether a host's classes were set for this agent's client (#3589): the
+   * host names no classes, or the pair is in its `classesReach`. A host
+   * that is not there reaches nobody.
+   *
+   * @param id - the host
+   * @param name - the client id of the credential
+   * @param agent - the agent, by its id or urn
+   * @returns whether they are its layer
+   */
+  reaches(id: string, name: string, agent: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.reaches().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    const out = !!row && (!(row.operationClasses || []).length ||
+      (row.classesReach || []).indexOf(AgentHosts.reachKey(name, agent)) >=
+        0);
+    log.debug("Leaving AgentHosts.reaches(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether an update takes the host's classes to agents other than those
+   * they were set for (#3589), for two-person approval: the classes are
+   * sent, or the host re-pointed, and whom they reach would change.
+   *
+   * @param idIn - the host
+   * @param bodyIn - the update
+   * @returns whether it does
+   */
+  reachChanges(idIn: unknown, bodyIn: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.reachChanges().");
+    const row = this.deps.hosts.get(String(idIn || '').trim()
+      .toLowerCase());
+    const body = this.objectOf(bodyIn);
+    if (!row || !body) {
+      log.debug("Leaving AgentHosts.reachChanges(). No host.");
+      return false;
+    }
+    if (!this.has(body, 'operationClasses') &&
+        !this.repointed(body, row, this.classesAfter(body, row))) {
+      log.debug("Leaving AgentHosts.reachChanges(). Not written.");
+      return false;
+    }
+    const reach = this.reachAfter(idIn, bodyIn) || [];
+    const out = reach.length > 0 &&
+      JSON.stringify(reach) !== JSON.stringify(row.classesReach || []);
+    log.debug("Leaving AgentHosts.reachChanges(). " + out);
+    return out;
+  }
+
+  /**
+   * WHOM A HOST'S CLASSES WOULD REACH AFTER AN UPDATE (#3589): the pairs
+   * `reachOf()` takes for the application, client id and classes the host
+   * has once the body is applied. Two-person approval rests on it, so an
+   * agent bound to a client of the host after a request was held makes the
+   * approval stale, and the approver is shown it. An update that would be
+   * refused for its application reaches nobody.
+   *
+   * @param idIn - the host
+   * @param bodyIn - the update
+   * @returns the pairs, or null for no such host
+   */
+  reachAfter(idIn: unknown, bodyIn: unknown): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.reachAfter().");
+    const row = this.deps.hosts.get(String(idIn || '').trim()
+      .toLowerCase());
+    const body = this.objectOf(bodyIn) || {};
+    if (!row) {
+      log.debug("Leaving AgentHosts.reachAfter(). No host.");
+      return null;
+    }
+    const mapped = this.mapping(body, row);
+    const out = mapped.ok === false ? [] : this.reachOf(mapped.application,
+      mapped.clientId, this.classesAfter(body, row));
+    log.debug("Leaving AgentHosts.reachAfter(). " + out.length);
+    return out;
+  }
+
+  /**
    * The ids of the hosts that name any of these DNs among their own Agent
    * Supervisors (#3523), from the index, in one order in every process.
    *
@@ -2233,6 +2632,26 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.update(). Their own supervisor.");
       return ownRefused;
     }
+    let operationClasses = row.operationClasses || [];
+    if (this.has(body, 'operationClasses')) {
+      const parsed = this.parseClasses(body.operationClasses);
+      if (parsed.ok === false) {
+        log.debug("Leaving AgentHosts.update(). Classes refused.");
+        return parsed.result;
+      }
+      // Only a change is the Security Administrator's: the console's form
+      // sends them back as they are.
+      const operations = require('./agent_operations');
+      const changed = JSON.stringify(operations.keyOf(parsed.values)) !==
+        JSON.stringify(operations.keyOf(operationClasses));
+      const classesRefused = changed ? this.barred(caller, id, SET_CLASSES)
+        : null;
+      if (classesRefused) {
+        log.debug("Leaving AgentHosts.update(). Not the classes.");
+        return classesRefused;
+      }
+      operationClasses = parsed.values;
+    }
     let roles = row.roles;
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -2270,6 +2689,31 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.update(). No application.");
       return mapped;
     }
+    // Pointing a host with classes at another application or client id is
+    // setting its classes for other agents (#3589).
+    const repointing = this.repointed(body, row, operationClasses)
+      ? this.barred(caller, id, SET_CLASSES) : null;
+    if (repointing) {
+      log.debug("Leaving AgentHosts.update(). Not to re-point.");
+      return repointing;
+    }
+    // Who the classes are for is taken again only where the classes are
+    // sent or the host is re-pointed, and a change of it is the same act
+    // (#3589): sending the classes again as they are is how a Security
+    // Administrator takes in an agent bound since.
+    let classesReach = row.classesReach || [];
+    if (this.has(body, 'operationClasses') ||
+        this.repointed(body, row, operationClasses)) {
+      const reach = this.reachOf(mapped.application, mapped.clientId,
+        operationClasses);
+      const reached = JSON.stringify(reach) !== JSON.stringify(classesReach)
+        && reach.length > 0 ? this.barred(caller, id, SET_CLASSES) : null;
+      if (reached) {
+        log.debug("Leaving AgentHosts.update(). Not whom they reach.");
+        return reached;
+      }
+      classesReach = reach;
+    }
     // A HELD HOST KEEPS ITS APPLICATION AND CLIENT (#3028): they are how
     // an agent is found at it, so moving them would take the agent out of
     // the hold.
@@ -2304,21 +2748,33 @@ class AgentHosts {
       spiffeIds: spiffeIds,
       clientId: mapped.clientId,
       application: mapped.application,
-      supervisors: this.boundOf(supervisors)
+      supervisors: this.boundOf(supervisors),
+      operationClasses: operationClasses,
+      classesReach: classesReach
     };
     // Only a field that changed counts as written, so a rename here and
     // an owner removed on another node are both kept.
     const written = this.deps.hosts.change(id, function (copy) {
       const target = copy as unknown as Record<string, unknown>;
       const claimedAs = claimKeyOf(copy);
+      const unitRev = Math.max(...CLASSES_UNIT.map((name) =>
+        copy.revs[name] || 0));
+      let unitWritten = false;
       FIELDS.forEach(function (name) {
         const was = target[name] === undefined
           ? (ABSENT[name] === undefined ? '' : ABSENT[name]) : target[name];
         if (JSON.stringify(was) !== JSON.stringify(next[name])) {
           target[name] = next[name];
           copy.revs[name] = (copy.revs[name] || 0) + 1;
+          unitWritten = unitWritten || CLASSES_UNIT.indexOf(name) >= 0;
         }
       });
+      // The unit is written once, whichever of it changed (#3589).
+      if (unitWritten) {
+        CLASSES_UNIT.forEach(function (name) {
+          copy.revs[name] = unitRev + 1;
+        });
+      }
       // The claim was of what the host no longer names.
       if (claimKeyOf(copy) !== claimedAs) {
         copy.clientClaim = null;

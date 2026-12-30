@@ -729,7 +729,9 @@ class BackchannelLogout {
                 ((e && e.message) || e));
       registered = {};
     }
-    const alg = String(registered.id_token_signed_response_alg || 'RS256');
+    // The client's ID Token's default too (#3598): `oauth2.idTokenSigningAlg`.
+    const alg = String(registered.id_token_signed_response_alg ||
+                       helpers.idTokenDefaultAlg());
     if (alg === 'none') {
       log.debug("Leaving BackchannelLogout.signedToken(). alg none.");
       throw errorCodes.mark(new Error('this client registered ' +

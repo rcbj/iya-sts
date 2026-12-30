@@ -587,6 +587,10 @@
     "en": "c4a7f41a9e284e12",
     "text": "可为此客户端签发身份断言的授权服务器（draft-ietf-oauth-identity-assertion-authz-grant）：每个值一个签发者标识符，即不含查询、不含片段、不含用户信息的绝对 http(s) URL，采用其规范写法（主机为小写，无默认端口，无点段，根部不是单独的斜杠；否则为 STS-REG-0384），与请求 urn:ietf:params:oauth:token-type:id-jag 的令牌交换的 `audience` 精确比较。未在此列出的受众会被以 invalid_target 拒绝（STS-AGENT-0908），含有逗号或空白的值会被当作列表拒绝（STS-AGENT-0906）。此领域的服务器（其签发者，或其下的路径）还必须是信任签发服务器之签发者的 Resource Authorization Server（STS-AGENT-0907）。外部服务器通过被列出而声明。为空时，不向该客户端签发任何身份断言。"
   },
+  "applications.schema.attributes.oauthSealOriginClients.what": {
+    "en": "773e28788c02b2e8",
+    "text": "TRUE：签发身份断言所源自的应用程序列表会被加密（`sts_oc`），只有本服务能够读取。适用于签发给此应用程序的断言，或列表中包含此应用程序的断言，且其目标是此信任域之外的授权服务器。其他任何值：该列表是明文声明 `sts_origin_clients`，那台服务器可以读取，除非 oauth2.sealOriginClients 在该域的每个令牌上都将其加密。无论哪种情况，断言都会随这些应用程序一起终止。注册不能设置此项。"
+  },
   "applications.schema.attributes.oauthWorkloadGrantAudience.what": {
     "en": "254bf570b8680b29",
     "text": "可为此客户端的代理签发 Workload Authorization Grant 的授权服务器（draft-carleton-workload-authz-grant）：每个值一个签发者标识符，写法与 `oauthIdentityAssertionAudience` 相同（否则为 STS-REG-0390），并与请求 urn:ietf:params:oauth:token-type:wag 的令牌交换的 `audience` 精确比较。未在此列出的受众会被以 invalid_target 拒绝（STS-AGENT-0972）。对方服务器将此领域注册为代理平台，并决定代理在那里可以做什么。为空时，或客户端不属于任何代理时，不签发任何授权。"

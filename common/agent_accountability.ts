@@ -158,6 +158,9 @@ class AgentAccountability {
       store: sharedRows,
       inventory: inventory,
       rules: function (): Json {
+        // THE REALM'S LAYER (#3584): the record states the realm's rules,
+        // and each host's own classes are on the host, so the resolver is
+        // asked about no chain here.
         const realm = operations.ofRealm();
         const policy = require('../xacml/agent_tool_policy').load();
         return { never: realm.forbidden,

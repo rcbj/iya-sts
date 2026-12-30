@@ -211,6 +211,9 @@ class AgentHostsApi {
           // Who supervises its agents in place of the realm's (#3523): a
           // change to them is recorded with every change of the host.
           supervisors: host.supervisors || [],
+          // What it classes over the realm's (#3584): a change to them is
+          // recorded with every change of the host.
+          operationClasses: host.operationClasses || [],
           application: String(host.application || ''),
           clientId: String(host.clientId || '')
         }

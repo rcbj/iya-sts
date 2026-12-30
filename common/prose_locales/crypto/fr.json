@@ -972,8 +972,8 @@
     "text": "L’empreinte sous laquelle un ticket ou un PCT est stocké"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "ba9dd042c619d87e",
-    "text": "Chaque jeton d’accès et jeton d’actualisation, ainsi que l’ID Token, avec la clé RSA du domaine en RS256. Un client qui enregistre `id_token_signed_response_alg` obtient cet algorithme à la place, pour son ID Token comme pour son Logout Token back-channel (section 2.4 : les mêmes clés que les ID Tokens), tiré de la table JWS partagée — chaque courbe, les deux courbes d’Edwards, et les algorithmes post-quantiques et composites. Une réponse UserInfo signée de la même manière, plus la famille HMAC (signée avec le propre `client_secret` de ce client, raison pour laquelle elle ne nécessite aucune clé publiée) et `none`. **AINSI QU’UNE RÉPONSE D’INTROSPECTION JWT RFC 9701** (2026-09-13), de type `token-introspection+jwt`, en RS256 ou avec l’`introspection_signed_response_alg` que le serveur de ressources a enregistré — la même table et la famille HMAC, jamais `none`. **AINSI QU’UNE RÉPONSE DE RESSOURCE** (#178) : une signature de message HTTP RFC 9421 étiquetée `fapi-2-response`, avec la clé du domaine que nomme `oauth2.httpSignatureResponseAlg` (ES256 par défaut ; ML-DSA proposé), sur la réponse et, par `;req`, sur la requête à laquelle elle répond."
+    "en": "b6fb12e185c4a4ff",
+    "text": "Chaque jeton d’accès et jeton d’actualisation avec `oauth2.accessTokenSigningAlg`, et l’ID Token avec `oauth2.idTokenSigningAlg` (ES384 par défaut pour les deux ; RS256 rétablit la valeur par défaut d’OpenID Connect pour l’ID Token). Un client qui enregistre `id_token_signed_response_alg` obtient cet algorithme à la place, pour son ID Token comme pour son Logout Token back-channel (section 2.4 : les mêmes clés que les ID Tokens), tiré de la table JWS partagée — chaque courbe, les deux courbes d’Edwards, et les algorithmes post-quantiques et composites. Une réponse UserInfo signée de la même manière, plus la famille HMAC (signée avec le propre `client_secret` de ce client, raison pour laquelle elle ne nécessite aucune clé publiée) et `none`. **AINSI QU’UNE RÉPONSE D’INTROSPECTION JWT RFC 9701** (2026-09-13), de type `token-introspection+jwt`, en RS256 ou avec l’`introspection_signed_response_alg` que le serveur de ressources a enregistré — la même table et la famille HMAC, jamais `none`. **AINSI QU’UNE RÉPONSE DE RESSOURCE** (#178) : une signature de message HTTP RFC 9421 étiquetée `fapi-2-response`, avec la clé du domaine que nomme `oauth2.httpSignatureResponseAlg` (ES256 par défaut ; ML-DSA proposé), sur la réponse et, par `;req`, sur la requête à laquelle elle répond."
   },
   "crypto.families.oauth2-oidc.verifies": {
     "en": "8f530ebb541fc71d",
@@ -1952,8 +1952,8 @@
     "text": "Jetons d’identité (ID Tokens)"
   },
   "crypto.pq.signatures.idToken.how": {
-    "en": "c74aab897215dfb4",
-    "text": "Le client choisit, en enregistrant `id_token_signed_response_alg` ; celui qui ne nomme rien reçoit une signature RS256, qu’exige OpenID Connect Discovery. Chaque algorithme post-quantique et composite avec lequel ce domaine peut signer est annoncé et peut être enregistré."
+    "en": "2d6c3f2b60526c48",
+    "text": "Le client choisit, en enregistrant `id_token_signed_response_alg` ; celui qui n’en nomme aucun est signé avec `oauth2.idTokenSigningAlg` (ES384 par défaut ; RS256, qu’OpenID Connect Discovery exige, est toujours proposé). Chaque algorithme post-quantique et composite avec lequel ce domaine peut signer est annoncé et peut être enregistré."
   },
   "crypto.pq.signatures.userInfo.surface": {
     "en": "017a33a45be87785",

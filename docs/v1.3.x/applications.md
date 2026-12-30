@@ -745,7 +745,11 @@ two routes, each visible to the other immediately.
   `sts_oc` instead, encrypted under the realm's refresh-token encryption keys,
   which only this service can read; one that does not decrypt is treated as
   ended. Either form is read whatever the setting says, so changing it
-  strands no token already issued.
+  strands no token already issued. To encrypt it for one application only, set
+  `oauthSealOriginClients` to `TRUE` on that application. It covers identity
+  assertions for an authorization server outside the realm, both those issued
+  to the application and those that list it. See
+  [Cross-domain agent delegation](cross-domain-agents.md).
 * **The record of an end is kept** until nothing issued before it can still
   be good, and a realm holds at most `applications.tokenEndsMax` of them.
   While it holds that many, a registration a client makes for itself, through

@@ -4995,6 +4995,18 @@ directory entries (`common/devices.ts`, `ldap/CLAUDE.md`).
   reader of the register asks `stats.holderOfRecord()` or `personNameOf()`
   whose a record is, never its `username` and `sub`. A new grant built on a
   presented token owes the same.
+* **An identity assertion asks the home cell in one place**,
+  `IdentityContinuation.issue()`, about the person the subject names NOW
+  (`nameNow()`) and not a name read off the token beside it: every kind of
+  subject token, and every way of naming a person, is covered. **Home is asked
+  FIRST and `prepare()` runs after it**, because the answer takes time and may
+  itself end what the person has here; a check made before the wait is not
+  made again. Home is asked by the `urn:uuid:` subject (`whoIs()`), because a
+  person's name can change there. A continuation and its retry keep the same
+  order. A `urn:uuid:` subject that is nobody's is refused (STS-AGENT-1013),
+  and one the directory could not look up is a 503 (STS-AGENT-0962): neither
+  goes on without a name, since every question about a person is skipped for
+  one.
 
 `tests/native_sso.js` and `tests/protocol/sts_native_sso.js` (local) hold it.
 
@@ -7166,7 +7178,13 @@ only at the Resource Authorization Server. Asking at issuance would approve
 something weaker than what is spent. The request's own `authorization_details`
 on the redemption are still refused (`STS-AGENT-0631`): the draft's
 redemption has none, so what is approved is what was signed.
-`tests/identity_assertion_transaction.js`.
+**Its scopes are the transaction's own** (#3593), and a gateway's scope for
+that operation at the service behind it (#3611, `leadsTo()`): only by the
+realm's word, `appAllowedToDelegateTo` on the gateway's application
+(`AgentDecision.serviceBehind()`, the mapping an approval is carried by) and a
+permission of the operation's name on both. A scope whose name is not the
+operation's is not guessed at, and one approval is for one place: two gateways,
+or a gateway and the service itself, carry no gateway's scope. `tests/identity_assertion_transaction.js`.
 
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same
@@ -7238,7 +7256,10 @@ steps to policy, and the first ID-JAG's scope limits none of them.
 `identity_assertion_issue.ts`), an actor's access token, and every step of a
 chain, by the client it was issued to and when (`unusable()`). A SAML
 assertion names no client, so `own_saml_subject.ts` answers `azp` and
-`origin_at` (its `IssueInstant`, in milliseconds) for it, and one that ended
+`origin_at` (its `IssueInstant`, in milliseconds) for it, and
+`saml_audience`, the entity ID it was addressed to, which is asked too
+(`applications.audienceTokensEnded()`): an entry made since under the same
+entity ID is not the one it was issued to. One that ended
 is refused at the token endpoint and not read as another issuer's; a Transaction Token's standing carries `origin_at`, when the access
 token it was made from was issued. The attester asks through
 `token_standing.ts`.
@@ -7249,7 +7270,11 @@ token to this one, and an actor access token's (`descent()`). A chain keeps the
 first assertion's list on its anchor, `holds()` asks about it and about the
 grant's own client at every step, and an end is written down; a later step's
 assertion lists those and the client of every step above it, whatever
-`actorDepth` shows of the actors, which `oauth2.sealOriginClients` hides. An
+`actorDepth` shows of the actors. The list is readable by default. An
+application can have it sealed (`oauthSealOriginClients`, #3587, rcbj
+2026-12-29) on any assertion issued to it, or listing it, for a server outside
+this realm, another realm of this service included (`seals()`); a hop of
+another client's hides it too. `oauth2.sealOriginClients` seals it everywhere. An
 assertion of this realm's own redeemed by an ordinary client hands the list on
 as an agent's does (`forClient()`). More than sixteen are refused,
 `STS-OAUTH-1063`.

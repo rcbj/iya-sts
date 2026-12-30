@@ -19,9 +19,10 @@
 //   * the token endpoint implements exactly the grants the metadata advertises
 //     — authorization_code (with PKCE), refresh_token, client_credentials,
 //     password and token-exchange — and refuses anything else;
-//   * every access / ID / refresh token is an RS256 JWT whose signature
-//     verifies against jwks_uri, with the claims OIDC asks for (aud, nonce,
-//     at_hash, c_hash);
+//   * every access / ID token is a JWT (ES384 by default, RS256 where a
+//     client registers it) whose signature verifies against jwks_uri, with
+//     the claims OIDC asks for (aud, nonce, at_hash, c_hash, each by the
+//     hash of the ID Token's own alg);
 //   * a bad code_verifier spends the code (RFC 6749 section 4.1.2, #424):
 //     the corrected attempt is refused and the flow starts over. A redeemed
 //     code is single use in every mode: a second presentation is
@@ -248,10 +249,21 @@ async function postForm(url, body, headers) {
   return { status: r.status, body: json, raw: text };
 }
 
-// OIDC section 3.1.3.6: at_hash / c_hash is base64url(left half of SHA-256).
-function halfHash(value) {
-  log.debug("Entering halfHash().");
-  const h = crypto.createHash("sha256").update(String(value), "ascii").digest();
+// OIDC section 3.1.3.6: at_hash / c_hash is base64url(left half of the hash
+// of the ID Token header's own alg) — SHA-384 for ES384, the default since
+// iya-sts #3598, and SHA-256 for RS256. The alg is read from the header of the
+// ID Token the hash is in, never assumed.
+var HASH_OF = {
+  RS256: "sha256", PS256: "sha256", ES256: "sha256",
+  RS384: "sha384", PS384: "sha384", ES384: "sha384",
+  RS512: "sha512", PS512: "sha512", ES512: "sha512", EdDSA: "sha512"
+};
+
+function halfHash(value, alg) {
+  log.debug("Entering halfHash(). alg=" + alg);
+  const hash = HASH_OF[alg];
+  assert.ok(hash, "this job hashes no ID Token signed " + alg + ".");
+  const h = crypto.createHash(hash).update(String(value), "ascii").digest();
   log.debug("Leaving halfHash().");
   return b64u(h.subarray(0, h.length / 2));
 }
@@ -259,8 +271,9 @@ function halfHash(value) {
 // Every token this server issues must verify against the key its own metadata
 // advertises — an unverifiable "token" would make every other check hollow.
 // The key is the one the header's kid names, and the algorithm the header's,
-// held to the two a default realm signs with: RS256 (ID Tokens, OpenID Connect
-// Core's default) and ES384 (access and refresh tokens, since iya-sts #2529).
+// held to the two a default realm signs with: ES384 (access and refresh
+// tokens since iya-sts #2529, ID Tokens since #3598) and RS256 (a client that
+// registers it, and OpenID Connect Core's own default).
 var VERIFY_ALGS = {
   RS256: { hash: "sha256" },
   ES384: { hash: "sha384", dsaEncoding: "ieee-p1363" }
@@ -928,9 +941,10 @@ async function testAuthorizationCode(meta, verify) {
                      "the ID token's audience is the client.");
   assert.strictEqual(it.nonce, nonce2,
       "the ID token must echo the nonce from the authorization request.");
-  assert.strictEqual(it.at_hash, halfHash(set.access_token),
-    "the ID token's at_hash should be the left half of the SHA-256 of the " +
-        "access token.");
+  assert.strictEqual(it.at_hash,
+                     halfHash(set.access_token, headerOf(set.id_token).alg),
+    "the ID token's at_hash should be the left half of the hash of its own " +
+        "alg of the access token.");
   assert.strictEqual(it.sub, at.sub,
       "the ID token and access token should describe the same subject.");
   assert.strictEqual(rtIns.body.active, true,
@@ -1130,16 +1144,19 @@ async function testImplicitAndHybrid(meta, verify) {
     if (wants.indexOf("id_token") >= 0) {
       const it = verify(authz.params.get("id_token"), responseType +
           "'s ID token");
+      const itAlg = headerOf(authz.params.get("id_token")).alg;
       assert.strictEqual(it.nonce, "n-" + responseType.replace(/\s/g, "-"),
         responseType + ": the ID token must echo the nonce.");
       if (authz.params.get("access_token")) {
         assert.strictEqual(it.at_hash,
-                           halfHash(authz.params.get("access_token")),
+                           halfHash(authz.params.get("access_token"),
+                                    itAlg),
           responseType +
               ": at_hash should match the access token in the same response.");
       }
       if (authz.params.get("code")) {
-        assert.strictEqual(it.c_hash, halfHash(authz.params.get("code")),
+        assert.strictEqual(it.c_hash,
+                           halfHash(authz.params.get("code"), itAlg),
           responseType +
               ": c_hash should match the code in the same response.");
       }

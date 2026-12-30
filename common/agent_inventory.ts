@@ -93,6 +93,9 @@ interface InventoryDeps {
   hosts(): Json;
   governance: typeof governance;
   operations: typeof operations;
+  // The classes of a stored chain, the one resolver's over the hosts of its
+  // agents (#3584), or null when they could not be read.
+  chainClasses(asking: Json): Json[] | null;
 }
 
 /**
@@ -122,7 +125,9 @@ class AgentInventory {
       sessions: (): Json => require('./agent_sessions'),
       hosts: (): Json => require('./agent_hosts'),
       governance: governance,
-      operations: operations
+      operations: operations,
+      chainClasses: (asking: Json): Json[] | null =>
+        require('./agent_question').classesFor(asking)
     };
   }
 
@@ -142,7 +147,6 @@ class AgentInventory {
     if (!stored || stored.ok !== true) {
       throw new Error('the delegations of the agent could not be read');
     }
-    const realm = lists.ofRealm().classes;
     const out: Reach[] = [];
     stored.relationships.forEach((row: Json): void => {
       const live = row.status === 'active' ? engine.liveById(row.id) : null;
@@ -150,7 +154,13 @@ class AgentInventory {
         return;
       }
       const one = live.relationship;
-      const classes = realm.concat(lists.classesOf('agent', own),
+      // The chain's, the strictest of its hosts' over the realm's (#3584).
+      const base = this.deps.chainClasses({ relationshipId: row.id,
+                                            agentId: agentId });
+      if (!base) {
+        throw new Error('the classes of a delegation could not be read');
+      }
+      const classes = base.concat(lists.classesOf('agent', own),
         lists.classesOf(row.id, one.operationClasses || []));
       const asked = this.deps.approvers().of(row.id);
       out.push({ id: row.id, from: one.delegator, sponsor: one.sponsor || '',

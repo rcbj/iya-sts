@@ -319,6 +319,7 @@
   "oauthSamlAssertionPrivateKey": 301,
   "oauthSamlAssertionSigningCertificate": 302,
   "oauthSamlAssertionThumbprint": 303,
+  "oauthSealOriginClients": 2130,
   "oauthScope": 304,
   "oauthSectorIdentifierUri": 305,
   "oauthSoftwareStatementIssuer": 306,

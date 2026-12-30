@@ -732,8 +732,8 @@
     "text": "ID Token 證書標頭"
   },
   "oauth2.idTokenCertificateHeader|description": {
-    "en": "cf402cda3318783d",
-    "text": "「ID Token」是否指名簽署它之金鑰的證書鏈，無論是 RS256 或客戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是證書鏈在本服務上的地址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的證書鏈，葉證書在前、服務根證書在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張證書之 CRL 發佈點、OCSP 回應程式與 caIssuers 地址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時地址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
+    "en": "9fd950299f964d1f",
+    "text": "「ID Token」是否指名簽署它之金鑰的證書鏈，無論是預設演算法（oauth2.idTokenSigningAlg）或客戶端註冊的任何 id_token_signed_response_alg——包括經認證後的後量子金鑰。`x5u`——預設值——是證書鏈在本服務上的地址 `/pki/chain/{scope}/{sha256}.pem`，約一百位元組；`x5c` 是內嵌的證書鏈，葉證書在前、服務根證書在最後，base64 DER，數 KB；`both` 是兩者皆有，`none` 則皆無。無論哪種方式，這都是只持有權杖的依賴方用來取得每張證書之 CRL 發佈點、OCSP 回應程式與 caIssuers 地址所需的資訊。尚未在此領域 JOSE 簽發 CA 下獲得認證的金鑰，以及 HMAC 簽章，兩者皆不會取得。RFC 7515 第 4.1.5 節要求 `x5u` 的擷取使用 TLS：global.https 關閉時地址為 `http://`，嚴格的驗證者會拒絕跟隨。JWE 標頭從不會帶有它——本服務沒有任何經認證的金鑰用於加密。可依領域設定。"
   },
   "oauth2.refreshTokenCertificateHeader|label": {
     "en": "905e50af40181e4a",
