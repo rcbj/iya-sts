@@ -243,6 +243,7 @@
     - { title: "Registering an agent and its lifecycle", url: "/agents.html#lifecycle" }
     - { title: "Agent credentials", url: "/agents.html#credentials-and-workload-bindings" }
     - { title: Agent delegation, url: /agent-delegation.html }
+    - { title: "Delegation versus impersonation, classic and agentic", url: /delegation-vs-impersonation.html }
     - { title: Agent sessions and tokens, url: /agent-tokens.html }
     - { title: Agent approvals, url: /agent-approvals.html }
     - { title: Cross-domain agent delegation, url: /cross-domain-agents.html }

@@ -1,0 +1,841 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7500 7396" width="7500" height="7396" font-family="DejaVu Sans, sans-serif"><rect width="7500" height="7396" fill="#fff"/><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f2937"/></marker></defs><text x="40" y="62" font-size="46" fill="#1f2937" font-weight="700" text-anchor="start" >Iya-STS and ContextForge: every call, with each token decoded</text>
+<text x="40" y="108" font-size="25" fill="#475569" font-weight="400" text-anchor="start" >From one run in product mode. Every card is a message of that run. Signatures and secrets are not shown.</text>
+<line x1="300" y1="266" x2="300" y2="7336" stroke="#94a3b8" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="135" y="150" width="330" height="116" rx="14" fill="#fdf0dc" stroke="#b7791f" stroke-width="3"/><text x="300" y="202" font-size="31" fill="#1f2937" font-weight="700" text-anchor="middle" >Alice</text><text x="300" y="241" font-size="23" fill="#475569" font-weight="400" text-anchor="middle" >her browser</text>
+<line x1="770" y1="266" x2="770" y2="7336" stroke="#94a3b8" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="605" y="150" width="330" height="116" rx="14" fill="#e6f4ea" stroke="#2f855a" stroke-width="3"/><text x="770" y="202" font-size="31" fill="#1f2937" font-weight="700" text-anchor="middle" >Payroll assistant</text><text x="770" y="241" font-size="23" fill="#475569" font-weight="400" text-anchor="middle" >the AI agent</text>
+<line x1="1240" y1="266" x2="1240" y2="7336" stroke="#94a3b8" stroke-width="5" />
+<rect x="1075" y="150" width="330" height="116" rx="14" fill="#14146e" stroke="#14146e" stroke-width="3"/><text x="1240" y="202" font-size="31" fill="#fff" font-weight="700" text-anchor="middle" >Iya-STS</text><text x="1240" y="241" font-size="23" fill="#dfe3ff" font-weight="400" text-anchor="middle" >issues and decides</text>
+<line x1="1710" y1="266" x2="1710" y2="7336" stroke="#94a3b8" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="1545" y="150" width="330" height="116" rx="14" fill="#e6f4ea" stroke="#2f855a" stroke-width="3"/><text x="1710" y="202" font-size="31" fill="#1f2937" font-weight="700" text-anchor="middle" >ContextForge</text><text x="1710" y="241" font-size="23" fill="#475569" font-weight="400" text-anchor="middle" >in front of the tools</text>
+<line x1="2180" y1="266" x2="2180" y2="7336" stroke="#94a3b8" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="2015" y="150" width="330" height="116" rx="14" fill="#e6f4ea" stroke="#2f855a" stroke-width="3"/><text x="2180" y="202" font-size="31" fill="#1f2937" font-weight="700" text-anchor="middle" >Payroll service</text><text x="2180" y="241" font-size="23" fill="#475569" font-weight="400" text-anchor="middle" >the tool</text>
+<rect x="40" y="292" width="2370" height="128" rx="16" fill="#eef0fb" stroke="#14146e" stroke-width="2.5"/><text x="2382" y="365" font-size="24" fill="#14146e" font-weight="700" text-anchor="end" >once, before the first run</text>
+<circle cx="82" cy="330" r="22" fill="#14146e"/><text x="82" y="338" font-size="24" fill="#fff" font-weight="700" text-anchor="middle" >1</text><text x="124" y="339" font-size="26" fill="#1f2937" font-weight="700" text-anchor="start" >The administrator registers the assistant and the applications</text>
+<circle cx="82" cy="382" r="22" fill="#14146e"/><text x="82" y="390" font-size="24" fill="#fff" font-weight="700" text-anchor="middle" >2</text><text x="124" y="391" font-size="26" fill="#1f2937" font-weight="700" text-anchor="start" >Alice delegates reading to the assistant, for one day</text>
+<rect x="40" y="454" width="2370" height="62" rx="12" fill="#14146e"/><text x="68" y="495" font-size="30" fill="#fff" font-weight="700" text-anchor="start" >One question</text>
+<rect x="40" y="2712" width="2370" height="62" rx="12" fill="#b91c1c"/><text x="68" y="2753" font-size="30" fill="#fff" font-weight="700" text-anchor="start" >Alice takes it back</text>
+<rect x="40" y="3470" width="2370" height="62" rx="12" fill="#0d6e50"/><text x="68" y="3511" font-size="30" fill="#fff" font-weight="700" text-anchor="start" >One payment that waits for Alice</text>
+<rect x="40" y="6204" width="2370" height="62" rx="12" fill="#b91c1c"/><text x="68" y="6245" font-size="30" fill="#fff" font-weight="700" text-anchor="start" >Alice takes paying back</text>
+<rect x="40" y="7116" width="2370" height="62" rx="12" fill="#14146e"/><text x="68" y="7157" font-size="30" fill="#fff" font-weight="700" text-anchor="start" >The record</text>
+<rect x="124" y="7222" width="2260" height="68" rx="12" fill="#fff" stroke="#14146e" stroke-width="3"/><circle cx="82" cy="7256" r="24" fill="#14146e"/><text x="82" y="7265" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >19</text><text x="152" y="7265" font-size="25" fill="#1f2937" font-weight="700" text-anchor="start" >Iya-STS keeps the record: who acted for whom, in which session, and under which delegation</text>
+<line x1="779" y1="594" x2="1231" y2="594" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="580" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">pushes the sign-in request</text>
+<text x="1005" y="624" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">PAR, RFC 9126</text>
+<g><rect x="879.8" y="628" width="250.4" height="36" rx="18" fill="#475569"/><circle cx="1111.2" cy="646" r="14" fill="#fff"/><text x="1111.2" y="653" font-size="20" fill="#475569" font-weight="700" text-anchor="middle" >A</text><text x="989" y="653" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Pushed request</text></g>
+<circle cx="82" cy="594" r="24" fill="#14146e"/><text x="82" y="603" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >3</text>
+<line x1="309" y1="750" x2="1231" y2="750" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="535" y="736" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">signs in</text>
+<text x="535" y="780" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">OpenID Connect, PKCE</text>
+<line x1="1231" y1="882" x2="779" y2="882" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="868" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">the ID token</text>
+<g><rect x="917.6" y="894" width="174.8" height="36" rx="18" fill="#0d6e50"/><circle cx="1073.4" cy="912" r="14" fill="#fff"/><text x="1073.4" y="919" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="middle" >B</text><text x="989" y="919" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >ID token</text></g>
+<line x1="779" y1="1014" x2="1231" y2="1014" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="1000" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">asks for an identity assertion</text>
+<text x="1005" y="1044" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Token Exchange, RFC 8693</text>
+<g><rect x="917.6" y="1048" width="174.8" height="36" rx="18" fill="#0d6e50"/><circle cx="1073.4" cy="1066" r="14" fill="#fff"/><text x="1073.4" y="1073" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="middle" >B</text><text x="989" y="1073" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >ID token</text></g>
+<circle cx="82" cy="1014" r="24" fill="#14146e"/><text x="82" y="1023" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >4</text>
+<line x1="1231" y1="1170" x2="779" y2="1170" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="1156" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">for one server, one gateway</text>
+<g><rect x="854.6" y="1182" width="300.79999999999995" height="36" rx="18" fill="#1d4ed8"/><circle cx="1136.4" cy="1200" r="14" fill="#fff"/><text x="1136.4" y="1207" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="middle" >C</text><text x="989" y="1207" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Identity assertion</text></g>
+<line x1="779" y1="1302" x2="1231" y2="1302" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="1288" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">redeems it, and proves its key</text>
+<text x="1005" y="1332" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">JWT DPoP grant, RFC 9449</text>
+<g><rect x="854.6" y="1336" width="300.79999999999995" height="36" rx="18" fill="#1d4ed8"/><circle cx="1136.4" cy="1354" r="14" fill="#fff"/><text x="1136.4" y="1361" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="middle" >C</text><text x="989" y="1361" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Identity assertion</text></g>
+<line x1="1231" y1="1458" x2="779" y2="1458" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="1444" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">gets its own token</text>
+<g><rect x="816.8" y="1470" width="376.4" height="36" rx="18" fill="#c2410c"/><circle cx="1174.2" cy="1488" r="14" fill="#fff"/><text x="1174.2" y="1495" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >E</text><text x="989" y="1495" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 2: for the gateway</text></g>
+<line x1="779" y1="1590" x2="1701" y2="1590" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="1576" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">calls the payroll tool</text>
+<text x="1005" y="1620" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<g><rect x="816.8" y="1624" width="376.4" height="36" rx="18" fill="#c2410c"/><circle cx="1174.2" cy="1642" r="14" fill="#fff"/><text x="1174.2" y="1649" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >E</text><text x="989" y="1649" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 2: for the gateway</text></g>
+<circle cx="82" cy="1590" r="24" fill="#14146e"/><text x="82" y="1599" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >5</text>
+<line x1="1701" y1="1746" x2="1249" y2="1746" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1475" y="1732" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">signs in, and trades it</text>
+<text x="1475" y="1776" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Token Exchange, RFC 8693</text>
+<g><rect x="1286.8" y="1780" width="376.4" height="36" rx="18" fill="#c2410c"/><circle cx="1644.2" cy="1798" r="14" fill="#fff"/><text x="1644.2" y="1805" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >E</text><text x="1459" y="1805" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 2: for the gateway</text></g>
+<circle cx="82" cy="1746" r="24" fill="#14146e"/><text x="82" y="1755" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >6</text>
+<line x1="1249" y1="1902" x2="1701" y2="1902" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="1888" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">one for payroll</text>
+<g><rect x="1312.0" y="1914" width="326.0" height="36" rx="18" fill="#6d28a0"/><circle cx="1619.0" cy="1932" r="14" fill="#fff"/><text x="1619" y="1939" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="middle" >G</text><text x="1459" y="1939" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 3: for payroll</text></g>
+<line x1="1719" y1="2034" x2="2171" y2="2034" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="2020" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">calls payroll</text>
+<text x="1945" y="2064" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<g><rect x="1782.0" y="2068" width="326.0" height="36" rx="18" fill="#6d28a0"/><circle cx="2089.0" cy="2086" r="14" fill="#fff"/><text x="2089" y="2093" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="middle" >G</text><text x="1929" y="2093" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 3: for payroll</text></g>
+<circle cx="82" cy="2034" r="24" fill="#14146e"/><text x="82" y="2043" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >7</text>
+<line x1="2171" y1="2190" x2="1249" y2="2190" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="2176" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">“Is it still good?”</text>
+<text x="1945" y="2220" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Introspection, RFC 7662</text>
+<g><rect x="1782.0" y="2224" width="326.0" height="36" rx="18" fill="#6d28a0"/><circle cx="2089.0" cy="2242" r="14" fill="#fff"/><text x="2089" y="2249" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="middle" >G</text><text x="1929" y="2249" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token 3: for payroll</text></g>
+<line x1="2171" y1="2346" x2="1249" y2="2346" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="2332" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">“May it read, for Alice?”</text>
+<text x="1945" y="2376" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">AuthZEN 1.0</text>
+<g><rect x="1832.4" y="2380" width="225.2" height="36" rx="18" fill="#475569"/><circle cx="2038.6" cy="2398" r="14" fill="#fff"/><text x="2038.6" y="2405" font-size="20" fill="#475569" font-weight="700" text-anchor="middle" >H</text><text x="1929" y="2405" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >May it read?</text></g>
+<line x1="1249" y1="2502" x2="2171" y2="2502" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="2488" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">yes</text>
+<text x="1475" y="2532" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">decided with XACML 3.0</text>
+<line x1="2171" y1="2634" x2="309" y2="2634" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1240" y="2620" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">the answer goes back, and no token goes with it</text>
+<circle cx="82" cy="2634" r="24" fill="#14146e"/><text x="82" y="2643" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >8</text>
+<line x1="309" y1="2852" x2="1231" y2="2852" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="535" y="2838" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">takes the delegation back</text>
+<text x="535" y="2882" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">in her portal</text>
+<circle cx="82" cy="2852" r="24" fill="#14146e"/><text x="82" y="2861" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >9</text>
+<line x1="779" y1="2984" x2="1701" y2="2984" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="2970" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">makes its next call</text>
+<text x="1005" y="3014" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<circle cx="82" cy="2984" r="24" fill="#14146e"/><text x="82" y="2993" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >10</text>
+<line x1="1701" y1="3116" x2="1249" y2="3116" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1475" y="3102" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">trades the token, as always</text>
+<text x="1475" y="3146" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Token Exchange, RFC 8693</text>
+<g><rect x="1393.9" y="3150" width="162.2" height="36" rx="18" fill="#b91c1c"/><circle cx="1537.1" cy="3168" r="14" fill="#fff"/><text x="1537.1" y="3175" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="middle" >I</text><text x="1459" y="3175" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Refused</text></g>
+<line x1="1249" y1="3272" x2="1701" y2="3272" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="3258" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">refused: it has ended</text>
+<line x1="309" y1="3610" x2="1231" y2="3610" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="535" y="3596" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">delegates again, with paying</text>
+<text x="535" y="3640" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">asked every time</text>
+<circle cx="82" cy="3610" r="24" fill="#14146e"/><text x="82" y="3619" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >11</text>
+<line x1="779" y1="3742" x2="1701" y2="3742" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="3728" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">asks to pay Acme</text>
+<text x="1005" y="3772" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<circle cx="82" cy="3742" r="24" fill="#14146e"/><text x="82" y="3751" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >12</text>
+<line x1="1719" y1="3874" x2="2171" y2="3874" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="3860" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">calls payroll</text>
+<text x="1945" y="3904" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">with a token for payroll</text>
+<line x1="2171" y1="4006" x2="1249" y2="4006" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="3992" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">“May it pay, for Alice?”</text>
+<text x="1945" y="4036" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">AuthZEN 1.0</text>
+<g><rect x="1838.7" y="4040" width="212.6" height="36" rx="18" fill="#b91c1c"/><circle cx="2032.3000000000002" cy="4058" r="14" fill="#fff"/><text x="2032.3" y="4065" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="middle" >J</text><text x="1929" y="4065" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >May it pay?</text></g>
+<line x1="1249" y1="4162" x2="2171" y2="4162" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="4148" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">no: a person must approve</text>
+<line x1="2171" y1="4280" x2="779" y2="4280" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1945" y="4266" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">approval required</text>
+<line x1="779" y1="4398" x2="1231" y2="4398" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="4384" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">asks for this one payment</text>
+<text x="1005" y="4428" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">RFC 8693, with RFC 9396</text>
+<g><rect x="804.2" y="4432" width="401.59999999999997" height="36" rx="18" fill="#1d4ed8"/><circle cx="1186.8" cy="4450" r="14" fill="#fff"/><text x="1186.8" y="4457" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="middle" >K</text><text x="989" y="4457" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Assertion for this payment</text></g>
+<circle cx="82" cy="4398" r="24" fill="#14146e"/><text x="82" y="4407" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >13</text>
+<line x1="1231" y1="4554" x2="779" y2="4554" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="4540" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">not yet</text>
+<g><rect x="923.9" y="4566" width="162.2" height="36" rx="18" fill="#b91c1c"/><circle cx="1067.1" cy="4584" r="14" fill="#fff"/><text x="1067.1" y="4591" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="middle" >L</text><text x="989" y="4591" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Not yet</text></g>
+<line x1="1231" y1="4686" x2="309" y2="4686" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="4672" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">tells her: portal, email</text>
+<text x="1005" y="4716" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Shared Signals</text>
+<circle cx="82" cy="4686" r="24" fill="#14146e"/><text x="82" y="4695" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >14</text>
+<line x1="309" y1="4818" x2="1231" y2="4818" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="535" y="4804" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">signs in again, and approves</text>
+<text x="535" y="4848" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">password and a code</text>
+<circle cx="82" cy="4818" r="24" fill="#14146e"/><text x="82" y="4827" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >15</text>
+<line x1="779" y1="4950" x2="1231" y2="4950" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="4936" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">asks once more</text>
+<text x="1005" y="4980" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">JWT DPoP grant, RFC 9449</text>
+<g><rect x="804.2" y="4984" width="401.59999999999997" height="36" rx="18" fill="#1d4ed8"/><circle cx="1186.8" cy="5002" r="14" fill="#fff"/><text x="1186.8" y="5009" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="middle" >K</text><text x="989" y="5009" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Assertion for this payment</text></g>
+<circle cx="82" cy="4950" r="24" fill="#14146e"/><text x="82" y="4959" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >16</text>
+<line x1="1231" y1="5106" x2="779" y2="5106" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="5092" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">a token for this payment</text>
+<g><rect x="829.4" y="5118" width="351.2" height="36" rx="18" fill="#c2410c"/><circle cx="1161.6" cy="5136" r="14" fill="#fff"/><text x="1161.6" y="5143" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >M</text><text x="989" y="5143" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token for this payment</text></g>
+<line x1="779" y1="5238" x2="1701" y2="5238" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="5224" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">calls the tool again</text>
+<text x="1005" y="5268" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<g><rect x="829.4" y="5272" width="351.2" height="36" rx="18" fill="#c2410c"/><circle cx="1161.6" cy="5290" r="14" fill="#fff"/><text x="1161.6" y="5297" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >M</text><text x="989" y="5297" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token for this payment</text></g>
+<line x1="1701" y1="5394" x2="1249" y2="5394" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1475" y="5380" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">trades it</text>
+<text x="1475" y="5424" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Token Exchange, RFC 8693</text>
+<g><rect x="1299.4" y="5428" width="351.2" height="36" rx="18" fill="#c2410c"/><circle cx="1631.6" cy="5446" r="14" fill="#fff"/><text x="1631.6" y="5453" font-size="20" fill="#c2410c" font-weight="700" text-anchor="middle" >M</text><text x="1459" y="5453" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Token for this payment</text></g>
+<line x1="1249" y1="5550" x2="1701" y2="5550" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="5536" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">the same payment, for payroll</text>
+<g><rect x="1286.8" y="5562" width="376.4" height="36" rx="18" fill="#6d28a0"/><circle cx="1644.2" cy="5580" r="14" fill="#fff"/><text x="1644.2" y="5587" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="middle" >N</text><text x="1459" y="5587" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >The payment, for payroll</text></g>
+<line x1="1719" y1="5682" x2="2171" y2="5682" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="5668" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">calls payroll</text>
+<text x="1945" y="5712" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<g><rect x="1756.8" y="5716" width="376.4" height="36" rx="18" fill="#6d28a0"/><circle cx="2114.2" cy="5734" r="14" fill="#fff"/><text x="2114.2" y="5741" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="middle" >N</text><text x="1929" y="5741" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >The payment, for payroll</text></g>
+<line x1="2171" y1="5838" x2="1249" y2="5838" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1945" y="5824" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">“May it pay, now?”</text>
+<text x="1945" y="5868" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">AuthZEN 1.0</text>
+<g><rect x="1807.2" y="5872" width="275.6" height="36" rx="18" fill="#0d6e50"/><circle cx="2063.8" cy="5890" r="14" fill="#fff"/><text x="2063.8" y="5897" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="middle" >O</text><text x="1929" y="5897" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >May it pay, now?</text></g>
+<line x1="1249" y1="5994" x2="2171" y2="5994" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="5980" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">yes</text>
+<text x="1475" y="6024" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">decided with XACML 3.0</text>
+<line x1="2171" y1="6126" x2="309" y2="6126" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1240" y="6112" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Acme is paid, once</text>
+<line x1="309" y1="6344" x2="1231" y2="6344" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="535" y="6330" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">takes that delegation back</text>
+<text x="535" y="6374" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">the one that allowed paying</text>
+<circle cx="82" cy="6344" r="24" fill="#14146e"/><text x="82" y="6353" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >17</text>
+<line x1="779" y1="6476" x2="1701" y2="6476" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="6462" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">makes its next call</text>
+<text x="1005" y="6506" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">MCP</text>
+<circle cx="82" cy="6476" r="24" fill="#14146e"/><text x="82" y="6485" font-size="26" fill="#fff" font-weight="700" text-anchor="middle" >18</text>
+<line x1="1701" y1="6608" x2="1249" y2="6608" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1475" y="6594" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">trades the token, as always</text>
+<text x="1475" y="6638" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">Token Exchange, RFC 8693</text>
+<g><rect x="1393.9" y="6642" width="162.2" height="36" rx="18" fill="#b91c1c"/><circle cx="1537.1" cy="6660" r="14" fill="#fff"/><text x="1537.1" y="6667" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="middle" >P</text><text x="1459" y="6667" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Refused</text></g>
+<line x1="1249" y1="6764" x2="1701" y2="6764" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1475" y="6750" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">refused: it has ended</text>
+<line x1="779" y1="6882" x2="1231" y2="6882" stroke="#1f2937" stroke-width="3.5"  marker-end="url(#arrow)"/>
+<text x="1005" y="6868" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">is told to pay again, and asks</text>
+<text x="1005" y="6912" font-size="20" fill="#6b2fa0" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">PAR, RFC 9126</text>
+<g><rect x="848.3" y="6916" width="313.4" height="36" rx="18" fill="#b91c1c"/><circle cx="1142.7" cy="6934" r="14" fill="#fff"/><text x="1142.7" y="6941" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="middle" >R</text><text x="989" y="6941" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >Refused: no payment</text></g>
+<line x1="1231" y1="7038" x2="779" y2="7038" stroke="#1f2937" stroke-width="3.5" stroke-dasharray="14 9" marker-end="url(#arrow)"/>
+<text x="1005" y="7024" font-size="25" fill="#1f2937" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="9">refused at once</text>
+<rect x="2530" y="454" width="944" height="666" rx="14" fill="#fff" stroke="#475569" stroke-width="4"/><path d="M2530 518V468a14 14 0 0 1 14 -14H3460a14 14 0 0 1 14 14V518z" fill="#475569"/><circle cx="2570" cy="486" r="19" fill="#fff"/><text x="2570" y="495" font-size="25" fill="#475569" font-weight="700" text-anchor="middle" >A</text><text x="2602" y="495" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The sign-in request, pushed first — step 3</text>
+<text x="2556" y="558" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >Sent to /oauth2/par</text>
+<rect x="2552" y="572" width="900" height="334" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "response_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "code",</tspan></text>
+<text x="2572" y="650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="2572" y="674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "redirect_uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:42429/agent-lab/labs/e2e-cf-demo/landed",</tspan></text>
+<text x="2572" y="698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "openid",</tspan></text>
+<text x="2572" y="722" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "state"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "d8edb05eabe580c9499b4ac5",</tspan></text>
+<text x="2572" y="746" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "code_challenge"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "YfZ-_Objjc-WvnZSXwF2TBI1VaQVgldYrRT901CbE6Y",</tspan></text>
+<text x="2572" y="770" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "code_challenge_method"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "S256",</tspan></text>
+<text x="2572" y="794" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/resource",</tspan></text>
+<text x="2572" y="818" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nonce"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "pr9TKvEKODgLBEQUduIwvQ",</tspan></text>
+<text x="2572" y="842" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",</tspan></text>
+<text x="2572" y="866" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)"</tspan></text>
+<text x="2572" y="890" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="946" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >The answer</text>
+<rect x="2552" y="960" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="1014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "request_uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:request_uri:orknv6bYukV0Udo_Va9XiBdSqeJSboPk</tspan></text>
+<text x="2572" y="1038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      h7blNY-1pNs",</tspan></text>
+<text x="2572" y="1062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "expires_in"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 60</tspan></text>
+<text x="2572" y="1086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="2530" y="1166" width="944" height="858" rx="14" fill="#fff" stroke="#0d6e50" stroke-width="4"/><path d="M2530 1230V1180a14 14 0 0 1 14 -14H3460a14 14 0 0 1 14 14V1230z" fill="#0d6e50"/><circle cx="2570" cy="1198" r="19" fill="#fff"/><text x="2570" y="1207" font-size="25" fill="#0d6e50" font-weight="700" text-anchor="middle" >B</text><text x="2602" y="1207" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >ID token: Alice’s sign-in — step 3</text>
+<text x="2556" y="1270" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="2552" y="1284" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="1314" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="1338" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="2572" y="1362" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "JWT",</tspan></text>
+<text x="2572" y="1386" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43",</tspan></text>
+<text x="2572" y="1410" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "x5u"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/pki/chain/e2e-cf-demo/d996a7365fa98d6d870e1e4c8656a</tspan></text>
+<text x="2572" y="1434" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      53061bbda23d2e8c6a7cf5b96a33faa8825.pem"</tspan></text>
+<text x="2572" y="1458" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="1514" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="2552" y="1528" width="900" height="478" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="1558" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="1582" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="2572" y="1606" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="2572" y="1630" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="2572" y="1654" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583769,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:09 UTC</tspan></text>
+<text x="2572" y="1678" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nbf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583769,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:09 UTC</tspan></text>
+<text x="2572" y="1702" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798587369,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 23:36:09 UTC</tspan></text>
+<text x="2572" y="1726" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "auth_time"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583705,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:35:05 UTC</tspan></text>
+<text x="2572" y="1750" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "azp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="2572" y="1774" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "t2uoprNyngvss7Nmbcc59w",</tspan></text>
+<text x="2572" y="1798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "amr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="2572" y="1822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "pwd",</tspan></text>
+<text x="2572" y="1846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "otp"</tspan></text>
+<text x="2572" y="1870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="2572" y="1894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "acr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "mfa",</tspan></text>
+<text x="2572" y="1918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nonce"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "pr9TKvEKODgLBEQUduIwvQ",</tspan></text>
+<text x="2572" y="1942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "m-cBb7KLEO-sim7bji3IjR_aTW7ztrS1",</tspan></text>
+<text x="2572" y="1966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "at_hash"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "yVv_0h2Alf6klLHvLPDbE29_qVqbe2vF"</tspan></text>
+<text x="2572" y="1990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="3524" y="454" width="944" height="834" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="4"/><path d="M3524 518V468a14 14 0 0 1 14 -14H4454a14 14 0 0 1 14 14V518z" fill="#1d4ed8"/><circle cx="3564" cy="486" r="19" fill="#fff"/><text x="3564" y="495" font-size="25" fill="#1d4ed8" font-weight="700" text-anchor="middle" >C</text><text x="3596" y="495" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >Identity assertion (ID-JAG) — step 4</text>
+<text x="3550" y="558" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="3546" y="572" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="3566" y="650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "oauth-id-jag+jwt",</tspan></text>
+<text x="3566" y="674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43"</tspan></text>
+<text x="3566" y="698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="3550" y="754" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="3546" y="768" width="900" height="502" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="3566" y="846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="3566" y="870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="3566" y="894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="3566" y="918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583769,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:09 UTC</tspan></text>
+<text x="3566" y="942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584069,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:41:09 UTC</tspan></text>
+<text x="3566" y="966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "4906164b-a16e-42cf-8783-45a478878a38",</tspan></text>
+<text x="3566" y="990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "cnf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="3566" y="1014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "jkt"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "zzSmAQG6QyAPpcljsmC5to82su0iYAkQ7oopmb-2gAY"</tspan></text>
+<text x="3566" y="1038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="3566" y="1062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "auth_time"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583705,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:35:05 UTC</tspan></text>
+<text x="3566" y="1086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "acr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "mfa",</tspan></text>
+<text x="3566" y="1110" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "amr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="3566" y="1134" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "pwd",</tspan></text>
+<text x="3566" y="1158" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "otp"</tspan></text>
+<text x="3566" y="1182" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="3566" y="1206" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/payroll.read",</tspan></text>
+<text x="3566" y="1230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/"</tspan></text>
+<text x="3566" y="1254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="3524" y="1334" width="944" height="618" rx="14" fill="#fff" stroke="#475569" stroke-width="4"/><path d="M3524 1398V1348a14 14 0 0 1 14 -14H4454a14 14 0 0 1 14 14V1398z" fill="#475569"/><circle cx="3564" cy="1366" r="19" fill="#fff"/><text x="3564" y="1375" font-size="25" fill="#475569" font-weight="700" text-anchor="middle" >D</text><text x="3596" y="1375" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >DPoP proof: the assistant holds the key — step 4</text>
+<text x="3550" y="1438" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="3546" y="1452" width="900" height="262" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="1482" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="1506" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "dpop+jwt",</tspan></text>
+<text x="3566" y="1530" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="3566" y="1554" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jwk"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="3566" y="1578" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "kty"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "EC",</tspan></text>
+<text x="3566" y="1602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "x"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "oOYyUaNQUALYQBNMP_IVaJQrhvmTjAWpvUEVU_XdEpqTNMbeI15XYogVcpUv1XAK",</tspan></text>
+<text x="3566" y="1626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "y"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "GNvma3ZTs-la288wDbSCry121psc0h40uleQfa94UcDVdkNzZTASMToeaFY4BzET",</tspan></text>
+<text x="3566" y="1650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "crv"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "P-384"</tspan></text>
+<text x="3566" y="1674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="3566" y="1698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="3550" y="1754" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="3546" y="1768" width="900" height="166" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="1798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="1822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "8ab44f4e-5501-4335-b646-814033b0d670",</tspan></text>
+<text x="3566" y="1846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "htm"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "POST",</tspan></text>
+<text x="3566" y="1870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "htu"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as/oauth2/token",</tspan></text>
+<text x="3566" y="1894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583770</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:10 UTC</tspan></text>
+<text x="3566" y="1918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="4518" y="454" width="944" height="1506" rx="14" fill="#fff" stroke="#c2410c" stroke-width="4"/><path d="M4518 518V468a14 14 0 0 1 14 -14H5448a14 14 0 0 1 14 14V518z" fill="#c2410c"/><circle cx="4558" cy="486" r="19" fill="#fff"/><text x="4558" y="495" font-size="25" fill="#c2410c" font-weight="700" text-anchor="middle" >E</text><text x="4590" y="495" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >Token 2: for the gateway — step 4, used at 5 and 6</text>
+<text x="4544" y="558" font-size="20" fill="#c2410c" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="4540" y="572" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="4560" y="650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "at+jwt",</tspan></text>
+<text x="4560" y="674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43",</tspan></text>
+<text x="4560" y="698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "x5u"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/pki/chain/e2e-cf-demo/d996a7365fa98d6d870e1e4c8656a</tspan></text>
+<text x="4560" y="722" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      53061bbda23d2e8c6a7cf5b96a33faa8825.pem"</tspan></text>
+<text x="4560" y="746" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="4544" y="802" font-size="20" fill="#c2410c" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="4540" y="816" width="900" height="1126" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="4560" y="894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="4560" y="918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/",</tspan></text>
+<text x="4560" y="942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="4560" y="966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Bearer",</tspan></text>
+<text x="4560" y="990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "hpy4XAksxAma2rye3HakqQ",</tspan></text>
+<text x="4560" y="1014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583770,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:10 UTC</tspan></text>
+<text x="4560" y="1038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nbf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583770,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:10 UTC</tspan></text>
+<text x="4560" y="1062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584069,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:41:09 UTC</tspan></text>
+<text x="4560" y="1086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "status"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="1110" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "status_list"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="1134" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "idx"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 10443211,</tspan></text>
+<text x="4560" y="1158" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/status-lists/access-tokens"</tspan></text>
+<text x="4560" y="1182" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="4560" y="1206" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="1230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "username"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="4560" y="1254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.read",</tspan></text>
+<text x="4560" y="1278" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "operations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="1302" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "list",</tspan></text>
+<text x="4560" y="1326" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "payroll.read"</tspan></text>
+<text x="4560" y="1350" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="4560" y="1374" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="1398" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="1422" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="4560" y="1446" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676"</tspan></text>
+<text x="4560" y="1470" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="1494" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin_clients"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="1518" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="4560" y="1542" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="4560" y="1566" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "at"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583770057</tspan></text>
+<text x="4560" y="1590" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="4560" y="1614" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="4560" y="1638" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "situation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent-for-person",</tspan></text>
+<text x="4560" y="1662" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="4560" y="1686" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "actor"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="1710" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "relationshipId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "8ec7858a-997c-4323-8cf3-31b0d398ca64",</tspan></text>
+<text x="4560" y="1734" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sessionId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "cd47e75e-1543-4797-a129-7857136760ec",</tspan></text>
+<text x="4560" y="1758" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="1782" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="1806" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as"</tspan></text>
+<text x="4560" y="1830" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="1854" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "cnf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="1878" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "jkt"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "zzSmAQG6QyAPpcljsmC5to82su0iYAkQ7oopmb-2gAY"</tspan></text>
+<text x="4560" y="1902" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="4560" y="1926" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="4518" y="2006" width="944" height="546" rx="14" fill="#fff" stroke="#475569" stroke-width="4"/><path d="M4518 2070V2020a14 14 0 0 1 14 -14H5448a14 14 0 0 1 14 14V2070z" fill="#475569"/><circle cx="4558" cy="2038" r="19" fill="#fff"/><text x="4558" y="2047" font-size="25" fill="#475569" font-weight="700" text-anchor="middle" >F</text><text x="4590" y="2047" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >How ContextForge signs in: with a key — step 6</text>
+<text x="4544" y="2110" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="4540" y="2124" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="2154" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="2178" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="4560" y="2202" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "67ab49d1-2a27-4b00-b6ce-167a45684e96",</tspan></text>
+<text x="4560" y="2226" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "JWT"</tspan></text>
+<text x="4560" y="2250" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="4544" y="2306" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="4540" y="2320" width="900" height="214" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="2350" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="2374" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="4560" y="2398" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="4560" y="2422" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as/oauth2/token",</tspan></text>
+<text x="4560" y="2446" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583771,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:11 UTC</tspan></text>
+<text x="4560" y="2470" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584071,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:41:11 UTC</tspan></text>
+<text x="4560" y="2494" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "a54fb344e1f40f01bf292df34d9e34b8"</tspan></text>
+<text x="4560" y="2518" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="5512" y="454" width="944" height="1506" rx="14" fill="#fff" stroke="#6d28a0" stroke-width="4"/><path d="M5512 518V468a14 14 0 0 1 14 -14H6442a14 14 0 0 1 14 14V518z" fill="#6d28a0"/><circle cx="5552" cy="486" r="19" fill="#fff"/><text x="5552" y="495" font-size="25" fill="#6d28a0" font-weight="700" text-anchor="middle" >G</text><text x="5584" y="495" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >Token 3: for payroll — step 6, used at step 7</text>
+<text x="5538" y="558" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="5534" y="572" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="5554" y="602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="5554" y="626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="5554" y="650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "at+jwt",</tspan></text>
+<text x="5554" y="674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43",</tspan></text>
+<text x="5554" y="698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "x5u"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/pki/chain/e2e-cf-demo/d996a7365fa98d6d870e1e4c8656a</tspan></text>
+<text x="5554" y="722" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      53061bbda23d2e8c6a7cf5b96a33faa8825.pem"</tspan></text>
+<text x="5554" y="746" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="5538" y="802" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="5534" y="816" width="900" height="1126" rx="8" fill="#f1f5f9"/>
+<text x="5554" y="846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="5554" y="870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="5554" y="894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="5554" y="918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/",</tspan></text>
+<text x="5554" y="942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="5554" y="966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Bearer",</tspan></text>
+<text x="5554" y="990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "4MbQhBTaemXxbtPHOCOnxg",</tspan></text>
+<text x="5554" y="1014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583771,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:11 UTC</tspan></text>
+<text x="5554" y="1038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nbf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583771,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:36:11 UTC</tspan></text>
+<text x="5554" y="1062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584069,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:41:09 UTC</tspan></text>
+<text x="5554" y="1086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "status"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="1110" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "status_list"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="1134" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "idx"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 10443212,</tspan></text>
+<text x="5554" y="1158" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/status-lists/access-tokens"</tspan></text>
+<text x="5554" y="1182" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="1206" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="5554" y="1230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "username"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="5554" y="1254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.read",</tspan></text>
+<text x="5554" y="1278" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "operations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="1302" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "list",</tspan></text>
+<text x="5554" y="1326" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "payroll.read"</tspan></text>
+<text x="5554" y="1350" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="5554" y="1374" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="1398" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="5554" y="1422" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676"</tspan></text>
+<text x="5554" y="1446" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="5554" y="1470" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin_clients"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="1494" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="5554" y="1518" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="5554" y="1542" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "at"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583770057</tspan></text>
+<text x="5554" y="1566" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="1590" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="5554" y="1614" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "situation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent-for-person",</tspan></text>
+<text x="5554" y="1638" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="5554" y="1662" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "actor"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="5554" y="1686" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "relationshipId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "8ec7858a-997c-4323-8cf3-31b0d398ca64",</tspan></text>
+<text x="5554" y="1710" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sessionId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "2d72dee4-9e22-4229-a2c7-16f2cd589b11",</tspan></text>
+<text x="5554" y="1734" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="1758" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:client:e2e-gateway-demo",</tspan></text>
+<text x="5554" y="1782" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="5554" y="1806" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="1830" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="5554" y="1854" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as"</tspan></text>
+<text x="5554" y="1878" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="1902" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="5554" y="1926" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="6506" y="454" width="944" height="1098" rx="14" fill="#fff" stroke="#475569" stroke-width="4"/><path d="M6506 518V468a14 14 0 0 1 14 -14H7436a14 14 0 0 1 14 14V518z" fill="#475569"/><circle cx="6546" cy="486" r="19" fill="#fff"/><text x="6546" y="495" font-size="25" fill="#475569" font-weight="700" text-anchor="middle" >H</text><text x="6578" y="495" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >AuthZEN: the question and the answer — step 7</text>
+<text x="6532" y="558" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >The payroll service asks</text>
+<rect x="6528" y="572" width="900" height="574" rx="8" fill="#f1f5f9"/>
+<text x="6548" y="602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="6548" y="626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="650" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent",</tspan></text>
+<text x="6548" y="674" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c"</tspan></text>
+<text x="6548" y="698" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="722" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "action"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="746" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "name"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.read"</tspan></text>
+<text x="6548" y="770" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="794" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="818" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tool",</tspan></text>
+<text x="6548" y="842" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-read"</tspan></text>
+<text x="6548" y="866" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="890" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="914" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "application"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="6548" y="938" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "supported_obligations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="6548" y="962" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      "custom"</tspan></text>
+<text x="6548" y="986" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    ],</tspan></text>
+<text x="6548" y="1010" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="1034" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "2d72dee4-9e22-4229-a2c7-16f2cd589b11",</tspan></text>
+<text x="6548" y="1058" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "8ec7858a-997c-4323-8cf3-31b0d398ca64"</tspan></text>
+<text x="6548" y="1082" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="6548" y="1106" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="6548" y="1130" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="6532" y="1186" font-size="20" fill="#475569" font-weight="700" text-anchor="start" >Iya-STS answers</text>
+<rect x="6528" y="1200" width="900" height="334" rx="8" fill="#f1f5f9"/>
+<text x="6548" y="1230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="6548" y="1254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "decision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> true,</tspan></text>
+<text x="6548" y="1278" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="1302" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="1326" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "decision_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ad2a61ac-2b5d-40d0-bd74-471744e67b41",</tspan></text>
+<text x="6548" y="1350" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "max_age"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 0,</tspan></text>
+<text x="6548" y="1374" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:xacml:policy:agent-authorization",</tspan></text>
+<text x="6548" y="1398" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy_revision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 5,</tspan></text>
+<text x="6548" y="1422" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "8ec7858a-997c-4323-8cf3-31b0d398ca64",</tspan></text>
+<text x="6548" y="1446" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "2d72dee4-9e22-4229-a2c7-16f2cd589b11"</tspan></text>
+<text x="6548" y="1470" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="6548" y="1494" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="6548" y="1518" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="2530" y="2712" width="944" height="682" rx="14" fill="#fff" stroke="#b91c1c" stroke-width="4"/><path d="M2530 2776V2726a14 14 0 0 1 14 -14H3460a14 14 0 0 1 14 14V2776z" fill="#b91c1c"/><circle cx="2570" cy="2744" r="19" fill="#fff"/><text x="2570" y="2753" font-size="25" fill="#b91c1c" font-weight="700" text-anchor="middle" >I</text><text x="2602" y="2753" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The trade that was refused — step 10</text>
+<text x="2556" y="2816" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >Sent by ContextForge</text>
+<rect x="2552" y="2830" width="900" height="310" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="2860" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="2884" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "grant_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:grant-type:token-exchange",</tspan></text>
+<text x="2572" y="2908" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject_token"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)",</tspan></text>
+<text x="2572" y="2932" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject_token_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:token-type:access_token",</tspan></text>
+<text x="2572" y="2956" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "requested_token_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:token-type:access_token",</tspan></text>
+<text x="2572" y="2980" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "audience"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/",</tspan></text>
+<text x="2572" y="3004" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll.read https://payroll-demo.examp</tspan></text>
+<text x="2572" y="3028" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      le.com/payroll.pay",</tspan></text>
+<text x="2572" y="3052" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",</tspan></text>
+<text x="2572" y="3076" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)",</tspan></text>
+<text x="2572" y="3100" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo"</tspan></text>
+<text x="2572" y="3124" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="3180" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >The answer, status 400</text>
+<rect x="2552" y="3194" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="3224" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="3248" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "invalid_request",</tspan></text>
+<text x="2572" y="3272" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error_description"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "The delegation or the session the subject_token was issued o</tspan></text>
+<text x="2572" y="3296" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      n has ended."</tspan></text>
+<text x="2572" y="3320" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="3374" font-size="17" fill="#475569" font-weight="400" text-anchor="start" >Sent at 22:39:28 UTC. The token in it expires at 22:44:18 UTC.</text>
+<rect x="2530" y="3470" width="944" height="1386" rx="14" fill="#fff" stroke="#b91c1c" stroke-width="4"/><path d="M2530 3534V3484a14 14 0 0 1 14 -14H3460a14 14 0 0 1 14 14V3534z" fill="#b91c1c"/><circle cx="2570" cy="3502" r="19" fill="#fff"/><text x="2570" y="3511" font-size="25" fill="#b91c1c" font-weight="700" text-anchor="middle" >J</text><text x="2602" y="3511" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >AuthZEN: may it pay? — step 12</text>
+<text x="2556" y="3574" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >The payroll service asks</text>
+<rect x="2552" y="3588" width="900" height="574" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="3618" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="3642" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="3666" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent",</tspan></text>
+<text x="2572" y="3690" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c"</tspan></text>
+<text x="2572" y="3714" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="2572" y="3738" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "action"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="3762" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "name"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.pay"</tspan></text>
+<text x="2572" y="3786" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="2572" y="3810" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="3834" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tool",</tspan></text>
+<text x="2572" y="3858" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay"</tspan></text>
+<text x="2572" y="3882" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="2572" y="3906" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="3930" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "application"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="2572" y="3954" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "supported_obligations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="2572" y="3978" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      "custom"</tspan></text>
+<text x="2572" y="4002" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    ],</tspan></text>
+<text x="2572" y="4026" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="4050" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "30f7b84f-8bb7-402e-8e83-dc01c5f57c63",</tspan></text>
+<text x="2572" y="4074" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9"</tspan></text>
+<text x="2572" y="4098" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="2572" y="4122" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="2572" y="4146" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="4202" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >Iya-STS answers</text>
+<rect x="2552" y="4216" width="900" height="622" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="4246" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="4270" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "decision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> false,</tspan></text>
+<text x="2572" y="4294" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="4318" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="4342" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "decision_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e1455fae-e5f8-4569-9b0c-d1aad824949c",</tspan></text>
+<text x="2572" y="4366" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "max_age"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 0,</tspan></text>
+<text x="2572" y="4390" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:xacml:policy:agent-authorization",</tspan></text>
+<text x="2572" y="4414" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy_revision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 5,</tspan></text>
+<text x="2572" y="4438" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9",</tspan></text>
+<text x="2572" y="4462" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "30f7b84f-8bb7-402e-8e83-dc01c5f57c63"</tspan></text>
+<text x="2572" y="4486" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    },</tspan></text>
+<text x="2572" y="4510" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "obligations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="2572" y="4534" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      {</tspan></text>
+<text x="2572" y="4558" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "obligation-1",</tspan></text>
+<text x="2572" y="4582" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "custom",</tspan></text>
+<text x="2572" y="4606" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "properties"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="2572" y="4630" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">          "xacml_obligation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:xacml:obligation:agent-approval",</tspan></text>
+<text x="2572" y="4654" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">          "authorization_details_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent_transaction",</tspan></text>
+<text x="2572" y="4678" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">          "approval"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ciba",</tspan></text>
+<text x="2572" y="4702" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">          "approver"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676"</tspan></text>
+<text x="2572" y="4726" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">        }</tspan></text>
+<text x="2572" y="4750" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      }</tspan></text>
+<text x="2572" y="4774" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    ]</tspan></text>
+<text x="2572" y="4798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="2572" y="4822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="3524" y="3470" width="944" height="1218" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="4"/><path d="M3524 3534V3484a14 14 0 0 1 14 -14H4454a14 14 0 0 1 14 14V3534z" fill="#1d4ed8"/><circle cx="3564" cy="3502" r="19" fill="#fff"/><text x="3564" y="3511" font-size="25" fill="#1d4ed8" font-weight="700" text-anchor="middle" >K</text><text x="3596" y="3511" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >Identity assertion for this one payment — step 13</text>
+<text x="3550" y="3574" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="3546" y="3588" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="3618" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="3642" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="3566" y="3666" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "oauth-id-jag+jwt",</tspan></text>
+<text x="3566" y="3690" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43"</tspan></text>
+<text x="3566" y="3714" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="3550" y="3770" font-size="20" fill="#1d4ed8" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="3546" y="3784" width="900" height="886" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="3814" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="3838" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="3566" y="3862" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="3566" y="3886" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="3566" y="3910" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="3566" y="3934" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584031,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:40:31 UTC</tspan></text>
+<text x="3566" y="3958" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584331,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:45:31 UTC</tspan></text>
+<text x="3566" y="3982" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "be759563-458f-4966-b159-cd0574bc5f36",</tspan></text>
+<text x="3566" y="4006" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "cnf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="3566" y="4030" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "jkt"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "dG5f8cJ6zTpR1j4iHZplsSSS7yN_HLpzu5hULD1-0Vg"</tspan></text>
+<text x="3566" y="4054" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="3566" y="4078" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "auth_time"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798583705,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:35:05 UTC</tspan></text>
+<text x="3566" y="4102" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "acr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "mfa",</tspan></text>
+<text x="3566" y="4126" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "amr"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="3566" y="4150" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "pwd",</tspan></text>
+<text x="3566" y="4174" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "otp"</tspan></text>
+<text x="3566" y="4198" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="3566" y="4222" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/payroll.pay",</tspan></text>
+<text x="3566" y="4246" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/",</tspan></text>
+<text x="3566" y="4270" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "authorization_details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="3566" y="4294" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="3566" y="4318" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent_transaction",</tspan></text>
+<text x="3566" y="4342" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "transaction_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tx-8c47e456c5cc5f2e",</tspan></text>
+<text x="3566" y="4366" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "actions"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="3566" y="4390" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">        "payroll.pay"</tspan></text>
+<text x="3566" y="4414" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      ],</tspan></text>
+<text x="3566" y="4438" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "identifier"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay",</tspan></text>
+<text x="3566" y="4462" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="3566" y="4486" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "invoice"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "1042"</tspan></text>
+<text x="3566" y="4510" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      },</tspan></text>
+<text x="3566" y="4534" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "payee"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Acme Ltd",</tspan></text>
+<text x="3566" y="4558" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "amount"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "100.00",</tspan></text>
+<text x="3566" y="4582" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "currency"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "USD"</tspan></text>
+<text x="3566" y="4606" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="3566" y="4630" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ]</tspan></text>
+<text x="3566" y="4654" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="3524" y="4734" width="944" height="426" rx="14" fill="#fff" stroke="#b91c1c" stroke-width="4"/><path d="M3524 4798V4748a14 14 0 0 1 14 -14H4454a14 14 0 0 1 14 14V4798z" fill="#b91c1c"/><circle cx="3564" cy="4766" r="19" fill="#fff"/><text x="3564" y="4775" font-size="25" fill="#b91c1c" font-weight="700" text-anchor="middle" >L</text><text x="3596" y="4775" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The answer, before Alice approves — step 13</text>
+<text x="3550" y="4838" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >Sent by the assistant</text>
+<rect x="3546" y="4852" width="900" height="118" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="4882" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="4906" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="3566" y="4930" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "grant_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:grant-type:jwt-dpop"</tspan></text>
+<text x="3566" y="4954" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="3550" y="5010" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >The answer, status 400</text>
+<rect x="3546" y="5024" width="900" height="118" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="5054" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="5078" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "authorization_pending",</tspan></text>
+<text x="3566" y="5102" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error_description"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "The transaction waits for a person to approve it."</tspan></text>
+<text x="3566" y="5126" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="4518" y="3470" width="944" height="1866" rx="14" fill="#fff" stroke="#c2410c" stroke-width="4"/><path d="M4518 3534V3484a14 14 0 0 1 14 -14H5448a14 14 0 0 1 14 14V3534z" fill="#c2410c"/><circle cx="4558" cy="3502" r="19" fill="#fff"/><text x="4558" y="3511" font-size="25" fill="#c2410c" font-weight="700" text-anchor="middle" >M</text><text x="4590" y="3511" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The token for this payment — step 16</text>
+<text x="4544" y="3574" font-size="20" fill="#c2410c" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="4540" y="3588" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="3618" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="3642" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="4560" y="3666" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "at+jwt",</tspan></text>
+<text x="4560" y="3690" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43",</tspan></text>
+<text x="4560" y="3714" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "x5u"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/pki/chain/e2e-cf-demo/d996a7365fa98d6d870e1e4c8656a</tspan></text>
+<text x="4560" y="3738" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      53061bbda23d2e8c6a7cf5b96a33faa8825.pem"</tspan></text>
+<text x="4560" y="3762" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="4544" y="3818" font-size="20" fill="#c2410c" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="4540" y="3832" width="900" height="1486" rx="8" fill="#f1f5f9"/>
+<text x="4560" y="3862" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="4560" y="3886" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="4560" y="3910" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="4560" y="3934" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://gateway-demo.example.com/",</tspan></text>
+<text x="4560" y="3958" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="4560" y="3982" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Bearer",</tspan></text>
+<text x="4560" y="4006" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "vO2AOhrbm16XPWRH8ggX9w",</tspan></text>
+<text x="4560" y="4030" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:42:29 UTC</tspan></text>
+<text x="4560" y="4054" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nbf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:42:29 UTC</tspan></text>
+<text x="4560" y="4078" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584449,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:47:29 UTC</tspan></text>
+<text x="4560" y="4102" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "status"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="4126" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "status_list"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="4150" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "idx"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 14553061,</tspan></text>
+<text x="4560" y="4174" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/status-lists/access-tokens"</tspan></text>
+<text x="4560" y="4198" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="4560" y="4222" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="4246" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "username"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="4560" y="4270" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.pay",</tspan></text>
+<text x="4560" y="4294" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "operations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="4318" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "payroll.pay"</tspan></text>
+<text x="4560" y="4342" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="4560" y="4366" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="4390" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="4414" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="4560" y="4438" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676"</tspan></text>
+<text x="4560" y="4462" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="4486" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin_clients"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="4510" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="4560" y="4534" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="4560" y="4558" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "at"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149086</tspan></text>
+<text x="4560" y="4582" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="4560" y="4606" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="4560" y="4630" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "situation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent-for-person",</tspan></text>
+<text x="4560" y="4654" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="4560" y="4678" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "actor"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="4702" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "relationshipId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9",</tspan></text>
+<text x="4560" y="4726" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sessionId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "91f06c69-ae73-4a19-8e18-67121f850183",</tspan></text>
+<text x="4560" y="4750" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="4774" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="4560" y="4798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as"</tspan></text>
+<text x="4560" y="4822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="4846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "cnf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="4870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "jkt"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "dG5f8cJ6zTpR1j4iHZplsSSS7yN_HLpzu5hULD1-0Vg"</tspan></text>
+<text x="4560" y="4894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="4560" y="4918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "authorization_details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="4942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="4560" y="4966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent_transaction",</tspan></text>
+<text x="4560" y="4990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "transaction_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tx-8c47e456c5cc5f2e",</tspan></text>
+<text x="4560" y="5014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "actions"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="4560" y="5038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">        "payroll.pay"</tspan></text>
+<text x="4560" y="5062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      ],</tspan></text>
+<text x="4560" y="5086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "identifier"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay",</tspan></text>
+<text x="4560" y="5110" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="4560" y="5134" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "invoice"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "1042"</tspan></text>
+<text x="4560" y="5158" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      },</tspan></text>
+<text x="4560" y="5182" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "payee"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Acme Ltd",</tspan></text>
+<text x="4560" y="5206" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "amount"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "100.00",</tspan></text>
+<text x="4560" y="5230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "currency"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "USD"</tspan></text>
+<text x="4560" y="5254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="4560" y="5278" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ]</tspan></text>
+<text x="4560" y="5302" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="5512" y="3470" width="944" height="1866" rx="14" fill="#fff" stroke="#6d28a0" stroke-width="4"/><path d="M5512 3534V3484a14 14 0 0 1 14 -14H6442a14 14 0 0 1 14 14V3534z" fill="#6d28a0"/><circle cx="5552" cy="3502" r="19" fill="#fff"/><text x="5552" y="3511" font-size="25" fill="#6d28a0" font-weight="700" text-anchor="middle" >N</text><text x="5584" y="3511" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The same payment, for payroll — step 16</text>
+<text x="5538" y="3574" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="start" >JWT Header</text>
+<rect x="5534" y="3588" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="5554" y="3618" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="5554" y="3642" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "alg"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "ES384",</tspan></text>
+<text x="5554" y="3666" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "at+jwt",</tspan></text>
+<text x="5554" y="3690" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "kid"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "sts-es384-a7e6ab43",</tspan></text>
+<text x="5554" y="3714" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "x5u"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/pki/chain/e2e-cf-demo/d996a7365fa98d6d870e1e4c8656a</tspan></text>
+<text x="5554" y="3738" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      53061bbda23d2e8c6a7cf5b96a33faa8825.pem"</tspan></text>
+<text x="5554" y="3762" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="5538" y="3818" font-size="20" fill="#6d28a0" font-weight="700" text-anchor="start" >JWT Payload</text>
+<rect x="5534" y="3832" width="900" height="1486" rx="8" fill="#f1f5f9"/>
+<text x="5554" y="3862" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="5554" y="3886" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="5554" y="3910" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676",</tspan></text>
+<text x="5554" y="3934" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "aud"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/",</tspan></text>
+<text x="5554" y="3958" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="5554" y="3982" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "typ"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Bearer",</tspan></text>
+<text x="5554" y="4006" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "jti"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "FogXzyDjZZeLBQLof_yA5W",</tspan></text>
+<text x="5554" y="4030" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "iat"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:42:29 UTC</tspan></text>
+<text x="5554" y="4054" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "nbf"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:42:29 UTC</tspan></text>
+<text x="5554" y="4078" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "exp"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584449,</tspan><tspan fill="#64748b" font-style="italic">   ← 2026-12-29 22:47:29 UTC</tspan></text>
+<text x="5554" y="4102" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "status"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="4126" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "status_list"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="4150" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "idx"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 14553062,</tspan></text>
+<text x="5554" y="4174" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "uri"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/status-lists/access-tokens"</tspan></text>
+<text x="5554" y="4198" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="4222" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="5554" y="4246" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "username"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="5554" y="4270" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.pay",</tspan></text>
+<text x="5554" y="4294" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "operations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="4318" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">    "payroll.pay"</tspan></text>
+<text x="5554" y="4342" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="5554" y="4366" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="4390" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo",</tspan></text>
+<text x="5554" y="4414" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:1322c479-e09e-462f-964c-c1a65f18b676"</tspan></text>
+<text x="5554" y="4438" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="5554" y="4462" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sts_origin_clients"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="4486" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="5554" y="4510" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="5554" y="4534" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "at"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 1798584149086</tspan></text>
+<text x="5554" y="4558" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="4582" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ],</tspan></text>
+<text x="5554" y="4606" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "situation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent-for-person",</tspan></text>
+<text x="5554" y="4630" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "alice-demo@people.example.com",</tspan></text>
+<text x="5554" y="4654" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "actor"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="5554" y="4678" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "relationshipId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9",</tspan></text>
+<text x="5554" y="4702" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "sessionId"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "30f7b84f-8bb7-402e-8e83-dc01c5f57c63",</tspan></text>
+<text x="5554" y="4726" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="4750" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:client:e2e-gateway-demo",</tspan></text>
+<text x="5554" y="4774" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as",</tspan></text>
+<text x="5554" y="4798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "act"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="4822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "sub"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c",</tspan></text>
+<text x="5554" y="4846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "iss"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/payroll-as"</tspan></text>
+<text x="5554" y="4870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="4894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="5554" y="4918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "authorization_details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="4942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    {</tspan></text>
+<text x="5554" y="4966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent_transaction",</tspan></text>
+<text x="5554" y="4990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "transaction_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tx-8c47e456c5cc5f2e",</tspan></text>
+<text x="5554" y="5014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "actions"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="5554" y="5038" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">        "payroll.pay"</tspan></text>
+<text x="5554" y="5062" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      ],</tspan></text>
+<text x="5554" y="5086" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "identifier"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay",</tspan></text>
+<text x="5554" y="5110" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="5554" y="5134" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "invoice"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "1042"</tspan></text>
+<text x="5554" y="5158" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      },</tspan></text>
+<text x="5554" y="5182" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "payee"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Acme Ltd",</tspan></text>
+<text x="5554" y="5206" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "amount"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "100.00",</tspan></text>
+<text x="5554" y="5230" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "currency"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "USD"</tspan></text>
+<text x="5554" y="5254" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="5554" y="5278" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  ]</tspan></text>
+<text x="5554" y="5302" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="6506" y="3470" width="944" height="1578" rx="14" fill="#fff" stroke="#0d6e50" stroke-width="4"/><path d="M6506 3534V3484a14 14 0 0 1 14 -14H7436a14 14 0 0 1 14 14V3534z" fill="#0d6e50"/><circle cx="6546" cy="3502" r="19" fill="#fff"/><text x="6546" y="3511" font-size="25" fill="#0d6e50" font-weight="700" text-anchor="middle" >O</text><text x="6578" y="3511" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >AuthZEN: the same question, after her yes — step 16</text>
+<text x="6532" y="3574" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="start" >The payroll service asks</text>
+<rect x="6528" y="3588" width="900" height="1054" rx="8" fill="#f1f5f9"/>
+<text x="6548" y="3618" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="6548" y="3642" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="3666" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent",</tspan></text>
+<text x="6548" y="3690" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:uuid:93c1ea93-4af7-42a5-a179-90829933d31c"</tspan></text>
+<text x="6548" y="3714" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="3738" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "action"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="3762" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "name"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "payroll.pay"</tspan></text>
+<text x="6548" y="3786" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="3810" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="3834" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tool",</tspan></text>
+<text x="6548" y="3858" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay"</tspan></text>
+<text x="6548" y="3882" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  },</tspan></text>
+<text x="6548" y="3906" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="3930" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "application"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo",</tspan></text>
+<text x="6548" y="3954" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "supported_obligations"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="6548" y="3978" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      "custom"</tspan></text>
+<text x="6548" y="4002" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    ],</tspan></text>
+<text x="6548" y="4026" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="4050" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "30f7b84f-8bb7-402e-8e83-dc01c5f57c63",</tspan></text>
+<text x="6548" y="4074" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9",</tspan></text>
+<text x="6548" y="4098" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "transaction"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="4122" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "agent_transaction",</tspan></text>
+<text x="6548" y="4146" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "transaction_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "tx-8c47e456c5cc5f2e",</tspan></text>
+<text x="6548" y="4170" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "actions"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="6548" y="4194" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">          "payroll.pay"</tspan></text>
+<text x="6548" y="4218" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">        ],</tspan></text>
+<text x="6548" y="4242" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "identifier"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll-pay",</tspan></text>
+<text x="6548" y="4266" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "details"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="4290" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">          "invoice"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "1042"</tspan></text>
+<text x="6548" y="4314" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">        },</tspan></text>
+<text x="6548" y="4338" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "payee"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "Acme Ltd",</tspan></text>
+<text x="6548" y="4362" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "amount"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "100.00",</tspan></text>
+<text x="6548" y="4386" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">        "currency"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "USD"</tspan></text>
+<text x="6548" y="4410" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      },</tspan></text>
+<text x="6548" y="4434" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "scopes"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="6548" y="4458" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">        "payroll.pay"</tspan></text>
+<text x="6548" y="4482" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      ],</tspan></text>
+<text x="6548" y="4506" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "audiences"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> [</tspan></text>
+<text x="6548" y="4530" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">        "https://payroll-demo.example.com/"</tspan></text>
+<text x="6548" y="4554" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">      ]</tspan></text>
+<text x="6548" y="4578" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="6548" y="4602" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="6548" y="4626" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="6532" y="4682" font-size="20" fill="#0d6e50" font-weight="700" text-anchor="start" >Iya-STS answers</text>
+<rect x="6528" y="4696" width="900" height="334" rx="8" fill="#f1f5f9"/>
+<text x="6548" y="4726" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="6548" y="4750" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "decision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> true,</tspan></text>
+<text x="6548" y="4774" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "context"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="4798" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">    "sts_agent"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> {</tspan></text>
+<text x="6548" y="4822" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "decision_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "feeab35c-df12-46c1-9490-d5f4d8973c9f",</tspan></text>
+<text x="6548" y="4846" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "max_age"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 0,</tspan></text>
+<text x="6548" y="4870" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:sts:xacml:policy:agent-authorization",</tspan></text>
+<text x="6548" y="4894" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "policy_revision"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#0f766e"> 5,</tspan></text>
+<text x="6548" y="4918" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "delegation"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "48d49668-df13-4faf-8986-ac13562cf8c9",</tspan></text>
+<text x="6548" y="4942" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">      "session"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "30f7b84f-8bb7-402e-8e83-dc01c5f57c63"</tspan></text>
+<text x="6548" y="4966" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">    }</tspan></text>
+<text x="6548" y="4990" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">  }</tspan></text>
+<text x="6548" y="5014" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<rect x="2530" y="6204" width="944" height="682" rx="14" fill="#fff" stroke="#b91c1c" stroke-width="4"/><path d="M2530 6268V6218a14 14 0 0 1 14 -14H3460a14 14 0 0 1 14 14V6268z" fill="#b91c1c"/><circle cx="2570" cy="6236" r="19" fill="#fff"/><text x="2570" y="6245" font-size="25" fill="#b91c1c" font-weight="700" text-anchor="middle" >P</text><text x="2602" y="6245" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >The next call, refused — step 18</text>
+<text x="2556" y="6308" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >Sent by ContextForge</text>
+<rect x="2552" y="6322" width="900" height="310" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="6352" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="6376" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "grant_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:grant-type:token-exchange",</tspan></text>
+<text x="2572" y="6400" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject_token"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)",</tspan></text>
+<text x="2572" y="6424" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "subject_token_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:token-type:access_token",</tspan></text>
+<text x="2572" y="6448" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "requested_token_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:token-type:access_token",</tspan></text>
+<text x="2572" y="6472" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "audience"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/",</tspan></text>
+<text x="2572" y="6496" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://payroll-demo.example.com/payroll.read https://payroll-demo.examp</tspan></text>
+<text x="2572" y="6520" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      le.com/payroll.pay",</tspan></text>
+<text x="2572" y="6544" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",</tspan></text>
+<text x="2572" y="6568" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)",</tspan></text>
+<text x="2572" y="6592" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-gateway-demo"</tspan></text>
+<text x="2572" y="6616" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="6672" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >The answer, status 400</text>
+<rect x="2552" y="6686" width="900" height="142" rx="8" fill="#f1f5f9"/>
+<text x="2572" y="6716" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="2572" y="6740" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "invalid_request",</tspan></text>
+<text x="2572" y="6764" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "error_description"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "The delegation or the session the subject_token was issued o</tspan></text>
+<text x="2572" y="6788" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#9a3412">      n has ended."</tspan></text>
+<text x="2572" y="6812" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="2556" y="6866" font-size="17" fill="#475569" font-weight="400" text-anchor="start" >Sent at 22:43:17 UTC. The token in it expires at 22:48:09 UTC.</text>
+<rect x="3524" y="6204" width="944" height="498" rx="14" fill="#fff" stroke="#b91c1c" stroke-width="4"/><path d="M3524 6268V6218a14 14 0 0 1 14 -14H4454a14 14 0 0 1 14 14V6268z" fill="#b91c1c"/><circle cx="3564" cy="6236" r="19" fill="#fff"/><text x="3564" y="6245" font-size="25" fill="#b91c1c" font-weight="700" text-anchor="middle" >R</text><text x="3596" y="6245" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >Paying again, refused — step 18</text>
+<text x="3550" y="6308" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >The assistant asks for Alice’s sign-in</text>
+<rect x="3546" y="6322" width="900" height="190" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="6352" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="6376" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "response_type"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "code",</tspan></text>
+<text x="3566" y="6400" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_id"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "e2e-web-demo",</tspan></text>
+<text x="3566" y="6424" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "scope"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "openid",</tspan></text>
+<text x="3566" y="6448" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "resource"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "https://localhost:8081/realm/e2e-cf-demo/resource",</tspan></text>
+<text x="3566" y="6472" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "client_assertion"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "(decoded)"</tspan></text>
+<text x="3566" y="6496" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text>
+<text x="3550" y="6552" font-size="20" fill="#b91c1c" font-weight="700" text-anchor="start" >Refused: from the log of Iya-STS</text>
+<rect x="3546" y="6566" width="900" height="118" rx="8" fill="#f1f5f9"/>
+<text x="3566" y="6596" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">{</tspan></text>
+<text x="3566" y="6620" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "outcome"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "refused",</tspan></text>
+<text x="3566" y="6644" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1e3a8a">  "reason"</tspan><tspan fill="#1f2937">:</tspan><tspan fill="#9a3412"> "That delegation is expired or revoked."</tspan></text>
+<text x="3566" y="6668" font-size="17" font-family="DejaVu Sans Mono, monospace"><tspan fill="#1f2937">}</tspan></text></svg>

@@ -222,7 +222,9 @@ new sign-in of the person's.
 set-up this page describes, and it is the simpler one. It can also be
 registered as an [agent](agents.md), with a [host](agents.md#agent-hosts) of
 its own and a delegation passed on from the calling agent's. The tests run
-each gateway both ways. The second works with all three, and differs in this:
+each gateway both ways. The second works with all three, and differs in this
+(what each form's token names is compared on
+[Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md)):
 
 | | An application only | Also an agent |
 |---|---|---|
@@ -474,6 +476,10 @@ mode.
 
 How it was made is on
 [How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
+
+The same run with the gateway also registered as an agent, its tokens compared
+field by field with this one and the two diagrams side by side, is on
+[Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md#the-contextforge-run-the-gateway-as-an-application-and-also-as-an-agent).
 
 - Add the realm as an SSO provider with `trusted_for_api_auth` and the
   gateway's audience as `api_audience`, and set

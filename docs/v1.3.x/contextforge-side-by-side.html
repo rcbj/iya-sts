@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iya-STS and ContextForge: the gateway as an application and as an agent, side by side</title>
+<style>
+body{margin:0;font-family:sans-serif;background:#f1f5f9}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:6px 12px;background:#1f2937;color:#fff;font-size:14px}
+header a{color:#bfdbfe}
+header label{cursor:pointer}
+main{display:flex;height:calc(100vh - 34px)}
+section{flex:1;display:flex;flex-direction:column;border-right:2px solid #94a3b8;min-width:0}
+h2{margin:0;padding:4px 10px;font-size:15px;background:#e2e8f0}
+.pane{flex:1;overflow:auto;background:#fff}
+.pane img{display:block}
+</style></head><body>
+<header><b>Side by side</b>
+<label><input type="checkbox" id="sync" checked> scroll together</label>
+<span>zoom <button type="button" data-z="-1">−</button> <span id="zv">35%</span> <button type="button" data-z="1">+</button></span>
+<span>Ctrl+wheel also zooms</span>
+<a href="delegation-vs-impersonation.html#the-contextforge-diagrams-side-by-side">Back to the explanation</a></header>
+<main>
+<section><h2>The gateway as an application</h2><div class="pane" id="a"><img src="contextforge-gateway-application-tokens.svg" alt="Every call of the ContextForge run with the gateway registered as an application, with each token decoded"></div></section>
+<section><h2>The gateway also registered as an agent</h2><div class="pane" id="b"><img src="contextforge-gateway-agent-tokens.svg" alt="Every call of the ContextForge run with the gateway also registered as an agent, with each token decoded"></div></section>
+</main>
+<script>
+let z=0.35, lock=false;
+const panes=[...document.querySelectorAll('.pane')], imgs=[...document.querySelectorAll('.pane img')];
+function apply(){imgs.forEach(i=>{i.style.width=(7500*z)+'px'});document.getElementById('zv').textContent=Math.round(z*100)+'%'}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{z=Math.max(0.1,Math.min(2,z*(b.dataset.z>0?1.25:0.8)));apply()});
+panes.forEach(p=>{p.addEventListener('scroll',()=>{if(!document.getElementById('sync').checked||lock)return;lock=true;panes.forEach(q=>{if(q!==p){q.scrollTop=p.scrollTop;q.scrollLeft=p.scrollLeft}});requestAnimationFrame(()=>lock=false)});
+ p.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();z=Math.max(0.1,Math.min(2,z*(e.deltaY<0?1.1:0.9)));apply()}},{passive:false})});
+apply();
+</script></body></html>
