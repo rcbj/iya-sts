@@ -9662,8 +9662,14 @@ class OAuth2Server {
    * above it (`liveById()` refuses an expired, suspended or revoked link
    * anywhere up the chain), and the agent's own: the agent is its delegate.
    * A token about a person is one whose chain begins with that person, a
-   * delegation handed on by another agent included. The agent's own token
-   * with nobody present is one on a delegation that lets the agent run so.
+   * delegation handed on by another agent included. The person is asked of
+   * BOTH names the token gives: `TokenParty.of()` reads `username` before
+   * `sub`, so a `sub` this realm can name (a `urn:uuid:` or a client's
+   * `urn:sts:client:`) has to be that same person too, and a token whose
+   * `sub` is an agent and whose `username` is the person is not one (the
+   * review of #3659). A `sub` this realm cannot turn back, a pairwise one,
+   * leaves the `username` to say it. The agent's own token with nobody
+   * present is one on a delegation that lets the agent run so: `unattended`.
    * Nothing names the gateway: it holds no delegation and adds no hop.
    *
    * @param subject - the subject token's claims, issued by this realm
@@ -9689,8 +9695,16 @@ class OAuth2Server {
         const about = TokenParty.dnOf(TokenParty.of(subject));
         const first = party(require('./agent_renewal').root(id));
         const named = about ? party(String(about)) : null;
-        out = first && named && first.identity === named.identity
-          ? live : none;
+        const sub = String((subject && subject.sub) || '').trim();
+        const nameable = /^urn:uuid:/i.test(sub) ||
+          sub.toLowerCase().indexOf('urn:sts:client:') === 0;
+        const bySub = nameable
+          ? TokenParty.dnOf(TokenParty.of({ sub: sub })) : '';
+        const subParty = bySub ? party(String(bySub)) : null;
+        const sameSub = !nameable ||
+          (!!subParty && !!first && subParty.identity === first.identity);
+        out = first && named && first.identity === named.identity &&
+          sameSub ? live : none;
       }
     }
     log.debug("Leaving OAuth2Server.standInHop(). " + (out.ok === true));
@@ -10614,12 +10628,22 @@ class OAuth2Server {
     // nobody present, and then the delegation that lets it do that decides
     // (rcbj, 2026-12-29). The gateway is never a party to the delegation:
     // it holds none, and it adds no hop.
+    //
+    // AN AGENT AS THE SUBJECT IS ADMITTED ON ONE PATH ONLY (the review of
+    // #3659): the agent's own token with nobody present, which names no
+    // actor and says `agent-for-sponsor`. A token about an agent that also
+    // carries an `act` is no token a gateway stands in on; it is the chain
+    // used as the grant, as for any other client.
     let standIn: Json = null;
+    const unattendedShape = !!subject && !subject.act &&
+      subject.situation === 'agent-for-sponsor';
     if (!actorAgent && !actorClaims && input.ownSubject &&
-        (!agentId || agentId === subjectAgent)) {
+        (!subjectAgent || unattendedShape)) {
       standIn = this.exchangeIntermediary(subject, clientId);
-      if (standIn && standIn.alone && subjectAgent !== standIn.agentId) {
-        // A token with nobody present is about the agent itself.
+      if (standIn && (standIn.alone !== !!subjectAgent ||
+          (standIn.alone && subjectAgent !== standIn.agentId))) {
+        // A token with nobody present is about the agent itself, and only
+        // such a token is about an agent here.
         standIn = null;
       }
       if (standIn) {
@@ -10632,10 +10656,17 @@ class OAuth2Server {
     require('../common/agent_metrics').asked({ agentId: agentId });
     const subjectShown = this.exchangePartyText(subjectAgent,
       String(subject.sub || ''), String(subject.username || ''));
-    const actorShown = this.exchangePartyText(actorAgent,
-      actorClaims ? String(actorClaims.sub || '') : '',
-      actorClaims ? String(actorClaims.username || '') : clientId);
+    // WITH NOBODY PRESENT THE GATEWAY IS NOBODY'S SPONSOR (the review of
+    // #3659): the actor of an `agent-for-sponsor` token is the sponsor or
+    // nobody (`agent_exchange.ts`, `actorFor()`), and an application in front
+    // of the agent is neither. So nobody is shown, as on the agent's own
+    // token, and the gateway is named only in `act`, where it acted.
+    const actorShown = standIn && standIn.alone ? ''
+      : this.exchangePartyText(actorAgent,
+        actorClaims ? String(actorClaims.sub || '') : '',
+        actorClaims ? String(actorClaims.username || '') : clientId);
     let relationship: Json = null;
+    let standInRefused = false;
     if (agentId) {
       try {
         // THE DELEGATOR IS WHOM THE TOKEN IS ABOUT, OF THE KIND IT SAYS: a
@@ -10653,8 +10684,12 @@ class OAuth2Server {
             String(actorLive || ''));
         if (standIn && !(hop && hop.ok === true && hop.relationship)) {
           // The token's own delegation, or one above it, is no longer
-          // live: nothing to stand in on.
+          // live, the agent is not its delegate, the token is about somebody
+          // its chain does not begin with, or a token with nobody present is
+          // on a delegation that does not let the agent run so: nothing to
+          // stand in on (STS-AGENT-1024).
           relationship = null;
+          standInRefused = true;
         } else if (standIn) {
           // The gateway's exchange is a new session that goes on from the
           // agent's, as a hop to another agent's is: the agent's own was
@@ -10675,6 +10710,16 @@ class OAuth2Server {
         log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
                   ((e && e.message) || e));
       }
+    }
+    if (standInRefused) {
+      // Said under a code of its own, for the operator: the projection's
+      // own refusal of an exchange with no relationship would name none of
+      // these. The client is told what any exchange outside the delegation
+      // is told.
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). No delegation " +
+                "to stand in on.");
+      return { skip: false, refused: true, code: 'STS-AGENT-1024',
+               sentence: 'The exchange is outside the delegation.' };
     }
     const asAsked = String(input.scope || '').split(/\s+/)
       .filter(function (one: string): boolean { return !!one; });
@@ -22722,6 +22767,12 @@ class OAuth2Server {
         // their second generation.
         sessionAuthenticated: rests.sessionAuthenticated,
         asserted_by: rests.assertedBy,
+        // The gateways that stood in on its delegation's lineage (#3028), off
+        // the same record: the renewed token's `act` is the first one's
+        // (`agentBinding`), and a token issued from the renewed one names
+        // them where they acted only if its record says so too.
+        stand_ins: Array.isArray(rests.standIns) && rests.standIns.length
+          ? rests.standIns : undefined,
         // OIDC Core section 12.2: the renewed ID Token describes the ORIGINAL
         // authentication, which the refresh token carries forward. See
         // refreshToken().
@@ -25689,8 +25740,16 @@ class OAuth2Server {
             lifetimeCapS === null ? origin.secondsLeft + since
               : lifetimeCapS);
         }
+        // NO REFRESH TOKEN BESIDE A GATEWAY'S STAND-IN (#3028, the review of
+        // #3659). The refresh grant decides an agent's renewal again for the
+        // agent's own client on the agent's host (`agent_renewal.ts`), and
+        // the gateway is neither: it holds no delegation, so a refresh token
+        // handed to it could never be redeemed (STS-AGENT-0215). It exchanges
+        // the agent's token again instead, which decides the delegation again
+        // and names the gateway where it acts.
+        const standingIn = !!(projected && projected.standIn);
         const refreshIssued = wantsRefresh && lifetimeCapS === null &&
-          agentRenewable && !origin;
+          agentRenewable && !origin && !standingIn;
         // THE STORED AGENT CHAIN (#3028). This issue(), and the JWT
         // bearer branch above once the projection has accepted an
         // agent. issuedAct walks only when the register says the

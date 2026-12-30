@@ -7112,6 +7112,23 @@ in on when its delegation is the agent's and lets it run so; the agent is
 then the subject and nobody but the gateway acts. A token on no delegation is
 not stood in on, so nothing falls back to a token no delegation limits.
 
+**WHO THE TOKEN IS ABOUT IS ASKED OF BOTH ITS NAMES, AND AN AGENT IS THE
+SUBJECT ON ONE PATH ONLY** (the review of #3659). `TokenParty.of()` reads
+`username` before `sub`, so `standInHop()` also holds a `sub` this realm can
+name (a `urn:uuid:` or `urn:sts:client:`) to the chain's first delegator; a
+pairwise `sub` leaves `username` to say it. A token whose `sub` is an agent is
+admitted only as the agent's own token with nobody present (no `act`,
+`agent-for-sponsor`); one that also carries an `act` is the chain used as the
+grant (0105). A stand-in with no delegation to stand in on is STS-AGENT-1024.
+**With nobody present the issued `actor` is the sponsor or nobody**
+(`agent_exchange.ts`, `actorFor()`), as on the agent's own token, never the
+gateway, which is only in `act`. **No refresh token is issued beside a
+stand-in**: the refresh grant renews for the agent's own client on its host,
+which the gateway is not (0215), so it exchanges the agent's token again,
+which decides the delegation again. A token issued from the stand-in's that
+does get one keeps `standIns` through the refresh, off the refresh token's
+own record.
+
 **THE ISSUED `act` IS THE GATEWAY, OUTERMOST, OVER `onRelationship()`'s
 chain of that delegation**, read from the register and not from the chain
 the subject token presented, and **THE GATEWAY STAYS IN THE CHAIN OF EVERY

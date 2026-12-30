@@ -17,4 +17,6 @@ The token the gateway gets names the gateway outermost in `act`, over every
 agent in the chain. A token issued later from the gateway's token, such as
 a SAML assertion asked for over WS-Trust, names the gateway where it acted,
 as this service recorded it when it issued the gateway's token. The gateway
-is still an application: it holds no delegation and adds no hop.
+is still an application: it holds no delegation and adds no hop. It is
+issued no refresh token on these exchanges, and exchanges the agent's token
+again instead. With nobody present, the token names no actor.

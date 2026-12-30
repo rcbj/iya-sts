@@ -28862,6 +28862,15 @@ const CODES = [
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
+  { code: 'STS-AGENT-1024',
+    summary: 'A token exchange by an application an agent\'s application ' +
+      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'stand in on. The delegation the subject token was issued on, or one ' +
+      'above it, is not live; the agent is not its delegate; the token is ' +
+      'about somebody the delegation\'s chain does not begin with, by its ' +
+      'username or its sub; or the agent\'s own token with nobody present ' +
+      'is on a delegation that does not let it run so (#3028).',
+    spec: 'RFC 8693 section 2.2.2 (invalid_request)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

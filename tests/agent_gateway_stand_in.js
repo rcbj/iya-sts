@@ -28,8 +28,13 @@
 //      delegation is no token to stand in on
 //   D  onward: a token issued from the gateway's names the gateway where it
 //      stood in, from the realm's own register and never from the chain
-//      presented; the register carries it on, a SAML assertion's delegates
-//      name it, and a recorded stand-in on another lineage is not read
+//      presented; the register carries it on, through a refresh too, a SAML
+//      assertion's delegates name it, and a recorded stand-in on another
+//      lineage is not read
+//   E  who the token is about: a token whose `sub` is an agent and which
+//      carries an `act` is no token to stand in on, and nor is one whose
+//      `sub` and `username` are two different people; each is refused
+//      under STS-AGENT-1024 or as the chain used as the grant
 //
 // The fixtures are this file's: the people, agents, clients, audiences and
 // delegations of `world()`, all named with a random tag.
@@ -260,11 +265,21 @@ function issued(t, got, what, relationshipId, chain) {
   log.debug('Leaving issued().');
 }
 
-function refused(t, got, what) {
+function refused(t, got, what, code) {
   log.debug('Entering refused().');
   t.check(got.status !== HttpStatus.OK && !got.json.access_token &&
-    JSON.stringify(got.json).indexOf('STS-') < 0, what, brief(got));
+    JSON.stringify(got.json).indexOf('STS-') < 0 &&
+    (!code || got.code === code), what, brief(got));
   log.debug('Leaving refused().');
+}
+
+// A token this realm signs, with the claims given: the shapes a client
+// cannot ask for, so that what the exchange makes of them is shown.
+function signed(w, claims) {
+  log.debug('Entering signed().');
+  log.debug('Leaving signed().');
+  return require('../oauth-oidc/oauth2').accessTokenAsync('https://' + HOST +
+    require('../common/realms').currentPrefix(), claims);
 }
 
 // The tokens of one hand-off, issued afresh: the assistant's for the gateway
@@ -326,6 +341,79 @@ async function handedOn(t, k, server, w) {
   brief(notHers));
   log.debug('Leaving handedOn().');
   return Object.assign({ direct: direct }, tokens);
+}
+
+// E. Who the token is about is asked of every name it gives.
+async function aboutWhom(t, k, server, w) {
+  log.debug('Entering aboutWhom().');
+  // An agent's `sub`, Alice's `username`, and an `act` naming the
+  // assistant, on Alice's delegation to the assistant.
+  const agentSub = await signed(w, { client_id: w.assistant.client,
+    sub: w.specialist.urn, username: w.owner.name, scope: 'openid',
+    audience: w.gatewayAt, relationshipId: w.root.id,
+    act: { sub: w.assistant.urn } });
+  refused(t, await exchangeBy(server, w.gateway, agentSub, API),
+    'E. a token whose sub is an agent and which carries an act is not ' +
+    'stood in on: it is no stand-in at all, but an exchange with no ' +
+    'delegation of its own', 'STS-AGENT-0105');
+  // Bob's `sub` and Alice's `username`, the same otherwise.
+  const bob = kit.person(k, 'stand-in-carol-' + w.tag);
+  const bobs = claimsOf(await require('../oauth-oidc/oauth2')
+    .accessTokenAsync('https://' + HOST +
+      require('../common/realms').currentPrefix(), { client_id: w.plain,
+      username: bob.name, scope: 'openid', audience: API }));
+  t.check(/^urn:uuid:/.test(String(bobs.sub || '')),
+    'fixture: a person\'s token names them by a urn:uuid sub', bobs.sub);
+  const twoPeople = await signed(w, { client_id: w.assistant.client,
+    sub: bobs.sub, username: w.owner.name, scope: 'openid',
+    audience: w.gatewayAt, relationshipId: w.root.id,
+    act: { sub: w.assistant.urn } });
+  refused(t, await exchangeBy(server, w.gateway, twoPeople, API),
+    'E. a token whose sub is somebody other than its username is not ' +
+    'stood in on', 'STS-AGENT-1024');
+  log.debug('Leaving aboutWhom().');
+}
+
+// D, renewed. A stand-in is issued no refresh token: the gateway holds no
+// delegation and is no agent's host, so the refresh grant could not decide a
+// renewal for it, and it exchanges the agent's token again instead. A token
+// issued FROM the stand-in's, the bridge's, is renewed into one whose record
+// still names the gateway where it stood in.
+async function refreshed(t, k, server, w, tokens) {
+  log.debug('Entering refreshed().');
+  const stats = require('../common/admin_stats');
+  const REFRESH = 'urn:ietf:params:oauth:token-type:refresh_token';
+  const asked = await token(server, { grant_type: EXCHANGE,
+    client_id: w.gateway, client_secret: 'x',
+    subject_token: tokens.own.json.access_token,
+    subject_token_type: ACCESS, scope: 'openid', resource: w.bridgeAt,
+    requested_token_type: REFRESH });
+  issued(t, asked, 'D. a stand-in that asks for a refresh token is issued ' +
+    'its access token', w.root.id, [w.gateway, w.assistant.urn]);
+  t.check(!asked.json.refresh_token,
+    'D. and no refresh token beside it', Object.keys(asked.json).join());
+  const bridged = await token(server, { grant_type: EXCHANGE,
+    client_id: w.bridge.client, client_secret: 'x',
+    subject_token: asked.json.access_token, subject_token_type: ACCESS,
+    scope: 'openid', resource: API, requested_token_type: REFRESH });
+  issued(t, bridged, 'D. the bridge goes on from the stand-in\'s token',
+    w.bridged.id, [w.bridge.urn, w.gateway, w.assistant.urn]);
+  t.check(!!bridged.json.refresh_token,
+    'fixture: the bridge is issued a refresh token',
+    Object.keys(bridged.json).join());
+  const renewed = await token(server, { grant_type: 'refresh_token',
+    client_id: w.bridge.client, client_secret: 'x',
+    refresh_token: bridged.json.refresh_token });
+  issued(t, renewed, 'D. the bridge\'s renewed token names the gateway ' +
+    'where it stood in', w.bridged.id,
+  [w.bridge.urn, w.gateway, w.assistant.urn]);
+  const kept = renewed.claims.jti
+    ? stats.restsOnOrThrow(renewed.claims.jti).standIns : [];
+  t.check(kept.length === 1 && kept[0].relationshipId === w.root.id &&
+    String(kept[0].sub).replace(/^urn:sts:client:/, '') === w.gateway,
+  'D. and its record still names the gateway that stood in, for a token ' +
+    'issued from it', JSON.stringify(kept));
+  log.debug('Leaving refreshed().');
 }
 
 // B: anywhere up the chain, a suspension refuses; resumed, a new hand-off
@@ -418,6 +506,29 @@ async function nobodyPresent(t, k, server, w) {
   t.check(stood.claims.sub === w.nightly.urn &&
     JSON.stringify(stood.claims).indexOf(w.owner.name) < 0,
   'C. the token is about the agent, and no person is in it', brief(stood));
+  // The actor of a token with nobody present is its sponsor or nobody, as on
+  // the agent's own token; the gateway is neither, and is only in `act`.
+  t.check(stood.claims.situation === 'agent-for-sponsor' &&
+    (stood.claims.actor || null) === (own.claims.actor || null) &&
+    String(stood.claims.actor || '').indexOf(w.gateway) < 0,
+  'C. and its actor is what the agent\'s own token says, never the gateway',
+  brief(stood));
+  // A token with nobody present on a live delegation that does not let the
+  // agent run so: Alice's to an agent of her own, made here, the gateway
+  // named by its application.
+  const daytime = kit.agent(k, w.owner);
+  kit.must(k.applications.updateApplication(daytime.client, {
+    attribute: 'oauthAgentGateway', mode: 'add', value: w.gateway,
+    actor: 'the-admin' }), 'it names the gateway');
+  const watched = kit.grant(k, w.owner.dn, daytime.urn, {
+    audiences: [API, w.gatewayAt], resources: [API, w.gatewayAt] });
+  const attended = await signed(w, { client_id: daytime.client,
+    sub: daytime.urn, username: w.owner.name, scope: 'openid',
+    audience: w.gatewayAt, relationshipId: watched.id,
+    situation: 'agent-for-sponsor' });
+  refused(t, await exchangeBy(server, w.gateway, attended, API),
+    'C. no stand-in with nobody present on a delegation that does not let ' +
+    'the agent run so', 'STS-AGENT-1024');
   kit.must(k.delegations.suspend(w.alone.id), 'suspend');
   const paused = await exchangeBy(server, w.gateway, own.json.access_token,
                                   API);
@@ -465,6 +576,8 @@ async function run(t) {
         const tokens = await part(t, k, server, w);
         if (part === handedOn) {
           await onward(t, k, server, w, tokens);
+          await refreshed(t, k, server, w, tokens);
+          await aboutWhom(t, k, server, w);
           await revoked(t, k, server, w, await paused(t, k, server, w));
         }
       } catch (e) {

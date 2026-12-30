@@ -97,6 +97,11 @@ and the gateway is the only party in its `act`. A token issued later from
 the gateway's token, an assertion over WS-Trust included, still names the
 gateway where it acted, as this service recorded it.
 
+The gateway is issued no refresh token on such an exchange. To go on, it
+exchanges the agent's token again, and each exchange is decided on the
+delegation again. A token with nobody present names no actor, just like the
+agent's own token: the gateway appears only in `act`.
+
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
 
