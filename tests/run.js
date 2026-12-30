@@ -230,7 +230,7 @@ function patchChildProcess() {
 // thread loads for `sync_query.js`. `piv_attestation_kit.js` (#1955 P2) is
 // the software YubiKey that attests its PIV keys for `piv_attestation.js`.
 // `agent_grant_kit.js` (#3028) is the realm, the platform and the assertions
-// `workload_grant.js`, `identity_assertion_grant.js` and
+// the `workload_grant*.js` tests, `identity_assertion_grant.js` and
 // `identity_assertion_transaction.js` share.
 const NOT_A_TEST = ['run.js', 'harness.js', 'wallet_kit.js',
                     'scheduler_kit.js', 'webauthn_attestation_kit.js',
