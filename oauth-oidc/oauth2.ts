@@ -24221,8 +24221,28 @@ class OAuth2Server {
       registration_access_token: record.registration_access_token,
       registration_client_uri: record.registration_client_uri
     });
-    applications.updateRegistration(record.client_id, updated,
-                                    { softwareStatement: resolved.statement });
+    // RFC 7592 section 2.2: the answer is the client's metadata as stored, so
+    // a change the directory did not take is not answered as one. The
+    // store's refusal names the code (a full record of ended tokens is
+    // STS-REG-0392, a moment's condition, so 503); anything else is
+    // STS-REG-0020.
+    const asked: Json = { softwareStatement: resolved.statement };
+    if (!applications.updateRegistration(record.client_id, updated, asked)) {
+      const code = asked.refused ? errorCodes.codeOf(asked.refused) : '';
+      log.debug("Leaving OAuth2Server.updateClient(). It was not stored.");
+      if (code === 'STS-REG-0392') {
+        errorCodes.mark(res, 'STS-REG-0392');
+        return self.oauthError(res, 503,
+                               'temporarily_unavailable',
+                               'The registration could not be ' +
+                               'updated now. Nothing was changed.');
+      }
+      errorCodes.mark(res, code === 'STS-REG-0391' ? 'STS-REG-0391' :
+        'STS-REG-0020');
+      return self.oauthError(res, 500,
+                             'server_error', 'The registration could ' +
+                             'not be stored. Nothing was changed.');
+    }
     res.status(200)
        .type('application/json')
        .set('Cache-Control', 'no-store')
