@@ -359,6 +359,10 @@ class PortalPseudonyms {
         } },
       { method: 'POST', path: ctx.BASE + '/pseudonyms',
         operationId: 'postPseudonyms', access: 'person', body: FORM,
+        // A name added is one more to sign in with.
+        recentAuthFor: function (body): boolean {
+          return String((body || {}).action || '') === 'add';
+        },
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           return self.post(ctx, req, res, caller, input.body);

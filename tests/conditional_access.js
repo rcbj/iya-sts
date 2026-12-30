@@ -1049,6 +1049,11 @@ function reevaluate(t) {
     try {
       t.equal(ca.reevaluate('bea', '').undecided, true,
               'and so does a standing that cannot be read');
+      engine.factsForIssuance = function () {
+        return { unread: true };
+      };
+      t.equal(ca.reevaluate('bea', '').undecided, true,
+              'or one the store could not give');
     } finally {
       engine.factsForIssuance = facts;
     }

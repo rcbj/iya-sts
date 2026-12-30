@@ -76,8 +76,8 @@
     "text": "已终止的应用令牌清理"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "当终止之前签发的任何内容都不再可能有效时，删除某应用的令牌已终止（其注册被撤回或其条目被删除）的记录：令牌或请求可存活的最长时间，再加一分钟。"
+    "en": "6c739fe6a4010254",
+    "text": "当终止之前签发的任何内容都不再可能有效时，删除某应用的令牌已终止（其注册被撤回、其条目被删除或其某个名称被放弃）的记录：令牌或请求可存活的最长时间，再加一分钟。"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "在每个人员关联的声明提供方处的令牌过期之前刷新它，并丢弃无人完成的关联请求（#147）。"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "来自 Client ID Metadata Document 且未使用的客户端"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "移除从其 Client ID Metadata Document 注册、且其文档 90 天内未被获取的每个客户端（除非某个代理的凭据指定了它），以及没有客户端使用的徽标和已到期的开发文档。"
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

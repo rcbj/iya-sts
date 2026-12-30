@@ -95,6 +95,7 @@ Scope: `admin:read`.
 | `endpoints.client_attestation_pop_signing_alg_values_supported[]` | string |  |  |
 | `endpoints.client_attestation_signing_alg_values_supported` | list |  |  |
 | `endpoints.client_attestation_signing_alg_values_supported[]` | string |  |  |
+| `endpoints.client_id_metadata_document_supported` | boolean |  |  |
 | `endpoints.code_challenge_methods_supported` | list |  |  |
 | `endpoints.code_challenge_methods_supported[]` | string |  |  |
 | `endpoints.crypto_metadata_uri` | string |  |  |

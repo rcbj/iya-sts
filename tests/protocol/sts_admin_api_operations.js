@@ -5620,6 +5620,16 @@ const NOT_DRIVEN_HERE = Object.assign({
   "POST /transactions/probe-navigation": "transaction_protection.js section 7 drives it with the run's " +
     "token; it carries no example, since an identifier is bound to " +
     "the caller's token and redeemed once (#2447).",
+  // CLIENT ID METADATA DOCUMENTS (#3516): off by default, and each needs a
+  // document at an https address an example cannot serve.
+  "POST /applications/refresh-client-document": "sts_client_id_metadata.js drives it " +
+    "against documents it serves itself (#3516).",
+  "POST /applications/register-client-document": "sts_client_id_metadata.js drives it " +
+    "against documents it serves itself (#3516).",
+  "POST /applications/publish-client-document": "sts_client_id_metadata.js drives it " +
+    "against documents it serves itself (#3516).",
+  "POST /applications/unpublish-client-document": "sts_client_id_metadata.js drives it " +
+    "against documents it serves itself (#3516).",
   // NAMED TRUSTSTORES (#2118 phase 4). Driven by `sts_truststores.js`, with
   // the minted certificates, refusals and realm confinement an example walk
   // cannot carry; the service-wide half (the default realm) is

@@ -89,7 +89,7 @@ function person(k, name) {
     throw new Error('fixture: no person ' + name);
   }
   log.debug('Leaving person().');
-  return { name: name, dn: who.dn };
+  return { name: name, dn: who.dn, sub: who.subject };
 }
 
 function application(k, client) {

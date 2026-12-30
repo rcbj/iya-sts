@@ -273,6 +273,15 @@ Scope: `admin:console`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `applicationCount` | integer |  |  |
+| `clientDocuments` | object |  |  |
+| `clientDocuments.accepts` | boolean |  |  |
+| `clientDocuments.published` | list |  |  |
+| `clientDocuments.published[].clientId` | string |  |  |
+| `clientDocuments.published[].createdAt` | string |  |  |
+| `clientDocuments.published[].createdBy` | string |  |  |
+| `clientDocuments.published[].expiresAt` | string |  |  |
+| `clientDocuments.published[].name` | string |  |  |
+| `clientDocuments.publishes` | boolean |  |  |
 | `container` | string, or null |  |  |
 | `createFields` | list |  |  |
 | `createFields[]` | object |  | One field of a directory object's create (#1132): the name the create takes it under and whether the create refuses without it. A field is required exactly when the create refuses an empty or absent value; every other field is optional. |

@@ -166,6 +166,15 @@ and a 401 would have the runtime renew a token that is not what is stale. The
 runtime draws it as any `stepUp` (below). The flag, not a list here, is the
 record of which operations need it, so a new provider declares its own.
 
+**Two more members of the same table (#3643).** `recentAuthFor(body)` asks it
+of some acts of an operation only, once the body has validated: letting
+somebody in is asked, stopping them is not. `recentAuthRefused` answers the
+same `stepUp` with 403 (`STS-ACCOUNT-0103`) where the operation's 200 has
+members it always carries, because an answer without them would break its
+callers. A published operation that gains the question takes `stepUp` as an
+optional member of its 200 model, never a union: `oasdiff-gate.sh` refuses
+the union.
+
 The caller carries `session`, in the server-rendered portal's session shape,
 so a handler moved from a page reads the members it read there. **Its `id` is
 the SIGN-ON session's** — the session the token was issued on, from the token

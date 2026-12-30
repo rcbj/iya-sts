@@ -10238,6 +10238,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `credentialId` | string |  | A passkey whose device gave no serial, by its credential id (base64url). |
+| `evidence` | string |  | How the report was verified: who made it, and how you know it was them. Required in product mode, at least 8 characters. Recorded in the audit log. |
 | `key` | string |  | The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`). |
 | `reason` | one of `lost`, `stolen` |  | What happened to it; `lost` where none is given. |
 | `username` | string |  | With `credentialId` and no `key`: whose passkey it is. |

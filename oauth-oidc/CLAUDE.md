@@ -3551,6 +3551,35 @@ pages that relax `script-src`. The argument for it is made in `oauth2.ts`, above
 
 ---
 
+## A token of this realm is about its SUBJECT, not the name beside it
+
+`username` in a token is what the person was called when it was issued. They
+may have been renamed since, and somebody else created under that name, so
+nothing is decided or issued on it: `calledNow()` reads the name off a
+`urn:uuid:` subject for an exchange's subject_token and actor_token and for
+introspection, as `refreshedPerson()` always did for a refresh. Nobody there
+now is `invalid_grant` (`STS-OAUTH-1131`), and a directory that cannot be read
+is a 503 (`STS-OAUTH-1130`), never the old name. A client's, an agent's or a
+pairwise subject says nothing of a name, and the token's stands. GNAP keeps
+the owner's subject on the grant for the same reason (`ownerStands()`, and
+`ownerProblem()` in `gnap/gnap_revocation.ts`). `tests/renamed_person_tokens.js`.
+
+**A grant made now and redeemed later is one too**: an authorization code, a
+device code, a CIBA request (its push included) and a credential offer hold
+their person's subject, and `grantedPerson()` is the one place each is redeemed
+through. It confirms them at their home cell and reads what they are called
+now. A new grant that waits for anything stores the `sub` and goes through it.
+A CIBA request is answered by the person whose subject it holds, not by its
+name. Consent is asked for by the name now, too. Introspection answers 503
+where it cannot read whom a token is about. `tests/stored_grant_person.js`.
+With no subject at all, an offer's name goes through `assertedHomeRefusal()`,
+so somebody homed elsewhere is made no second entry.
+
+**UserInfo and `/oauth2/groups` read the name through `namedForClaims()`**:
+503 where it cannot be read, and in development, where a deleted person's
+token is still answered, never with whoever has their name since. A token
+about a deleted person introspects `active: false`.
+
 ## RFC 8693 IS TWO MECHANISMS, AND THE TOKEN ENDPOINT RECORDS THEM AS TWO
 
 Section 1.1 is explicit that impersonation and delegation are different things,
@@ -7094,13 +7123,57 @@ client may get a token FOR, and a target listed there is no gateway. A fault
 while the exchange is judged, with no agent named, refuses it when the
 exchange carries an `act` chain (0110). The projection then decides the
 exchange AS THE
-AGENT'S, on the delegation the token was issued on (it must still be the live
-one between the person and the agent), with the host of the agent's client:
-nothing wider than the person delegated, and every hold, approval and
-lifecycle check the agent's own exchange has. No delegation to the gateway is
-made or read, and the issued `act` is the exchange's own nesting (the gateway
-over the token's chain), not `onRelationship()`'s, which ends at the agent.
-Any other client is still 0110. Cases 10 to 14 of
+AGENT'S, on the delegation the token was issued on, with the host of the
+agent's client: nothing wider than the person delegated, and every hold,
+approval and lifecycle check the agent's own exchange has. No delegation to
+the gateway is made or read. Any other client is still 0110.
+
+**THAT DELEGATION IS THE TOKEN'S OWN, WHEREVER IT CAME FROM** (rcbj,
+2026-12-29, `standInHop()`): read by the token's `relationshipId` with
+`liveById()`, so expiry, suspension and revocation anywhere up the chain
+refuse; the agent must be its delegate; and the chain must begin with the
+token's subject (`AgentRenewal.root()`). So a delegation one agent handed on
+to another is stood in on as one a person made, and the old test, that the
+token's delegation be `live(person, agent)`, refused every handed-on one
+(0072, then 0105). **The agent's own token with nobody present**
+(`situation: agent-for-sponsor`, the agent its subject and no `act`) is stood
+in on when its delegation is the agent's and lets it run so; the agent is
+then the subject and nobody but the gateway acts. A token on no delegation is
+not stood in on, so nothing falls back to a token no delegation limits.
+
+**WHO THE TOKEN IS ABOUT IS ASKED OF BOTH ITS NAMES, AND AN AGENT IS THE
+SUBJECT ON ONE PATH ONLY** (the review of #3659). `TokenParty.of()` reads
+`username` before `sub`, so `standInHop()` also holds a `sub` this realm can
+name (a `urn:uuid:` or `urn:sts:client:`) to the chain's first delegator; a
+pairwise `sub` leaves `username` to say it. The token endpoint names a
+person's `urn:uuid:` subject afresh before this (`calledNow()`), so the check
+is the backstop for a subject it does not ask about, an agent's included. A token whose `sub` is an agent is
+admitted only as the agent's own token with nobody present (no `act`,
+`agent-for-sponsor`); one that also carries an `act` is the chain used as the
+grant (0105). A stand-in with no delegation to stand in on is STS-AGENT-1024.
+**With nobody present the issued `actor` is the sponsor or nobody**
+(`agent_exchange.ts`, `actorFor()`), as on the agent's own token, never the
+gateway, which is only in `act`. **No refresh token is issued beside a
+stand-in**: the refresh grant renews for the agent's own client on its host,
+which the gateway is not (0215), so it exchanges the agent's token again,
+which decides the delegation again. A token issued from the stand-in's that
+does get one keeps `standIns` through the refresh, off the refresh token's
+own record.
+
+**THE ISSUED `act` IS THE GATEWAY, OUTERMOST, OVER `onRelationship()`'s
+chain of that delegation**, read from the register and not from the chain
+the subject token presented, and **THE GATEWAY STAYS IN THE CHAIN OF EVERY
+TOKEN ISSUED FROM ITS TOKEN** (rcbj, 2026-12-29): the token register records
+`standIns`, `{ sub, relationshipId }`, on the stand-in's token
+(`admin_stats.js`, `recordJwt()`; `restsOnOrThrow()` reads it), a token
+issued from it carries the ones on its own lineage on (`standInsFor()`), and
+`onRelationship()` puts each just outside the agent of the relationship it
+stood in on. That is the record of what this realm issued, so the guarantee
+that a presented chain is never copied holds; WS-Trust's SAML delegates and
+JWT `act` read it the same way (`WsTrust.recordedStandIns()`). The gateway is
+an application in those entries: it holds no delegation, adds no depth, and
+nothing that counts agents counts it. The Kerberos token's
+S4U_DELEGATION_INFO still names the exchange's own `act`. Cases 10 to 14 of
 `tests/agent_own_client_exchange.js` hold both halves. A gateway
 registered as an agent below the caller's delegation still works (the world's
 default, `tests/protocol/agent_e2e_world.js`; `gatewayStandsIn` is the
@@ -7206,7 +7279,8 @@ person, and binds the assertion to the authenticated client. A SAML assertion
 this realm issued to that client's application is a subject since #3513
 (section 4.5); an access token stays refused. The pairwise `sub` the
 draft describes later is computed only where the audience's record names a
-`relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent `jti` is the used-assertion history.
+`relyingParty` (#3513), and there is no ID-JAG cache of its own: a spent
+`jti` is the used-assertion history.
 
 **The names of the agent delegation use cases are defined once** (rcbj,
 2026-12-28), in `docs/v1.3.x/agent-identity.md`, *The kinds of agent
@@ -7487,3 +7561,71 @@ rows again.
   later.
 
 `tests/unread_revocation.js`, `tests/revocation_beyond_a_page.js`.
+
+## A CLIENT THAT DESCRIBES ITSELF AT ITS OWN client_id (#3516, 2026-12-28)
+
+draft-ietf-oauth-client-id-metadata-document-03, **with every optional part of
+it**. Off by default, per realm. Four files: `client_id_url.ts` (the URL's
+rules and the administrator's list), `client_id_document.ts` (the document's
+rules, pure), `client_id_metadata.ts` (the fetch, the row, what a change
+does), `client_id_service.ts` (documents this realm publishes for
+developers). Their headers argue each rule; what a reader elsewhere needs:
+
+* **A valid document becomes an ordinary application entry**
+  (`applications.register(…, { document: true })`), so consent, redirect
+  matching, key authentication, scope policy, the identity assertion grant and
+  an agent's credential are the ones every client has. Do not add a branch for
+  documents to any of them.
+* **It identifies a client and authorizes nothing.** An `agent_registration`
+  member is dropped. An administrator binds the client to an agent, or not.
+* **One gate, `admit()`, runs before every endpoint that reads a client.** A
+  new endpoint that reads a `client_id` goes behind it.
+* **What an administrator narrowed stays narrowed** when a changed document is
+  written (`clearForDocument()` in `common/applications.js`): the scopes, the
+  grant and response types and the authorization details types. The redirect
+  URIs, keys and name are the document's to say, and are replaced.
+* **Every key replaced is another client** (section 10.5): what it was issued
+  so far ends, by the rule of a withdrawn registration (#3426): the instant is
+  recorded (`applications.endClientTokens()`), so a token the revocation does
+  not reach, a code or a pushed request from before is refused at use. One key
+  kept is a rotation. **After a replacement the client is 503 for the margin
+  of the end** (`heldUntil`): another process may still issue by the old key
+  until it has heard, and may hold an old `jwks_uri` set for longer, so each
+  drops a set older than the replacement (`client_jwks.js`'s
+  `forgetOlder()`). Where the keys stayed, the client is good again once that
+  is committed (`applications.clientRegisteredAgain()`), never before.
+* **A `client_id` the realm stops accepting ends the same way.** Its tokens
+  are refused at once (`applications.tokensEnded()`), and `endDelisted()`
+  records the end when the setting changes, with the clean-up job behind it,
+  so listing it again brings nothing back.
+* **An address a document names is checked when it is connected to**, every
+  time: pass `fromDocument` to `client_jwks.js`, and ask
+  `applications.dialsPublicOnly(clientId)` before any other dial to an address
+  a client registered. A name may be public when the document is read and
+  internal a second later. A key set or request object cached without that
+  check never answers for such a client.
+* **It is a client registering itself**, so a new one waits while the record
+  of ends is full (`STS-REG-0386`), and the clean-up of an unused one is a
+  deletion, which ends its tokens. **An entry an administrator made, or one
+  that lists the URL as a `client_id`, is never fetched or replaced.**
+* **An unreachable host is not a refused document** (section 6.1): the last
+  good one serves for a day, and a client that never had one is 503. An
+  invalid document is never kept.
+* **The fetch and the write are one act** under
+  `common/registration_lock.ts`'s cluster claim, outside the request's own
+  unit (`writeScope.independent()`), or the first request's own refusal would
+  take the client from everybody who waited. An administrator's act that puts
+  such a URL on an application takes the same claim (`alone()`), and so do an
+  LDIF import and an LDAP add, modify or rename under `ou=applications`
+  (`aloneForClientIds()` in `ldap/ldap_server.js`).
+* **Consent is asked every time** (section 10.12), so `prompt=none` is
+  `consent_required`; `oauth2.consentRequired` off still turns it off.
+* **The JWT `typ` of an assertion is checked for these clients only** (section
+  5, `STS-OAUTH-1126`): another client that sends an odd one works today.
+* **They authenticate in development mode too.** The development rule that a
+  credential is observed is about clients somebody registered here.
+* **A redirect URI, and every error, of a refused document stays here.** The
+  browser is never sent to an address that was not accepted.
+
+Tests: `tests/client_id_metadata.js` in process, and
+`tests/protocol/sts_client_id_metadata.js` for the flow.

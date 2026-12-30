@@ -94,6 +94,14 @@
 // person is said on the token whatever the exchange's semantics. The chain a
 // caller presented is never copied.
 //
+// A GATEWAY THAT STOOD IN FOR AN AGENT (rcbj, 2026-12-29) is an application
+// and holds no relationship, so the lineage alone would drop it one hop
+// after its own exchange. The token register records it on the token it was
+// issued (`standIns`, `{ sub, relationshipId }`), `standInsFor()` carries the
+// ones on a lineage onto each token issued from it, and `onRelationship()`
+// puts each just outside the agent of the relationship it stood in on. That
+// is this realm's record of what it issued, not a presented chain.
+//
 // `act` NAMES PARTIES, AND A PARTY IS NOT A DELEGATION: two people may
 // delegate to one agent, and a delegation that was revoked and made again is
 // another one between the same two. `ancestors()` names the delegations
@@ -245,22 +253,40 @@ class AgentActChain {
    * person who let it run with nobody present: they do not act. A
    * relationship that cannot be read is `issuedAct`'s answer.
    *
+   * A GATEWAY THAT STOOD IN on one of those relationships (rcbj,
+   * 2026-12-29) is in the chain where it acted: just outside the agent it
+   * stood in for, as the `act` of the token it was issued named it. It is
+   * an application, never an agent, and holds none of the relationships.
+   * `standIns` is what this realm's own register recorded when it issued
+   * the stand-in's token (`standInsFor()`), never a chain a caller
+   * presented; one on a relationship outside this lineage is not read.
+   *
    * @param existing - the exchange's own act
    * @param subject - the issued subject
    * @param iss - the caller's issuer
    * @param clientId - the exchanging client
    * @param relationshipId - the relationship the token is issued on
+   * @param standIns - `{ sub, relationshipId }` of each gateway that stood
+   *   in, as the register recorded them, the earliest first
    * @returns the act to put on the token
    */
   onRelationship(existing: unknown, subject: string, iss: string,
-      clientId: string, relationshipId: string): unknown {
+      clientId: string, relationshipId: string,
+      standIns: unknown = []): unknown {
     log.debug("Entering AgentActChain.onRelationship().");
     const actors: string[] = [];
+    const stood = this.standIns(standIns);
     let above = false;
     let nobody = false;
     try {
       this.lineage(relationshipId).forEach((row) => {
         const delegate = this.text(row.delegate);
+        const id = this.text(row.id);
+        // The latest to stand in on this one is the outermost.
+        stood.filter((one) => one.relationshipId === id).reverse()
+          .forEach((one) => {
+            actors.push(one.sub);
+          });
         above = above || this.same(delegate, subject);
         const actor = above ? this.text(row.delegator) : delegate;
         if (above && row.unattended === true &&
@@ -278,6 +304,60 @@ class AgentActChain {
     const out = actors.length ? this.nest(actors, iss) : (nobody ? existing :
       this.issuedAct(existing, subject, iss, clientId));
     log.debug("Leaving AgentActChain.onRelationship(). " + actors.length);
+    return out;
+  }
+
+  /**
+   * The gateways a token issued on a relationship carries on, for this
+   * realm's register to record beside it (rcbj, 2026-12-29): those the
+   * register recorded on the token it was issued from whose relationship is
+   * in this one's lineage, and `own`, the gateway this issuance stood in
+   * for, on this relationship. A list that cannot be read is none.
+   *
+   * @param relationshipId - the relationship the new token is issued on
+   * @param presented - the subject token's recorded stand-ins
+   * @param own - the gateway's `act` subject where it stands in now, or ''
+   * @returns `{ sub, relationshipId }` entries, the earliest first
+   */
+  standInsFor(relationshipId: unknown, presented: unknown,
+      own: unknown = ''): { sub: string, relationshipId: string }[] {
+    log.debug("Entering AgentActChain.standInsFor().");
+    const id = this.text(relationshipId);
+    let out: { sub: string, relationshipId: string }[] = [];
+    if (id) {
+      try {
+        const ids = this.lineage(id).map((row) => this.text(row.id));
+        out = this.standIns(presented).filter((one) =>
+          ids.indexOf(one.relationshipId) >= 0);
+        const sub = this.text(own);
+        if (sub && ids.length) {
+          out.push({ sub: sub, relationshipId: id });
+        }
+      } catch (e) {
+        log.debug("Caught in AgentActChain.standInsFor(): " +
+          ((e && (e as Error).message) || e));
+        out = [];
+      }
+    }
+    log.debug("Leaving AgentActChain.standInsFor(). " + out.length);
+    return out.slice(0, AgentActChain.DEPTH_MAX);
+  }
+
+  // The recorded stand-ins that are well formed, at most DEPTH_MAX.
+  private standIns(value: unknown): { sub: string,
+      relationshipId: string }[] {
+    log.debug("Entering AgentActChain.standIns().");
+    const out: { sub: string, relationshipId: string }[] = [];
+    (Array.isArray(value) ? value : []).forEach((one) => {
+      const held = (one && typeof one === 'object' ? one : {}) as
+        { sub?: unknown, relationshipId?: unknown };
+      const sub = this.text(held.sub);
+      const id = this.text(held.relationshipId);
+      if (sub && id && out.length < AgentActChain.DEPTH_MAX) {
+        out.push({ sub: sub, relationshipId: id });
+      }
+    });
+    log.debug("Leaving AgentActChain.standIns(). " + out.length);
     return out;
   }
 

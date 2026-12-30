@@ -526,10 +526,15 @@ class AgentSchemas {
         const Ajv2020: Json = require('ajv/dist/2020');
         ajv = new Ajv2020({ strict: false, allErrors: false,
                             coerceTypes: false, addUsedSchema: false,
-                            unicodeRegExp: true });
+                            unicodeRegExp: true,
+          code: { regExp: PatternSafety.ajvRegExp(PatternSafety.onceEach(
+            function (line: string): void {
+              helpers.log.warn(errorCodes.tag('STS-CORE-0196') +
+                               'an agent\'s schema: ' + line);
+            })) } });
         (require('ajv-formats') as Json)(ajv, FORMATS);
       }
-      found = ajv.compile(schema);
+      found = PatternSafety.refusing(ajv.compile(schema));
       // The instance keeps every schema it compiled; this map is the bound.
       ajv.removeSchema(schema);
       compiled.set(digest, found);

@@ -759,7 +759,8 @@ class BackchannelLogout {
     // `recipientKey()`'s synchronous read.
     if (registered.id_token_encrypted_response_alg && !registered.jwks &&
         registered.jwks_uri) {
-      await clientJwks.ensure(String(registered.jwks_uri), '');
+      await clientJwks.ensure(String(registered.jwks_uri), '',
+                              registered.metadata_document === true);
     }
     const wrapped = idTokenEncryption.protect(signed, registered, TOKEN_TYPE);
     log.debug("Leaving BackchannelLogout.signedToken(). alg=" + alg +

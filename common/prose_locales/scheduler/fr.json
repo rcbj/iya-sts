@@ -76,8 +76,8 @@
     "text": "Nettoyage des jetons d’applications terminés"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré ou son entrée supprimée) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
+    "en": "6c739fe6a4010254",
+    "text": "Supprime la trace indiquant que les jetons d’une application ont pris fin (son enregistrement retiré, son entrée supprimée ou un nom abandonné) dès que plus rien de ce qui a été émis avant la fin ne peut encore être valable : la durée de vie la plus longue d’un jeton ou d’une requête, plus une minute."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "Actualise, avant son expiration, le jeton de chaque personne auprès d’un Claims Provider qu’elle a lié, et supprime les demandes de liaison que personne n’a terminées (#147)."
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Clients issus de Client ID Metadata Document qui ne sont pas utilisés"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Supprime chaque client enregistré depuis son Client ID Metadata Document dont le document n’a pas été récupéré pendant 90 jours, sauf si l’identifiant d’un agent le nomme, les logos qu’aucun client n’utilise et les documents de développement expirés."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

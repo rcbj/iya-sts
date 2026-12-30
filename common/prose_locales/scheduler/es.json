@@ -76,8 +76,8 @@
     "text": "Limpieza de tokens de aplicaciones terminados"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Elimina la constancia de que los tokens de una aplicación terminaron (su registro retirado o su entrada eliminada) en cuanto nada de lo emitido antes del fin puede seguir siendo válido: lo más que puede vivir un token o una solicitud, y un minuto."
+    "en": "6c739fe6a4010254",
+    "text": "Elimina la constancia de que los tokens de una aplicación terminaron (su registro retirado, su entrada eliminada o un nombre abandonado) en cuanto nada de lo emitido antes del fin puede seguir siendo válido: lo más que puede vivir un token o una solicitud, y un minuto."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "Actualiza el token de cada persona en un Claims Provider que haya vinculado antes de que caduque, y descarta las solicitudes de vinculación que nadie terminó (#147)."
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Clientes de Client ID Metadata Document que no se usan"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Elimina cada cliente registrado desde su Client ID Metadata Document cuyo documento no se haya obtenido en 90 días, salvo que lo nombre la credencial de un agente, los logotipos que ningún cliente usa y los documentos de desarrollo caducados."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

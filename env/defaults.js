@@ -288,6 +288,19 @@ var config = {
     requestObjectJtiRetentionS: 3600,              // How long a request object's jti is kept without exp (s)
     clientJwksCacheS: 300,                         // Client jwks_uri cache (s)
     clientJwksRefetchS: 30,                        // Client jwks_uri refetch interval (s)
+    clientIdMetadataDocuments: false,              // Accept Client ID Metadata Documents
+    clientIdMetadataAllowed: "",                   // Accepted Client ID Metadata Documents
+    clientIdMetadataMinCacheS: 300,                // Least Client ID Metadata Document cache (s)
+    clientIdMetadataMaxCacheS: 3600,               // Greatest Client ID Metadata Document cache (s)
+    clientIdMetadataMaxBytes: 5120,                // Largest Client ID Metadata Document (bytes)
+    clientIdMetadataMaxClients: 1000,              // Most clients registered from documents
+    clientIdMetadataInternalAddresses: false,      // Fetch Client ID Metadata Documents from internal addresses
+    clientIdMetadataSameOriginRedirects: false,    // Hold a document client's redirect URIs to its own origin
+    clientIdMetadataRevokeOnRefusal: false,        // Revoke tokens when a client's document is refused
+    clientIdMetadataReviewed: "",                  // Reviewed publishers of Client ID Metadata Documents
+    clientIdMetadataLogos: false,                  // Show the logo of a reviewed document client
+    clientIdMetadataService: false,                // Publish Client ID Metadata Documents for developers
+    clientIdMetadataServiceDays: 30,               // How long a published development document lasts (days)
     requestUriFragmentCheck: true,                 // Check a request_uri's SHA-256 fragment against its content
     requestUriCacheS: 0,                           // request_uri content cache (s)
     requestObjectEncryptionCurve: "P-256",         // Request object encryption: EC curve
@@ -667,79 +680,79 @@ var config = {
 
   // --- Key material ----------------------------------------------------
   keys: {
-    source: "auto",                            // Where signing keys come from; restart to apply
-    plaintextRetention: "timed",               // How long a decrypted private key is kept
-    plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
-    dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
-    caKeyIdleS: 60,                            // Unsealed certificate authority key kept for (seconds)
-    secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
-    signerModel: "per-algorithm",              // Signer model
-    credentialSigner: "dedicated",             // Credential signing key
-    credentialSignerRotationIntervalDays: 365, // Rotate the credential signing key every (days)
-    encryptionKemAlgs: "",                     // Post-quantum / hybrid decryption keys
-    encryptionKeyRotationIntervalDays: 180,    // Replace the request decryption keys every (days)
-    encryptionKeyOverlapDays: 30,              // A replaced request decryption key still decrypts for (days)
-    offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
-    postQuantumSigning: true,                  // Post-quantum signing
-    storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
+    source: "auto",                              // Where signing keys come from; restart to apply
+    plaintextRetention: "timed",                 // How long a decrypted private key is kept
+    plaintextTtlS: 300,                          // Decrypted key idle timeout (seconds)
+    dataKeyIdleS: 300,                           // Unused data encryption key dropped from memory after (seconds)
+    caKeyIdleS: 60,                              // Unsealed certificate authority key kept for (seconds)
+    secureHeapBytes: 67108864,                   // OpenSSL secure heap (bytes); restart to apply
+    signerModel: "per-algorithm",                // Signer model
+    credentialSigner: "dedicated",               // Credential signing key
+    credentialSignerRotationIntervalDays: 365,   // Rotate the credential signing key every (days)
+    encryptionKemAlgs: "",                       // Post-quantum / hybrid decryption keys
+    encryptionKeyRotationIntervalDays: 180,      // Replace the request decryption keys every (days)
+    encryptionKeyOverlapDays: 30,                // A replaced request decryption key still decrypts for (days)
+    offerKemEncryption: false,                   // Offer post-quantum / hybrid encryption to clients
+    postQuantumSigning: true,                    // Post-quantum signing
+    storedCertificateRsaFloor: true,             // Hold a stored certificate to the RSA floors
     retainApplicationAssertionPrivateKey: false, // Keep an application assertion private key
-    eddsaSigning: false,                       // EdDSA signing
-    signingAlgorithms: "",                     // Signing algorithms this realm uses
-    pqcOnly: false,                            // Sign post-quantum only
-    acceptedSigningAlgorithms: "",             // JWS algorithms accepted
-    jwksCertificateUrl: false,                 // Name a published key's certificates by URL
-    kidFormat: "internal",                     // Signed token kid format
-    kekProvider: "file",                       // Key-encryption key provider; restart to apply
-    kekMaxAgeDays: 365,                        // Rotate a key-management key-encryption key after (days)
-    kekTransitMount: "transit",                // Transit engine mount; restart to apply
-    kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
-    kekRef: "",                                // Key-encryption key reference; restart to apply
-    kekVault: "",                              // Vault or Key Vault URL; restart to apply
-    vaultClientCert: "",                       // Client certificate for the secret store; restart to apply
-    vaultClientKey: "",                        // Client key for the secret store; restart to apply
-    vaultCaCert: "",                           // Trust anchor for the secret store; restart to apply
-    vaultCertRole: "",                         // Certificate auth role; restart to apply
-    vaultCertAuthMount: "cert",                // Certificate auth mount path; restart to apply
-    kekField: "value",                         // Vault secret field; restart to apply
-    kekToken: "",                              // Vault token; restart to apply
-    storeProbeTimeoutMs: 5000,                 // Secret store probe timeout (ms)
-    storeTimeoutMs: 30000,                     // Secret store call timeout (ms)
-    storeAttempts: 3,                          // Secret store attempts per call
-    kekRegion: "",                             // AWS region; restart to apply
-    pkcs11Module: "",                          // PKCS#11 module; restart to apply
-    pkcs11Mechanism: "auto",                   // How the HSM wraps a data key; restart to apply
-    pkcs11GenerateKey: false,                  // Make the HSM key on first use; restart to apply
-    pkcs11Sessions: 4,                         // PKCS#11 sessions per process; restart to apply
-    pkcs11TimeoutMs: 60000,                    // HSM operation timeout (ms); restart to apply
-    pkcs11QueueLimit: 1000,                    // HSM operations waiting per token; restart to apply
-    pkcs11PinProvider: "none",                 // Where the PKCS#11 PIN is read from; restart to apply
-    pkcs11PinRef: "",                          // The PKCS#11 PIN's location; restart to apply
-    pkcs11PinField: "",                        // The field the PKCS#11 PIN is in; restart to apply
-    signingKeyStore: "software",               // Where a realm's signing keys are made
-    signingKeyToken: "",                       // The HSM token signing keys are made on; restart to apply
-    pkcs11SynchronousSign: false,              // Allow blocking PKCS#11 calls
-    pkcs11CompositeKeys: false,                // Make composite keys in the HSM
-    cellKekProvider: "none",                   // Where the cell key-encryption key is read from; restart to apply
-    cellKekRef: "",                            // The cell key-encryption key's location; restart to apply
-    cellKekField: "",                          // The field the cell key is in; restart to apply
-    cellKekRegion: "",                         // AWS region of the cell key; restart to apply
-    cellKekVault: "",                          // Key Vault URL of the cell key; restart to apply
-    dataKeyRotationDays: 365,                  // Rotate every data encryption key after (days)
-    directoryCipher: "aes-256-gcm",            // Cipher for data stored in the directory
-    dataKeyActivationLeadSeconds: 300,         // A new data encryption key is used after (seconds)
-    dataKeyMaxEncryptions: 2147483648,         // Most encryptions under one AES-GCM data encryption key
-    dataKeyEncryptionBlock: 16384,             // Encryptions a process reserves at a time
-    dataKeyRetireAfterDays: 7,                 // Keep a replaced data encryption key at least (days)
-    previousKekProvider: "none",               // Where the previous key-encryption key is read from; restart to apply
-    previousKekRef: "",                        // The previous key-encryption key's location; restart to apply
-    previousKekField: "",                      // The field the previous key is in; restart to apply
-    previousKekRegion: "",                     // AWS region of the previous key; restart to apply
-    previousKekVault: "",                      // Key Vault URL of the previous key; restart to apply
-    previousCellKekProvider: "none",           // Where the previous cell key-encryption key is read from; restart to apply
-    previousCellKekRef: "",                    // The previous cell key-encryption key's location; restart to apply
-    previousCellKekField: "",                  // The field the previous cell key is in; restart to apply
-    previousCellKekRegion: "",                 // AWS region of the previous cell key; restart to apply
-    previousCellKekVault: ""                   // Key Vault URL of the previous cell key; restart to apply
+    eddsaSigning: false,                         // EdDSA signing
+    signingAlgorithms: "",                       // Signing algorithms this realm uses
+    pqcOnly: false,                              // Sign post-quantum only
+    acceptedSigningAlgorithms: "",               // JWS algorithms accepted
+    jwksCertificateUrl: false,                   // Name a published key's certificates by URL
+    kidFormat: "internal",                       // Signed token kid format
+    kekProvider: "file",                         // Key-encryption key provider; restart to apply
+    kekMaxAgeDays: 365,                          // Rotate a key-management key-encryption key after (days)
+    kekTransitMount: "transit",                  // Transit engine mount; restart to apply
+    kekFile: "/run/secrets/sts-kek",             // Key-encryption key file; restart to apply
+    kekRef: "",                                  // Key-encryption key reference; restart to apply
+    kekVault: "",                                // Vault or Key Vault URL; restart to apply
+    vaultClientCert: "",                         // Client certificate for the secret store; restart to apply
+    vaultClientKey: "",                          // Client key for the secret store; restart to apply
+    vaultCaCert: "",                             // Trust anchor for the secret store; restart to apply
+    vaultCertRole: "",                           // Certificate auth role; restart to apply
+    vaultCertAuthMount: "cert",                  // Certificate auth mount path; restart to apply
+    kekField: "value",                           // Vault secret field; restart to apply
+    kekToken: "",                                // Vault token; restart to apply
+    storeProbeTimeoutMs: 5000,                   // Secret store probe timeout (ms)
+    storeTimeoutMs: 30000,                       // Secret store call timeout (ms)
+    storeAttempts: 3,                            // Secret store attempts per call
+    kekRegion: "",                               // AWS region; restart to apply
+    pkcs11Module: "",                            // PKCS#11 module; restart to apply
+    pkcs11Mechanism: "auto",                     // How the HSM wraps a data key; restart to apply
+    pkcs11GenerateKey: false,                    // Make the HSM key on first use; restart to apply
+    pkcs11Sessions: 4,                           // PKCS#11 sessions per process; restart to apply
+    pkcs11TimeoutMs: 60000,                      // HSM operation timeout (ms); restart to apply
+    pkcs11QueueLimit: 1000,                      // HSM operations waiting per token; restart to apply
+    pkcs11PinProvider: "none",                   // Where the PKCS#11 PIN is read from; restart to apply
+    pkcs11PinRef: "",                            // The PKCS#11 PIN's location; restart to apply
+    pkcs11PinField: "",                          // The field the PKCS#11 PIN is in; restart to apply
+    signingKeyStore: "software",                 // Where a realm's signing keys are made
+    signingKeyToken: "",                         // The HSM token signing keys are made on; restart to apply
+    pkcs11SynchronousSign: false,                // Allow blocking PKCS#11 calls
+    pkcs11CompositeKeys: false,                  // Make composite keys in the HSM
+    cellKekProvider: "none",                     // Where the cell key-encryption key is read from; restart to apply
+    cellKekRef: "",                              // The cell key-encryption key's location; restart to apply
+    cellKekField: "",                            // The field the cell key is in; restart to apply
+    cellKekRegion: "",                           // AWS region of the cell key; restart to apply
+    cellKekVault: "",                            // Key Vault URL of the cell key; restart to apply
+    dataKeyRotationDays: 365,                    // Rotate every data encryption key after (days)
+    directoryCipher: "aes-256-gcm",              // Cipher for data stored in the directory
+    dataKeyActivationLeadSeconds: 300,           // A new data encryption key is used after (seconds)
+    dataKeyMaxEncryptions: 2147483648,           // Most encryptions under one AES-GCM data encryption key
+    dataKeyEncryptionBlock: 16384,               // Encryptions a process reserves at a time
+    dataKeyRetireAfterDays: 7,                   // Keep a replaced data encryption key at least (days)
+    previousKekProvider: "none",                 // Where the previous key-encryption key is read from; restart to apply
+    previousKekRef: "",                          // The previous key-encryption key's location; restart to apply
+    previousKekField: "",                        // The field the previous key is in; restart to apply
+    previousKekRegion: "",                       // AWS region of the previous key; restart to apply
+    previousKekVault: "",                        // Key Vault URL of the previous key; restart to apply
+    previousCellKekProvider: "none",             // Where the previous cell key-encryption key is read from; restart to apply
+    previousCellKekRef: "",                      // The previous cell key-encryption key's location; restart to apply
+    previousCellKekField: "",                    // The field the previous cell key is in; restart to apply
+    previousCellKekRegion: "",                   // AWS region of the previous cell key; restart to apply
+    previousCellKekVault: ""                     // Key Vault URL of the previous cell key; restart to apply
   },
 
   // --- Signing algorithms ----------------------------------------------
@@ -1254,41 +1267,41 @@ var config = {
 
   // --- OID4VP ----------------------------------------------------------
   oid4vp: {
-    clientId: "sts-verifier",                               // Verifier client ID
-    walletInvocation: "openid4vp",                          // How a wallet app is handed a request
-    requestObjectCertificateHeader: "x5u",                  // Request Object certificate header
-    kbMaxAgeS: 600,                                         // Key Binding max age (s)
-    signInSelfIssued: false,                                // Sign in with a self-issued ID (SIOPv2)
-    siopIdTokenMaxAgeS: 300,                                // Self-issued ID Token max age (s)
-    clientIdPrefix: "pre-registered",                       // Client Identifier prefix of a signed request
-    x509DnsName: "",                                        // DNS name of the x509_san_dns Client Identifier
-    x509SigningAlgorithm: "ES256",                          // Signing algorithm of an x509 Client Identifier request
-    requestObjectSigningAlgorithm: "ES384",                 // Signing algorithm of a signed request
-    verifierAttestation: "",                                // Verifier Attestation JWT
-    claims: "given_name,family_name",                       // Requested claims
-    presentationRequestTtlS: 600,                           // Presentation request lifetime (s)
-    maxTransactions: 5000,                                  // Presentation requests waiting (per realm)
-    signInRegisterMaxEntries: 10000,                        // Wallet sign-in register size (per realm)
-    walletPresentationPath: "",                             // Web wallet presentation page
-    allowedWalletUrls: "",                                  // Other wallet URLs a request link may name (product)
-    trustedIssuerCertificates: "",                          // Other trusted credential issuers (PEM)
-    expectedVct: "urn:iya:sts:sd-jwt-vc:identity",          // Expected SD-JWT VC type (vct)
-    mdocTrustAnchors: "",                                   // Trusted mdoc issuing authorities (IACA certificates, PEM)
-    expectedDoctype: "urn:iya:sts:mdoc:identity",           // Expected mdoc document type (docType)
-    mdocNamespace: "urn:iya:sts:mdoc",                      // mdoc namespace the requested claims are read from
-    maxRequestedClaims: 40,                                 // Claims one request may ask for
-    signIn: true,                                           // Sign in with a wallet
-    signInClientIdPrefix: "x509_hash",                      // Wallet sign-in: Client Identifier prefix
-    signInResponseMode: "direct_post.jwt",                  // Wallet sign-in: response mode
-    signInTtlS: 300,                                        // Wallet sign-in lifetime (s)
-    signInPollS: 3,                                         // Wallet sign-in page refresh (s)
-    signInCrossDevice: false,                               // Wallet sign-in QR code (cross-device, relayable)
+    clientId: "sts-verifier",                        // Verifier client ID
+    walletInvocation: "openid4vp",                   // How a wallet app is handed a request
+    requestObjectCertificateHeader: "x5u",           // Request Object certificate header
+    kbMaxAgeS: 600,                                  // Key Binding max age (s)
+    signInSelfIssued: false,                         // Sign in with a self-issued ID (SIOPv2)
+    siopIdTokenMaxAgeS: 300,                         // Self-issued ID Token max age (s)
+    clientIdPrefix: "pre-registered",                // Client Identifier prefix of a signed request
+    x509DnsName: "",                                 // DNS name of the x509_san_dns Client Identifier
+    x509SigningAlgorithm: "ES256",                   // Signing algorithm of an x509 Client Identifier request
+    requestObjectSigningAlgorithm: "ES384",          // Signing algorithm of a signed request
+    verifierAttestation: "",                         // Verifier Attestation JWT
+    claims: "given_name,family_name",                // Requested claims
+    presentationRequestTtlS: 600,                    // Presentation request lifetime (s)
+    maxTransactions: 5000,                           // Presentation requests waiting (per realm)
+    signInRegisterMaxEntries: 10000,                 // Wallet sign-in register size (per realm)
+    walletPresentationPath: "",                      // Web wallet presentation page
+    allowedWalletUrls: "",                           // Other wallet URLs a request link may name (product)
+    trustedIssuerCertificates: "",                   // Other trusted credential issuers (PEM)
+    expectedVct: "urn:iya:sts:sd-jwt-vc:identity",   // Expected SD-JWT VC type (vct)
+    mdocTrustAnchors: "",                            // Trusted mdoc issuing authorities (IACA certificates, PEM)
+    expectedDoctype: "urn:iya:sts:mdoc:identity",    // Expected mdoc document type (docType)
+    mdocNamespace: "urn:iya:sts:mdoc",               // mdoc namespace the requested claims are read from
+    maxRequestedClaims: 40,                          // Claims one request may ask for
+    signIn: true,                                    // Sign in with a wallet
+    signInClientIdPrefix: "x509_hash",               // Wallet sign-in: Client Identifier prefix
+    signInResponseMode: "direct_post.jwt",           // Wallet sign-in: response mode
+    signInTtlS: 300,                                 // Wallet sign-in lifetime (s)
+    signInPollS: 3,                                  // Wallet sign-in page refresh (s)
+    signInCrossDevice: false,                        // Wallet sign-in QR code (cross-device, relayable)
     signInFormats: "dc+sd-jwt,jwt_vc_json,mso_mdoc", // Wallet sign-in credential formats
-    signInDcApiResponseMode: "dc_api.jwt",                  // Digital Credentials API response mode
-    responseEncryptionKeyAlgs: "HPKE-10-KE,ECDH-ES",        // Encrypted response: key algorithms offered
-    statusListMaxCacheS: 3600,                              // Longest a fetched status list is kept (s)
-    requireStatusReference: "all",                          // Require a status reference on every presented credential
-    statusOptionalIssuers: ""                               // Trusted issuers exempt from the status reference
+    signInDcApiResponseMode: "dc_api.jwt",           // Digital Credentials API response mode
+    responseEncryptionKeyAlgs: "HPKE-10-KE,ECDH-ES", // Encrypted response: key algorithms offered
+    statusListMaxCacheS: 3600,                       // Longest a fetched status list is kept (s)
+    requireStatusReference: "all",                   // Require a status reference on every presented credential
+    statusOptionalIssuers: ""                        // Trusted issuers exempt from the status reference
   },
 
   // --- OID4VCI ---------------------------------------------------------

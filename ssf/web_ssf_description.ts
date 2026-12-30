@@ -126,11 +126,13 @@ class WebSsfDescription {
           esc(authentication.note)) +
       D.table([t.html('describeSsf.scheme'), t.html('describeSsf.specUrn'),
                t.html('describeSsf.what')], schemes) +
+      // Named in development only; the console page has them in every mode.
+      (v.streamsShown !== true ? '' :
       D.h2(t.html('describeSsf.streams')) +
       D.table([t.html('describeSsf.streamId'), t.html('describeSsf.status'),
                t.html('describeSsf.delivery'), t.html('describeSsf.subjects'),
                t.html('describeSsf.queued'), t.html('describeSsf.events')],
-              streams, t.html('describeSsf.noStreams')) +
+              streams, t.html('describeSsf.noStreams'))) +
       D.h2(t.html('describeSsf.doesNotDo')) +
       D.textList(info.doesNotDo) +
       D.h2(t.html('describeSsf.fail')) +
