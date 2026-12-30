@@ -85,11 +85,15 @@ function childMain() {
     const subject = m.helpers.subjectForName(PERSON);
 
     // A clientless redemption of a fresh offer for `configId`.
-    async function redeem(configId, named) {
+    async function redeem(configId, named, sessionId, meanwhile) {
       const built = await m.realms.run(w.DEFAULT, function () {
         return m.offers.buildCredentialOffer(w.fakeReq(''), [configId],
-          'cross-device', { user: m.helpers.userFor(PERSON) });
+          'cross-device', { user: m.helpers.userFor(PERSON),
+                            sessionId: sessionId || '' });
       });
+      if (meanwhile) {
+        meanwhile();
+      }
       const got = await w.request('POST', '/oauth2/token',
         { form: Object.assign({ grant_type: PRE_AUTH,
           'pre-authorized_code': built.preAuthorizedCode,
@@ -149,6 +153,24 @@ function childMain() {
          '2b. at tokenSet(), a scope the offer did not name is still taken ' +
          'off; the offer\'s is kept', JSON.stringify(set && set.scope) +
          ' ' + threw.slice(0, 400));
+
+    // --- 2c. the sign-on session an offer was made on ends with every other -
+    const endAll = function () {
+      m.config.setOverride('authn.sessionsEndedBefore',
+                           String(Date.now() + 1));
+    };
+    const onSession = await redeem(SD, null, 'pos-session', endAll);
+    const onNone = await redeem(SD, null, '', endAll);
+    m.config.setOverride('authn.sessionsEndedBefore', '1');
+    const later = await redeem(SD, null, 'pos-session');
+    m.config.clearOverride('authn.sessionsEndedBefore');
+    note(onSession.status === HttpStatus.BAD_REQUEST &&
+         /invalid_grant/.test(onSession.text) && !onSession.token &&
+         onNone.status === HttpStatus.OK && later.status === HttpStatus.OK,
+         '2c. an offer made on a session is refused once every session was ' +
+         'ended; one made on no session, or after it, is redeemed',
+         JSON.stringify([onSession.status, onNone.status, later.status]) +
+         String(onSession.text).slice(0, 200));
 
     // --- 3. a wallet that names a client is that client --------------------
     w.provision();

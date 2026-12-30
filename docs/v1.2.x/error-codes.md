@@ -2857,6 +2857,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 | `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
+| `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
 
@@ -5355,6 +5356,7 @@ Raised from: gnap/.
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0913` | A conditional access policy caps a GNAP application to a list of scopes that names none of the rights its access token was approved for; the token was left out of the response. | — |
 | `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
+| `STS-GNAP-0915` | A GNAP grant or token was not used, because the sign-on session it was approved on ended when every session in the realm was ended (authn.sessionsEndedBefore). | HTTP 400 invalid_continuation; at introspection, inactive |
 
 ## STS-DEVICE
 
@@ -6810,6 +6812,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 | `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
 
 ## STS-API
 
