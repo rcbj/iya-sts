@@ -7736,6 +7736,7 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0100` | A person's own localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ACCOUNT-0101` | A person's own localized-claims write was refused by the directory (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ACCOUNT-0102` | An /account-api request was refused because the token register, which says which sign-on session the access token was issued on, could not be read (#3219). The failed read is logged as STS-STORE-0084 or STS-STORE-0085. | HTTP 503 { error: "temporarily_unavailable" } |
+| `STS-ACCOUNT-0103` | An act on an agent at `/account-api` needs a sign-in more recent than the one the token stands on (`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and the portal sends the person to sign in again. | — |
 
 ## STS-LOGOUT
 

@@ -1016,7 +1016,7 @@ class PortalAgentDelegations {
         } },
       { method: 'POST', path: ctx.BASE + '/agent-delegations',
         operationId: 'grantOwnAgentDelegation', tag: 'Agent delegations',
-        access: 'person', recentAuth: true,
+        access: 'person', recentAuth: true, recentAuthRefused: true,
         mirrors: 'POST ' + ctx.PORTAL + '/agent-delegations',
         body: ModelZod.body('account', 'grantOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
@@ -1070,6 +1070,7 @@ class PortalAgentDelegations {
         access: 'person',
         mirrors: 'POST ' + ctx.PORTAL + '/agent-delegations/delegation',
         body: ModelZod.body('account', 'actOnOwnAgentDelegation'),
+        recentAuthRefused: true,
         // A resume lets the agent act again; a suspension or a revocation is
         // never waited for.
         recentAuthFor: function (body): boolean {

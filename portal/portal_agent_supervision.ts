@@ -940,6 +940,7 @@ class PortalAgentSupervision {
         operationId: 'superviseAgent', tag: 'Agent supervision',
         access: 'person', mirrors: 'POST ' + ctx.PORTAL + at,
         body: ModelZod.body('account', 'superviseAgent'),
+        recentAuthRefused: true,
         // What lets an agent act again; stopping one is never waited for.
         recentAuthFor: function (body): boolean {
           const act = String((body || {}).act || '');

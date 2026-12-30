@@ -37191,6 +37191,12 @@ const CODES = [
       'issued on, could not be read (#3219). The failed read is logged as ' +
       'STS-STORE-0084 or STS-STORE-0085.',
     spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
+  { code: 'STS-ACCOUNT-0103',
+    summary: 'An act on an agent at `/account-api` needs a sign-in more ' +
+      'recent than the one the token stands on ' +
+      '(`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and ' +
+      'the portal sends the person to sign in again.',
+    spec: '' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

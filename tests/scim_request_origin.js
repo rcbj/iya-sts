@@ -22,6 +22,7 @@
 //      it is on an old sign-in (STS-SCIM-0100).
 // ---------------------------------------------------------------------------
 
+const HttpStatus = require('../common/http_status');
 const log = require('bunyan').createLogger({ name: 'scim_request_origin',
   level: process.env.LOG_LEVEL || 'info' });
 const nodeCrypto = require('crypto');
@@ -145,7 +146,7 @@ module.exports = {
     };
     OTHER.forEach(function (one) {
       const got = register('product', one[1]);
-      t.check(got.ok === false && got.status === 403 &&
+      t.check(got.ok === false && got.status === HttpStatus.FORBIDDEN &&
               errorCodes.codeOf(got) === 'STS-SCIM-0099',
               'D. product: a key registration from ' + one[0] +
               ' is refused', JSON.stringify(got));
