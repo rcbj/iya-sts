@@ -6067,13 +6067,15 @@ let reservationOutage = null;
 function noteReservationFailure(asks, why) {
   log.debug("Entering noteReservationFailure().");
   const now = Date.now();
-  const ids = Array.from(asks || []).map(function (a) {
+  // A Map, data key id -> its ask.
+  const asked = Array.from(asks ? asks.values() : []);
+  const ids = asked.map(function (a) {
     return a.rec.id;
   });
   if (!reservationOutage) {
     reservationOutage = { since: now, failures: 1, keys: new Set(ids),
                           why: String(why || ''), summarisedAt: now };
-    const first = Array.from(asks || [])[0];
+    const first = asked[0];
     log.error(errorCodes.tag('STS-KEYS-0246') + 'keystore: reservations ' +
               'of encryptions under data encryption keys cannot be ' +
               'written to the store: ' + why + (first ? ' (first: ' +
@@ -9077,16 +9079,30 @@ function caKeyResidency() {
 class ObservedPkiMap extends Map {
   set(key, value) {
     super.set(key, heldPkiRow(value, super.get(key) || null));
+    // The row as it is held, before any caller edits it in place: what a
+    // rolled-back operation puts back (`pkiAfter`).
+    const held = super.get(key);
+    if (held) {
+      pkiAfter.set(key, { held: held, image: pkiImageOf(held) });
+    } else {
+      pkiAfter.delete(key);
+    }
     notifyPkiObservers(key);
     return this;
   }
 
   delete(key) {
     const had = super.delete(key);
+    pkiAfter.delete(key);
     if (had) {
       notifyPkiObservers(key);
     }
     return had;
+  }
+
+  clear() {
+    super.clear();
+    pkiAfter.clear();
   }
 }
 
@@ -9387,7 +9403,8 @@ function attachPki(realmId, chain) {
 // A HIERARCHY'S CHANGE IS ITS OPERATION'S (ASVS 5.0.0 2.3.3, #1590 P3).
 //
 // A save made inside a unit of work (`persistence/write_scope.js`) keeps
-// the row the scope held at its PREVIOUS save as the unit's before-image,
+// the row as the scope last came to hold it (`ObservedPkiMap`: a save, the
+// store, another process) as the unit's before-image,
 // under kind `p`, and `pki.js`'s applier puts it back if the operation is
 // rolled back. Not the row held at this save: callers edit the held row in
 // place before they save it (`fresh.issuing[uc.id] = made` on
@@ -9408,7 +9425,7 @@ function attachPki(realmId, chain) {
 // the CRL number never goes down, and a tier that comes back is not left
 // on its own CRL.
 // ===========================================================================
-// scope id -> { held: the row object that save left held, image }
+// scope id -> { held: the row object held, image: its copy then }
 const pkiAfter = new Map();
 
 // The structural copy described above. Hot path, once per save: no
@@ -9540,11 +9557,6 @@ function holdAndWritePki(id, chain, noted) {
     pkiHeld.delete(id);
   }
   const heldNow = pkiHeld.get(id) || null;
-  if (heldNow) {
-    pkiAfter.set(id, { held: heldNow, image: pkiImageOf(heldNow) });
-  } else {
-    pkiAfter.delete(id);
-  }
   if (noted) {
     writeScope.wrote('p', id);
   }
