@@ -282,6 +282,11 @@ interface AgentConfirmation {
   sessionId?: string;
   // The agent of a token it asked for as itself.
   stsAgent?: string;
+  // The gateways that stood in on the relationship's lineage, as this
+  // realm's register recorded them on the token presented (rcbj,
+  // 2026-12-29): `agent_act_chain.ts`'s `onRelationship()` names each
+  // where it acted. Never read off a presented chain.
+  standIns?: { sub: string, relationshipId: string }[];
 }
 
 interface AgentProjectionAnswer {
@@ -797,7 +802,8 @@ class WsTrust {
         // accepted on.
         tokenAct = claims.relationshipId
           ? agentActChain.onRelationship(act, issuedSub, issuer,
-              String(clientId || ''), String(claims.relationshipId))
+              String(clientId || ''), String(claims.relationshipId),
+              (confirmation && confirmation.standIns) || [])
           : agentActChain.issuedAct(act, issuedSub, issuer,
               String(clientId || ''));
       } catch (e) {
@@ -1372,6 +1378,29 @@ class WsTrust {
     return this.saml2TokenFrom(assertion);
   }
 
+  // The gateways the register recorded as standing in on the lineage of a
+  // token this realm issued (rcbj, 2026-12-29), by its jti, of those in the
+  // relationship's lineage. None where the token is not in the register or
+  // the register cannot be read: the chain is not authority, so that
+  // refuses nothing, and a presented `act` is never read in its place.
+  private recordedStandIns(jti: string, relationshipId: string):
+      { sub: string, relationshipId: string }[] {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.recordedStandIns().");
+    let out: { sub: string, relationshipId: string }[] = [];
+    try {
+      const held = jti ? stats.restsOnOrThrow(jti) : null;
+      out = held ? require('../oauth-oidc/agent_act_chain')
+        .standInsFor(relationshipId, held.standIns) : [];
+    } catch (e) {
+      log.debug("Caught in WsTrust.recordedStandIns(): " +
+        ((e && (e as Error).message) || e));
+      out = [];
+    }
+    log.debug("Leaving WsTrust.recordedStandIns(). " + out.length);
+    return out;
+  }
+
   // The delegates a SAML assertion names (#3028). SAML lists parties
   // least to most recent, the reverse of the JWT `act` nest. The
   // RST's delegates are nested the way `jwtDraft()` nests them and
@@ -1402,7 +1431,8 @@ class WsTrust {
           confirmation && confirmation.relationshipId);
         const tokenAct = relationshipId
           ? agentActChain.onRelationship(act, issuedSub, issuer,
-              String(clientId || ''), relationshipId)
+              String(clientId || ''), relationshipId,
+              (confirmation && confirmation.standIns) || [])
           : agentActChain.issuedAct(act, issuedSub, issuer,
               String(clientId || ''));
         if (tokenAct !== act) {
@@ -5398,6 +5428,12 @@ class WsTrust {
     }
     if (sessionText) {
       confirmation.sessionId = sessionText;
+    }
+    const recorded = relationshipText && held.agentToken
+      ? this.recordedStandIns(String(held.tokenId || ''),
+        relationshipText) : [];
+    if (recorded.length) {
+      confirmation.standIns = recorded;
     }
     answer = {
       ok: true, applies: true, errorCode: '', why: '',
