@@ -1520,9 +1520,18 @@ const SETTINGS = [
                  'administrator: changing a person\'s password, second ' +
                  'factor, passkey, recovery codes, email address or app ' +
                  'passwords through the console or /admin-api, which ' +
-                 'answers RFC 9470\'s insufficient_user_authentication. 0 ' +
-                 'means it is not asked, which is the development default. ' +
-                 'Product mode defaults to 15.' },
+                 'answers RFC 9470\'s insufficient_user_authentication. The ' +
+                 'same applies to an administrator granting or removing a ' +
+                 'role, creating, changing or removing a trust realm, ' +
+                 'acting on the PKI, the signing keys, the key-encryption ' +
+                 'key or the secret push destinations, and changing any ' +
+                 'setting; and to changing an application, a ' +
+                 'federation relationship, a SAML service provider, an ' +
+                 'access policy, a group, a named policy, the claims a ' +
+                 'token carries, or anything else that decides who can ' +
+                 'sign in, what they are issued or where it goes. ' +
+                 '0 means it is not asked, which is the development ' +
+                 'default. Product mode defaults to 15.' },
 
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
@@ -1533,7 +1542,9 @@ const SETTINGS = [
                  'file\'s sts_app, or a password equal to the user name. On, ' +
                  'it starts anyway. Use it only for a test stack.' },
 
-  { key: 'authn.sessionsEndedBefore', group: 'Web security',
+  // `ownRealm`: an ACT recorded as a setting. Ending every session of the
+  // default realm ends no other realm's (`resolve()`).
+  { key: 'authn.sessionsEndedBefore', group: 'Web security', ownRealm: true,
     label: 'Sessions started before this instant have ended (ms)',
     env: 'STS_AUTHN_SESSIONS_ENDED_BEFORE', type: 'int', dflt: 0, min: 0, max: 9007199254740991,
     runtime: true,
@@ -22427,7 +22438,11 @@ function resolve(key) {
       ? { raw: fromDefaults, source: 'defaults' }
       : { raw: defaultOf(setting), source: 'default' };
   }
-  if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+  // An `ownRealm` row's runtime override is the default realm's own, and no
+  // other realm inherits it. The environment and the appconfig files are the
+  // whole process's still.
+  if (Object.prototype.hasOwnProperty.call(overrides, key) &&
+      !(setting.ownRealm && realmFor(key))) {
     log.debug("Leaving resolve().");
     return { raw: overrides[key], source: 'override' };
   }

@@ -1246,9 +1246,18 @@ override, and `Authn.sessionEnded()` reads a session started before it as
 expired: the cost is one setting whatever the population, which a walk of a
 realm of millions could not promise (the constant-cost rule). Each session then
 ends as an expired one does, and the act itself writes one `session.end` row
-naming every sign-on session. It revokes no token, deliberately, and its answer says to use
-`tokens/revoke-all` as well: the two are different acts and an administrator
-may want one without the other.
+naming every sign-on session. **THE TOKENS OF THOSE SESSIONS END TOO, BY THE
+SAME INSTANT (ASVS 5.0.0 7.4.1)**: `admin_stats.isRevoked()` asks
+`Authn.endedWithEverySession()`, whose rule is one sign-out's
+(`endsWithSession()`), at one keyed read for each token presented from then
+on. The act then walks the
+register (`revokeWhereAsync()`) for the status list alone, which another cell
+and a resource server read, and answers ok if that fails (STS-ADMIN-1163).
+That walk is in the request, as Revoke all's is; cut off, it is finished by
+Revoke all. **The act is its own realm's** (`ownRealm` in `common/config.js`),
+and a code, device code, CIBA request or credential offer granted before it is
+refused at redemption (`Authn.grantEndedWithEverySession()`). A GNAP grant is
+refused at use, `GnapRevocation.sessionProblem()`.
 
 **`GET /admin-api/tokens` grew a `session` parameter beside it**, which is the
 join between the two resources: every browser-session row carries the
