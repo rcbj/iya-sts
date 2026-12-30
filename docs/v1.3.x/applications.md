@@ -1756,6 +1756,7 @@ client that calls the management API; it is on
 | `/admin/delegation-settings` | Delegated permissions defined and granted on application entries, and on each application's Permissions tab ([Admin console](admin-console.md#delegated-permissions)) |
 | `/admin/consent` | Global consent on application entries, and per-person consent |
 | `POST /oauth2/register` | RFC 7591 registration, which writes an entry |
+| A `client_id` that is a URL | [The client describes itself](oauth-oidc.md#clients-that-describe-themselves-client-id-metadata-documents) in the document there, which writes an entry. Off by default |
 | `/portal/applications` | The applications a signed-in person may use |
 
 ## Related

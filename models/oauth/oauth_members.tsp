@@ -91,6 +91,10 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OAuth 2.0 Attestation-Based Client Authentication (draft 11) section 8" })
   client_attestation_signing_alg_values_supported?: string[];
 
+  /** Present only where the realm accepts such clients (#3516). */
+  @member(#{ cite: "OAuth Client ID Metadata Document (draft 03) section 8" })
+  client_id_metadata_document_supported?: boolean;
+
   @member(#{ cite: "RFC 8414 section 2" })
   code_challenge_methods_supported?: string[];
 

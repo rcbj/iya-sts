@@ -278,6 +278,10 @@ const PATHS = {
   // A Bluesky relationship's client id (#746): the AT Protocol's OAuth profile
   // has no registration, and this document's address is the client.
   atprotoClient: '/federation/atproto/client',
+  // An OpenID Connect relationship's client, described at its own client_id
+  // (#3516, OAuth Client ID Metadata Document): what a partner that reads
+  // such documents is given in place of a registration.
+  clientMetadata: '/federation/client-metadata',
   // An OpenID Connect relationship's login initiation endpoint (#930,
   // OpenID Connect Core 1.0 section 4): what the partner registers as the
   // client's `initiate_login_uri`, answered only where the relationship

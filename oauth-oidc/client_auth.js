@@ -109,6 +109,7 @@ const errorCodes = require('../common/error_codes');
 // unwrapped — and this file takes both from it rather than keeping a second
 // copy of either. The require runs one way only and its header says why.
 const assertionGrant = require('./assertion_grant');
+const ClientIdUrl = require('./client_id_url');
 // RFC 7522's OTHER HALF. That module owns the SAML assertion format — how a
 // registered certificate is read, how an <EncryptedAssertion> is opened, and
 // every one of section 3's eleven items — and this file takes section 2.2 from
@@ -464,6 +465,19 @@ async function verifyAssertion(opts) {
     return { ok: false, errorCode: 'STS-AGENT-0657',
              description: 'a Transaction Token is not a client assertion.' };
   }
+  // draft-ietf-oauth-client-id-metadata-document-03 section 5 (#3516): the
+  // type a JWT states is validated, and one that states none is let through.
+  // For a client registered from its document only: another client's
+  // assertion has never had its type read, and may say anything.
+  const typ = String((header && header.typ) || '').toLowerCase()
+    .replace(/^application\//, '');
+  if (opts.metadataDocument && typ && typ !== 'jwt' &&
+      typ !== 'client-authentication+jwt') {
+    log.debug("Leaving verifyAssertion(). Another kind of JWT.");
+    return { ok: false, errorCode: 'STS-OAUTH-1126',
+             description: 'the client assertion\'s typ says it is another ' +
+                          'kind of JWT.' };
+  }
 
   // Which key verifies it, and the two methods diverge only here.
   let verifyWith = null;
@@ -586,11 +600,13 @@ async function verifyAssertion(opts) {
     // cached set lacks it (a client that rotated its keys).
     let fetchedWhy = '';
     if (registered && !opts.jwks && opts.jwksUri) {
-      const fetched = await assertionGrant.ensurePartyKeys(
-        { oauthJwksUri: opts.jwksUri }, 'application', header && header.kid);
+      const party = { oauthJwksUri: opts.jwksUri,
+                      appRegisteredBy: opts.metadataDocument
+                        ? ClientIdUrl.REGISTERED_BY : undefined };
+      const fetched = await assertionGrant.ensurePartyKeys(party,
+        'application', header && header.kid);
       fetchedWhy = (fetched && fetched.why) || '';
-      assertionGrant.keysForParty({ oauthJwksUri: opts.jwksUri },
-                                  'application')
+      assertionGrant.keysForParty(party, 'application')
         .keys.forEach(function (one) { found.push(one); });
     }
     let boundUnfetched = 0;
@@ -1444,6 +1460,7 @@ async function verify(opts) {
           clientSecrets: method === 'client_secret_jwt' ? secretsOf(info) : [],
           jwks: info.jwks,
           jwksUri: info.jwksUri,
+          metadataDocument: info.metadataDocument,
           // The JWKS this service ISSUED to this client from its own
           // certificate authority, beside the one the client registered. Two
           // attributes and not one: a client that registered its own keys and

@@ -5827,6 +5827,110 @@
     "en": "e50612cd379bbda6",
     "text": "एक jwks_uri के दो फ़ेच के बीच न्यूनतम समय जिसे एक अज्ञात kid बाध्य कर सकता है, ताकि जिस क्लाइंट ने अपनी कुंजियाँ घुमाईं उसे जल्दी पकड़ा जाए और आविष्कृत kid की एक धारा इस सेवा को हर अनुरोध पर फ़ेच न करवा सके। इस सेवा की प्रत्येक प्रक्रिया यह समय अलग से गिनती है।"
   },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Client ID Metadata Document स्वीकार करें"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "क्या client_id क्लाइंट का विवरण देने वाले दस्तावेज़ का https URL हो सकता है (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03)। बंद होने पर, जो डिफ़ॉल्ट है, ऐसे client_id को किसी भी अन्य की तरह माना जाता है। चालू होने पर केवल वे URL स्वीकार होते हैं जिनका नाम oauth2.clientIdMetadataAllowed में है, और प्राधिकरण सर्वर का मेटाडेटा client_id_metadata_document_supported बताता है।"
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "स्वीकृत Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "यह क्षेत्र कौन से दस्तावेज़ स्वीकार करता है, अल्पविराम से अलग: सटीक client_id URL (https://apps.example.com/client.json) या मूल (https://apps.example.com), जो उसके द्वारा दिए गए हर दस्तावेज़ को स्वीकार करता है। जैसा लिखा है वैसा ही मिलाया जाता है। खाली, जो डिफ़ॉल्ट है, कुछ स्वीकार नहीं करता। सूची से प्रविष्टि हटाने पर उसके क्लाइंट तुरंत अस्वीकार हो जाते हैं।"
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Client ID Metadata Document का न्यूनतम कैश (सेकंड)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "प्राप्त दस्तावेज़ को फिर से प्राप्त करने से पहले उपयोग करने का न्यूनतम समय, चाहे उसका Cache-Control कुछ भी कहे, और वह समय जो उसके कुछ न कहने पर लागू होता है। त्रुटि या अमान्य दस्तावेज़ कभी नहीं रखा जाता।"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Client ID Metadata Document का अधिकतम कैश (सेकंड)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "प्राप्त दस्तावेज़ को फिर से प्राप्त करने से पहले उपयोग करने का अधिकतम समय, चाहे उसका Cache-Control कुछ भी कहे। क्लाइंट द्वारा हटाई गई कुंजी या रीडायरेक्ट URI भी इतने समय तक स्वीकार होती रह सकती है। oauth2.clientIdMetadataMinCacheS से कम होने पर यही मान लागू होता है।"
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "सबसे बड़ा Client ID Metadata Document (बाइट)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "इससे बड़ा दस्तावेज़ अस्वीकार किया जाता है। मसौदा 5 KB की सलाह देता है। पोस्ट-क्वांटम कुंजियों वाला क्लाइंट उन्हें jwks_uri पर प्रकाशित करता है, या इसे बढ़ाना पड़ता है।"
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "दस्तावेज़ों से पंजीकृत अधिकतम क्लाइंट"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "यह क्षेत्र Client ID Metadata Document से आए कितने क्लाइंट रखता है। एक और क्लाइंट तब तक अस्वीकार होता है जब तक सफ़ाई कार्य उन्हें न हटाए जिनका दस्तावेज़ 90 दिनों से प्राप्त नहीं हुआ, या कोई व्यवस्थापक ऐसा न करे।"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "आंतरिक पतों से Client ID Metadata Document प्राप्त करें"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "क्या दस्तावेज़, उसका jwks_uri या उसका लोगो लूपबैक, निजी, लिंक-लोकल या आरक्षित पते से प्राप्त किया जा सकता है। डिफ़ॉल्ट रूप से बंद। मसौदा इसकी अनुमति केवल विकास और परीक्षण के लिए देता है। चालू होने पर भी निर्णय security.outboundAllowedHosts का होता है।"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "दस्तावेज़ क्लाइंट के रीडायरेक्ट URI को उसके अपने मूल तक सीमित रखें"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "चालू होने पर, Client ID Metadata Document तब अस्वीकार होता है जब उसका कोई redirect_uris उसके client_id के मूल पर न हो। इस सेवा द्वारा स्वयं प्रकाशित दस्तावेज़ (oauth2.clientIdMetadataService) को छूट है, ताकि डेवलपर localhost का उपयोग कर सके।"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "क्लाइंट का दस्तावेज़ अस्वीकार होने पर टोकन निरस्त करें"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "चालू होने पर, जिस क्लाइंट का दस्तावेज़ फिर से प्राप्त होकर किसी स्थायी कारण से अस्वीकार होता है, वह अपने एक्सेस और रिफ़्रेश टोकन खो देता है। बंद होने पर, जो डिफ़ॉल्ट है, ऐसा केवल तब होता है जब दस्तावेज़ किसी दूसरे client_id का नाम ले या उसकी कुंजी बदल दी गई हो; अन्यथा क्लाइंट तब तक अस्वीकार रहता है जब तक उसका दस्तावेज़ फिर मान्य न हो। जिस होस्ट तक पहुँचा न जा सके, उससे कभी निरस्तीकरण नहीं होता।"
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Client ID Metadata Document के समीक्षित प्रकाशक"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "किनके क्लाइंट बिना चेतावनी के दिखाए जाते हैं, अल्पविराम से अलग: सटीक client_id URL, मूल, या किसी डोमेन के अंतर्गत हर होस्ट (https://*.example.com)। किसी और का क्लाइंट अपने होस्ट नाम, इस चेतावनी के साथ कि उसका नाम जाँचा नहीं गया, और बिना लोगो के दिखाया जाता है। यह सूची कुछ स्वीकार नहीं करती; वह oauth2.clientIdMetadataAllowed करता है।"
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "समीक्षित दस्तावेज़ क्लाइंट का लोगो दिखाएँ"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "चालू होने पर, यह सेवा oauth2.clientIdMetadataReviewed में मौजूद क्लाइंट का logo_uri प्राप्त करती है, जाँचती है कि वह PNG, JPEG या WebP छवि है, और अपनी प्रति देती है। ब्राउज़र को कभी क्लाइंट के पते पर नहीं भेजा जाता। बंद होने पर, जो डिफ़ॉल्ट है, किसी दस्तावेज़ क्लाइंट का लोगो नहीं होता।"
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "डेवलपर के लिए Client ID Metadata Document प्रकाशित करें"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "चालू होने पर, व्यवस्थापक यहाँ ऐसे क्लाइंट के लिए दस्तावेज़ प्रकाशित कर सकता है जो अभी विकसित हो रहा है, और डेवलपर को उसका client_id URL दे सकता है। oauth2.clientIdMetadataDocuments चालू रहने तक यह क्षेत्र उसे स्वीकार करता है, और साइन-इन तथा सहमति पृष्ठ बताते हैं कि वह विकासाधीन है। बंद होने पर, जो डिफ़ॉल्ट है, कोई दस्तावेज़ न दिया जाता है न स्वीकार होता है।"
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "प्रकाशित विकास दस्तावेज़ कितने समय चलता है (दिन)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "oauth2.clientIdMetadataService से प्रकाशित दस्तावेज़ कब समाप्त होता है। उसके बाद उसका URL 404 उत्तर देता है और उसका क्लाइंट अस्वीकार होता है।"
+  },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
     "text": "request_uri के SHA-256 फ़्रैगमेंट की उसकी सामग्री से जाँच करें"

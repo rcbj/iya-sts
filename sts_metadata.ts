@@ -1975,6 +1975,23 @@ const SPECS: Spec[] = [
               'protected_resources. It does not read a WWW-Authenticate ' +
               'resource_metadata parameter (section 5), and does not verify ' +
               'signed_metadata.' },
+  { id: 'client-id-metadata',
+    name: 'OAuth Client ID Metadata Document ' +
+          '(draft-ietf-oauth-client-id-metadata-document-03)',
+    where: 'IETF',
+    url: 'https://www.ietf.org/archive/id/' +
+         'draft-ietf-oauth-client-id-metadata-document-03.html',
+    coverage: 'full for the authorization server, and off by default per ' +
+              'realm (oauth2.clientIdMetadataDocuments). A client whose ' +
+              'client_id is an https URL on the administrator\'s list is ' +
+              'read from the document there: at the authorization, pushed ' +
+              'authorization, token, device and backchannel authentication ' +
+              'endpoints. The optional parts have settings of their own. ' +
+              'Stricter than the draft: a URL must be written in its normal ' +
+              'form, and the address must be a public one unless ' +
+              'oauth2.clientIdMetadataInternalAddresses is on. As a client, ' +
+              'a federation relationship with a FAPI profile publishes its ' +
+              'own document.' },
   { id: 'rfc7592', name: 'RFC 7592 — Dynamic Client Registration Management',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc7592',
     coverage: 'full for the three operations: read, update and delete a ' +
@@ -5855,6 +5872,14 @@ const ENDPOINTS: EndpointEntry[] = [
           'so the sign-in pages\' img-src \'self\' admits it and no third ' +
           'party learns who is signing in; nosniff, sandboxed, an ETag of ' +
           'its digest. 404 where the realm has none.' },
+  { path: '/web/client-logo/:id', group: 'Service',
+    name: 'The copied logo of a client that describes itself',
+    specs: ['client-id-metadata'],
+    what: 'The logo_uri of a Client ID Metadata Document (#3516), copied ' +
+          'when the document was read and served from this origin, so a ' +
+          'consent screen asks no third party for it (section 10.9). PNG, ' +
+          'JPEG or WebP; nosniff, sandboxed. 404 while ' +
+          'oauth2.clientIdMetadataLogos is off, which is the default.' },
   { path: '/web/photo/:id', group: 'Service',
     name: 'A person\'s profile photo', specs: [],
     what: 'NON-SPEC in itself (#719), and what OpenID Connect Core 5.1\'s ' +
@@ -7263,7 +7288,8 @@ const ENDPOINTS: EndpointEntry[] = [
   // this operation's, and the console page that claimed it is gone.
   { path: '/admin-api/applications/:action', group: 'Management API',
     name: 'Application actions',
-    specs: ['rfc4511', 'rfc7591', 'rfc7592', 'rfc9700', 'rfc9728'],
+    specs: ['rfc4511', 'rfc7591', 'rfc7592', 'rfc9700', 'rfc9728',
+            'client-id-metadata'],
     effect: 'creates, edits or deletes an entry under ou=applications, which ' +
             'is what RFC 9700 mode then enforces',
     what: 'NON-SPEC path over the embedded directory. Six URLs behind one ' +
@@ -10010,6 +10036,14 @@ const ENDPOINTS: EndpointEntry[] = [
           'profile has no registration, so the address of this public JSON ' +
           'document is the client id, and Bluesky\'s server fetches it. It ' +
           'holds no key, and a relationship that is not usable answers 404.' },
+  { path: '/federation/client-metadata/:id', group: 'Federation',
+    name: 'A relationship\'s client metadata document (#3516)',
+    specs: ['client-id-metadata', 'rfc7591'],
+    what: 'This service as a client: the document at an OpenID Connect ' +
+          'relationship\'s own client_id, for a partner that reads a ' +
+          'client there in place of registering it. Served only where the ' +
+          'relationship authenticates with a key (a FAPI profile) and its ' +
+          'fedClientId is this address; 404 otherwise.' },
   { path: '/federation/jwks/:id', group: 'Federation',
     name: 'An OpenID Connect relationship\'s encryption key (#168)',
     specs: ['oidc-registration', 'rfc7515', 'rfc7516', 'oidc'],
@@ -10099,6 +10133,14 @@ const ENDPOINTS: EndpointEntry[] = [
     specs: ['rfc7515', 'rfc7519'],
     what: 'The signing key as a single RS256 JWK with its x5c. Regenerated ' +
           'on every start, so it is served no-store.' },
+  { path: '/oauth2/client-documents/:id', group: 'OAuth 2.0 / OIDC',
+    name: 'A development client\'s metadata document (#3516)',
+    specs: ['client-id-metadata'],
+    what: 'A document an administrator published for a client that has no ' +
+          'public address of its own yet (section 10.13). Its URL is the ' +
+          'client_id, it ends after oauth2.clientIdMetadataServiceDays, ' +
+          'and only this realm reads it. 404 while ' +
+          'oauth2.clientIdMetadataService is off, which is the default.' },
   { path: '/oauth2/identity-assertion-issuer',
     group: 'OAuth 2.0 / OIDC',
     name: 'Identity assertion issuer check', specs: ['rfc6749', 'rfc7523'],

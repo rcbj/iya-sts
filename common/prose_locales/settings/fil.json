@@ -5827,6 +5827,110 @@
     "en": "e50612cd379bbda6",
     "text": "Ang pinakamaikling oras sa pagitan ng dalawang pag-fetch ng iisang jwks_uri na puwedeng ipilit ng hindi kilalang kid, para mabilis makuha ang client na nag-rotate ng mga key nito at hindi mapilit ng sunud-sunod na inimbentong kid ang serbisyong ito na mag-fetch sa bawat request. Sariling binibilang ng bawat proseso ng serbisyong ito ang oras na ito."
   },
+  "oauth2.clientIdMetadataDocuments|label": {
+    "en": "e7442b4a910efaea",
+    "text": "Tanggapin ang mga Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataDocuments|description": {
+    "en": "663237fb6d6b7304",
+    "text": "Kung maaaring ang client_id ay ang https URL ng isang dokumentong naglalarawan sa kliyente (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Kapag naka-off, ang default, itinuturing ang ganoong client_id na tulad ng iba. Kapag naka-on, tinatanggap lamang ang mga URL na pinangalanan ng oauth2.clientIdMetadataAllowed, at sinasabi ng metadata ng authorization server ang client_id_metadata_document_supported."
+  },
+  "oauth2.clientIdMetadataAllowed|label": {
+    "en": "380708b2ff63cf61",
+    "text": "Mga tinatanggap na Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAllowed|description": {
+    "en": "f91f53f3008a3cab",
+    "text": "Aling mga dokumento ang tinatanggap ng realm na ito, pinaghihiwalay ng kuwit: isang eksaktong client_id URL (https://apps.example.com/client.json) o isang origin (https://apps.example.com), na tumatanggap sa bawat dokumentong inihahatid nito. Inihahambing ayon sa pagkakasulat. Kapag walang laman, ang default, walang tinatanggap. Kapag inalis ang isang entry sa listahan, agad na tinatanggihan ang mga kliyente nito."
+  },
+  "oauth2.clientIdMetadataMinCacheS|label": {
+    "en": "ede9c7f2cfbba51b",
+    "text": "Pinakamaikling cache ng Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMinCacheS|description": {
+    "en": "9d006bf9f31044e6",
+    "text": "Ang pinakamaikling panahong ginagamit ang nakuhang dokumento bago ito kunin muli, anuman ang sinasabi ng Cache-Control nito, at ang panahong ginagamit kapag wala itong sinasabi. Hindi kailanman itinatago ang isang error o di-wastong dokumento."
+  },
+  "oauth2.clientIdMetadataMaxCacheS|label": {
+    "en": "44619ca77bf40c06",
+    "text": "Pinakamahabang cache ng Client ID Metadata Document (s)"
+  },
+  "oauth2.clientIdMetadataMaxCacheS|description": {
+    "en": "1a749355cf5c6638",
+    "text": "Ang pinakamahabang panahong ginagamit ang nakuhang dokumento bago ito kunin muli, anuman ang sinasabi ng Cache-Control nito. Ito rin ang tagal na maaaring patuloy na tanggapin ang isang susi o redirect URI na inalis ng kliyente. Kapag mas mababa sa oauth2.clientIdMetadataMinCacheS, ito ang ginagamit."
+  },
+  "oauth2.clientIdMetadataMaxBytes|label": {
+    "en": "74cc7423b8b3393b",
+    "text": "Pinakamalaking Client ID Metadata Document (bytes)"
+  },
+  "oauth2.clientIdMetadataMaxBytes|description": {
+    "en": "e2fcb2bd1b4125a6",
+    "text": "Tinatanggihan ang mas malaking dokumento. Inirerekomenda ng draft ang 5 KB. Inilalathala ng kliyenteng may mga post-quantum na susi ang mga ito sa isang jwks_uri, o kailangang itaas ito."
+  },
+  "oauth2.clientIdMetadataMaxClients|label": {
+    "en": "74bc02021767fc0b",
+    "text": "Pinakamaraming kliyenteng nairehistro mula sa mga dokumento"
+  },
+  "oauth2.clientIdMetadataMaxClients|description": {
+    "en": "418e63a4dff4a531",
+    "text": "Ilang kliyente mula sa mga Client ID Metadata Document ang hawak ng realm na ito. Tinatanggihan ang isa pa hanggang alisin ng gawaing paglilinis ang mga hindi nakuha ang dokumento sa loob ng 90 araw, o gawin ito ng administrator."
+  },
+  "oauth2.clientIdMetadataInternalAddresses|label": {
+    "en": "ef77bdc6e9f8a158",
+    "text": "Kumuha ng mga Client ID Metadata Document mula sa mga panloob na address"
+  },
+  "oauth2.clientIdMetadataInternalAddresses|description": {
+    "en": "8fe5709ddfd82f48",
+    "text": "Kung maaaring kunin ang isang dokumento, ang jwks_uri nito o ang logo nito mula sa loopback, pribado, link-local o nakareserbang address. Naka-off bilang default. Pinapayagan ito ng draft para lamang sa pagbuo at pagsubok. Kapag naka-on, ang security.outboundAllowedHosts pa rin ang nagpapasya."
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|label": {
+    "en": "0c2cffdd81913477",
+    "text": "Limitahan ang mga redirect URI ng kliyenteng dokumento sa sarili nitong origin"
+  },
+  "oauth2.clientIdMetadataSameOriginRedirects|description": {
+    "en": "d7a7216fcfc9dfe7",
+    "text": "Kapag naka-on, tinatanggihan ang isang Client ID Metadata Document kapag wala sa origin ng client_id nito ang isa sa mga redirect_uris nito. Hindi saklaw ang dokumentong inilalathala mismo ng serbisyong ito (oauth2.clientIdMetadataService), upang magamit pa rin ng developer ang localhost."
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|label": {
+    "en": "351693c2d52860c9",
+    "text": "Bawiin ang mga token kapag tinanggihan ang dokumento ng kliyente"
+  },
+  "oauth2.clientIdMetadataRevokeOnRefusal|description": {
+    "en": "160e0dd00a662cd9",
+    "text": "Kapag naka-on, nawawala ang mga access at refresh token ng kliyenteng muling kinuha ang dokumento at tinanggihan sa anumang pangmatagalang dahilan. Kapag naka-off, ang default, nangyayari lamang iyon kapag ibang client_id ang pinangalanan ng dokumento o pinalitan ang susi nito; kung hindi, tinatanggihan ang kliyente hanggang maging wasto muli ang dokumento nito. Hindi kailanman nagdudulot ng pagbawi ang host na hindi maabot."
+  },
+  "oauth2.clientIdMetadataReviewed|label": {
+    "en": "06842d2dc3660bf3",
+    "text": "Mga nasuring tagapaglathala ng Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataReviewed|description": {
+    "en": "ffe0f133b0a68f9c",
+    "text": "Kaninong mga kliyente ang ipinapakita nang walang babala, pinaghihiwalay ng kuwit: isang eksaktong client_id URL, isang origin, o bawat host sa ilalim ng isang domain (https://*.example.com). Ipinapakita ang kliyente ng iba kasama ang pangalan ng host nito, isang babalang hindi nasuri ang pangalan nito, at walang logo. Walang tinatanggap ang listahang ito; ang oauth2.clientIdMetadataAllowed ang gumagawa niyon."
+  },
+  "oauth2.clientIdMetadataLogos|label": {
+    "en": "13379d72bbfa0dff",
+    "text": "Ipakita ang logo ng nasuring kliyenteng dokumento"
+  },
+  "oauth2.clientIdMetadataLogos|description": {
+    "en": "8e805512609db280",
+    "text": "Kapag naka-on, kinukuha ng serbisyong ito ang logo_uri ng kliyenteng nasa oauth2.clientIdMetadataReviewed, sinusuri na ito ay larawang PNG, JPEG o WebP, at inihahatid ang sarili nitong kopya. Hindi kailanman ipinapadala ang browser sa address ng kliyente. Kapag naka-off, ang default, walang kliyenteng dokumento ang may logo."
+  },
+  "oauth2.clientIdMetadataService|label": {
+    "en": "9dfb97d4b4096e1a",
+    "text": "Maglathala ng mga Client ID Metadata Document para sa mga developer"
+  },
+  "oauth2.clientIdMetadataService|description": {
+    "en": "f447d42263a42407",
+    "text": "Kapag naka-on, maaaring maglathala rito ang administrator ng dokumento para sa kliyenteng binubuo pa, at ibigay sa developer ang client_id URL nito. Tinatanggap ito ng realm na ito habang naka-on ang oauth2.clientIdMetadataDocuments, at sinasabi ng mga pahina ng pag-sign in at pahintulot na binubuo pa ito. Kapag naka-off, ang default, walang inihahatid o tinatanggap."
+  },
+  "oauth2.clientIdMetadataServiceDays|label": {
+    "en": "24755a2c88d87004",
+    "text": "Gaano katagal ang inilathalang dokumento sa pagbuo (araw)"
+  },
+  "oauth2.clientIdMetadataServiceDays|description": {
+    "en": "c3650d0e693c3984",
+    "text": "Kung kailan nagtatapos ang dokumentong inilathala gamit ang oauth2.clientIdMetadataService. Pagkatapos nito, sumasagot ng 404 ang URL nito at tinatanggihan ang kliyente nito."
+  },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
     "text": "I-check ang SHA-256 fragment ng request_uri laban sa laman nito"

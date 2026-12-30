@@ -2671,7 +2671,7 @@ namespace IyaSts.Api.Management {
       `maxOwners`?: numeric;
       `ownership`?: WithKindNameMarkedEtc5;
       `krb5Across`?: NullableObject75;
-      @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): which PEP, which route, its path and mechanisms — the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
+      @js(#{`description`:"For a client registered from its Client ID Metadata Document: its URL, whether this realm still accepts it, and when the document was fetched, is fresh until, changed and was refused. Null for any other application."}) `clientDocument`?: ClientDocumentState | null; @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): which PEP, which route, its path and mechanisms — the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
       @js(#{`description`:"The embedded remote PEPs in local mode bound to this application that will not hear of a policy change over Shared Signals (#2028): its ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported its stream excludes it. The page warns; they converge on their fallback poll."}) `pepEventsExcluded`?: (string)[]; @js(#{`description`:"The embedded remote PEPs bound to this application (#2025), by username."}) `embeddedPeps`?: (string)[]
     }
   }
@@ -2740,7 +2740,7 @@ namespace IyaSts.Api.Management {
     `delegatedPermissions`?: WithHeldExposesOfferableEtc5;
     `owners`?: (WithDnKindNameEtc4)[];
     `maxOwners`?: numeric;
-    @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
+    @js(#{`description`:"For a client registered from its Client ID Metadata Document: its URL, whether this realm still accepts it, and when the document was fetched, is fresh until, changed and was refused. Null for any other application."}) `clientDocument`?: ClientDocumentState | null; @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
     @js(#{`description`:"The embedded remote PEPs in local mode bound to this application that will not hear of a policy change over Shared Signals (#2028): its ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported its stream excludes it. The page warns; they converge on their fallback poll."}) `pepEventsExcluded`?: (string)[]; @js(#{`description`:"The embedded remote PEPs bound to this application (#2025), by username."}) `embeddedPeps`?: (string)[]
   }
 
@@ -2847,6 +2847,7 @@ namespace IyaSts.Api.Management {
     `defaultSecretLifetimeDays`?: numeric;
     `persistence`?: WithPersistsDirectoryMode;
     `resourceMetadataImport`?: WithWellKnownAcceptsNonconformingDialsInternalAddresses;
+    `clientDocuments`?: ClientDocumentsPublished;
     `editable`?: (WithNameModeSensitiveEtc4)[]
   }
 
@@ -7375,6 +7376,16 @@ namespace IyaSts.Api.Management {
     `changed`?: BooleanOrString2;
     `softwareStatement`?: string;
     `claims`?: `SoftwareStatementSClaimsRFC`
+  }
+
+@component model `ClientDocumentAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `identifier`?: string;
+    `found`?: boolean;
+    `clientId`?: string;
+    `expiresAt`?: string
   }
 
 @component model `WithOkMessageErrors103` {
@@ -29596,6 +29607,126 @@ op `issueApplicationSoftwareStatement`(@js(#{
 op `revokeApplicationRegistration`(@js(#{`examples`:#[#{`application`:"sts-client-Ab12Cd34"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors85`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors85`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/refresh-client-document",
+  "post",
+  #{
+    `operationId`:"refreshApplicationClientDocument",
+    `summary`:"Have a client's metadata document fetched again",
+    `description`:"For a client registered from its Client ID Metadata Document (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). The document is fetched and checked at the client's next request, however long it was still good for. Nothing is fetched by this call.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The document will be fetched at the next request.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `refreshApplicationClientDocument`(@js(#{`examples`:#[#{`application`:"https://app.example.com/oauth-client.json"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+  `responses/200/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/400/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/register-client-document",
+  "post",
+  #{
+    `operationId`:"registerApplicationFromClientDocument",
+    `summary`:"Register a client from its metadata document, for good",
+    `description`:"Fetches the document at the client_id URL in `application` now, checks it as it would be checked at a request, and registers an ordinary application from it (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). The document is NOT fetched again, and `oauth2.clientIdMetadataAllowed` need not list it: this act accepts it. `oauth2.clientIdMetadataDocuments` must be on.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The application is registered.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `registerApplicationFromClientDocument`(@js(#{`examples`:#[#{`application`:"https://app.example.com/oauth-client.json"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+  `responses/200/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/400/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/publish-client-document",
+  "post",
+  #{
+    `operationId`:"publishClientDocument",
+    `summary`:"Publish a metadata document for a client under development",
+    `description`:"For a developer whose client has no public https address yet (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03) section 10.13. `document` is the client metadata without `client_id`: the answer's `clientId` is the URL this service serves it at, and is the client_id. It ends at `expiresAt` (`oauth2.clientIdMetadataServiceDays`). `oauth2.clientIdMetadataService` must be on. People are told that the client is under development.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The client_id, and when the document ends.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `publishClientDocument`(@js(#{`examples`:#[#{`document`:#{`client_name`:"My app",`redirect_uris`:#["http://127.0.0.1/callback"]}}]}) `requestBody/content/application~1json/schema`: {`document`: PolicyTransferValue},
+  `responses/200/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/400/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/unpublish-client-document",
+  "post",
+  #{
+    `operationId`:"unpublishClientDocument",
+    `summary`:"Withdraw a published metadata document",
+    `description`:"Takes away a document `publish-client-document` published. Its URL answers 404 and its client is refused from then on.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The document is no longer published.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `unpublishClientDocument`(@js(#{`examples`:#[#{`application`:"https://sts.example.com/oauth2/client-documents/abc123"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+  `responses/200/content/application~1json/schema`: `ClientDocumentAnswer`,
+  `responses/400/content/application~1json/schema`: `ClientDocumentAnswer`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 

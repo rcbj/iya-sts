@@ -251,6 +251,7 @@ import backchannel = require('./backchannel_logout');
 // registrations are kept and where every client_id this endpoint accepts is
 // recorded.
 import applications = require('../common/applications');
+import ClientIdUrl = require('./client_id_url');
 
 // The input validator. A LEAF (rule 3) — registers no route, requires only
 // `config`, `error_codes` and npm packages (bunyan, zod, xmldom), so it closes
@@ -567,6 +568,7 @@ interface OAuth2ServerDeps {
   // OpenID Federation client registration (#134), LAZILY: `oidfed/` is
   // loaded after this module (14b) and reaches it back for its metadata.
   federatedRegistration: () => Json;
+  clientIdMetadata: () => Json;
   usedAssertions: typeof usedAssertions;
   gate: typeof gate;
   rolePermissions: typeof rolePermissions;
@@ -1700,6 +1702,11 @@ class OAuth2Server {
       federatedRegistration: function (): Json {
         return require('../oidfed/oidfed_registration');
       },
+      // Clients that describe themselves at their own client_id (#3516).
+      // Lazily: it asks this module what the server supports.
+      clientIdMetadata: function (): Json {
+        return require('./client_id_metadata');
+      },
       usedAssertions: usedAssertions,
       gate: gate,
       rolePermissions: rolePermissions,
@@ -2343,6 +2350,11 @@ class OAuth2Server {
       // Our extension member, where the realm takes it (#3309).
       Object.assign(metadata,
         require('../common/agent_registration').advertised());
+    }
+    // draft-ietf-oauth-client-id-metadata-document-03 section 8 (#3516): said
+    // only where it is on, so a realm without it publishes what it always has.
+    if (self.deps.clientIdMetadata().enabled()) {
+      (metadata as Json).client_id_metadata_document_supported = true;
     }
     // RFC 9126: NO PAR ENDPOINT IS ADVERTISED WHERE IT IS SWITCHED OFF, for the
     // registration endpoint's reason one block up. Section 5 makes the member's
@@ -3009,7 +3021,7 @@ class OAuth2Server {
   // it publishes says so, and a token whose `iss` named the process rather than
   // the authorization server that minted it would be one a conforming client
   // refuses for the right reason.
-  private asBaseOf(req: Req): string {
+  asBaseOf(req: Req): string {
     const { log, baseUrlOf } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.asBaseOf().");
@@ -15235,6 +15247,24 @@ class OAuth2Server {
     return self.authorizeWithClient(req, res, outer);
   }
 
+  // The resources a client registered from a Client ID Metadata Document names,
+  // as part of the question its person answers
+  // (draft-ietf-oauth-client-id-metadata-document-03 section 10.12, #3516):
+  // an answer given for one resource is not an answer for another. '' for any
+  // other client, whose question is its scopes as it always was.
+  private askedResourcesOf(q: Json): string {
+    const { log, applications } = this.deps;
+    log.debug("Entering OAuth2Server.askedResourcesOf().");
+    const asked = q.resource === undefined ||
+      !applications.clientConfigOf(q.client_id).metadata_document
+      ? [] : (this.parseResourceIndicators(q.resource).resources || [])
+        .map(String).sort();
+    log.debug("Leaving OAuth2Server.askedResourcesOf(). " + asked.length);
+    return asked.map(function (one: string): string {
+      return ' resource=' + encodeURIComponent(one);
+    }).join('');
+  }
+
   // The authorization endpoint once the client is whatever it is going to be
   // — registered by hand, through RFC 7591, or through the federation above.
   private authorizeWithClient(req: Req, res: Res, outer: Json): Json {
@@ -17131,7 +17161,8 @@ class OAuth2Server {
       // for ever. A later request finds nothing to spend and is asked.
       const scopeAnswerDigest = consent.required() &&
         consent.alwaysAsks(String(q.client_id || '').trim())
-        ? richAuthorization.scopeAnswerDigestOf(q.scope) : '';
+        ? richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
+            self.askedResourcesOf(q)) : '';
       const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
@@ -28987,15 +29018,17 @@ class OAuth2Server {
    * prefetch.
    *
    * @param req - the request
+   * @param asClient - true for only what the request asks to be served AS,
+   *   however long: not the client an access token was issued to
    * @returns the client_ids
    */
-  presentedClientIdsOf(req: Req): string[] {
+  presentedClientIdsOf(req: Req, asClient?: boolean): string[] {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.presentedClientIdsOf().");
     const ids: string[] = [];
     const add = function (value: any): void {
       const id = typeof value === 'string' ? value : '';
-      if (id && id.length <= 512 && ids.indexOf(id) < 0) {
+      if (id && (asClient || id.length <= 512) && ids.indexOf(id) < 0) {
         ids.push(id);
       }
     };
@@ -29019,7 +29052,7 @@ class OAuth2Server {
       add(form.get('client_id'));
       const assertion = payloadOf(form.get('client_assertion'));
       add(assertion && assertion.sub);
-      const token = payloadOf(form.get('access_token'));
+      const token = asClient ? null : payloadOf(form.get('access_token'));
       add(token && token.client_id);
     }
     const authorization = String((req.headers || {}).authorization || '');
@@ -29037,13 +29070,69 @@ class OAuth2Server {
       }
     }
     const bearer = /^(?:Bearer|DPoP)\s+(\S+)$/i.exec(authorization);
-    if (bearer) {
+    if (bearer && !asClient) {
       const token = payloadOf(bearer[1]);
       add(token && token.client_id);
     }
     log.debug("Leaving OAuth2Server.presentedClientIdsOf(). " + ids.length +
               " client(s).");
     return ids;
+  }
+
+  /**
+   * Holds a request to the documents of the clients it names (#3516),
+   * answering it where one is refused.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns a promise of true when the endpoint may go on
+   */
+  private async admitDocumentClients(req: Req, res: Res): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.admitDocumentClients().");
+    const authorize = /\/oauth2\/authorize$/.test(String(req.baseUrl || ''));
+    const query = req.query || {};
+    const typed = /^application\/x-www-form-urlencoded/i.test(
+      String((req.headers || {})['content-type'] || ''));
+    const form = new URLSearchParams(typed && typeof req.body === 'string'
+      ? req.body : '');
+    const basic = /^Basic\s/i.test(String((req.headers || {}).authorization ||
+                                          ''));
+    const pushed = /\/oauth2\/par$/.test(String(req.baseUrl || ''));
+    const refusal = await this.deps.clientIdMetadata().admit(req,
+      this.presentedClientIdsOf(req, true), {
+        federation: (authorize || pushed) &&
+          !!(query.request || form.get('request') ||
+             (pushed && form.get('client_assertion'))),
+        credential: !authorize && (basic || !!form.get('client_secret') ||
+                                   !!form.get('client_assertion')) });
+    if (!refusal) {
+      log.debug("Leaving OAuth2Server.admitDocumentClients(). Go on.");
+      return true;
+    }
+    res.set('Cache-Control', 'no-store');
+    if (refusal.transient) {
+      res.set('Retry-After', String(OauthOidcProperties.RETRY_AFTER_S));
+    }
+    // error-code: none — the refusal's own code
+    errorCodes.mark(res, String(refusal.code));
+    if (authorize) {
+      // Never redirected (section 6.1): the redirect_uri is the document's
+      // to vouch for, and there is no valid document.
+      // error-code: none — marked above
+      this.refuseAuthorization(req, res, refusal.transient
+        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
+        String(refusal.error), String(refusal.description));
+    } else {
+      if (basic && !refusal.transient) {
+        res.set('WWW-Authenticate', this.basicChallenge());
+      }
+      // error-code: none — marked above
+      this.oauthError(res, Number(refusal.status), String(refusal.error),
+                      String(refusal.description));
+    }
+    log.debug("Leaving OAuth2Server.admitDocumentClients(). Refused.");
+    return false;
   }
 
   // -------------------------------------------------------------------------
@@ -29062,7 +29151,8 @@ class OAuth2Server {
    * @param metadata - the registration metadata
    * @returns a promise that settles when the fetch has
    */
-  async prefetchRegisteredKeys(metadata: Json): Promise<void> {
+  async prefetchRegisteredKeys(metadata: Json, fromDocument?: boolean):
+      Promise<void> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.prefetchRegisteredKeys().");
     const m = metadata || {};
@@ -29079,7 +29169,7 @@ class OAuth2Server {
                 "fetch.");
       return;
     }
-    await clientJwks.ensure(m.jwks_uri, '');
+    await clientJwks.ensure(m.jwks_uri, '', fromDocument === true);
     log.debug("Leaving OAuth2Server.prefetchRegisteredKeys().");
   }
 
@@ -29337,8 +29427,7 @@ class OAuth2Server {
   async registerFederatedClient(req: Req, clientId: string, metadata: Json,
                                 federation: Json,
                                 options?: Json): Promise<Json> {
-    const { log, randomId, config, bcp, applications, idTokenEncryption,
-            pairwiseSubjects } = this.deps;
+    const { log, randomId, config, applications } = this.deps;
     const self = this;
     const o = options || {};
     log.debug("Entering OAuth2Server.registerFederatedClient(). " + clientId);
@@ -29350,48 +29439,11 @@ class OAuth2Server {
                'STS-OIDFED-0052', description: 'the relying party\'s ' +
                'resolved metadata registers no redirect_uris.' };
     }
-    await self.prefetchRegisteredKeys(metadata);
-    const problem =
-      applications.registrationUriProblem(metadata) ||
-      applications.introspectionResponseProblem(metadata) ||
-      applications.idTokenEncryptionMetadataProblem(metadata) ||
-      idTokenEncryption.registrationKeyProblem(metadata) ||
-      applications.userinfoEncryptionMetadataProblem(metadata) ||
-      applications.jarmMetadataProblem(metadata) ||
-      self.deps.jarm.registrationKeyProblem(metadata) ||
-      applications.requestObjectMetadataProblem(metadata) ||
-      applications.pushedAuthorizationMetadataProblem(metadata) ||
-      applications.oidcSubjectMetadataProblem(metadata) ||
-      applications.cibaMetadataProblem(metadata) ||
-      applications.commandMetadataProblem(metadata) ||
-      applications.oidcRegistrationProblem(metadata) ||
-      applications.mtlsMetadataProblem(metadata) ||
-      self.mtlsRegistrationProblem(metadata) ||
-      applications.authorizationDetailsMetadataProblem(metadata) ||
-      self.registeredScopeProblem(metadata) ||
-      self.registrationTypeProblem(metadata);
-    if (problem) {
+    const refused = await self.metadataRefusal(metadata);
+    if (refused) {
       log.debug("Leaving OAuth2Server.registerFederatedClient(). " +
-                problem.description);
-      return { ok: false, error: problem.error, description:
-               problem.description, code: problem.errorCode ||
-               'STS-REG-0070' };
-    }
-    const sector = await pairwiseSubjects.sectorIdentifierProblem(metadata);
-    if (sector) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). The " +
-                "sector_identifier_uri.");
-      return { ok: false, error: sector.error, description:
-               sector.description, code: sector.errorCode ||
-               'STS-REG-0169' };
-    }
-    const bcpCheck = bcp.checkClientRegistration(metadata);
-    if (!bcpCheck.ok) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). RFC 9700 " +
-                "mode refused it.");
-      return { ok: false, error: bcpCheck.error, description:
-               bcpCheck.description, code: bcpCheck.errorCode ||
-               'STS-OAUTH-0158' };
+                refused.description);
+      return refused;
     }
     const secretBytes = Number(config.value('oauth2.registeredSecretBytes'));
     const record = self.clientRecord(self.asBaseOf(req), metadata, clientId,
@@ -29439,6 +29491,117 @@ class OAuth2Server {
                'not be stored.' };
     }
     log.debug("Leaving OAuth2Server.registerFederatedClient(). Registered.");
+    return { ok: true, record: record };
+  }
+
+  // Every check an RFC 7591 registration's metadata is held to, asked of
+  // metadata that arrived in another way: a Trust Chain, or a Client ID
+  // Metadata Document (#3516), whose addresses may then only be public ones,
+  // at every fetch made here.
+  private async metadataRefusal(metadata: Json, fromDocument?: boolean):
+      Promise<Json> {
+    const { log, bcp, applications, idTokenEncryption,
+            pairwiseSubjects } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.metadataRefusal().");
+    await self.prefetchRegisteredKeys(metadata, fromDocument);
+    const problem =
+      applications.registrationUriProblem(metadata) ||
+      applications.introspectionResponseProblem(metadata) ||
+      applications.idTokenEncryptionMetadataProblem(metadata) ||
+      idTokenEncryption.registrationKeyProblem(metadata) ||
+      applications.userinfoEncryptionMetadataProblem(metadata) ||
+      applications.jarmMetadataProblem(metadata) ||
+      self.deps.jarm.registrationKeyProblem(metadata) ||
+      applications.requestObjectMetadataProblem(metadata) ||
+      applications.pushedAuthorizationMetadataProblem(metadata) ||
+      applications.oidcSubjectMetadataProblem(metadata) ||
+      applications.cibaMetadataProblem(metadata) ||
+      applications.commandMetadataProblem(metadata) ||
+      applications.oidcRegistrationProblem(metadata) ||
+      applications.mtlsMetadataProblem(metadata) ||
+      self.mtlsRegistrationProblem(metadata) ||
+      applications.authorizationDetailsMetadataProblem(metadata) ||
+      self.registeredScopeProblem(metadata) ||
+      self.registrationTypeProblem(metadata);
+    if (problem) {
+      log.debug("Leaving OAuth2Server.metadataRefusal(). " +
+                problem.description);
+      return { ok: false, error: problem.error, description:
+               problem.description, code: problem.errorCode ||
+               'STS-REG-0070' };
+    }
+    const sector = await pairwiseSubjects.sectorIdentifierProblem(metadata,
+      fromDocument === true && ClientIdUrl.publicOnly());
+    if (sector) {
+      log.debug("Leaving OAuth2Server.metadataRefusal(). The " +
+                "sector_identifier_uri.");
+      return { ok: false, error: sector.error, description:
+               sector.description, code: sector.errorCode ||
+               'STS-REG-0169' };
+    }
+    const bcpCheck = bcp.checkClientRegistration(metadata);
+    if (!bcpCheck.ok) {
+      log.debug("Leaving OAuth2Server.metadataRefusal(). RFC 9700 " +
+                "mode refused it.");
+      return { ok: false, error: bcpCheck.error, description:
+               bcpCheck.description, code: bcpCheck.errorCode ||
+               'STS-OAUTH-0158' };
+    }
+    log.debug("Leaving OAuth2Server.metadataRefusal(). None.");
+    return null;
+  }
+
+  /**
+   * What this realm's default authorization server can do, for a client that
+   * lists what it can (#3516): the document may not ask for more.
+   *
+   * @param req - the request
+   * @returns `{ grants, responses, methods }`
+   */
+  documentCapabilities(req: Req): Json {
+    const { log, clientAuth } = this.deps;
+    log.debug("Entering OAuth2Server.documentCapabilities().");
+    const able = this.asMetadata(req, true);
+    log.debug("Leaving OAuth2Server.documentCapabilities().");
+    return {
+      grants: able.grant_types_supported || [],
+      responses: able.response_types_supported || [],
+      methods: (able.token_endpoint_auth_methods_supported || [])
+        .filter(function (method: string): boolean {
+          return clientAuth.keepAdvertisedMethod(method);
+        })
+    };
+  }
+
+  /**
+   * Checks the metadata of a Client ID Metadata Document as a registration
+   * is checked, and builds the client's record from it (#3516). It stores
+   * nothing.
+   *
+   * @param req - the request
+   * @param clientId - the document's URL
+   * @param metadata - its metadata
+   * @returns a promise of `{ ok: true, record }`, or `{ ok: false, error,
+   *   description, code }`
+   */
+  async documentClientRecord(req: Req, clientId: string, metadata: Json):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.documentClientRecord().");
+    const refused = await this.metadataRefusal(metadata, true);
+    if (refused) {
+      log.debug("Leaving OAuth2Server.documentClientRecord(). Refused.");
+      return refused;
+    }
+    const record = this.clientRecord(this.asBaseOf(req), metadata, clientId,
+                                     undefined, undefined);
+    ['registration_access_token', 'registration_client_uri',
+     'client_secret', 'client_secret_expires_at'].forEach(
+      function (name: string): void {
+        delete record[name];
+      });
+    log.debug("Leaving OAuth2Server.documentClientRecord().");
     return { ok: true, record: record };
   }
 
@@ -30126,6 +30289,41 @@ class OAuth2Server {
       });
     });
 
+    // -------------------------------------------------------------------------
+    // A CLIENT THAT DESCRIBES ITSELF AT ITS client_id (#3516): its document is
+    // fresh, or the request is refused, before anything below reads a client.
+    // After the cell placement, so the cell that answers is the one that
+    // fetches. `client_id_metadata.ts` argues it.
+    // -------------------------------------------------------------------------
+    app.use(['/oauth2/authorize', '/oauth2/token', '/oauth2/par',
+             '/oauth2/introspect', '/oauth2/revoke',
+             '/oauth2/device_authorization', '/oauth2/bc-authorize',
+             '/oauth2/identity-assertion-issuer',
+             '/:as/oauth2/authorize', '/:as/oauth2/token', '/:as/oauth2/par',
+             '/:as/oauth2/introspect', '/:as/oauth2/revoke',
+             '/:as/oauth2/device_authorization', '/:as/oauth2/bc-authorize',
+             '/:as/oauth2/identity-assertion-issuer'],
+            function (req: Req, res: Res, next: () => void): void {
+      log.debug("Entering the client document gate.");
+      if (!self.deps.clientIdMetadata().enabled()) {
+        log.debug("Leaving the client document gate. Off.");
+        next();
+        return;
+      }
+      self.admitDocumentClients(req, res).then(function (go: boolean): void {
+        log.debug("Leaving the client document gate. " + go);
+        if (go) {
+          next();
+        }
+      }, function (e: any): void {
+        log.error(errorCodes.tag('STS-OAUTH-1119') + 'oauth2: the client ' +
+                  'document gate failed: ' + ((e && e.stack) || e));
+        errorCodes.mark(res, 'STS-OAUTH-1119');
+        self.oauthError(res, 500, 'server_error',
+                        'This client could not be read.');
+      });
+    });
+
     app.use(['/oauth2/authorize', '/oauth2/token', '/oauth2/par',
              '/oauth2/userinfo', '/oauth2/introspect',
              '/:as/oauth2/authorize', '/:as/oauth2/token', '/:as/oauth2/par',
@@ -30686,6 +30884,11 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   asMetadata: slot.forward('asMetadata'),
   registerFederatedClient: slot.forward('registerFederatedClient'),
+  // A Client ID Metadata Document's client (#3516), for
+  // `client_id_metadata.ts`.
+  documentCapabilities: slot.forward('documentCapabilities'),
+  documentClientRecord: slot.forward('documentClientRecord'),
+  asBaseOf: slot.forward('asBaseOf'),
   federationMetadata: slot.forward('federationMetadata'),
   // THE TWO ADVERTISED SIGNING LISTS, for `admin-ui/crypto_metadata.ts`.
   // They are already in the discovery document, so exporting them

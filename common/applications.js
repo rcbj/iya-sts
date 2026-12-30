@@ -221,6 +221,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
+const ClientIdUrl = require('../oauth-oidc/client_id_url');
 const ProtectedFields = require('./protected_fields');
 const logInterval = require('./log_interval');
 
@@ -3915,7 +3916,14 @@ function clientDisplayOf(clientId) {
   const tos = usable('oauthTosUri');
   const lists = LocalizedText.metadataLists(
     fields.oauthLocalizedClientMetadata);
-  if (!logo && !policy && !tos && !lists.names.length &&
+  // A CLIENT FROM ITS OWN DOCUMENT IS ALWAYS SHOWN (#3516), and its logo is
+  // never loaded from its own address: the browser would tell a stranger's
+  // server who is signing in here (section 10.9).
+  const fromDocument = ClientIdUrl.isDocumentClient(fields);
+  if (fromDocument) {
+    lists.logos = [];
+  }
+  if (!fromDocument && !logo && !policy && !tos && !lists.names.length &&
       !lists.logos.length && !lists.policies.length && !lists.terms.length) {
     log.debug("Leaving clientDisplayOf(). Nothing to show.");
     return null;
@@ -3925,6 +3933,14 @@ function clientDisplayOf(clientId) {
     logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
     policy: policy, tos: tos
   };
+  if (fromDocument) {
+    // The host is what the client_id proves; the name is what the client
+    // says of itself (draft-ietf-oauth-client-id-metadata-document-03,
+    // sections 10.6 and 10.10).
+    shown.logo = '';
+    shown.logoOrigin = '';
+    shown.document = require('../oauth-oidc/client_id_metadata').displayOf(id);
+  }
   if (lists.names.length) {
     shown.names = lists.names;
   }
@@ -3946,7 +3962,8 @@ function clientDisplayOf(clientId) {
  * for one client display (#1329): the untagged logo and every language-
  * tagged logo. The document is not reloaded when the page's language
  * changes, so every origin is named when the shell is drawn. This service
- * never fetches a logo. The walk is anonymous: a named inner function
+ * fetches no logo of these; the copied logo of a client's own metadata
+ * document (#3516) is served from here and is not among them. The walk is anonymous: a named inner function
  * would need its own entry and exit on a path that runs once per shell.
  *
  * @param display - `clientDisplayOf()`'s object, or null
@@ -11264,6 +11281,120 @@ function applyRegistrationFields(record, registration, statement, options) {
   log.debug("Leaving applyRegistrationFields().");
 }
 
+// ---------------------------------------------------------------------------
+// WHAT THE LAST DOCUMENT SAID IS TAKEN OFF BEFORE THE NEXT IS WRITTEN (#3516).
+// `setField()` ADDS to an attribute that holds several values and leaves one
+// it is given nothing for, so without this a redirect URI or a key the client
+// REMOVED from its document would stay registered for good.
+//
+// WHAT AN ADMINISTRATOR NARROWED STAYS NARROWED. The scopes, the grant and
+// response types and the authorization details types are what the client MAY
+// use, and somebody may have edited them on the application's page. One that
+// no longer says what the last document said was edited, and is answered here
+// to be put back once the new document is written.
+// ---------------------------------------------------------------------------
+function clearForDocument(record) {
+  log.debug("Entering clearForDocument().");
+  const fields = record.fields;
+  const kept = {};
+  let last = null;
+  if (ClientIdUrl.isDocumentClient(fields) && fields.appRegistrationJson) {
+    try {
+      last = JSON.parse(String(fields.appRegistrationJson));
+    } catch (e) {
+      log.debug("Caught in clearForDocument(): " + ((e && e.message) || e));
+      // Edited by hand and unreadable: nothing to compare with, so nothing
+      // is taken for an administrator's.
+      last = null;
+    }
+  }
+  if (last) {
+    const joined = function (values) {
+      return valuesOf(values).map(String).sort().join('\n');
+    };
+    [['oauthAllowedScope', String(last.scope || '').split(/\s+/)
+        .filter(Boolean)],
+     ['oauthGrantType', last.grant_types],
+     ['oauthResponseType', last.response_types],
+     ['oauthAuthorizationDetailsTypes', last.authorization_details_types]
+    ].forEach(function (row) {
+      const attribute = String(row[0]);
+      if (fields[attribute] !== undefined &&
+          joined(fields[attribute]) !== joined(row[1])) {
+        kept[attribute] = fields[attribute];
+      }
+    });
+  }
+  ['appRegisteredBy', 'appFederationRegistration', 'appFederationExpiresAt',
+   'appFederationTrustAnchor', 'oauthJwks', 'oauthJwksUri',
+   'oauthRedirectUri', 'oauthPostLogoutRedirectUri',
+   'oauthFrontchannelLogoutUri', 'oauthFrontchannelLogoutSessionRequired',
+   'oauthBackchannelLogoutUri', 'oauthBackchannelLogoutSessionRequired',
+   'appHomePageUrl', 'oauthClientSecret', 'appRegistrationAccessToken'
+  ].forEach(function (name) {
+    delete fields[name];
+  });
+  log.debug("Leaving clearForDocument(). " + Object.keys(kept).length +
+            " kept.");
+  return kept;
+}
+
+/**
+ * Whether an address a client named may only be a public one when this
+ * service connects to it (#3516): one its own metadata document names. A
+ * client of that kind whose entry is gone is still held to it, because a
+ * delivery may outlive the entry.
+ *
+ * @param clientId - the client_id
+ * @returns true when it may
+ */
+function dialsPublicOnly(clientId) {
+  log.debug("Entering dialsPublicOnly().");
+  let out = false;
+  if (ClientIdUrl.looksLike(clientId)) {
+    const loaded = loadClient(clientId);
+    out = (!loaded.known || !registeredByOf(loaded.record) ||
+           ClientIdUrl.isDocumentClient(loaded.record.fields)) &&
+      ClientIdUrl.publicOnly();
+  }
+  log.debug("Leaving dialsPublicOnly(). " + out);
+  return out;
+}
+
+/**
+ * Says how a client_id that may be a document's URL stands in the register
+ * (#3516), exactly as it is written.
+ *
+ * @param clientId - the client_id
+ * @returns `none` (no entry, or one only a sighting or an ended federation
+ *   registration made), `document` (registered from its document), `spelling`
+ *   (another spelling of a document client's URL), or `other` (registered in
+ *   another way, on the entry of that name or on another that lists it, and
+ *   never fetched)
+ */
+function clientDocumentStateOf(clientId) {
+  log.debug("Entering clientDocumentStateOf().");
+  const loaded = load(clientId);
+  const fields = loaded.known ? loaded.record.fields : {};
+  let state = 'other';
+  if (!loaded.known) {
+    state = 'none';
+  } else if (ClientIdUrl.isDocumentClient(fields)) {
+    // Another spelling of a document client's URL, which the directory files
+    // under the same name, is not that client.
+    state = String(loaded.record.identifier) === String(clientId)
+      ? 'document' : 'spelling';
+  } else if (federationExpired(fields) || !registeredByOf(loaded.record)) {
+    state = 'none';
+  }
+  // A client_id an administrator put on an application of another name is
+  // that application's (#3426, loadClient()), and is never fetched.
+  if (state === 'none' && listedElsewhere(clientId).length) {
+    state = 'other';
+  }
+  log.debug("Leaving clientDocumentStateOf(). " + state);
+  return state;
+}
 // The attributes client metadata carries that `applyRegistrationFields()`
 // leaves alone where a document does not name them, and the marks beside them.
 const CARRIED_BY_METADATA = ['oauthRedirectUri', 'appRedirectUriObserved',
@@ -11283,7 +11414,10 @@ const CARRIED_BY_METADATA = ['oauthRedirectUri', 'appRedirectUriObserved',
  * @param clientId - the client id
  * @param registration - the registration document
  * @param options - `softwareStatement` (`software_statement.resolve()`'s
- *   account of it) and `federation` (an OpenID Federation registration)
+ *   account of it), `federation` (an OpenID Federation registration) and
+ *   `document` (true for a Client ID Metadata Document, #3516, whose
+ *   members replace every one the last document wrote; `preRegistered` with
+ *   it for an administrator's own act, and `actor` for who that was)
  * @returns the record, or null when it was refused or not stored
  */
 function register(clientId, registration, options) {
@@ -11334,6 +11468,16 @@ function register(clientId, registration, options) {
     log.debug("Leaving register(). Registered some other way.");
     return null;
   }
+  // NOR THROUGH ITS OWN DOCUMENT (#3516), in the same turn as the write: an
+  // administrator may have registered it while the document was fetched.
+  if ((options || {}).document &&
+      ['none', 'document'].indexOf(clientDocumentStateOf(clientId)) < 0) {
+    log.warn(errorCodes.tag('STS-OAUTH-1112') + 'applications: client "' +
+             clientId + '" was not registered from its metadata document: ' +
+             'it is registered some other way.');
+    log.debug("Leaving register(). Registered some other way.");
+    return null;
+  }
   if (sightingOnly) {
     // Nobody registered it, so no value says who did.
     delete record.fields.appRegisteredBy;
@@ -11353,7 +11497,15 @@ function register(clientId, registration, options) {
   // whatever an earlier one of the same client said (12.2.2: an existing
   // registration is invalidated by a new one).
   const federated = (options || {}).federation;
-  if (federated) {
+  // FROM A CLIENT ID METADATA DOCUMENT (#3516): the document replaces what
+  // the last one said, a federation registration included.
+  const fromDocument = !!(options || {}).document;
+  const kept = fromDocument ? clearForDocument(record) : null;
+  if (fromDocument) {
+    setField(record, 'appRegisteredBy',
+             (options || {}).preRegistered ? 'administrator'
+                                           : ClientIdUrl.REGISTERED_BY);
+  } else if (federated) {
     setField(record, 'appRegisteredBy', 'oidfed-' + federated.type);
     setField(record, 'appFederationRegistration', String(federated.type));
     setField(record, 'appFederationExpiresAt', String(federated.expiresAt));
@@ -11366,7 +11518,9 @@ function register(clientId, registration, options) {
   record.lastAt = now;
   addTo(record.kinds, 'oauth2-client');
   addTo(record.protocols, 'OAuth 2.0');
-  noteDescription(record, federated
+  noteDescription(record, fromDocument
+    ? 'registered from its OAuth Client ID Metadata Document'
+    : federated
     ? 'registered through an OpenID Federation Trust Chain (' +
       federated.type + ')'
     : 'registered through RFC 7591 dynamic client registration');
@@ -11374,6 +11528,22 @@ function register(clientId, registration, options) {
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
+  if (kept) {
+    // What it may be configured for on the console, until somebody says.
+    if (!valuesOf(record.fields.appAllowedProtocol).length) {
+      setField(record, 'appAllowedProtocol', ['oauth2', 'oidc']);
+    }
+    // Several methods where the document lists several (section 5).
+    const methods = valuesOf(registration.token_endpoint_auth_methods);
+    if (methods.length) {
+      delete record.fields.oauthTokenEndpointAuthMethod;
+      setField(record, 'oauthTokenEndpointAuthMethod', methods);
+      recordOauthConfidential(record);
+    }
+    Object.keys(kept).forEach(function (name) {
+      record.fields[name] = kept[name];
+    });
+  }
   const how = {};
   if (!save(record, how)) {
     if (how.refused) {
@@ -11398,11 +11568,13 @@ function register(clientId, registration, options) {
   }
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
-    actor: '', protocol: 'OAuth 2.0', channel: 'internal',
+    actor: String((options || {}).actor || ''), protocol: 'OAuth 2.0',
+    channel: 'internal',
     target: String(clientId),
     summary: 'Client "' + clientId + '" registered through ' +
-             (federated ? 'OpenID Federation (' + federated.type + ')'
-                        : 'RFC 7591'),
+             (fromDocument ? 'its Client ID Metadata Document'
+              : federated ? 'OpenID Federation (' + federated.type + ')'
+                          : 'RFC 7591'),
     detail: { identifier: String(clientId), registered: true,
               redirectUris: (registration.redirect_uris || []).length,
               storedInDirectory: true }
@@ -11761,6 +11933,36 @@ function noteRegisteredAgain(names, at) {
   log.debug("Leaving noteRegisteredAgain().");
 }
 
+/**
+ * Ends what a client was issued so far, for a client that stays on file
+ * (#3516): its own metadata document replaced its key or stopped naming it,
+ * or the realm stopped accepting it. The caller revokes the tokens the
+ * register lists; this refuses every other one at use.
+ *
+ * NOTHING SAYS HERE THAT IT IS REGISTERED AGAIN. That is
+ * `clientRegisteredAgain()`, once what replaced the old facts is committed:
+ * until then another node may still serve the client by them, and what it
+ * issues meanwhile has to be on this side of the end, with the margin.
+ *
+ * @param clientId - the client_id
+ */
+function endClientTokens(clientId) {
+  log.debug("Entering endClientTokens().");
+  writeTokenEnd([String(clientId)], Date.now());
+  log.debug("Leaving endClientTokens().");
+}
+
+/**
+ * Records that what a client is issued from now on is good again.
+ *
+ * @param clientId - the client_id
+ */
+function clientRegisteredAgain(clientId) {
+  log.debug("Entering clientRegisteredAgain().");
+  noteRegisteredAgain([String(clientId)], Date.now());
+  log.debug("Leaving clientRegisteredAgain().");
+}
+
 // THE WALK: the tokens the register files under each name, revoked. What it
 // cannot read is logged and left to the check at use, which refuses it all
 // the same; the act goes on.
@@ -11831,6 +12033,14 @@ function tokenEndsFull() {
 function tokensEnded(clientId, instantMs, preciseOf) {
   log.debug("Entering tokensEnded().");
   const id = String(clientId == null ? '' : clientId);
+  // A CLIENT BY ITS OWN DOCUMENT THAT THIS REALM NO LONGER ACCEPTS (#3516):
+  // its tokens are refused from that moment, on every node, whether or not
+  // the end has been recorded yet (`endDelisted()` in client_id_metadata.ts).
+  if (ClientIdUrl.looksLike(id) &&
+      ClientIdUrl.withdrawn(load(id).record.fields, id)) {
+    log.debug("Leaving tokensEnded(). No longer accepted.");
+    return true;
+  }
   const row = id ? tokenEnds.get(id) : null;
   const endedAt = Number(row && row.endedAt) || 0;
   if (!endedAt) {
@@ -11995,7 +12205,8 @@ const FEDERATED_BY = ['oidfed-automatic', 'oidfed-explicit'];
 function isSelfRegistration(by) {
   log.debug("Entering isSelfRegistration().");
   log.debug("Leaving isSelfRegistration().");
-  return by === 'rfc7591' || FEDERATED_BY.indexOf(String(by || '')) >= 0;
+  return by === 'rfc7591' || by === ClientIdUrl.REGISTERED_BY ||
+    FEDERATED_BY.indexOf(String(by || '')) >= 0;
 }
 
 /**
@@ -12158,7 +12369,8 @@ function registrationOf(clientId) {
   log.debug("Entering registrationOf().");
   const loaded = load(clientId);
   if (!loaded.known || !loaded.record.registered ||
-      federationExpired(loaded.record.fields)) {
+      federationExpired(loaded.record.fields) ||
+      ClientIdUrl.withdrawn(loaded.record.fields, clientId)) {
     log.debug("Leaving registrationOf().");
     return null;
   }
@@ -12473,9 +12685,12 @@ function clientConfigOf(identifier) {
   const loaded = loadClient(identifier);
   // A FEDERATION REGISTRATION PAST ITS CHAIN (#134, 12.3) is no registration:
   // the client is answered as unknown everywhere until it registers again.
-  if (!loaded.known || federationExpired(loaded.record.fields)) {
-    log.debug("Leaving clientConfigOf(). Never seen, or a federation " +
-              "registration that has ended.");
+  // Nor is one from a Client ID Metadata Document this realm has stopped
+  // accepting (#3516).
+  if (!loaded.known || federationExpired(loaded.record.fields) ||
+      ClientIdUrl.withdrawn(loaded.record.fields, identifier)) {
+    log.debug("Leaving clientConfigOf(). Never seen, or a registration " +
+              "that has ended.");
     return { known: false, registered: false, declared: false,
              redirect_uris: [],
              post_logout_redirect_uris: [], token_endpoint_auth_method: '',
@@ -12517,6 +12732,10 @@ function clientConfigOf(identifier) {
   const config = {
     known: true,
     registered: loaded.record.registered,
+    // Registered from a Client ID Metadata Document (#3516): held to its
+    // redirect URIs and its authentication method in every mode. Not an
+    // RFC 7591 member; nothing serialises this object to a client.
+    metadata_document: ClientIdUrl.isDocumentClient(fields),
     // WHETHER ANYTHING ON THE ENTRY WAS DECLARED rather than SIGHTED
     // (2026-09-13). OAuth 2.1 mode refuses a token request from a client that
     // declares nothing, and "has an entry" cannot be the test: every client_id
@@ -17161,6 +17380,30 @@ function exportApplicationLdif(identifier, options) {
            fileName: labelFor(id).replace(/[^A-Za-z0-9._-]+/g, '_') + '.ldif',
            attributes: Object.keys(out), credentials: withCredentials,
            leftOut: leftOut };
+}
+
+/**
+ * The identifiers an LDIF file would register: every `appIdentifier` and
+ * `oauthClientId` of its records.
+ *
+ * @param text - the LDIF
+ * @returns the names; none when it cannot be read, which the import refuses
+ */
+function identifiersInLdif(text) {
+  log.debug("Entering identifiersInLdif().");
+  const out = [];
+  try {
+    ldifCodec().fromLdif(String(text == null ? '' : text), log)
+      .forEach(function (record) {
+        const attrs = record.attributes || {};
+        out.push.apply(out, [].concat(attrs.appidentifier || [],
+                                      attrs.oauthclientid || []).map(String));
+      });
+  } catch (e) {
+    log.debug("Caught in identifiersInLdif(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving identifiersInLdif(). " + out.length);
+  return out;
 }
 
 /**
@@ -22510,10 +22753,14 @@ module.exports = {
   SCHEMA: SCHEMA,
   seen: seen,
   register: register,
+  clientDocumentStateOf: clientDocumentStateOf,
+  dialsPublicOnly: dialsPublicOnly,
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,
   forgetRegistration: forgetRegistration,
   tokensEnded: tokensEnded,
+  endClientTokens: endClientTokens,
+  clientRegisteredAgain: clientRegisteredAgain,
   audienceTokensEnded: audienceTokensEnded,
   tokenEndsFull: tokenEndsFull,
   // The scheduler job that removes the rows behind it, and its body (#3426).
@@ -22826,5 +23073,6 @@ module.exports = {
   // #546: one application out to an LDIF file and back in.
   exportApplicationLdif: exportApplicationLdif,
   importApplicationLdif: importApplicationLdif,
+  identifiersInLdif: identifiersInLdif,
   PORTABLE_CREDENTIALS: PORTABLE_CREDENTIALS
 };

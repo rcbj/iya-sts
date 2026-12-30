@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial：「取用」而非發布。/admin/applications/new 會讀取受保護資源的中繼資料文件——貼上、上傳或從 URL 擷取——檢查第 2 節的每個成員以及第 3.3 節的資源比對，並據以建立應用程式。本服務不發布自己的受保護資源中繼資料，不讀取 WWW-Authenticate 的 resource_metadata 參數（第 5 節），也不驗證 signed_metadata。"
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full 適用於授權伺服器，預設在每個領域中關閉（oauth2.clientIdMetadataDocuments）。如果用戶端的 client_id 是管理員清單中的 https URL，則從該處的文件讀取它：適用於授權、推送授權、權杖、裝置和反向通道驗證端點。選用部分各有自己的設定。比草案更嚴格：URL 必須以其標準形式書寫，而且除非啟用 oauth2.clientIdMetadataInternalAddresses，否則位址必須是公開位址。作為用戶端，具有 FAPI 設定檔的聯盟關係會發佈自己的文件。"
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full——就三項操作而言：讀取、更新與刪除已註冊的用戶端，每項都由隨之簽發的註冊存取權杖保護，位於 /oauth2/register/{client_id} 以及每個具名授權伺服器下。更新必須指名 client_id 以及其所簽發的任何 client_secret（第 2.2 節），並在套用預設值後傳回；針對已不存在之用戶端的權杖會被撤銷，並回應 401 invalid_token（第 3 節）。"
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "NON-SPEC (#717)。透過 /admin-api/branding/logo 為此領域上傳的 PNG、JPEG 或 WebP 標誌，從此來源提供，使登入頁面的 img-src 'self' 接受它，且沒有第三方得知誰在登入；nosniff、沙箱化、其摘要的 ETag。領域沒有標誌時為 404。"
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "Client ID Metadata Document 的 logo_uri（#3516），在讀取文件時複製並從此來源提供，因此同意頁面不會向任何第三方要求它（第 10.9 節）。PNG、JPEG 或 WebP；nosniff，沙箱化。oauth2.clientIdMetadataLogos 關閉時（預設）傳回 404。"
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "在本服務目錄中為 NON-SPEC：AT Protocol 的 OAuth 設定檔沒有註冊步驟，因此這個公開 JSON 文件的位址就是用戶端識別碼，由 Bluesky 的伺服器取得。它不包含任何金鑰，無法使用的關係傳回 404。"
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "本服務作為用戶端：位於 OpenID Connect 關係自身 client_id 處的文件，供在該處讀取用戶端而不進行註冊的合作夥伴使用。僅當關係使用金鑰進行驗證（FAPI 設定檔）且其 fedClientId 為此位址時提供；否則傳回 404。"
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "關係「目前」的加密金鑰，以 JWKS 呈現，use: enc，並附上其接受的 alg——合作夥伴將其註冊為此信賴方的 jwks_uri（或其 jwks），用以加密 ID Token（OpenID Connect Registration section 2，Core section 10.2）。被輪替取代的金鑰在 federation.encryptionKeyGraceS 期間仍可解密，且從不公開。Cache-Control: no-store。對於 OpenID Connect 服務提供者端關係以外的任何對象回傳 404。"
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "簽署金鑰，以單一 RS256 JWK 及其 x5c 呈現。每次啟動時重新產生，因此以 no-store 提供。"
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "管理員為尚無自己公開位址的用戶端發佈的文件（第 10.13 節）。其 URL 就是 client_id，它在 oauth2.clientIdMetadataServiceDays 之後到期，而且只有此領域會讀取它。oauth2.clientIdMetadataService 關閉時（預設）傳回 404。"
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",
