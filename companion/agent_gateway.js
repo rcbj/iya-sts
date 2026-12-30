@@ -191,7 +191,10 @@ class AgentGateway {
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
       context: { sts_agent: named,
-                 supported_obligations: ["custom"] } }, requestId);
+                 supported_obligations: ["custom"] } }, requestId,
+    // It asks as itself: the gateway's one application holds the evaluate
+    // permission, and no other client asks for it.
+    self);
     const asks = got.permit ? null : got.obligations.map(function (one) {
       return one.properties || {};
     }).filter(function (one) {

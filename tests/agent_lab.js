@@ -242,7 +242,7 @@ async function world() {
   it.setup = async function (more) {
     log.debug('Entering setup().');
     const r = await it.at('/_setup', Object.assign({ base: it.realm.base,
-      gateway: { audience: GATEWAY, client: 'edge', pep: 'asks' },
+      gateway: { audience: GATEWAY, client: 'edge' },
       tools: TOOLS, agents: [{ name: 'worker', client: 'worker' },
         { name: 'helper', client: 'helper' }] }, more || {}));
     Object.assign(it.realm.registered, r.json.keys || {});
@@ -280,7 +280,7 @@ async function settingUp(t, w) {
   const one = await w.setup();
   const two = await w.setup();
   t.check(one.status === HttpStatus.OK && one.json.issuer === w.realm.base &&
-    Object.keys(one.json.keys).sort().join() === 'asks,edge,helper,worker' &&
+    Object.keys(one.json.keys).sort().join() === 'edge,helper,worker' &&
     one.text.indexOf('"d"') < 0 &&
     JSON.stringify(two.json.keys) === JSON.stringify(one.json.keys),
     '1b. it answers each client\'s public key, and keeps them', one.text);
@@ -297,7 +297,7 @@ async function settingUp(t, w) {
     { tools: [Object.assign({}, TOOLS[0], { audience: GATEWAY })] },
     { tools: [Object.assign({}, TOOLS[0], { operation: '' })] },
     { tools: [Object.assign({}, TOOLS[0], { name: '../x' })] },
-    { gateway: { audience: GATEWAY, client: 'edge' } }, { mode: 'open' },
+    { gateway: { audience: GATEWAY } }, { mode: 'open' },
     { lab: '../x' }, { caPem: 'not one' },
     { agents: Array.from({ length: CompanionProperties.LAB_NAMES },
       function (_, i) {
@@ -366,7 +366,9 @@ async function gateway(t, w) {
     t.check(call.json.error && call.json.error.data.reason ===
       (reason || 'not-permitted') && listed &&
       !r.forms.slice(forms).some(function (one) {
-        return one.get('client_id') === 'edge';
+        // The gateway's own AuthZEN token is no exchange.
+        return one.get('client_id') === 'edge' &&
+          one.get('grant_type') !== 'client_credentials';
       }), '3d. refused, and nothing exchanged: ' + what,
     call.text + list.text);
     log.debug('Leaving refuse().');
@@ -464,7 +466,9 @@ async function approvals(t, w, token) {
         ? String(result.requestState || '') : '',
       asked: r.questions.slice(before.asked),
       exchanged: r.forms.slice(before.forms).filter(function (one) {
-        return one.get('client_id') === 'edge';
+        // The gateway's own AuthZEN token is no exchange.
+        return one.get('client_id') === 'edge' &&
+          one.get('grant_type') !== 'client_credentials';
       }), tools: await ran() - before.tools };
   };
   const pending = function () {
@@ -489,7 +493,7 @@ async function approvals(t, w, token) {
   t.check(no.data.reason === 'not-permitted' && !no.exchanged.length,
     '3g. any other no is final', no.text);
 
-  await w.setup({ gateway: { audience: GATEWAY, client: 'edge', pep: 'asks',
+  await w.setup({ gateway: { audience: GATEWAY, client: 'edge',
                              approvals: 'gateway' } });
   const args = { arguments: { amount: '10.00', note: 'n-1' } };
   const old = await call(asking(ASK), pending, args);
@@ -613,7 +617,7 @@ async function tool(t, w) {
   const door = GATEWAY + '/lab.enter';
   const declared = async function (scope) {
     await w.setup({ gateway: { audience: GATEWAY, client: 'edge',
-      pep: 'asks', scope: door },
+      scope: door },
     tools: [Object.assign({}, TOOLS[1], { audience: home, scope: scope })] });
     const said = [];
     for (const one of ['lab.read', 'lab.reading', home + 'lab.read']) {

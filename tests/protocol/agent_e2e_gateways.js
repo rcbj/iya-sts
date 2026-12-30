@@ -719,8 +719,8 @@ const agentgateway = {
   setUp: async function (w) {
     log.debug('Entering setUp().');
     gateways.place(AGW, 'ca.pem', await serviceTrust.serviceRoot(w.root));
-    gateways.place(AGW, 'pep.crt', w.pep.certPem);
-    gateways.place(AGW, 'pep.key', w.pep.keyPem);
+    gateways.place(AGW, 'pep.crt', w.asker.certPem);
+    gateways.place(AGW, 'pep.key', w.asker.keyPem);
     gateways.place(AGW, 'client-secret', w.secretOf(w.gatewayClient));
     if (w.model) {
       gateways.place(AGW, 'model-key', w.model.key);

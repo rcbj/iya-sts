@@ -23,6 +23,7 @@
 //                   delegation and a hold are seen here at once.
 //   AuthZEN         only where `asks` is set, for a gateway that asks
 //                   nobody: may the agent see, and may it call, this tool.
+//                   It asks as the service's own client too.
 //                   One there is not is refused in the same words.
 //
 // WHERE THE REALM CANNOT BE ASKED, NOTHING IS DONE. `POST _fault` makes that
@@ -195,7 +196,10 @@ class AgentServices {
           transaction: details[0],
           scopes: String(read.claims.scope || "").split(" "),
           audiences: [].concat(read.claims.aud) } : {}) } },
-    crypto.randomUUID());
+    crypto.randomUUID(),
+    // It asks as itself, with the service's own client: its one
+    // application holds the evaluate permission too.
+    service.client);
     log.debug("Leaving AgentServices.permits(). " + got.permit);
     return { permit: got.permit,
       approval: !got.permit && got.obligations.some(function (one) {

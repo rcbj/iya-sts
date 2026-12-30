@@ -270,8 +270,10 @@ class Lab {
           CompanionProperties.LAB_NAMES) {
       why = "name each tool with its audience, scope and operation, and " +
             "each agent with its client";
-    } else if (!gateway.audience || !gateway.client || !gateway.pep) {
-      why = "gateway is { audience, client, pep }";
+    } else if (!gateway.audience || !gateway.client) {
+      // No `pep`: whoever asks AuthZEN asks as its own client, the
+      // gateway's or a service's. A `pep` a caller still sends is ignored.
+      why = "gateway is { audience, client }";
     } else if (new Set(audiences).size !== audiences.length) {
       why = "each tool, and the gateway, has an audience of its own";
     } else if (MODES.indexOf(mode) < 0) {
@@ -327,7 +329,7 @@ class Lab {
     log.debug("Entering Lab.setup().");
     const read = Lab.read(b, this.origin);
     const why = read.why || await this.service.connect({ base: b.base,
-      caPem: b.caPem, pep: b.gateway.pep });
+      caPem: b.caPem });
     if (why) {
       log.debug("Leaving Lab.setup(). Refused.");
       return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
@@ -344,7 +346,7 @@ class Lab {
     this.faults.clear();
     const issuers = this.issuers.setup(rows(b.issuers));
     const keys = {};
-    [b.gateway.client, b.gateway.pep].concat(read.config.agents,
+    [b.gateway.client].concat(read.config.agents,
       read.config.services).map(function (one) {
       return typeof one === "string" ? one : one.client;
     }).forEach((client) => {

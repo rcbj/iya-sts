@@ -67,10 +67,12 @@ class AgentLabService extends PepAppIdentity {
     super(opts);
     this.base = "";
     this.issuer = "";
-    this.pep = "";
     this.keys = new Map();
     this.secrets = new Map();
-    this.held = { token: "", until: 0 };
+    // The AuthZEN token each caller holds, by its client: the gateway's own
+    // and each service's own. There is no client that asks for them all
+    // (rcbj, 2026-12-30: one application per party).
+    this.held = new Map();
     this.proofs = new ProofCheck();
     // The issuer of each film token endpoint a client posts to with its key.
     this.issuers = new Map();
@@ -80,8 +82,7 @@ class AgentLabService extends PepAppIdentity {
   /**
    * Takes the realm the lab is for, and reads its issuer.
    *
-   * @param {object} asked - `base`, `caPem` and `pep`, the client that asks
-   *   AuthZEN
+   * @param {object} asked - `base` and `caPem`
    * @returns {Promise<string>} why it was refused, or ''
    */
   async connect(asked) {
@@ -100,12 +101,11 @@ class AgentLabService extends PepAppIdentity {
     this.config = { audience: "", certificates: [], caPem: caPem,
                     jwksUrl: base + "/oauth2/jwks" };
     this.jwks.clear();
-    this.held = { token: "", until: 0 };
+    this.held.clear();
     const about = JSON.parse(await this.fetchText(
       base + "/.well-known/openid-configuration"));
     this.base = base;
     this.issuer = String(about.issuer || "");
-    this.pep = String(asked.pep);
     log.debug("Leaving AgentLabService.connect().");
     return this.issuer ? "" : "the realm names no issuer";
   }
@@ -296,28 +296,34 @@ class AgentLabService extends PepAppIdentity {
    *
    * @param {object} question - the evaluation request
    * @param {string} requestId - the id the realm records the decision under
+   * @param {string} caller - the client that asks: the gateway's own, or
+   *   the service's own where the service asks for itself. Each is the one
+   *   application of the party asking, and holds the evaluate permission
    * @returns {Promise<object>} `{ permit, context, obligations }`
    */
-  async evaluate(question, requestId) {
-    log.debug("Entering AgentLabService.evaluate().");
+  async evaluate(question, requestId, caller) {
+    log.debug("Entering AgentLabService.evaluate(). " + caller);
     let out = { permit: false, answered: false, context: {}, obligations: [] };
+    const asking = String(caller || "");
     try {
-      if (this.held.until <= Date.now()) {
-        const got = await this.token(this.pep, { scope: EVALUATE,
+      let held = this.held.get(asking) || { token: "", until: 0 };
+      if (held.until <= Date.now()) {
+        const got = await this.token(asking, { scope: EVALUATE,
           grant_type: "client_credentials",
           resource: this.base + "/access/v1" });
-        this.held = { token: got.token || "",
+        held = { token: got.token || "",
           until: got.token ? Date.now() + (got.expiresIn - 20) * 1000 : 0 };
+        this.held.set(asking, held);
       }
       const r = await this.send(this.base + "/access/v1/evaluation", {
         method: "POST",
         headers: { "Content-Type": "application/json",
                    Accept: "application/json", "X-Request-ID": requestId,
-                   Authorization: "Bearer " + this.held.token },
+                   Authorization: "Bearer " + held.token },
         body: JSON.stringify(question) });
       if (r.status !== HttpStatus.OK) {
         log.warn("agent lab: AuthZEN answered " + r.status);
-        this.held = { token: "", until: 0 };
+        this.held.delete(asking);
       } else {
         const json = JSON.parse(r.text);
         out = { permit: json.decision === true, answered: true,

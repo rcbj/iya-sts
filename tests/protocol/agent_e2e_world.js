@@ -263,7 +263,6 @@ async function make(root, spec, gateway, state) {
   w.allowed = permissions.concat('openid');
   const web = clientOf('web');
   const site = placeOf('web');
-  const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
   // ONE APPLICATION REPRESENTS THE GATEWAY, in both forms (rcbj,
   // 2026-12-30): "There must be only one application object that
@@ -276,7 +275,7 @@ async function make(root, spec, gateway, state) {
   // as that client (the companion falls back to `client`), and its own
   // audience, which nobody asks for, is the gateway's second (`party()`
   // below). `make()` checks the realm holds no other
-  // (`oneGatewayApplication()`).
+  // (`oneApplicationPerParty()`).
   // The application a token for the gateway is addressed to, which an
   // authorization check about the gateway's requests is asked about: its own
   // client's. THE GATEWAY IS AN APPLICATION, NEVER AN AGENT (rcbj,
@@ -542,8 +541,9 @@ async function make(root, spec, gateway, state) {
         // `urn`: the gateway's own name in a token's chain where it is also
         // registered as an agent (the agent form), so it asks about the
         // agent behind it.
+        // No `pep`: whoever asks AuthZEN asks as its own client, the
+        // gateway's or a service's (`authzenCallers()`).
         gateway: Object.assign({ audience: w.audience, client: own,
-          pep: pep,
           urn: w.agents.gateway && w.agents.gateway.id &&
             !w.agents.gateway.standsIn ? w.agents.gateway.urn : '',
           // No `api`: the lab's gateway asks as its own client.
@@ -742,24 +742,11 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving gatewayRulesOn().');
   }
 
+  // The rules on the gateway's API that say which question each request
+  // is. Its certificate is issued below, on its one application, once that
+  // is made (`authzenCallers()`).
   async function asksByEnvoy() {
     log.debug('Entering asksByEnvoy().');
-    await application(pep, null, { oauthAllowedScope: [],
-      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
-      appAuthzenApplication: [w.gatewayApp] });
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' + encodeURIComponent(pep));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    const password = crypto.randomBytes(18).toString('base64url');
-    const made = await kit.admin(base,
-      '/applications/issue-tls-client-certificate', { application: pep,
-        password: password, keyAlg: 'ec-p384', label: 'gateway' });
-    w.pep = { certPem: [made.certificate.certificatePem].concat(
-      made.certificate.chainPem || []).join('\n'),
-    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
-      format: 'pem', passphrase: password }).export({ format: 'pem',
-                                                      type: 'pkcs8' })) };
     w.gatewayRules = [].concat.apply([], (spec.services || []).map(
       function (one) {
         const at = w.services[one.name].audience;
@@ -784,51 +771,96 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving asksByEnvoy().');
   }
 
-  // Who asks AuthZEN: the product by certificate, this service's default, or
-  // whoever in the companion does, by token.
   if (gateway.asksByEnvoy) {
     await asksByEnvoy();
-  } else if (gateway.asksWithCertificate) {
-    w.pep = await credentials.mint({
-      subject: 'CN=' + pep + ',OU=agent scenarios,O=iya-sts tests' });
-    const trusted = await credentials.trustRecorded(root, w.pep.anchorPem,
-                                                    w.anchors);
-    assert.ok(trusted.ok, 'the trust anchor was refused: ' + trusted.status);
-    const through = function (method) {
-      log.debug('Entering through().');
-      log.debug('Leaving through().');
-      return async function (url, value) {
-        const r = await kit.call(method, url, value);
-        return { status: r.status, body: r.json, text: r.text };
-      };
-    };
-    await credentials.storeOnEntry({ get: through('GET'),
-      post: through('POST') }, root, '/realm/' + id, pep, w.pep.leaf.pem);
-    await kit.admin(base, '/groups/add-member',
-                    { group: 'authzen-peps', member: pep });
-    await kit.admin(base, '/xacml/authzen/set-scope',
-                    { caller: pep, applications: [own] });
-  } else {
-    await application(pep, set.keys[pep], {
-      oauthGrantType: ['client_credentials'], oauthAllowedScope: [] });
-    await kit.admin(base, '/permissions/grant-permission', { client: pep,
-      permission: 'urn:sts:authzen-api:authzen:evaluate' });
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' + encodeURIComponent(pep));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    if (!can.asksAuthzen) {
-      // A service asks about its own application, and says which.
-      await kit.admin(base, '/xacml/authzen/set-scope',
-                      { caller: pep, applications: [own, pep].concat(
-                        Object.keys(w.services).map(function (name) {
-                          return w.services[name].client;
-                        })) });
-    }
   }
   await kit.admin(base, '/xacml/import-alfa', { name: 'e2e-open',
                                                 alfa: OPEN });
   await kit.admin(base, '/xacml/set-root', { name: 'e2e-open' });
+
+  // WHO ASKS AUTHZEN, AND AS WHOM (rcbj, 2026-12-30: "Do not create
+  // multiple application objects to represent the same thing"). Whoever
+  // asks is a party this world has an application for already, and asks as
+  // that one: the gateway, by its certificate (external authorization, or
+  // `asksWithCertificate`) or by a token for its own client; or, where the
+  // gateway asks nobody, each service for itself, by a token for the
+  // service's own client. There is no client of its own for asking (it was
+  // `e2e-pep-<stamp>`, one caller for the gateway and every service).
+  async function member(identifier) {
+    log.debug('Entering member(). ' + identifier);
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' + encodeURIComponent(identifier));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    log.debug('Leaving member().');
+  }
+
+  async function asksByToken(identifier) {
+    log.debug('Entering asksByToken(). ' + identifier);
+    await kit.admin(base, '/permissions/grant-permission', {
+      client: identifier,
+      permission: 'urn:sts:authzen-api:authzen:evaluate' });
+    await member(identifier);
+    log.debug('Leaving asksByToken().');
+  }
+
+  async function authzenCallers() {
+    log.debug('Entering authzenCallers().');
+    if (gateway.asksByEnvoy) {
+      // The gateway's client certificate is issued on its one application,
+      // which is what each decision is about.
+      await kit.admin(base, '/applications/add', { application: own,
+        attribute: 'appAuthzenApplication', value: w.gatewayApp });
+      await member(own);
+      const password = crypto.randomBytes(18).toString('base64url');
+      const made = await kit.admin(base,
+        '/applications/issue-tls-client-certificate', { application: own,
+          password: password, keyAlg: 'ec-p384', label: 'gateway' });
+      w.asker = { certPem: [made.certificate.certificatePem].concat(
+        made.certificate.chainPem || []).join('\n'),
+      keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+        format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                        type: 'pkcs8' })) };
+    } else if (gateway.asksWithCertificate) {
+      w.asker = await credentials.mint({
+        subject: 'CN=' + own + ',OU=agent scenarios,O=iya-sts tests' });
+      const trusted = await credentials.trustRecorded(root,
+        w.asker.anchorPem, w.anchors);
+      assert.ok(trusted.ok, 'the trust anchor was refused: ' +
+        trusted.status);
+      const through = function (method) {
+        log.debug('Entering through().');
+        log.debug('Leaving through().');
+        return async function (url, value) {
+          const r = await kit.call(method, url, value);
+          return { status: r.status, body: r.json, text: r.text };
+        };
+      };
+      await credentials.storeOnEntry({ get: through('GET'),
+        post: through('POST') }, root, '/realm/' + id, own,
+      w.asker.leaf.pem);
+      await member(own);
+      await kit.admin(base, '/xacml/authzen/set-scope',
+                      { caller: own, applications: [own] });
+    } else if (can.asksAuthzen) {
+      // The gateway in the companion asks as its own client, whose grants
+      // already hold `client_credentials` (`ACTS`).
+      await asksByToken(own);
+    } else {
+      // A service asks about its own application, as its own client.
+      for (const name of Object.keys(w.services)) {
+        const client = w.services[name].client;
+        if (!isAgent(name)) {
+          await kit.admin(base, '/applications/add', { application: client,
+            attribute: 'oauthGrantType', value: 'client_credentials' });
+        }
+        await asksByToken(client);
+        await kit.admin(base, '/xacml/authzen/set-scope',
+                        { caller: client, applications: [client] });
+      }
+    }
+    log.debug('Leaving authzenCallers().');
+  }
 
   // Each agent's client and the host it runs on. The AGENT is not made here:
   // registering it is an administrator's act, `register()`.
@@ -866,6 +898,7 @@ async function make(root, spec, gateway, state) {
               gateway.clientFields ? gateway.clientFields(w) : {}));
   w.secrets['the gateway\'s client secret'] = secrets[own];
   await gatewayRulesOn(own);
+  await authzenCallers();
   // A client that asks for itself is issued a permission by its role. After
   // the gateway's application, which defines the permissions of the
   // gateway's own address: a role is given only a permission some
@@ -1562,35 +1595,55 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving close().');
   };
 
-  await oneGatewayApplication(base, own, stamp);
+  // One application per party: the gateway's, each service's, each back
+  // end's that is an application, and none for asking AuthZEN.
+  const parties = { gateway: own, pep: null };
+  Object.keys(w.services).forEach(function (name) {
+    parties[name] = w.services[name].client;
+  });
+  (spec.backends || []).forEach(function (one) {
+    if (one.kind !== 'kerberos') {
+      parties[one.name] = clientOf(one.name);
+    }
+  });
+  await oneApplicationPerParty(base, parties, stamp);
   log.debug('Leaving make(). ' + id);
   return w;
 }
 
 /**
- * That the realm holds ONE application for the gateway, in either form
- * (rcbj, 2026-12-30): its own client's, and no other of this world's
- * naming it (`e2e-gateway-api-<stamp>` was one). A host, an agent and a
- * delegation name that one application; none makes another.
+ * That the realm holds ONE application for each party of this world (rcbj,
+ * 2026-12-30: "Do not create multiple application objects to represent the
+ * same thing"): for the gateway its own client's, in either form, and no
+ * other of this world's naming it (`e2e-gateway-api-<stamp>` was one); for
+ * each service and back end its own; and none for a party that has no
+ * application at all (`null`), as asking AuthZEN, which was
+ * `e2e-pep-<stamp>`. A host, an agent and a delegation name an application;
+ * none makes another.
  *
  * @param {string} base - the realm's base URL
- * @param {string} own - the gateway's client id
+ * @param {object} parties - each party's name and its one client id, or
+ *   `null` for one that has none
  * @param {string} stamp - the world's stamp, the end of each of its names
  */
-async function oneGatewayApplication(base, own, stamp) {
-  log.debug('Entering oneGatewayApplication().');
-  const listed = await kit.call('GET', base + '/admin-api/applications?' +
-    new URLSearchParams({ q: 'e2e-gateway', per: '200' }).toString());
-  assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
-  const found = (listed.json.applications || []).map(function (one) {
-    return String(one.identifier || '');
-  }).filter(function (identifier) {
-    return identifier.indexOf('e2e-gateway') === 0 &&
-      identifier.slice(-(stamp.length + 1)) === '-' + stamp;
-  });
-  assert.deepStrictEqual(found, [own], 'the gateway is not one ' +
-    'application: ' + JSON.stringify(found));
-  log.debug('Leaving oneGatewayApplication().');
+async function oneApplicationPerParty(base, parties, stamp) {
+  log.debug('Entering oneApplicationPerParty().');
+  for (const name of Object.keys(parties)) {
+    const prefix = 'e2e-' + name;
+    const listed = await kit.call('GET', base + '/admin-api/applications?' +
+      new URLSearchParams({ q: prefix, per: '200' }).toString());
+    assert.strictEqual(listed.status, HttpStatus.OK,
+                       listed.text.slice(0, 300));
+    const found = (listed.json.applications || []).map(function (one) {
+      return String(one.identifier || '');
+    }).filter(function (identifier) {
+      return identifier.indexOf(prefix + '-') === 0 &&
+        identifier.slice(-(stamp.length + 1)) === '-' + stamp;
+    });
+    assert.deepStrictEqual(found, parties[name] ? [parties[name]] : [],
+      'the ' + name + ' is not one application: ' + JSON.stringify(found));
+  }
+  log.debug('Leaving oneApplicationPerParty().');
 }
 
 module.exports = { make: make, trying: trying, GATEWAY_FORMS: GATEWAY_FORMS,
