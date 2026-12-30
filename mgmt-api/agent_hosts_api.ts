@@ -387,9 +387,11 @@ class AgentHostsApi {
     try {
       const agents = this.deps.loadAgents();
       const platforms = this.deps.loadPlatforms();
-      // The agents of every client id of the host's application (#3521).
+      // The agents of every client id of the host's application (#3521),
+      // and those that name the host (#3695).
       const refs = this.deps.loadHosts().clientIdsOf(host)
         .map((one: string) => agents.clientRef(one))
+        .concat([agents.hostRef(host.id)])
         .concat(platforms.list().filter((one: Json) => one.host === host.id &&
           platforms.hostFor(one.issuer, one.tenantValue,
             STANDING) === host.id)

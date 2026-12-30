@@ -586,6 +586,11 @@ model IyaStsAgent {
   `operators`?: string[];
 
   @scimAttribute(#{
+    description: "The ids of the agent hosts this agent runs on. While it has no OAuth client of its own, each host's application is its application."
+  })
+  `host`?: string[];
+
+  @scimAttribute(#{
     description: "What the agent is for."
   })
   `purpose`?: string;

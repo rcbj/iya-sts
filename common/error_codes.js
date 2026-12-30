@@ -29167,6 +29167,19 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1060',
+    summary: 'An agent was to name an agent host this realm does not hold: ' +
+      'none of that id, or one of another realm (#3695).',
+    spec: 'refused; the agent is not changed' },
+  { code: 'STS-AGENT-1061',
+    summary: 'The agent whose own OAuth client authenticated may not act ' +
+      'now: it, or that credential, is not active (#3695).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1062',
+    summary: 'An agent host was not pointed at another application because ' +
+      'whether the agents that act as its application may be given the ' +
+      'new one could not be read (#3695).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

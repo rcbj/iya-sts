@@ -208,8 +208,9 @@ class AgentInventory {
     const { log } = this.deps;
     log.debug("Entering AgentInventory.rowOf().");
     const view = this.deps.register().viewOf(held);
-    const usable = view.credentials.filter((one: Json) =>
-      one.status === 'active');
+    // One with no client of its own runs as its hosts' (#3695).
+    const usable = view.credentials.concat(this.deps.register()
+      .inheritedOf(held)).filter((one: Json) => one.status === 'active');
     const opened = this.deps.sessions().forAgent('urn:uuid:' + view.id)
       .sessions.map((one: Json) => String(one.openedAt)).sort();
     const drill = view.lastDrill;

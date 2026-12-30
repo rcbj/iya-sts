@@ -156,5 +156,7 @@
   "governance.approvers": "Quién aprueba",
   "governance.signed": "Firmado",
   "governance.rowSigned": "Como se firmó",
-  "governance.rowChanged": "No firmado tal como está"
+  "governance.rowChanged": "No firmado tal como está",
+  "hosts": "Hosts del agente",
+  "hostsNote": "Configure la aplicación en el host y no dé a este agente un cliente OAuth propio, salvo que necesite una aplicación propia."
 }

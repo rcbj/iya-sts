@@ -105,6 +105,9 @@ function tableFor(store) {
       platformRef: function (issuer, tenant) {
         return 'platform ' + issuer + ' ' + tenant;
       },
+      hostRef: function (id) {
+        return 'host ' + id;
+      },
       running: function (refs, offset, limit) {
         running.asked = { refs: refs, offset: offset, limit: limit };
         if (running.broken) {
@@ -589,7 +592,7 @@ async function pages(t) {
     one.sessionsPaging.param === 'sessionsPage' && !one.hosts &&
     one.agents.length === 1 && one.agentsPaging.total === 5 &&
     one.agentsPaging.param === 'agentsPage' &&
-    running.asked.refs.join() === 'client paged-client',
+    running.asked.refs.join() === 'client paged-client,host ' + ids[0],
     '9d. one host has a page of its live sessions and one of its agents',
     JSON.stringify(one));
   t.check(Object.keys(one.sessions[0]).sort().join() ===

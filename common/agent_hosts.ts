@@ -57,8 +57,23 @@
 // exactly one host names an application that registers that client id (a
 // host stored before applications, by its client id, counts too). None, or
 // two, is ''. An empty client id is ''. The lookup reads the application
-// register's index and the hosts' own; it does not walk the hosts, does not
-// open a session and does not resolve the client id under ou=agents.
+// register's index and the hosts' own; it does not walk the hosts and does
+// not open a session.
+//
+// AN AGENT NAMES ITS HOSTS (#3695), AND THAT IS THE SECOND PATH. The model
+// is Agent -> Agent Host -> Application, and the application is set ON THE
+// HOST: an agent that names a host and has no OAuth client of its own acts
+// through the host's application (`agents.ts`, `inheritedOf()`), which is
+// how it is found from that application's client ids
+// (`applicationHostsOf()`, then the agents filed under `host:<id>`). An agent
+// that needs an application of its own (several agents on one host with
+// different delegated permissions, each its own application object) keeps
+// an OAuth client of its own, of any application in the realm, and is still
+// on the hosts it names: `hostsOfClient()` adds the hosts the agent whose
+// own client it is names, read off the agents' index, so its host is found
+// although no host names its application. A host still names ONE
+// application, its own; an agent's own application is the agent's, and no
+// host's claim is taken for it.
 //
 // COUNTERS ARE THE SESSION ROWS. live is the sessions still open.
 // unique is every session id this host has counted, including one
@@ -166,6 +181,9 @@ const HELD_MOVE = 'A restriction hold is in force at this host. Lift it ' +
 
 const NOT_KEPT = 'Where the agents of this host ran could not be recorded, ' +
   'so the host was not changed. Try again.';
+const HEIRS_UNREAD = 'Whether the agents that act as this host\'s ' +
+  'application may be given another could not be read, so the host was ' +
+  'not changed. Try again.';
 const CLIENT_UNSURE = 'Whether another agent host has that client could ' +
   'not be checked.';
 
@@ -277,6 +295,24 @@ interface HostDeps {
    * when it cannot be said.
    */
   clientAgent(name: string): string | null;
+  /**
+   * The hosts named by the agents whose OWN OAuth client this is (#3695),
+   * by id; none where it cannot be said (`agents.ts`, `ownClientHosts()`).
+   */
+  agentHostsOfClient(clientId: string): string[];
+  /**
+   * Whether this caller may point the host at this application while
+   * agents inherit the host's (#3695): the refusal, or null
+   * (`agents.ts`, `inheritanceRefusal()`). Throws where it cannot be said.
+   */
+  inheritanceRefusal(hostId: string, application: string,
+    caller: unknown): Json | null;
+  /**
+   * The host was re-pointed: the agents inheriting it hold the new clients,
+   * and what those were issued as ordinary clients is revoked
+   * (`agents.ts`, `inheritedMoved()`).
+   */
+  inheritedMoved(hostId: string, before: string[], after: string[]): boolean;
   /**
    * Whether a restriction hold is in force at this host, for anybody
    * (`agent_holds.ts`). A register that cannot say is a yes.
@@ -858,6 +894,26 @@ class AgentHosts {
           return null;
         }
       },
+      agentHostsOfClient: function (clientId: string): string[] {
+        try {
+          return require('./agents').ownClientHosts(clientId);
+        } catch (e) {
+          // The door that asks which agent the client is refuses on the
+          // same register; here it is only no host named.
+          helpers.log.debug("Caught in AgentHosts.agentHostsOfClient(): " +
+            ((e && (e as Error).message) || e));
+          return [];
+        }
+      },
+      inheritanceRefusal: function (hostId: string, application: string,
+          caller: unknown): Json | null {
+        return require('./agents').inheritanceRefusal(hostId, application,
+          caller);
+      },
+      inheritedMoved: function (hostId: string, before: string[],
+          after: string[]): boolean {
+        return require('./agents').inheritedMoved(hostId, before, after);
+      },
       heldAt: function (hostId: string): boolean {
         return require('./agent_holds').inForceAt(hostId);
       },
@@ -873,7 +929,8 @@ class AgentHosts {
    * @returns stores no other instance sees
    */
   static localStores(): Pick<HostDeps, 'hosts' | 'sessions' | 'party' |
-      'applications' | 'clientAgent'> {
+      'applications' | 'clientAgent' | 'agentHostsOfClient' |
+      'inheritanceRefusal' | 'inheritedMoved'> {
     helpers.log.debug("Entering AgentHosts.localStores().");
     helpers.log.debug("Leaving AgentHosts.localStores().");
     return {
@@ -883,6 +940,15 @@ class AgentHosts {
       party: agentParty.AgentParty.asWritten(),
       clientAgent: function (): string {
         return '';
+      },
+      agentHostsOfClient: function (): string[] {
+        return [];
+      },
+      inheritanceRefusal: function (): null {
+        return null;
+      },
+      inheritedMoved: function (): boolean {
+        return true;
       }
     };
   }
@@ -2489,10 +2555,21 @@ class AgentHosts {
 
   /**
    * Every host bound to a client id: every host that names an application
-   * registering it, and one stored before #3521 under it. There is one,
-   * unless two processes each made one at the same moment, or two
-   * applications register the client id. `hostForClient()` says '' for those,
-   * as it does for none, and a hold at either still counts.
+   * registering it, and one stored before #3521 under it; and every host
+   * named by an agent whose OWN client it is, where no host's application
+   * registers it (#3695). There is one, unless
+   * two processes each made one at the same moment, two applications
+   * register the client id, or the agent names several. `hostForClient()`
+   * says '' for those, as it does for none, and a hold at either still
+   * counts.
+   *
+   * THE SECOND PATH (#3695). An agent may name its hosts. One that has an
+   * application of its own, a client id no host's application registers,
+   * is on the hosts it names, and its client finds them here, so everything
+   * a host decides about the agents on it (its supervisors, its operation
+   * classes, its holds, its sessions) reaches that agent too. An agent with
+   * no client of its own is found the other way round, by its host's
+   * application (`agents.ts`, `inheritedOf()`), and adds nothing here.
    *
    * @param clientId - the client's id
    * @returns the ids, read off the indexes
@@ -2500,6 +2577,34 @@ class AgentHosts {
   hostsOfClient(clientId: unknown): string[] {
     const { log, hosts } = this.deps;
     log.debug("Entering AgentHosts.hostsOfClient().");
+    const key = this.text(clientId);
+    const out = this.applicationHostsOf(key);
+    // Only for a client no host's application registers: a host's own
+    // client stays on that host, whatever an agent holding it names.
+    if (key && !out.length) {
+      this.deps.agentHostsOfClient(key).forEach(function (id: string) {
+        if (id && out.indexOf(id) < 0 && hosts.get(id)) {
+          out.push(id);
+        }
+      });
+    }
+    log.debug("Leaving AgentHosts.hostsOfClient(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The hosts whose application registers a client id, and one stored
+   * before #3521 under it: the application index alone, never an agent's
+   * own client. Which agents a host's application stands in for is asked
+   * of this (`agents.ts`, `inheritorsOf()`), so an agent's own client is
+   * never taken for its host's.
+   *
+   * @param clientId - the client's id
+   * @returns the ids, read off the indexes
+   */
+  applicationHostsOf(clientId: unknown): string[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.applicationHostsOf().");
     const key = this.text(clientId);
     const out: string[] = [];
     const add = function (id: string): void {
@@ -2518,17 +2623,19 @@ class AgentHosts {
         }
       });
     }
-    log.debug("Leaving AgentHosts.hostsOfClient(). " + out.length);
+    log.debug("Leaving AgentHosts.applicationHostsOf(). " + out.length);
     return out;
   }
 
   /**
-   * The one host whose application registers this client id.
+   * The one host this client id is on (`hostsOfClient()`): the one whose
+   * application registers it, or the one named by the agent whose own
+   * client it is (#3695).
    *
-   * The indexes answer: the application register's and the hosts'. It is
-   * not a walk of the hosts. Zero hosts, or two, is ''. An empty client id
-   * is ''. This grants nothing and opens no session. A client id is not an
-   * agent id and is not resolved under ou=agents.
+   * The indexes answer: the application register's, the hosts' and the
+   * agents' (`host:<id>` and the client's slot). It is not a walk of the
+   * hosts. Zero hosts, or two, is ''. An empty client id is ''. This grants
+   * nothing and opens no session. A client id is not an agent id.
    *
    * @param clientId - the client the server already authenticated
    * @returns that host's id, or ''
@@ -2740,6 +2847,26 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.update(). The application is taken.");
       return refused;
     }
+    // AN AGENT THAT NAMES THIS HOST AND HAS NO CLIENT OF ITS OWN ACTS AS
+    // THE HOST'S APPLICATION (#3695), so pointing the host elsewhere binds
+    // the new one to each of them: it is asked as that binding is, and a
+    // host's owner may not widen an agent by moving its host. A register
+    // that cannot say refuses.
+    let inherited: Json | null = null;
+    if (moved) {
+      try {
+        inherited = this.deps.inheritanceRefusal(id,
+          mapped.application || mapped.clientId, caller);
+      } catch (e) {
+        log.debug("Caught in AgentHosts.update(): " +
+          ((e && (e as Error).message) || e));
+        inherited = this.refuse('STS-AGENT-1062', HEIRS_UNREAD);
+      }
+    }
+    if (inherited) {
+      log.debug("Leaving AgentHosts.update(). Not for its agents.");
+      return inherited;
+    }
     const next: Record<string, unknown> = {
       displayName: displayName,
       owners: this.boundOf(owners),
@@ -2780,6 +2907,10 @@ class AgentHosts {
         copy.clientClaim = null;
       }
     });
+    if (moved && written) {
+      this.deps.inheritedMoved(id, this.clientIdsOf(row),
+        this.clientIdsOf(written));
+    }
     const out = { ok: true as const, host: this.view(written || row) };
     log.debug("Leaving AgentHosts.update().");
     return out;
