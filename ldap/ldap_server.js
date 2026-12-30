@@ -22063,17 +22063,9 @@ function claimingTheAdd(handler) {
       return all.concat(attr.values || []);
     }, []);
     return inRealmOf(dn, function () {
-      // AND AN APPLICATION'S NAMES (#3586): see applicationNameClash().
-      const given = {};
-      (req.attributes || []).forEach(function (attr) {
-        given[String(attr.type)] = attr.values || [];
-      });
-      const named = normalizeDn(parentDn(dn)) ===
-        normalizeDn(applicationsDn())
-        ? applicationNamesBrought({}, given, dn, dn).map(function (one) {
-          return one.name;
-        }) : [];
-      return claimCreate({ dn: dn, uids: uids, applicationNames: named });
+      // Not an application's names: those are claimed inside the claim on a
+      // client_id's document (#3618), in `ldapAddNow()`.
+      return claimCreate({ dn: dn, uids: uids });
     }).then(function (held) {
       if (!held.ok) {
         return inRealmOf(dn, function () {
@@ -25507,9 +25499,10 @@ function refuseHeldName(req, operation, dn, holder) {
 // `everyForClientId()`, so it costs the same whatever the realm holds; a
 // registry that cannot be read refuses (STS-AGENT-1031). Where several
 // processes write one store, the names are claimed first, as a create's are
-// (`directory_create_claims.ts`): an add in `claimingTheAdd()`, a modify and
-// a rename in `withApplicationNamesClaimed()`, `/admin-api` in
-// `runClaimed()`.
+// (`directory_create_claims.ts`): an add, a modify and a rename in
+// `withApplicationNamesClaimed()`, `/admin-api` in `runClaimed()`. A door
+// that also takes the claim on a client_id's document
+// (`aloneForClientIds()`) takes that one first, at every door (#3618).
 // ---------------------------------------------------------------------------
 // Functions rather than constants, for agentNameAttributes()'s reason: the
 // seeds write applications while this module is still loading.
@@ -25671,10 +25664,11 @@ function claimRefusal(req, what, dn, held) {
     new ldap.EntryAlreadyExistsError(dn), dn);
 }
 
-// THE NAMES A MODIFY OR A RENAME BRINGS, CLAIMED where several processes
-// write one store (`createClaims.active()`): the operation is made again
-// inside the claim by `again(next)`, once, and nothing it did before asking
-// has changed anything. Answers null where nothing needs claiming, and the
+// THE NAMES AN ADD, A MODIFY OR A RENAME BRINGS, CLAIMED where several
+// processes write one store (`createClaims.active()`): the operation is made
+// again inside the claim by `again(next)`, once, and nothing it did before
+// asking has changed anything. One that throws there gives the claim back and
+// is answered. Answers null where nothing needs claiming, and the
 // caller goes on.
 function withApplicationNamesClaimed(req, res, next, operation, dn, brought,
                                      again) {
@@ -25687,28 +25681,37 @@ function withApplicationNamesClaimed(req, res, next, operation, dn, brought,
   // Said, so `performOperation()` waits for `next` (the bind's way).
   req.stsAsyncOperation = true;
   req.stsApplicationNamesClaimed = true;
+  const what = (operation === 'add' ? 'an ' : 'a ') + operation;
   log.debug('Leaving withApplicationNamesClaimed(). Claiming.');
   return claimCreate({ applicationNames: brought.map(function (one) {
     return one.name;
   }) }).then(function (held) {
     if (!held.ok) {
-      return next(claimRefusal(req, 'a ' + operation, dn, held));
+      return next(claimRefusal(req, what, dn, held));
     }
     const end = res.end;
     res.end = function () {
       held.settle(true);
       return end.apply(res, arguments);
     };
-    return again(function (err) {
-      if (err) {
-        held.settle(false);
-      }
-      return next(err);
-    });
+    let answered = false;
+    try {
+      return again(function (err) {
+        answered = true;
+        if (err) {
+          held.settle(false);
+        }
+        return next(err);
+      });
+    } catch (e) {
+      const failure = failedWrite(req, e);
+      held.settle(false);
+      return answered ? undefined : next(failure);
+    }
   }, function (e) {
     log.debug('Caught in withApplicationNamesClaimed(): ' +
               ((e && e.message) || e));
-    return next(claimRefusal(req, 'a ' + operation, dn,
+    return next(claimRefusal(req, what, dn,
                              { reason: 'store', what: dn }));
   });
 }
@@ -26185,8 +26188,17 @@ function ldapAddNow(req, res, next) {
     return next(addGives);
   }
   // A name another application answers to (#3586): see
-  // applicationNameClash(). The add's names were claimed with its DN.
+  // applicationNameClash(). Claimed first and the add made again inside the
+  // claim, as a modify is; nothing above has changed anything.
   if (normalizeDn(parentDn(dn)) === normalizeDn(applicationsDn())) {
+    const claiming = withApplicationNamesClaimed(req, res, next, 'add', dn,
+      applicationNamesBrought({}, attributes, dn, dn), function (then) {
+        return ldapAddNow(req, res, then);
+      });
+    if (claiming) {
+      log.debug('Leaving the LDAP add handler. Claiming its names.');
+      return claiming;
+    }
     const addClash = applicationNameClash(dn, {}, attributes);
     if (addClash) {
       log.debug('Leaving the LDAP add handler. A name of another.');
@@ -26465,8 +26477,14 @@ function aloneForClientIds(req, next, dn, attributes, body) {
   };
   log.debug('Leaving aloneForClientIds(). Waiting for the claim.');
   return require('../oauth-oidc/client_id_metadata').alone(urls, function () {
-    body(answerOnce);
-    return { ok: true };
+    // Held until the write has answered: one that claims the names it brings
+    // (#3586) waits before it writes anything.
+    return new Promise(function (resolve, reject) {
+      Promise.resolve(body(function (err) {
+        resolve({ ok: true });
+        return answerOnce(err);
+      })).catch(reject);
+    });
   }).then(function (answer) {
     if (!answered && answer.ok === false) {
       const why = 'the document of this client_id is being read; try again';
@@ -26476,20 +26494,29 @@ function aloneForClientIds(req, next, dn, attributes, body) {
         req.dn.toString()));
     }
   }).catch(function (e) {
-    const code = errorCodes.codeOf(e);
-    const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
-      code === 'STS-LDAP-0175';
-    log.error(errorCodes.tag(store ? code : 'STS-LDAP-0143') + 'ldap: a ' +
-              'write to ' + req.dn.toString() + ' could not be completed: ' +
-              ((e && e.stack) || e));
+    const failure = failedWrite(req, e);
     if (!answered) {
-      answerOnce(store
-        ? coded(code, new ldap.UnavailableError('the directory could not ' +
-                                                'be read'))
-        : coded('STS-LDAP-0143', new ldap.OperationsError('the write ' +
-                                                 'could not be completed')));
+      answerOnce(failure);
     }
   });
+}
+
+// What a write that threw while it held a claim is answered, and its log
+// line: unavailable (52) where the directory could not be read.
+function failedWrite(req, e) {
+  log.debug('Entering failedWrite().');
+  const code = errorCodes.codeOf(e);
+  const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
+    code === 'STS-LDAP-0175';
+  log.error(errorCodes.tag(store ? code : 'STS-LDAP-0143') + 'ldap: a ' +
+            'write to ' + req.dn.toString() + ' could not be completed: ' +
+            ((e && e.stack) || e));
+  log.debug('Leaving failedWrite().');
+  return store
+    ? coded(code, new ldap.UnavailableError('the directory could not be ' +
+                                            'read'))
+    : coded('STS-LDAP-0143', new ldap.OperationsError('the write could ' +
+                                                      'not be completed'));
 }
 
 server.add('', function (req, res, next) {
