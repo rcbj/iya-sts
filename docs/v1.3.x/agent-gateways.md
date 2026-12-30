@@ -232,6 +232,15 @@ each gateway both ways. The second works with all three, and differs in this:
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
 | An approval of the agent's | is used by the gateway | carries over (below) |
 
+**The same three applications serve both ways**: the agent's, the
+gateway's and the service's. The gateway's application keeps its audience
+and its permissions, and its client becomes the gateway's agent's
+credential. Name it in `appAllowedToDelegateTo` and `oauthAgentGateway` on
+the agent's application, as for an application only. The person's
+delegation form then offers the gateway's permissions and passes the
+delegation on to the gateway's agent, so no further application for the
+gateway is needed.
+
 **The approval carries over only to the gateway directly below the agent.**
 The gateway's agent has to be on a delegation passed on by that agent, and
 registered as its gateway in `oauthAgentGateway`. The call has to be for the
