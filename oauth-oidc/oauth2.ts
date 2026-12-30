@@ -10860,6 +10860,13 @@ class OAuth2Server {
         transaction: t, audiences: this.audienceList(subject.aud).map(String),
         approvedRelationshipId: String(subject.relationshipId) }) : null;
     if (!own && (!carried || carried.ok !== true)) {
+      // An approved transaction for this audience that the agent exchanging
+      // gets none of: it is neither the agent it was approved for nor that
+      // agent's gateway, or the setting is off. The token is still issued,
+      // narrowed, so nothing else would say that it was left out.
+      if (!carried && t) {
+        this.leftBehind(input, subject, t, relationship, agentId);
+      }
       log.debug("Leaving OAuth2Server.approvedSubject(). Not carried.");
       return carried ? { refused: carried } : null;
     }
@@ -11083,6 +11090,52 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.carriedApproval(). Claimed meanwhile.");
     return this.approvedAgain(out, claimed.existing, binding, clientId,
                               listUri, usedAssertions);
+  }
+
+  /**
+   * The audit row of an exchange whose subject token carries an approved
+   * transaction for the audience asked for, which is not carried to the
+   * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
+   * one it was approved for nor its gateway directly below, or
+   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
+   * before, as if the token carried no transaction. An audit row and no log
+   * line, as one is written for each such exchange.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @param subject - the subject token's claims
+   * @param t - the transaction it carries
+   * @param relationship - the delegation exchanged on
+   * @param agentId - the agent exchanging
+   */
+  private leftBehind(input: Json, subject: Json, t: Json, relationship: Json,
+      agentId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.leftBehind().");
+    const had = this.audienceList(subject.aud).map(String);
+    const resource = String(t.identifier);
+    const asked = (Array.isArray(input.audiences) ? input.audiences : [])
+      .map(String).filter(Boolean);
+    const forIt = asked.every(function (one: string): boolean {
+      return had.indexOf(one) >= 0 ||
+        OAuth2Server.resourceUnder(resource, one);
+    });
+    if (forIt) {
+      audit.record({ category: 'protocol', action: 'protocol.call',
+        actor: String(input.clientId || ''), target: agentId,
+        protocol: 'OAuth 2.0 Token Exchange', outcome: 'refused',
+        errorCode: 'STS-AGENT-1023',
+        summary: 'The approved transaction the subject token carries was ' +
+          'not carried to ' + (agentId || 'the client') + ': it is not ' +
+          'the agent the transaction was approved for nor its gateway, or ' +
+          'the carry-over is off. The exchange was decided without it.',
+        detail: { relationshipId: String(relationship.id),
+          approvedRelationshipId: String(subject.relationshipId || ''),
+          transactionId: String(t.transaction_id),
+          operation: String(t.actions[0]), resource: resource,
+          carryOver: config.value(
+            'agents.approvalCarriesToGateway') === true } });
+    }
+    log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
   }
 
   /**

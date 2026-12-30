@@ -37,6 +37,14 @@
 //      two at once exactly one
 //   9. external authorization before it, about either agent, does not use
 //      up the service's yes
+//  11. THE EXCHANGE CARRIES IT: the gateway's agent names no
+//      authorization_details and is issued the one approved entry and its
+//      operation's scope alone; the same exchange is the same token, two at
+//      once are one, any other is STS-AGENT-0982; another audience is 0984,
+//      a backup approver 1020, a hold or a revoked delegation refuses; the
+//      payroll service's second yes is no; another RAR type is not carried
+//  12. NOTHING CARRIED IS RECORDED (STS-AGENT-1023): the setting off, and a
+//      token from two levels down
 //  10. approved and NOT yet spent by the assistant's exchange: no decision
 //      door carries it, however often it is asked: AuthZEN with or without
 //      an asker, external authorization, or a search (1 asks it too)
@@ -74,7 +82,7 @@ function setting(value) {
 // The owner, the assistant and the gateway's agent below it, the
 // assistant's application naming the gateway's client. `terms` are the
 // delegations' own. `gateway` false leaves the gateway unregistered.
-function made(k, terms, gateway) {
+function made(k, terms, gateway, linkTerms) {
   log.debug('Entering made().');
   const applications = require('../common/applications');
   const w = world.ready(k, Object.assign({ approval: 'ciba' }, terms));
@@ -83,7 +91,8 @@ function made(k, terms, gateway) {
   const top = world.grant(k, w.owner.dn, w.agent.urn, Object.assign({
     approval: 'ciba', depth: 2, delegates: [below.urn] }, terms));
   const link = world.grant(k, w.agent.urn, below.urn, Object.assign({
-    approval: 'ciba' }, terms, { parent: top.id, sponsor: w.owner.dn }));
+    approval: 'ciba' }, terms, linkTerms || {},
+  { parent: top.id, sponsor: w.owner.dn }));
   if (gateway !== false) {
     world.must(applications.updateApplication(w.agent.client, {
       attribute: 'oauthAgentGateway', mode: 'add', value: below.client,
@@ -396,11 +405,13 @@ function baseOf() {
 
 // The assistant's exchange naming the transaction, asked, approved and
 // issued; and the gateway's agent's exchange of that token, as a function.
-async function assistantToken(t, k, w, detail) {
+async function assistantToken(t, k, w, detail, scope) {
   log.debug('Entering assistantToken().');
   const approvals = require('../common/agent_approvals');
+  const scoped = scope ? { scope: scope } : {};
   const exchange = function (over) {
-    return Promise.resolve(world.exchange(w, over, 'agentProjection'));
+    return Promise.resolve(world.exchange(w, Object.assign({}, scoped, over),
+                                          'agentProjection'));
   };
   const asked = await exchange({ details: [detail] });
   t.check(asked.refused === true && asked.code === 'STS-AGENT-0492',
@@ -419,9 +430,10 @@ async function assistantToken(t, k, w, detail) {
     operations: got.operations, scope: got.scope, aud: RESOURCE,
     exp: Math.floor(Date.now() / 1000) + 120,
     authorization_details: [detail] };
-  const asGateway = function () {
-    return exchange({ clientId: w.gateway.client, subject: token,
-      ownToken: true, details: null, base: baseOf() });
+  const asGateway = function (over) {
+    return exchange(Object.assign({ clientId: w.gateway.client,
+      subject: token, ownToken: true, details: null, base: baseOf() },
+    over || {}));
   };
   log.debug('Leaving assistantToken().');
   return { exchange: exchange, token: token, asGateway: asGateway,
@@ -725,6 +737,254 @@ async function atTheLastCheckpoint(t, k) {
   log.debug('Leaving atTheLastCheckpoint().');
 }
 
+// THE EXCHANGE CARRIES THE APPROVED TRANSACTION (rcbj, 2026-12-29:
+// authorization_details survive the RFC 8693 exchange from the subject
+// token to the token issued). The gateway's agent names no
+// authorization_details; what is not carried is recorded (STS-AGENT-1023).
+// Two operations a person approves, so the token for one names only it.
+const PAY_SCOPE = 'openid payroll.void payroll.pay';
+const OTHER = 'https://other.example/api';
+const PAY_TERMS = Object.freeze({ operations: ['payroll.void', 'payroll.pay'],
+  scopes: ['openid', 'payroll.void', 'payroll.pay'],
+  audiences: [RESOURCE, OTHER], resources: [RESOURCE, OTHER] });
+const PAY_CLASSES = 'read=read,list=read,openid=read,' +
+  'payroll.read=read,payroll.void=consequential,payroll.pay=consequential';
+
+// A payment, which says why: a consequential operation's detail does.
+function paying(id) {
+  log.debug('Entering paying(). ' + id);
+  const out = transactions.whole(id, 'payroll.pay', RESOURCE);
+  out.details = Object.assign({}, out.details, { reason: 'the payroll run' });
+  log.debug('Leaving paying().');
+  return out;
+}
+
+function leftBehind(transactionId) {
+  log.debug('Entering leftBehind(). ' + transactionId);
+  const out = require('../common/audit').list().filter(function (row) {
+    return row && row.errorCode === 'STS-AGENT-1023' && row.detail &&
+      row.detail.transactionId === transactionId;
+  });
+  log.debug('Leaving leftBehind(). ' + out.length);
+  return out;
+}
+
+function scopesOf(got) {
+  log.debug('Entering scopesOf().');
+  log.debug('Leaving scopesOf().');
+  return String((got && got.scope) || '').split(' ').filter(Boolean);
+}
+
+async function theExchangeCarriesIt(t, k) {
+  log.debug('Entering theExchangeCarriesIt().');
+  world.must(setting(true), 'the setting on');
+  world.must(require('../common/config').setOverride(
+    'agents.operationClasses', PAY_CLASSES), 'classes');
+  const asker = payrollService(t, k);
+  const w = made(k, PAY_TERMS);
+  const detail = paying('cv-pay-1');
+  const other = { type: 'payment_initiation', instructedAmount: {
+    currency: 'USD', amount: '10.00' } };
+  const at = await assistantToken(t, k, w, detail, PAY_SCOPE);
+  const ask = function (over) {
+    return at.asGateway(Object.assign({ scope: PAY_SCOPE }, over || {}));
+  };
+
+  // A hold above in the chain refuses, and claims nothing.
+  const placed = await k.holds.place({ userId: w.owner.dn,
+    hostId: w.agent.host, hosts: [{ id: w.agent.host }],
+    reason: 'agent_approval_carry_over' }, 'the-admin');
+  t.check(!!placed && placed.ok === true, 'fixture: the hold is placed',
+    JSON.stringify(placed));
+  const held = await ask();
+  t.check(!!held && held.approved !== true && !held.carriedDetails,
+    '11. a held chain: the gateway\'s exchange is not issued on it',
+    JSON.stringify(held));
+  world.must(await k.holds.restore({ holdId: placed.hold.id,
+    hosts: [{ id: w.agent.host }] }, 'the-admin'), 'the hold is lifted');
+
+  // A backup approver: the person who answered is not the chain's first.
+  const approvers = require('../common/agent_approvers');
+  const principalOf = approvers.principalOf;
+  approvers.principalOf = function () {
+    return 'somebody-else';
+  };
+  let backup;
+  try {
+    backup = await ask();
+  } finally {
+    approvers.principalOf = principalOf;
+  }
+  t.check(!!backup && backup.refused === true &&
+    backup.code === 'STS-AGENT-1020',
+  '11. answered by a backup approver: refused (STS-AGENT-1020)',
+  JSON.stringify(backup));
+
+  // An audience outside the service.
+  // A token of its own, as one exchanged once is held to that audience
+  // (STS-AGENT-0109).
+  const outside = await ask({ audiences: [OTHER], resources: [OTHER],
+    subject: Object.assign({}, at.token, {
+      jti: 'cv-out-' + crypto.randomBytes(6).toString('hex') }) });
+  t.check(!!outside && outside.refused === true &&
+    outside.code === 'STS-AGENT-0984',
+  '11. an audience outside the service: refused (STS-AGENT-0984)',
+  JSON.stringify(outside));
+
+  // Naming no authorization_details, twice at once.
+  const both = await Promise.all([ask(), ask()]);
+  const issued = both.filter(function (one) {
+    return one && one.refused === false && one.approved === true;
+  });
+  const jtis = issued.map(function (one) {
+    return one.issuedAs && one.issuedAs.jti;
+  }).filter(Boolean);
+  t.check(issued.length >= 1 && new Set(jtis).size === 1 &&
+    both.filter(function (one) {
+      return one && one.repeat === false;
+    }).length === 1,
+  '11. two first exchanges at once give one token', JSON.stringify(both));
+  const on = issued[0];
+  const scopes = scopesOf(on);
+  t.check(!!on && JSON.stringify(on.carriedDetails) ===
+    JSON.stringify([detail]) &&
+    JSON.stringify(on.operations) === '["payroll.pay"]' &&
+    scopes.indexOf('payroll.pay') >= 0 && scopes.indexOf('openid') >= 0 &&
+    scopes.indexOf('payroll.void') < 0 && on.relationshipId === w.link,
+  '11. the gateway names no authorization_details, and its token carries ' +
+    'the one approved entry and, of the operations, payroll.pay alone',
+  JSON.stringify(on));
+  const again = await ask();
+  t.check(!!again && again.refused === false && again.repeat === true &&
+    again.issuedAs.jti === on.issuedAs.jti,
+  '11. the same exchange again is the same token', JSON.stringify(again));
+  const another = await ask({ subject: Object.assign({}, at.token, {
+    jti: 'cv-again-' + crypto.randomBytes(6).toString('hex') }) });
+  t.check(!!another && another.refused === true &&
+    another.code === 'STS-AGENT-0982',
+  '11. any other exchange for it is refused (STS-AGENT-0982)',
+  JSON.stringify(another));
+  t.equal(leftBehind('cv-pay-1').length, 0,
+    '11. and none of these wrote STS-AGENT-1023');
+
+  // The service's yes on it is one yes.
+  const authzen = require('../authzen/authzen');
+  const deps = authzen.AuthzenSurface.defaultDeps();
+  const surface = new authzen.AuthzenSurface(Object.assign({}, deps, {
+    caller: Object.assign(Object.create(deps.caller), {
+      applicationOf: function () {
+        return { application: asker.application };
+      } }) }));
+  surface.decideEvaluation = function () {
+    return { outcome: { fault: false, decision: true, why: '',
+      xacmlDecision: 'Permit', discharged: [], undischargeable: [],
+      obligations: [], obligationProblems: [], advice: [] },
+    faultCode: '', decidedBy: null };
+  };
+  const body = { subject: { type: 'agent', id: w.gateway.urn },
+    action: { name: 'payroll.pay' }, resource: { type: 'api', id: RESOURCE },
+    context: { sts_agent: { delegation: w.link, session: on.sessionId,
+      transaction: detail, scopes: ['payroll.pay'],
+      audiences: [RESOURCE] } } };
+  const payroll = async function () {
+    const got = await surface.numbered([body], CALLER, function () {
+      return [surface.evaluateOne(body, CALLER, surface.rows(), 'request-1',
+                                  'the test')];
+    });
+    return got[0];
+  };
+  const first = await payroll();
+  const second = await payroll();
+  t.check(!!first && first.decision === true && !!second &&
+    second.decision === false,
+  '11. the payroll service\'s first yes, and its second is no',
+  JSON.stringify([first, second]));
+
+  // A RAR entry of another type is not carried, and is not a transaction.
+  const plain = Object.assign({}, at.token, {
+    jti: 'cv-rar-' + crypto.randomBytes(6).toString('hex'),
+    authorization_details: [other] });
+  const rar = await ask({ subject: plain });
+  t.check(!!rar && rar.approved !== true && !rar.carriedDetails &&
+    JSON.stringify(rar).indexOf('payment_initiation') < 0,
+  '11. an authorization_details entry that is not agent_transaction is ' +
+    'not carried', JSON.stringify(rar));
+
+  // A revoked delegation refuses.
+  k.delegations.revoke(w.link);
+  const revoked = await ask();
+  t.check(!!revoked && revoked.refused === true,
+    '11. a revoked delegation: refused', JSON.stringify(revoked));
+  log.debug('Leaving theExchangeCarriesIt().');
+}
+
+// Nothing carried, so the exchange records what it left behind.
+async function leftBehindIsRecorded(t, k) {
+  log.debug('Entering leftBehindIsRecorded().');
+  world.must(require('../common/config').setOverride(
+    'agents.operationClasses', PAY_CLASSES), 'classes');
+  // The setting off. The chain's delegations ask by the operation's class
+  // alone, and the exchange asks for nothing consequential, so it is
+  // answered a token.
+  const ASKS_BY_CLASS = Object.assign({}, PAY_TERMS, { approval: 'none',
+    operations: PAY_TERMS.operations.concat(['payroll.read']),
+    scopes: PAY_TERMS.scopes.concat(['payroll.read']) });
+  const w = made(k, ASKS_BY_CLASS);
+  const detail = paying('cv-pay-2');
+  const at = await assistantToken(t, k, w, detail, PAY_SCOPE);
+  world.must(setting(false), 'the setting off');
+  let off;
+  try {
+    off = await at.asGateway({ scope: 'openid payroll.read' });
+  } finally {
+    world.must(setting(true), 'the setting on');
+  }
+  t.check(!!off && off.refused === false && off.approved !== true &&
+    !off.carriedDetails && scopesOf(off).indexOf('payroll.pay') < 0,
+  '12. the setting off: a narrowed token, nothing carried',
+  JSON.stringify(off));
+  const offRows = leftBehind('cv-pay-2');
+  t.check(offRows.length === 1 && offRows[0].detail.carryOver === false &&
+    offRows[0].target === w.gateway.urn,
+  '12. and STS-AGENT-1023 is recorded for it', JSON.stringify(offRows));
+
+  // Two levels down: a token issued on the middle agent's delegation,
+  // carrying the transaction, exchanged by the agent below it.
+  const applications = require('../common/applications');
+  const v = world.ready(k, { approval: 'none' });
+  const middle = world.agent(k, v.owner);
+  const deep = world.agent(k, v.owner);
+  k.delegations.revoke(v.relationship);
+  const top = world.grant(k, v.owner.dn, v.agent.urn, Object.assign({
+    depth: 3, delegates: [middle.urn, deep.urn] }, ASKS_BY_CLASS));
+  const mid = world.grant(k, v.agent.urn, middle.urn, Object.assign({
+    depth: 2, delegates: [deep.urn] }, ASKS_BY_CLASS,
+  { parent: top.id, sponsor: v.owner.dn }));
+  world.grant(k, middle.urn, deep.urn, Object.assign({}, ASKS_BY_CLASS,
+    { parent: mid.id, sponsor: v.owner.dn }));
+  world.must(applications.updateApplication(v.agent.client, {
+    attribute: 'oauthAgentGateway', mode: 'add', value: deep.client,
+    actor: 'the-admin' }), 'the deep gateway is named');
+  const far = paying('cv-pay-3');
+  const token = { sub: v.owner.name, username: v.owner.name,
+    jti: 'cv-' + crypto.randomBytes(6).toString('hex'),
+    client_id: middle.client, relationshipId: mid.id,
+    sessionId: world.session(k, middle.urn, mid.id), sts_agent: middle.urn,
+    operations: ['payroll.pay'], scope: PAY_SCOPE, aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 120,
+    authorization_details: [far] };
+  const deepGot = await Promise.resolve(world.exchange(v, {
+    clientId: deep.client, subject: token, ownToken: true, details: null,
+    scope: 'openid payroll.read', base: baseOf() }, 'agentProjection'));
+  t.check(!!deepGot && deepGot.refused === false &&
+    deepGot.approved !== true && !deepGot.carriedDetails,
+    '12. two levels down: nothing is carried', JSON.stringify(deepGot));
+  const deepRows = leftBehind('cv-pay-3');
+  t.check(deepRows.length === 1 && deepRows[0].target === deep.urn,
+    '12. and STS-AGENT-1023 is recorded for it', JSON.stringify(deepRows));
+  log.debug('Leaving leftBehindIsRecorded().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -733,7 +993,8 @@ async function run(t) {
     ['carry-person', anotherPerson],
     ['carry-once', spentOnceAtTodaysSpendPoint],
     ['carry-token', approvedToken],
-    ['carry-last', atTheLastCheckpoint]];
+    ['carry-last', atTheLastCheckpoint],
+    ['carry-pay', theExchangeCarriesIt], ['carry-left', leftBehindIsRecorded]];
   for (const one of each) {
     await world.inRealm(k, one[0], function () {
       return one[1](t, k);

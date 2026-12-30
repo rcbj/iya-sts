@@ -28825,6 +28825,16 @@ const CODES = [
       'nothing was decided (#3585).',
     spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
       'decision of false (AuthZEN Authorization API 1.0 section 6.2)' },
+  { code: 'STS-AGENT-1023',
+    summary: 'A token exchange\'s subject token carried a transaction a ' +
+      'person approved, for the audience asked for, and it was not carried ' +
+      'to the agent exchanging it: that agent is neither the one it was ' +
+      'approved for nor its gateway registered as an agent directly below, ' +
+      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'without it, and recorded on the audit row only (#3585).',
+    spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
+      'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
+      'authorization_details than asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
