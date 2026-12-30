@@ -124,6 +124,14 @@ function fresh(realm) {
     // real hook.
     notify: function () {
       log.debug('This store records the act without the info hook.');
+    },
+    // The default emitter announces every place, and these invented
+    // people name nobody, so each place logged a refusal to send. The
+    // signal cases below give a store an emitter of their own.
+    signals: {
+      emit: function () {
+        log.debug('This store records the act without a signal.');
+      }
     }
   });
   log.debug('Leaving fresh().');
