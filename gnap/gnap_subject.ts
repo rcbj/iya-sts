@@ -456,7 +456,10 @@ class GnapSubject {
           // Conditional access's cap on the `exp` (`releaseSubject()`).
           caRestrictions: context.idTokenRestrictions || null
         });
-        out.push({ format: 'id_token', value: value });
+        // '' where the subject is no person (`aboutPerson()`, #3705).
+        if (value) {
+          out.push({ format: 'id_token', value: value });
+        }
       } else if (format === 'saml2') {
         const saml2 = loadSaml2();
         const lifetime = Math.max(1,
