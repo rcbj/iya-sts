@@ -1216,10 +1216,11 @@ signature was checked. Each check has its own answer, because a bare
 * the `typ`, which is what tells an access token from a refresh token or an ID
   Token;
 * revocation, so `/oauth2/revoke` is honoured here as everywhere;
-* the `openid` scope — 403 `insufficient_scope` otherwise, which is what a
-  `client_credentials` or token-exchange token gets: it has no end-user and so
-  no profile. A missing `openid` is the usual reason a working token exchange
-  looks broken;
+* the `openid` scope — 403 `insufficient_scope` otherwise. A
+  `client_credentials` token that was granted `openid` is answered with its
+  `sub` alone: it has no end-user and so no profile, and no ID Token was
+  issued beside it. A missing `openid` is the usual reason a working token
+  exchange looks broken;
 * in **product mode**, a subject that names nobody now — the person was
   deleted — 401 `invalid_token` with the RFC 6750 challenge (`STS-OAUTH-1030`,
   since 1.1.1). The username the token carries is not used instead, because
