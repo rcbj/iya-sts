@@ -486,7 +486,10 @@ Scope: `admin:read`.
 | `person` | query | string |  | Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too. |
 | `state` | query | string |  | What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing. |
 | `page` | query | integer |  | Which page of the match to return. A page past the end returns the last one. |
-| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. With `relationship`, of each list of it that pages. |
+| `onwardPage` | query | integer |  | With `relationship`: which page of those passed on from it. A page past the end returns the last one. |
+| `sessionsPage` | query | integer |  | With `relationship`: which page of its open sessions. A page past the end returns the last one. Asked, or `waitingPage` or `per`, and its open sessions and the transactions waiting on it are each one page; asked none of the three, all of them. |
+| `waitingPage` | query | integer |  | With `relationship`: which page of the transactions waiting on it. A page past the end returns the last one. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -513,7 +516,7 @@ Scope: `admin:read`.
 | `filter.state` | string | yes |  |
 | `more` | boolean |  | The list: older ones were not looked at. Without an agent, a person or a search the newest 200 of the realm are, and with one its newest 10,000. For a search, also that more agents or people match than were looked under. |
 | `ok` | boolean | yes |  |
-| `onward` | list |  | One relationship: the newest 50 its delegate passed on from it. |
+| `onward` | list |  | One relationship: one page of those its delegate passed on from it, newest first; the newest 50 unless `onwardPage` or `per` asks another. |
 | `onward[].delegate` | string | yes |  |
 | `onward[].delegateName` | string | yes | The display name of the agent. |
 | `onward[].delegator` | string | yes |  |
@@ -524,6 +527,15 @@ Scope: `admin:read`.
 | `onward[].operations[]` | string |  |  |
 | `onward[].sponsor` | string | yes |  |
 | `onward[].state` | string | yes | What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced. |
+| `onwardPaging` | object |  | One relationship: the paging of `onward`, moved by `onwardPage`. |
+| `onwardPaging.firstRow` | integer | yes |  |
+| `onwardPaging.lastRow` | integer | yes |  |
+| `onwardPaging.noun` | string | yes |  |
+| `onwardPaging.page` | integer | yes |  |
+| `onwardPaging.pages` | integer | yes |  |
+| `onwardPaging.param` | string | yes |  |
+| `onwardPaging.perPage` | integer | yes |  |
+| `onwardPaging.total` | integer | yes |  |
 | `onwardTotal` | integer |  | One relationship: how many were passed on from it. |
 | `paging` | object |  |  |
 | `paging.firstRow` | integer | yes |  |
@@ -588,7 +600,7 @@ Scope: `admin:read`.
 | `relationships[].operations[]` | string |  |  |
 | `relationships[].sponsor` | string | yes |  |
 | `relationships[].state` | string | yes | What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced. |
-| `sessions` | list |  | One relationship: its execution sessions that have not ended, newest first. |
+| `sessions` | list |  | One relationship: its execution sessions that have not ended, newest first. One page where `sessionsPage`, `waitingPage` or `per` was asked, and all of them otherwise. |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
 | `sessions[].agents[]` | string |  |  |
@@ -603,6 +615,15 @@ Scope: `admin:read`.
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
 | `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
+| `sessionsPaging` | object |  | One relationship: the paging of `sessions`, moved by `sessionsPage`. Only where it is a page. |
+| `sessionsPaging.firstRow` | integer | yes |  |
+| `sessionsPaging.lastRow` | integer | yes |  |
+| `sessionsPaging.noun` | string | yes |  |
+| `sessionsPaging.page` | integer | yes |  |
+| `sessionsPaging.pages` | integer | yes |  |
+| `sessionsPaging.param` | string | yes |  |
+| `sessionsPaging.perPage` | integer | yes |  |
+| `sessionsPaging.total` | integer | yes |  |
 | `standing` | list |  | One relationship: its newest 50 standing approvals. |
 | `standing[].chosenBy` | string | yes | The person whose approval it came from. |
 | `standing[].endsAt` | string | yes |  |
@@ -613,12 +634,21 @@ Scope: `admin:read`.
 | `standing[].runs` | integer | yes |  |
 | `standing[].state` | string | yes |  |
 | `state` | string |  | One relationship: active, suspended, expired or revoked, as it is now. |
-| `waiting` | list |  | One relationship: the transactions a person has not answered yet, oldest first. |
+| `waiting` | list |  | One relationship: the transactions a person has not answered yet, oldest first. One page where `sessions` is. |
 | `waiting[].at` | string | yes |  |
 | `waiting[].expiresAt` | string | yes |  |
 | `waiting[].id` | string | yes |  |
 | `waiting[].operation` | string | yes |  |
 | `waiting[].resource` | string | yes |  |
+| `waitingPaging` | object |  | One relationship: the paging of `waiting`, moved by `waitingPage`. Only where it is a page. |
+| `waitingPaging.firstRow` | integer | yes |  |
+| `waitingPaging.lastRow` | integer | yes |  |
+| `waitingPaging.noun` | string | yes |  |
+| `waitingPaging.page` | integer | yes |  |
+| `waitingPaging.pages` | integer | yes |  |
+| `waitingPaging.param` | string | yes |  |
+| `waitingPaging.perPage` | integer | yes |  |
+| `waitingPaging.total` | integer | yes |  |
 
 **400**: The read was refused.
 
@@ -2698,7 +2728,9 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `agent` | query | string |  | The agent, by the id this service assigned. |
+| `agent` | query | string |  | The agent, by the id this service assigned. Without it, the agents marked as compromised. |
+| `page` | query | integer |  | Without `agent`: which page of the marked agents to return, clamped. Without `page` and `per` the answer is the newest marked, as many as it lists. |
+| `per` | query | integer |  | Without `agent`: rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -2706,13 +2738,22 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `compromised` | list |  | With no agent named: the agents marked as compromised, the newest 200. |
+| `compromised` | list |  | With no agent named: the agents marked as compromised, newest first: the newest 200, or one page where `page` or `per` was asked. |
 | `compromised[].agentId` | string | yes |  |
 | `compromised[].at` | string | yes |  |
 | `compromised[].by` | string | yes | Who marked it, where a person did. |
 | `compromised[].reason` | string | yes |  |
 | `compromised[].source` | string | yes | `administrator`, or `federation:` and the relationship that reported it. |
 | `ok` | boolean | yes |  |
+| `paging` | object |  | With no agent named, only when `page` or `per` was asked: the paging of `compromised`. |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
 | `risk` | object |  | How the named agent stands. |
 | `risk.agentId` | string | yes |  |
 | `risk.assessmentId` | string | yes | The assessment that gives the level. Empty when nobody assessed the agent. |
