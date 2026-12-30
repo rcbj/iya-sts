@@ -171,6 +171,9 @@ import samlAssertionGrant = require('./saml_assertion_grant');
 // RFC 8693 subject and actor tokens. A library over the two above.
 import exchangeAssertions = require('./exchange_assertions');
 import TransactionToken = require('./transaction_token');
+import KaifGrant = require('./kaif_grant');
+import KaifMetadata = require('./kaif_metadata');
+import KaifSettings = require('./kaif_settings');
 // #658: a Kerberos ticket as a subject, actor or issued token, named by the
 // Kerberos Token Profile 1.1's URIs. A library that requires only `common/`
 // modules at load and every Kerberos module lazily, so this module (9) does
@@ -959,6 +962,8 @@ const CLAIMS_REQUEST_MEMBERS = ['userinfo', 'id_token'];
 // follows.
 const transactionToken = new TransactionToken();
 
+const kaifGrant = new KaifGrant();
+
 // RFC 8693 SECTION 3's TOKEN TYPES, AS THIS SERVICE READS THEM (#130). A
 // token exchange names what it presents, and until #130 the name was checked
 // as a URI and then ignored. The four a token of this service can be, and
@@ -1509,6 +1514,9 @@ const DEVICE_FORM = OAuthModel.request('device-authorization');
 const CIBA_FORM = OAuthModel.request('bc-authorize');
 
 const REVOCATION_FORM = OAuthModel.request('revoke');
+
+// draft-lundholm-kaif-00 section 3.1 (#3625).
+const KAIF_PROVISION_FORM = OAuthModel.request('kaif-provision');
 
 // OpenID Connect RP-Initiated Logout 1.0 section 2.
 //
@@ -28433,6 +28441,143 @@ class OAuth2Server {
     return body;
   }
 
+  // KAIF (#3625, draft-lundholm-kaif-00) is off in this realm: a 404 of its
+  // own, so a client is told apart from one that asked a wrong path.
+  private kaifOff(res: Res): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.kaifOff().");
+    const off = !KaifSettings.enabled();
+    if (off) {
+      errorCodes.mark(res, 'STS-KAIF-0001');
+      this.oauthError(res, HttpStatus.NOT_FOUND, 'invalid_request',
+                      'KAIF is off in this realm (oauth2.kaif).');
+    }
+    log.debug("Leaving OAuth2Server.kaifOff(). " + off);
+    return off;
+  }
+
+  // Section 3.6: the issuer's metadata.
+  private kaifMetadata(req: Req, res: Res): Json {
+    const { log, baseUrlOf, config } = this.deps;
+    log.debug("Entering OAuth2Server.kaifMetadata().");
+    res.set('Cache-Control', 'no-store');
+    if (!this.kaifOff(res)) {
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
+        KaifMetadata.document(this.asMetadata(req), baseUrlOf(req),
+          Number(config.value('audit.retentionDays'))), null, 2));
+    }
+    log.debug("Leaving OAuth2Server.kaifMetadata().");
+  }
+
+  private kaifProvisionEndpoint(req: Req, res: Res): Json {
+    const { log, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.kaifProvisionEndpoint().");
+    self.kaifProvision(req, res).catch(function (e) {
+      log.error(errorCodes.tag('STS-KAIF-0014') + 'the KAIF grant endpoint ' +
+                'failed: ' + (e && e.stack ? e.stack : e));
+      if (!res.headersSent) {
+        errorCodes.mark(res, 'STS-KAIF-0014');
+        self.oauthError(res, 500, 'server_error',
+                        'The grant could not be issued.');
+      }
+    });
+    log.debug("Leaving OAuth2Server.kaifProvisionEndpoint().");
+  }
+
+  // Section 3.1, `kaif_grant.ts`. The client is authenticated in every mode,
+  // or is a registered public one: an ID Token is good here only from the
+  // client it was issued to.
+  private async kaifProvision(req: Req, res: Res): Promise<Json> {
+    const { log, parseBody, validation, errorCodes, dpop, oauth21,
+            realms, nameForSubject } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.kaifProvision().");
+    res.set('Cache-Control', 'no-store');
+    if (self.kaifOff(res)) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Off.");
+      return undefined;
+    }
+    const posted = validation.checkParsed(parseBody(req), 'body',
+                                          KAIF_PROVISION_FORM);
+    if (!posted.ok) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Malformed.");
+      errorCodes.mark(res, 'STS-KAIF-0002');
+      return self.oauthError(res, 400, 'invalid_request', posted.detail);
+    }
+    const body = posted.value;
+    const several = oauth21.multipleMethodsRefusal(
+      self.presentedClientAuthentication(req, body));
+    if (several) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Several methods.");
+      errorCodes.mark(res, several.errorCode || 'STS-OAUTH-0281');
+      return self.oauthError(res, 400, several.error, several.description);
+    }
+    let jkt = '';
+    if (req.headers['dpop'] !== undefined) {
+      const proof = dpop.verifyProof(req.headers['dpop'], {
+        htm: req.method, htu: dpop.htuOf(req), req: req });
+      if (!proof.ok) {
+        if (proof.needNonce) {
+          res.set('DPoP-Nonce', dpop.issueNonce());
+        }
+        log.debug("Leaving OAuth2Server.kaifProvision(). The DPoP proof.");
+        errorCodes.mark(res, proof.errorCode || 'STS-KAIF-0015');
+        return self.oauthError(res, 400, proof.needNonce ? 'use_dpop_nonce'
+          : 'invalid_dpop_proof', proof.needNonce
+          ? 'Authorization server requires nonce in DPoP proof'
+          : proof.description);
+      }
+      jkt = proof.jkt;
+      req.stsDpopJkt = jkt;
+    }
+    const caller = await self.authenticateEndpointCaller(req, res, body, {
+      endpoint: 'KAIF grant', path: KaifMetadata.PROVISION,
+      capability: 'token_endpoint_auth_methods_supported',
+      advertisedCode: 'STS-KAIF-0013',
+      advertisedStatus: HttpStatus.UNAUTHORIZED,
+      allowPublic: true, lenient: false,
+      refusal: function (_observed: Json, why: string): Json {
+        return { code: 'STS-KAIF-0012', status: HttpStatus.UNAUTHORIZED,
+                 challenge: true, description: 'A grant is issued to the ' +
+                   'client the id_token was issued to, and ' + why };
+      }
+    });
+    if (!caller.ok) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). No client.");
+      return undefined;
+    }
+    const made = await kaifGrant.provision({
+      body: body, clientId: String(caller.clientId || ''),
+      issuer: self.issuerOf(self.asBaseOf(req)),
+      algorithm: self.accessTokenAlg(req),
+      tokenKind: (token: string, claims: Json) =>
+        self.ownTokenKind(token, claims),
+      boundIdTokenRefusal: (claims: Json) =>
+        self.boundIdTokenRefusal(claims, jkt),
+      sessionIsLive: (id: string) => self.sessionIsLive(id),
+      personOf: (claims: Json) => String(nameForSubject(
+        pairwiseSubjects.localFor(claims.sub) || claims.sub) || ''),
+      homeRefusal: async (username: string) => {
+        const home = await cellSessions.confirmSubject(realms.currentId(),
+                                                       username, true);
+        return home.ok ? '' : String(home.why || 'refused');
+      },
+      emailOf: (username: string) => String(self.personFromDirectory(
+        helpers.userFor(username)).email || '')
+    });
+    if (made.refused) {
+      log.debug("Leaving OAuth2Server.kaifProvision(). Refused.");
+      errorCodes.mark(res, made.refused.code);
+      // error-code: none — kaif_grant.ts's own, marked on the line above
+      return self.oauthError(res, made.refused.status, made.refused.error,
+                             made.refused.sentence);
+    }
+    log.debug("Leaving OAuth2Server.kaifProvision(). Issued.");
+    return res.status(HttpStatus.OK).type('application/json')
+      .send(JSON.stringify(made.response));
+  }
+
   private revokeEndpoint(req: Req, res: Res): Json {
     const { log, errorCodes } = this.deps;
     const self = this;
@@ -30363,6 +30508,9 @@ class OAuth2Server {
     // endpoint, the realm's (its store is), so not repeated per named
     // authorization server below.
     app.post('/oauth2/challenge', self.challengeEndpoint.bind(self));
+    // #3625: KAIF's own two, the realm's and at the draft's paths.
+    app.post(KaifMetadata.PROVISION, self.kaifProvisionEndpoint.bind(self));
+    app.get(KaifMetadata.PATH, self.kaifMetadata.bind(self));
 
     // SECTION 2.3's 405 IS MIDDLEWARE AND NOT A ROUTE, for
     // /admin/sts-metadata's reason: that page lists the methods the ROUTER

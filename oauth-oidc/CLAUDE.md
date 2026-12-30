@@ -7405,6 +7405,26 @@ audience or a resource the delegation no longer passes on is refused rather
 than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
 lost something.
 
+## KAIF, the Kindred Agent Identity Framework (#3625, 2026-12-29)
+
+draft-lundholm-kaif-00, an individual Internet-Draft, off in a realm until
+`oauth2.kaif` names the revision (`kaif_settings.ts`). `kaif_rules.ts` has the
+tiers, the scope patterns and the depth; `kaif_grant.ts` issues the grant
+(`POST /provision`); `kaif_metadata.ts` is the issuer document. Both paths are
+the draft's; every other endpoint is this service's own, which the document
+names.
+
+* **`/provision` makes no delegation (rcbj).** The draft takes an ID Token as
+  the authority. Every application a person signs in to holds one, so the
+  grant is issued only inside a delegation the person or an administrator
+  made, and `delegation_id` is that delegation's.
+* **The client is authenticated in every mode, or is a registered public
+  one**, and the ID Token must have been issued to it.
+* **One sentence for every refusal about the agent**; the code is in the audit
+  log. An agent with several SPIFFE IDs is named by the one meant.
+* **A grant is a one-door token** (`helpers.oneDoorName()`): every verifier
+  refuses it unless it asks for the kind.
+
 ## A register that cannot be read (2026-12-24)
 
 "Could not be read" is never "there is none" here, on two sides.

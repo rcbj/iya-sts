@@ -1200,6 +1200,11 @@ const CONTROLS = [
 // read, and it is in DOCUMENTS.
 // ---------------------------------------------------------------------------
 const NO_PUBLIC_METADATA = {
+  // #3625: off by default, like the two below.
+  "KAIF (draft)":
+    "off by default (oauth2.kaif): its issuer metadata answers 404 until a " +
+    "realm turns the draft on; sts_kaif.js reads it, with no credential, in " +
+    "a realm where it is on, and off.",
   // #1955 P6: NOT IN DOCUMENTS for UMA's reason. The Web Key Directory is
   // off by default (`openpgp.wkd`), answered only for a domain a realm's
   // `openpgp.wkdDomains` names, and holds a key only for a person who chose
@@ -1325,6 +1330,10 @@ const WELL_KNOWN_ELSEWHERE = {
     "off by default (uma.enabled); the discovery document answers 501 until " +
     "UMA is turned on, and sts_uma.js reads it in a realm where it is on. " +
     "NO_PUBLIC_METADATA's UMA 2.0 row is the same fact.",
+  "/.well-known/kaif-metadata.json":
+    "KAIF's issuer metadata (draft-lundholm-kaif-00 section 3.6), 404 while " +
+    "oauth2.kaif is off, as every realm starts; sts_kaif.js fetches it " +
+    "off and on.",
   // #1955 P6: the Web Key Directory, two methods and each one's policy file.
   // Off by default (openpgp.wkd), and on it answers a key only for a person
   // who opted in on the portal, so a stranger here gets 404 from all four.

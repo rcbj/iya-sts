@@ -259,7 +259,9 @@ function theProtocolListIsHonest(doc, page) {
                     // GNAP (2026-09-12): an authorization server of its own
                     // kind, carded beside XACML because both are families a
                     // client reaches with a credential it already holds.
-                    "GNAP",
+                    // KAIF (#3625), an individual draft, before it: an agent
+                    // acting for a person.
+                    "KAIF (draft)", "GNAP",
                     "XACML", "AuthZEN",
                     // UMA 2.0 (#1168), carded after the two decision
                     // families its grant asks.

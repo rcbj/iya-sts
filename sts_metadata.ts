@@ -2223,6 +2223,18 @@ const SPECS: Spec[] = [
               'domain\'s authorization server redeems by RFC 7523. Only ' +
               'for the servers its application lists, and never for a ' +
               'scope the access token lacks.' },
+  { id: 'kaif', name: 'Kindred Agent Identity Framework (KAIF) (draft 00)',
+    where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
+      'doc/draft-lundholm-kaif/',
+    coverage: 'partial: off until oauth2.kaif is 00 in a realm. A ' +
+              'delegation grant is issued to the client an ID Token was ' +
+              'issued to, inside a delegation the person or an ' +
+              'administrator already made; the draft lets the ID Token ' +
+              'alone make one. Signed with the realm\'s algorithm and not ' +
+              'only RS256; sub is this service\'s identifier, with the ' +
+              'address in email; the STANDARD tier may not delegate on; and ' +
+              'the endpoints are this service\'s own, named in the KAIF ' +
+              'metadata.' },
   { id: 'wag', name: 'Workload Authorization Grant (draft 02)',
     where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
       'doc/draft-carleton-workload-authz-grant/',
@@ -11391,6 +11403,21 @@ const ENDPOINTS: EndpointEntry[] = [
           '9): the access-token list. Named in the authorization server ' +
           'metadata and GNAP\'s RS-facing discovery as ' +
           'status_list_aggregation_endpoint.' },
+  { path: '/provision', group: 'KAIF',
+    name: 'KAIF delegation grant endpoint (draft)',
+    specs: ['kaif'],
+    what: 'POST { id_token, agent_id, scope, ttl_seconds } as the client the ' +
+          'ID Token was issued to, and get { delegation_id, ' +
+          'delegation_token, expires_at, agent_id, scope }: a signed grant ' +
+          'that one agent may act for that person. Only inside a delegation ' +
+          'already in force, never beyond it, and access_denied without ' +
+          'one. ttl_seconds is 60 to 86400. 404 while oauth2.kaif is off.' },
+  { path: '/.well-known/kaif-metadata.json', group: 'KAIF',
+    name: 'KAIF issuer metadata (draft)',
+    specs: ['kaif'],
+    what: 'The endpoints a KAIF client uses, how it authenticates, and the ' +
+          'four authorization tiers with their token lifetimes and ' +
+          'delegation depths (section 3.6). 404 while oauth2.kaif is off.' },
   { path: '/oauth2/challenge', group: 'OAuth 2.0 / OIDC',
     name: 'Client attestation challenge endpoint',
     specs: ['oauth-attestation', 'rfc9449'],
@@ -12288,6 +12315,15 @@ const PROTOCOLS: Protocol[] = [
           'browser, holds a DPoP-bound token, and never takes a SQL ' +
           'string. A saved definition belongs to its owner; a share with ' +
           'a directory group grants running and reading, not editing.' },
+  { name: 'KAIF (draft)', groups: ['KAIF'],
+    specs: ['kaif'],
+    what: 'The Kindred Agent Identity Framework, an individual ' +
+          'Internet-Draft (draft-lundholm-kaif-00) and not a standard: an ' +
+          'agent acts for a person with a delegation grant and its own ' +
+          'SPIFFE identity, and how much it may do follows from its ' +
+          'authorization tier. It uses the agents, the delegations and the ' +
+          'policy every other agent protocol here uses. Off in every realm ' +
+          'until oauth2.kaif is set.' },
   { name: 'GNAP', groups: ['GNAP'],
     specs: ['rfc9635', 'rfc9767', 'rfc9421', 'rfc9530'],
     what: 'An authorization server for the Grant Negotiation and ' +

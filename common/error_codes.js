@@ -381,6 +381,11 @@ const SUBSYSTEMS = [
           'entry, its owner and sponsor, and the explicit lifecycle ' +
           'acts. An agent is not a person, a client, a service account ' +
           'or a device, and nothing here changes a token.' },
+  { id: 'KAIF', label: 'Kindred Agent Identity Framework (draft)',
+    where: 'oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts',
+    what: 'KAIF (#3625, draft-lundholm-kaif-00): the grant that says an ' +
+          'agent may act for a person, issued inside a delegation that is ' +
+          'already in force, and its exchange for an access token.' },
   { id: 'HWTOKEN', label: 'Hardware tokens',
     where: 'common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, ' +
            'portal/account_tokens.ts',
@@ -28826,6 +28831,67 @@ const CODES = [
     summary: 'An operator of an agent host tried to change its operation ' +
       'classes, which a Security Administrator changes (#3584).',
     spec: 'HTTP 403 on /admin-api/agent-hosts' },
+  // ===== KAIF ==============================================================
+  { code: 'STS-KAIF-0001',
+    summary: 'A KAIF request was refused because oauth2.kaif is off in ' +
+      'this realm.',
+    spec: 'HTTP 404' },
+  { code: 'STS-KAIF-0002',
+    summary: 'A request for a KAIF grant lacked id_token, agent_id or ' +
+      'scope, or one of them, or may_sub_delegate, was malformed.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0003',
+    summary: 'A request for a KAIF grant asked for a ttl_seconds that is ' +
+      'not from 60 to 86400.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-KAIF-0004',
+    summary: 'A KAIF grant was refused because the id_token could not be ' +
+      'verified as one this server issued to that client and ' +
+      'still stands by, or names nobody the directory holds.',
+    spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-KAIF-0005',
+    summary: 'A KAIF grant was refused because agent_id names no agent ' +
+      'with one usable SPIFFE ID.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0006',
+    summary: 'A KAIF grant was refused because the person has no ' +
+      'delegation in force to that agent.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0007',
+    summary: 'A KAIF grant was refused because the delegation, or the ' +
+      'policy, does not cover a scope asked for.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0008',
+    summary: 'A KAIF grant was refused because the policy does not let ' +
+      'that agent act on that delegation now.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0009',
+    summary: 'A KAIF grant was refused because it asked for ' +
+      'may_sub_delegate and the delegation may not be passed on.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0010',
+    summary: 'A KAIF grant could not be decided because a register it ' +
+      'rests on could not be read.',
+    spec: 'temporarily_unavailable (HTTP 503)' },
+  { code: 'STS-KAIF-0011',
+    summary: 'A KAIF grant was refused because the cell the person is ' +
+      'homed in did not confirm them.',
+    spec: 'access_denied (HTTP 403)' },
+  { code: 'STS-KAIF-0012',
+    summary: 'A request for a KAIF grant came from a client that did not ' +
+      'authenticate and is not a registered public client.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0013',
+    summary: 'A request for a KAIF grant came from a client whose ' +
+      'authentication method the authorization server does not advertise.',
+    spec: 'invalid_client (HTTP 401)' },
+  { code: 'STS-KAIF-0014',
+    summary: 'The KAIF grant endpoint failed.',
+    spec: 'server_error (HTTP 500)' },
+  { code: 'STS-KAIF-0015',
+    summary: 'A request for a KAIF grant carried a DPoP proof that was ' +
+      'refused.',
+    spec: 'invalid_dpop_proof or use_dpop_nonce (HTTP 400)' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -303,6 +303,9 @@ const ROWS: Row[] = [
     why: 'the device code is minted here and stamped (D10)' },
   { prefix: '/oauth2/challenge', strategy: 'local',
     why: 'an attestation challenge is valid where it is issued' },
+  { prefix: '/provision', strategy: 'local',
+    why: 'the grant is minted here and stamped, and its person\'s home is ' +
+         'asked' },
   { prefix: '/oauth2/commands/callback', strategy: 'local',
     why: 'a Command callback token is global configuration' },
   { prefix: '/oauth2/token', strategy: 'handler',

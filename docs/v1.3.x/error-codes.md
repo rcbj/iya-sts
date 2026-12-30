@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **63** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **64** subsystems.
 
 ## Where a code appears
 
@@ -86,6 +86,7 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap)
 * [Device register (`STS-DEVICE`)](#sts-device)
 * [Agent register (`STS-AGENT`)](#sts-agent)
+* [Kindred Agent Identity Framework (draft) (`STS-KAIF`)](#sts-kaif)
 * [Hardware tokens (`STS-HWTOKEN`)](#sts-hwtoken)
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath)
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp)
@@ -5983,6 +5984,30 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1010` | An agent host was created or changed with operation classes of its own that are not a list of operation=class, each class read, reversible or consequential, at most 64 (#3584). | HTTP 400 on /admin-api/agent-hosts |
 | `STS-AGENT-1011` | The operation classes an agent host stores could not be read, so nothing was decided about an agent of a chain that runs on it (#3584). The host has to be given classes that are ones. | refused at the door that asked, as an unreadable register |
 | `STS-AGENT-1012` | An operator of an agent host tried to change its operation classes, which a Security Administrator changes (#3584). | HTTP 403 on /admin-api/agent-hosts |
+
+## STS-KAIF
+
+**Kindred Agent Identity Framework (draft).** KAIF (#3625, draft-lundholm-kaif-00): the grant that says an agent may act for a person, issued inside a delegation that is already in force, and its exchange for an access token.
+
+Raised from: oauth-oidc/kaif_grant.ts, oauth-oidc/oauth2.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-KAIF-0001` | A KAIF request was refused because oauth2.kaif is off in this realm. | HTTP 404 |
+| `STS-KAIF-0002` | A request for a KAIF grant lacked id_token, agent_id or scope, or one of them, or may_sub_delegate, was malformed. | invalid_request (HTTP 400) |
+| `STS-KAIF-0003` | A request for a KAIF grant asked for a ttl_seconds that is not from 60 to 86400. | invalid_request (HTTP 400) |
+| `STS-KAIF-0004` | A KAIF grant was refused because the id_token could not be verified as one this server issued to that client and still stands by, or names nobody the directory holds. | invalid_grant (HTTP 400) |
+| `STS-KAIF-0005` | A KAIF grant was refused because agent_id names no agent with one usable SPIFFE ID. | access_denied (HTTP 403) |
+| `STS-KAIF-0006` | A KAIF grant was refused because the person has no delegation in force to that agent. | access_denied (HTTP 403) |
+| `STS-KAIF-0007` | A KAIF grant was refused because the delegation, or the policy, does not cover a scope asked for. | access_denied (HTTP 403) |
+| `STS-KAIF-0008` | A KAIF grant was refused because the policy does not let that agent act on that delegation now. | access_denied (HTTP 403) |
+| `STS-KAIF-0009` | A KAIF grant was refused because it asked for may_sub_delegate and the delegation may not be passed on. | access_denied (HTTP 403) |
+| `STS-KAIF-0010` | A KAIF grant could not be decided because a register it rests on could not be read. | temporarily_unavailable (HTTP 503) |
+| `STS-KAIF-0011` | A KAIF grant was refused because the cell the person is homed in did not confirm them. | access_denied (HTTP 403) |
+| `STS-KAIF-0012` | A request for a KAIF grant came from a client that did not authenticate and is not a registered public client. | invalid_client (HTTP 401) |
+| `STS-KAIF-0013` | A request for a KAIF grant came from a client whose authentication method the authorization server does not advertise. | invalid_client (HTTP 401) |
+| `STS-KAIF-0014` | The KAIF grant endpoint failed. | server_error (HTTP 500) |
+| `STS-KAIF-0015` | A request for a KAIF grant carried a DPoP proof that was refused. | invalid_dpop_proof or use_dpop_nonce (HTTP 400) |
 
 ## STS-HWTOKEN
 

@@ -1395,6 +1395,8 @@ const ACTIONS = [
     label: 'A standing approval was restored after a review' },
   { action: 'agent.standing.shortened', category: 'authentication',
     label: 'The schedule of a standing approval was shortened' },
+  { action: 'agent.kaif.provisioned', category: 'authentication',
+    label: 'A KAIF delegation grant was issued' },
   { action: 'agent.transaction-token.issued', category: 'authentication',
     label: 'A Transaction Token was issued' },
   { action: 'agent.transaction-token.replaced', category: 'authentication',

@@ -1945,6 +1945,26 @@ class CryptoMetadata {
       // over the same connection, which is the tls/ family's cryptography and
       // not this one's. The policies it pulls are not signed, so a PEP trusts
       // the transport for them exactly as it trusts it for everything else.
+      { name: 'KAIF (draft)',
+        signs: 'The delegation grant, a JWT of its own `typ` ' +
+               '(kaif-grant+jwt), in the realm\'s access-token algorithm. ' +
+               'The draft names RS256 only; a realm set to it signs with it.',
+        verifies: 'The ID Token a grant is asked for with, and the grant, ' +
+                  'both this realm\'s own.',
+        encrypts: 'Nothing.',
+        decrypts: 'Nothing.',
+        keys: 'The realm\'s signing keys, published at the ' +
+              'authorization server\'s jwks_uri.',
+        hashes: 'None of its own.',
+        whatItDoesNot: 'It accepts no grant or ID Token of another issuer, ' +
+                       'and a grant is accepted at no other endpoint.',
+        envelopes: ['jws', 'jwt'],
+        algorithms: function () {
+          log.debug("Entering algorithms().");
+          log.debug("Leaving algorithms().");
+          return [['Delegation grant signatures',
+                   stsCrypto.JWS_SIGNING_ALGS]];
+        } },
       { name: 'GNAP',
         signs: 'THE FIVE ACCESS TOKEN FORMATS, three of which are not JWTs. ' +
                'jwt-signed goes through the same signer as every other JWT ' +

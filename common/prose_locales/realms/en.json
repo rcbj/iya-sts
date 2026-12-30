@@ -13,6 +13,8 @@
   "realms.support.ws-federation.note": "Its own entityID and signing key. Single sign-on with OAuth is preserved WITHIN a realm and does not cross realms, because the session it leans on does not.",
   "realms.support.openid4vci-openid4vp-did.family": "OpenID4VCI / OpenID4VP / DID",
   "realms.support.openid4vci-openid4vp-did.note": "Its own credential offers, pre-authorized codes, deferred transactions, issuance nonces and presentation transactions — and its own answer to what a credential asserts and what the verifier asks for. The did:web identifier carries the realm segment, which is what keeps two realms' DID documents apart.",
+  "realms.support.kaif-draft.family": "KAIF (draft)",
+  "realms.support.kaif-draft.note": "Its agents, delegations and policy are the realm's own, its grants are signed with the realm's key and good only there, and oauth2.kaif is a realm's setting, off until it is set.",
   "realms.support.gnap.family": "GNAP",
   "realms.support.gnap.note": "An authorization server per realm (RFC 9635), with its own grants, continuations, interactions, user codes, tokens, management handles, key-proof replay state and resource server connections (RFC 9767) — twelve stores, each per realm and removed with it. A GNAP client is an application in the realm's own directory, and `gnap.enabled` is a realm's setting, so one realm can answer at /gnap while another refuses.",
   "realms.support.shared-signals-ssf-caep-risc.family": "Shared Signals (SSF, CAEP, RISC)",

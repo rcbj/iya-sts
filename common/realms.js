@@ -6246,6 +6246,11 @@ function realmSupport() {
             'and its own answer to what a credential asserts and what the ' +
             'verifier asks for. The did:web identifier carries the realm ' +
             'segment, which is what keeps two realms\' DID documents apart.' },
+    { family: 'KAIF (draft)', state: 'full', by: 'path',
+      cards: ['KAIF (draft)'],
+      note: 'Its agents, delegations and policy are the realm\'s own, its ' +
+            'grants are signed with the realm\'s key and good only there, ' +
+            'and oauth2.kaif is a realm\'s setting, off until it is set.' },
     { family: 'GNAP', state: 'full', by: 'path',
       cards: ['GNAP'],
       note: 'An authorization server per realm (RFC 9635), with its own ' +

@@ -143,8 +143,9 @@ const APPLICATIONS = [
                // A configured resource's metadata (#3028). The `/*` route
                // is this prefix with the resource path after it.
                '/.well-known/oauth-protected-resource',
-               '/.well-known/webfinger'],
-    exact: [] },
+               '/.well-known/webfinger',
+               '/.well-known/kaif-metadata.json'],
+    exact: ['/provision'] },
   { id: 'saml2', label: 'SAML 2.0', session: true,
     what: 'The SAML 2.0 identity provider.',
     prefixes: ['/saml2'], exact: [] },

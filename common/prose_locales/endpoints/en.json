@@ -662,6 +662,8 @@
   "endpoints.route./oauth2/introspect.name": "Introspection endpoint",
   "endpoints.route./status-lists/access-tokens.name": "Access-token status list",
   "endpoints.route./status-lists.name": "Access-token Status List Aggregation",
+  "endpoints.route./provision.name": "KAIF delegation grant endpoint (draft)",
+  "endpoints.route./.well-known/kaif-metadata.json.name": "KAIF issuer metadata (draft)",
   "endpoints.route./oauth2/challenge.name": "Client attestation challenge endpoint",
   "endpoints.route./oauth2/par.name": "Pushed authorization request endpoint",
   "endpoints.route./admin-api/oauth2/monitor.name": "OAuth 2.0 / OIDC activity over JSON",
