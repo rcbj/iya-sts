@@ -107,7 +107,7 @@ const WRITERS = {
     'admin-core/admin_actions.ts': [1, 'grantAdminRole, a row']
   },
   'setOverride|clearOverride|clearAllOverrides': {
-    'admin-core/admin_actions.ts': [13, 'set, set-many, reset and reset-all, ' +
+    'admin-core/admin_actions.ts': [14, 'set, set-many, reset and reset-all, ' +
       'and a realm\'s set and unset, rows; the others write settings they ' +
       'name themselves'],
     'admin-ui/listeners_admin.ts': [2, 'the listeners\' own settings'],
