@@ -1233,7 +1233,8 @@ class CaService {
         action: 'conditional-access.decide',
         category: 'protocol',
         channel: 'internal',
-        subject: String(subject || ''),
+        // The person decided about, under the row's own member for one.
+        actor: String(subject || ''),
         errorCode: code,
         detail: { decision: action, policies: ids }
       });

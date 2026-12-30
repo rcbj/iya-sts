@@ -525,6 +525,9 @@ function engine(minted) {
   grants.deps.revocation = {
     tokenProblem: function () {
       return null;
+    },
+    signOnOf: function () {
+      return null;
     }
   };
   grants.deps.gate = {

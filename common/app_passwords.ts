@@ -45,17 +45,19 @@
 // do — and no specification describes it. rcbj's decision on #101.
 //
 // ---------------------------------------------------------------------------
-// THE SHAPE: TWENTY-FOUR CHARACTERS, AND THE FIRST FOUR ARE A PUBLIC ID.
+// THE SHAPE: THIRTY CHARACTERS, AND THE FIRST FOUR ARE A PUBLIC ID.
 //
 // Out of `common/backup_codes.ts`'s thirty-two characters and for its reason
-// (no confusable pair), in six groups of four when printed. The first four
+// (no confusable pair), in six groups of five when printed. The first four
 // are the password's ID, stored in the clear beside its hash, and they are
 // what makes a presented password cost ONE scrypt comparison however many a
 // person holds: the door looks the record up by its id and checks that one
 // hash, where a list walked in constant time would cost a scrypt per record
 // on every wrong password — 70ms each, on a pooled LDAP client's every bind.
-// The other twenty characters are a hundred bits of secret, which is what the
-// strength rests on; the id says which record to check and nothing more.
+// The other twenty-six characters are 130 bits of secret, which is what the
+// strength rests on (ASVS 5.0.0 11.5.1 asks for 128); the id says which
+// record to check and nothing more. It was twenty-four characters, a hundred
+// bits, until 1.3.0, and one made then is still accepted (`wellFormed()`).
 //
 // A LIBRARY (rule 3; `common/CLAUDE.md` rule 3ax). It registers no route. It
 // requires `helpers`, `config` and `crypto`, none of which requires it back,
@@ -94,6 +96,8 @@ const ID_LENGTH = CommonProperties.ID_LENGTH;
  * The length of a whole app password, in characters.
  */
 const LENGTH = CommonProperties.LENGTH;
+// One made before 1.3.0, which is accepted for as long as it is kept.
+const EARLIER_LENGTH = CommonProperties.EARLIER_LENGTH;
 const GROUP = CommonProperties.GROUP;
 
 // THE FIVE DOORS, and the only five: `common/app_password_doors.js`, a data
@@ -350,10 +354,10 @@ class AppPasswords {
              printed: this.printed(password) };
   }
 
-  // The printed form: six groups of four with a dash between them, which is
+  // The printed form: six groups of five with a dash between them, which is
   // what `normalise()` is written to accept back.
   /**
-   * Returns the printed form of a password: groups of four joined by dashes.
+   * Returns the printed form of a password: groups of five joined by dashes.
    *
    * @param password - the password
    * @returns the printed form
@@ -394,14 +398,14 @@ class AppPasswords {
    * Says whether a presented password has the shape of an app password.
    *
    * @param text - what the client sent
-   * @returns true when it is the right length and every character is in the
-   *   alphabet
+   * @returns true when it is a length one is or was made with, and every
+   *   character is in the alphabet
    */
   wellFormed(text: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering AppPasswords.wellFormed().");
     const value = this.normalise(text);
-    if (value.length !== LENGTH) {
+    if (value.length !== LENGTH && value.length !== EARLIER_LENGTH) {
       log.debug("Leaving AppPasswords.wellFormed(). Wrong length.");
       return false;
     }

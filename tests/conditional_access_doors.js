@@ -157,7 +157,7 @@ function childMain() {
     const recorded = function (code, subject) {
       return seen.some(function (event) {
         return event && event.errorCode === code &&
-          (!subject || event.subject === subject);
+          (!subject || event.actor === subject);
       });
     };
 
