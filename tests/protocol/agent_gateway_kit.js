@@ -725,8 +725,11 @@ function carries(world, call, inbound) {
   const text = JSON.stringify(claims);
   assert.deepStrictEqual([].concat(claims.aud),
                          [world.server(call.server).audience], text);
+  // Beneath the worker, the web application the person signed in to
+  // (rcbj, 2026-12-30).
   assert.deepStrictEqual(actors(claims), [world.named,
-                                          world.agents.worker.urn], text);
+                                          world.agents.worker.urn,
+                                          world.clients.web], text);
   assert.strictEqual(claims.relationshipId, world.acting.delegation, text);
   assert.ok(claims.sessionId, 'the tool\'s token names no session: ' + text);
   if (inbound) {

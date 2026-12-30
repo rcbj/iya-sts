@@ -283,7 +283,7 @@ async function issued(s, who, delegation) {
     'to the gateway.',
   facts: { person: 'alice', agents: ['procurement'], audience: 'gateway',
            scopes: ['orders.read'], delegation: delegation,
-           outcome: 'done' },
+           outcome: 'done', signedIn: false },
   token: claims, received: { none: 'The token is for the gateway.' },
   audit: { action: 'agent.session.opened', session: claims.sessionId } });
   log.debug('Leaving issued().');
@@ -304,8 +304,10 @@ async function steps(s, grant, said) {
   token: { none: 'That gateway reads no token. It is step 2\'s.' },
   received: { at: 'outbound:supplier-orders', times: out.length },
   audit: { none: 'It happened somewhere else.' } });
+  // Alice signed in nowhere here: the agent's first token came from another
+  // organization's assertion, so no client of this one is beneath it.
   const facts = { person: 'alice', scopes: ['orders.read'],
-                  tool: 'orders-read', outcome: 'done' };
+                  tool: 'orders-read', outcome: 'done', signedIn: false };
   await s.step({ number: 4, say: 'The company\'s gateway took the token of ' +
     'Iya-STS, and Iya-STS was asked whether the agent may.',
   facts: facts, token: { none: 'The token is step 2\'s.' },
