@@ -28832,6 +28832,11 @@ const CODES = [
     summary: 'An operator of an agent host tried to change its operation ' +
       'classes, which a Security Administrator changes (#3584).',
     spec: 'HTTP 403 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-1013',
+    summary: 'An identity assertion was not issued because the token ' +
+      'presented is about nobody this realm holds now. Nothing was signed.',
+    spec: 'HTTP 400 invalid_grant' },
+  // ===== KAIF ==============================================================
   { code: 'STS-KAIF-0001',
     summary: 'A KAIF request was refused because oauth2.kaif is off in ' +
       'this realm.',
@@ -28892,12 +28897,7 @@ const CODES = [
     summary: 'A request for a KAIF grant carried a DPoP proof that was ' +
       'refused.',
     spec: 'invalid_dpop_proof or use_dpop_nonce (HTTP 400)' },
-=======
-  { code: 'STS-AGENT-1013',
-    summary: 'An identity assertion was not issued because the token ' +
-      'presented is about nobody this realm holds now. Nothing was signed.',
-    spec: 'HTTP 400 invalid_grant' },
-  // ===== KAIF =======================================================  // ===== HWTOKEN ===========================================================
+  // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
       'source that is not attestation (the FIDO enterprise ' +
