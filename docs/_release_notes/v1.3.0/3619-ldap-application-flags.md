@@ -2,6 +2,7 @@
 title: A true-or-false attribute of an application is checked over LDAP
 kind: behaviour-change
 issue: 3619
+pr: 3649
 ---
 **An LDAP add or modify that gives an application's true-or-false attribute a
 value that is neither is now refused** with `constraintViolation` (19), and is
