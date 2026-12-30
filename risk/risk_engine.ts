@@ -309,6 +309,9 @@ const minimumHistory = function (): number {
 const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
                          'network-failures', 'network-signups'];
 
+// How long a standing the store could not give is held as unread.
+const UNREAD_STANDING_MS = 30000;
+
 // The lists whose match RAISES risk. The operator's allow list lowers it,
 // and is not set aside for a special-purpose address: an operator vouching
 // for their own private network is saying exactly what they mean.
@@ -699,6 +702,10 @@ class RiskEngine {
    */
   static riskOf(assessment: Json): Json | null {
     log.debug("Entering RiskEngine.riskOf().");
+    if (assessment && assessment.unread === true) {
+      log.debug("Leaving RiskEngine.riskOf(). Unread.");
+      return { unread: true };
+    }
     if (!assessment || !assessment.level) {
       log.debug("Leaving RiskEngine.riskOf(). None.");
       return null;
@@ -944,6 +951,13 @@ class RiskEngine {
           kinds?: unknown): Json | null {
     const { log, config } = this.deps;
     log.debug("Entering RiskEngine.factsOf().");
+    // COULD NOT BE READ, which is not "nothing assessed": the gate refuses on
+    // it in product (`issuance_gate.js`, `riskFactsOf()`).
+    if (risk && risk.unread === true &&
+        config.value('risk.assessSignIns') !== false) {
+      log.debug("Leaving RiskEngine.factsOf(). Unread.");
+      return { unread: true };
+    }
     if (!risk || !risk.level ||
         config.value('risk.assessSignIns') === false) {
       log.debug("Leaving RiskEngine.factsOf(). None.");
@@ -1146,6 +1160,10 @@ class RiskEngine {
     try {
       const row = await store.subjectOf(realm, subject, this.sealing());
       if (!row || !row.level) {
+        const held = standings.get(realm + '\u0000' + username);
+        if (held && held.unread === true) {
+          standings.delete(realm + '\u0000' + username);
+        }
         log.debug("Leaving RiskEngine.loadStanding(). None.");
         return null;
       }
@@ -1162,10 +1180,21 @@ class RiskEngine {
     } catch (e) {
       log.debug("Caught in RiskEngine.loadStanding(): " +
                 ((e && e.message) || e));
-      // The store could not answer: no standing, and the issuance is decided
-      // on roles alone — unknown never denies.
+      // THE STORE COULD NOT ANSWER, which is not a person with no standing:
+      // held for a moment, so the decision this read was made for sees it,
+      // and the gate judges it by the mode. One held here and still valid is
+      // kept, being the last thing known.
+      const held = username ? this.standingOf(realm, username) : null;
+      if (username && (!held || held.unread === true)) {
+        const valid =
+          Number(this.deps.config.value('risk.standingValidMinutes')) * 60000;
+        // Through the one door that keeps the cache to its size.
+        this.holdStanding(realm, '', username, { unread: true,
+          assessmentId: '',
+          at: this.deps.now() - valid + UNREAD_STANDING_MS });
+      }
       log.debug("Leaving RiskEngine.loadStanding(). Failed.");
-      return null;
+      return { unread: true };
     }
   }
 
@@ -1763,8 +1792,9 @@ class RiskEngine {
       return null;
     }
     const started = Date.now();
+    const made: { answer: Json | null } = { answer: null };
     try {
-      const answer = await this.assessNow(input);
+      const answer = await this.assessNow(input, made);
       tally.assessed++;
       tally.durations.push(Date.now() - started);
       if (tally.durations.length > DURATIONS_KEPT) {
@@ -1776,14 +1806,19 @@ class RiskEngine {
       tally.failed++;
       log.warn(errorCodes.tag('STS-RISK-0013') + 'risk: a sign-in for ' +
                input.subject + ' at ' + input.door + ' could not be ' +
-               'assessed: ' + ((e && e.message) || e) + '. The sign-in ' +
-               'stands.');
+               (made.answer ? 'recorded, and is decided on its score: '
+                            : 'assessed: ') + ((e && e.message) || e) + '.');
+      if (made.answer) {
+        log.debug("Leaving RiskEngine.assess(). Not recorded.");
+        return made.answer;
+      }
       log.debug("Leaving RiskEngine.assess(). Failed.");
-      return null;
+      return { unread: true };
     }
   }
 
-  private async assessNow(input: Json): Promise<Json> {
+  private async assessNow(input: Json,
+                          made: { answer: Json | null }): Promise<Json> {
     const { log, store, datasets, now, keystore, randomId } = this.deps;
     log.debug("Entering RiskEngine.assessNow().");
     const realm = String(input.realm || '');
@@ -2065,6 +2100,7 @@ class RiskEngine {
                 }].concat(signals),
       score: score, level: level, decision: 'observe'
     };
+    made.answer = assessment;
     await store.recordAssessment(assessment, sealing);
 
     // THE HISTORY MOVES ON, after the score was taken against it — for a

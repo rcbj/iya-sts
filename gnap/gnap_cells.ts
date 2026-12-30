@@ -662,6 +662,10 @@ class GnapCells {
         if (!claims) {
           return null;
         }
+        // The subject first: the name may have been given to somebody else.
+        if (/^urn:uuid:/i.test(String(claims.sub || ''))) {
+          return GnapCells.hintOfSubject(String(claims.sub));
+        }
         return claims.preferred_username
           ? { kind: 'name', value: String(claims.preferred_username) }
           : GnapCells.hintOfSubject(String(claims.sub || ''));

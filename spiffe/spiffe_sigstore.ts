@@ -90,6 +90,11 @@ import CertificateTrust = require('../common/certificate_trust');
 import pki = require('../common/pki');
 import outbound = require('../federation/federation_http');
 import tuf = require('./spiffe_sigstore_tuf');
+import PatternSafety = require('../common/pattern_safety');
+
+const patternStopped = PatternSafety.onceEach(function (line: string): void {
+  helpers.log.warn(errorCodes.tag('STS-CORE-0196') + 'spiffe: ' + line);
+});
 
 // cosign's annotation keys and media types (`pkg/oci/static`,
 // `pkg/types`).
@@ -747,7 +752,11 @@ class SigstoreVerifier {
       }
       try {
         log.debug("Leaving matches(). Regex.");
-        return new RegExp(pattern).test(value);
+        const answer = PatternSafety.matches(new RegExp(pattern), value);
+        if (answer === null) {
+          patternStopped(pattern);
+        }
+        return answer === true;
       } catch (e) {
         log.debug("Caught in matches(): " + ((e && e.message) || e));
         log.debug("Leaving matches(). A bad pattern.");

@@ -3279,6 +3279,34 @@ pages that relax `script-src`. The argument for it is made in `oauth2.ts`, above
 
 ---
 
+## A token of this realm is about its SUBJECT, not the name beside it
+
+`username` in a token is what the person was called when it was issued. They
+may have been renamed since, and somebody else created under that name, so
+nothing is decided or issued on it: `calledNow()` reads the name off a
+`urn:uuid:` subject for an exchange's subject_token and actor_token and for
+introspection, as `refreshedPerson()` always did for a refresh. Nobody there
+now is `invalid_grant` (`STS-OAUTH-1131`), and a directory that cannot be read
+is a 503 (`STS-OAUTH-1130`), never the old name. A client's, an agent's or a
+pairwise subject says nothing of a name, and the token's stands. GNAP keeps
+the owner's subject on the grant for the same reason (`ownerStands()`, and
+`ownerProblem()` in `gnap/gnap_revocation.ts`). `tests/renamed_person_tokens.js`.
+
+**A grant made now and redeemed later is one too**: an authorization code, a
+device code, a CIBA request (its push included) and a credential offer hold
+their person's subject, and `grantedPerson()` is the one place each is redeemed
+through. It confirms them at their home cell and reads what they are called
+now. A new grant that waits for anything stores the `sub` and goes through it.
+A CIBA request is answered by the person whose subject it holds, not by its
+name. Consent is asked for by the name now, too. Introspection answers 503
+where it cannot read whom a token is about. `tests/stored_grant_person.js`.
+With no subject at all, an offer's name goes through `assertedHomeRefusal()`,
+so somebody homed elsewhere is made no second entry.
+
+**UserInfo reads the name through `namedForClaims()`**: 503 where it cannot be read, and in development, where a deleted person's
+token is still answered, never with whoever has their name since. A token
+about a deleted person introspects `active: false`.
+
 ## RFC 8693 IS TWO MECHANISMS, AND THE TOKEN ENDPOINT RECORDS THEM AS TWO
 
 Section 1.1 is explicit that impersonation and delegation are different things,

@@ -138,6 +138,45 @@ class SamlCells {
   }
 
   /**
+   * Whom a query is answered about: the person of the session that gave the
+   * NameID, once their home cell confirms them (#98 D6), by the name they
+   * have now. A query carries no cookie, so nothing asked before this.
+   *
+   * @param user - the session's user, or `{ username }` where a query names
+   *   somebody by it
+   * @returns `username`; or `why` nothing is answered, with `unread` where
+   *   that is for now
+   */
+  static async subjectNow(user: any): Promise<{ username: string,
+                                                why?: string,
+                                                unread?: boolean }> {
+    log.debug("Entering SamlCells.subjectNow().");
+    const said = String((user && user.username) || '');
+    const sub = String((user && user.sub) || '');
+    const known = /^urn:uuid:/i.test(sub) && helpers.hasSubjectResolver();
+    const home = await require('../common/cell_sessions').confirmSubject(
+      realms.currentId(), known ? sub : said, true);
+    if (!home.ok) {
+      log.debug("Leaving SamlCells.subjectNow(). Home.");
+      return { username: '', unread: !!home.unanswered,
+               why: String(home.why || 'their home cell refused them') };
+    }
+    let now = said;
+    try {
+      now = known ? String(helpers.nameForSubjectOrThrow(sub) || '') : said;
+    } catch (e) {
+      log.debug("Caught in SamlCells.subjectNow(): " +
+                ((e && (e as Error).message) || e));
+      log.debug("Leaving SamlCells.subjectNow(). Unread.");
+      return { username: '', unread: true,
+               why: 'the person could not be looked up' };
+    }
+    log.debug("Leaving SamlCells.subjectNow(). " + !!now);
+    return now ? { username: now }
+      : { username: '', why: 'the person is no longer held here' };
+  }
+
+  /**
    * Answers another cell's `saml-session-holder` question.
    *
    * @param body - `{ realm, profile, party, nameId }`
@@ -243,5 +282,6 @@ export = {
   stampHandle: SamlCells.stampHandle,
   artifactCell: SamlCells.artifactCell,
   sessionHolder: SamlCells.sessionHolder,
+  subjectNow: SamlCells.subjectNow,
   answer: SamlCells.answer
 };

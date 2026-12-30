@@ -193,9 +193,13 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   `account.recentAuthMinutes` (15 minutes). On the portal that covers the second
   factors, recovery codes, passkeys, app passwords, certificates, signing keys,
   self-issued IDs, the email address and a wallet credential offer; the person
-  is sent to sign in again and returned to the page. An administrator changing a
+  is sent to sign in again and returned to the page. It is asked as well before
+  a delegate, a sign-in name or a device is added, something is shared, or an
+  access request is approved. An administrator changing a
   person's password, second factor, passkey, recovery codes, email address or
-  app passwords, exporting or importing a person, or deleting one, through the
+  app passwords, linking an account at a partner or a self-issued ID to a
+  person, issuing them a certificate, exporting or importing a person, or
+  deleting one, through the
   console or `/admin-api` must have signed in within
   the same time: the console asks them to sign in again and carries on, and the
   API answers RFC 9470's `insufficient_user_authentication`. A program using the

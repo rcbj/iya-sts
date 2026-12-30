@@ -1317,6 +1317,14 @@ const CODES = [
       'it was deleted while the request ran ' +
       '(common/caller_identity.ts, #539).',
     spec: 'HTTP 403, error forbidden' },
+  { code: 'STS-CORE-0196',
+    summary: 'Matching a value against a regular expression somebody wrote ' +
+      '(a policy\'s, a federation relationship\'s subject pattern, an ' +
+      'access type\'s schema, a SPIFFE identity or host name) took too ' +
+      'long, or others in the same decision had, and was stopped. In a ' +
+      'policy the match is Indeterminate; elsewhere the value was taken as ' +
+      'not matching. Logged once for each pattern.',
+    spec: '' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -2546,7 +2554,9 @@ const CODES = [
   { code: 'STS-CELL-0056',
     summary: 'The home cell of a projected person could not be reached to ' +
       'confirm the account; refused fail-closed, or allowed within ' +
-      'cells.failOpenGraceS when cells.homeUnreachable is fail-open.',
+      'cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a ' +
+      'SAML query about a person who is no longer held here, or who could ' +
+      'not be looked up, in a deployment of any number of cells.',
     spec: '' },
   { code: 'STS-CELL-0060',
     summary: 'An inter-cell delivery was not sent: the outbound kill switch ' +
@@ -12158,17 +12168,20 @@ const CODES = [
       'exchange and a GNAP grant or derivation, invalid_grant for any other ' +
       'grant' },
   { code: 'STS-OAUTH-1130',
-    summary: 'A token exchange was refused for now because the token ' +
-      'register, which says whom a subject_token with a pairwise or an ' +
-      'ephemeral subject is about, could not be read. Nothing was issued, ' +
-      'and the same request works once the store answers.',
+    summary: 'A token request or an introspection was refused for now ' +
+      'because whom it is about could not be read: the person a token or a ' +
+      'stored grant names by subject, or the token register\'s row for a ' +
+      'subject_token with a pairwise or an ephemeral subject. Nothing was ' +
+      'issued, and the same request works once the store answers. An ' +
+      'authorization code is spent all the same.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1131',
-    summary: 'A token exchange was refused because its subject_token, with ' +
-      'a pairwise or an ephemeral subject, is about nobody the directory ' +
-      'holds: the person was deleted, or, in product, the token register ' +
-      'does not say whom the token is about and its sign-on session has ' +
-      'ended.',
+    summary: 'A token request was refused because its subject_token, its ' +
+      'actor_token or the code, device code, CIBA request or offer it ' +
+      'redeems is about nobody the directory holds: the person was ' +
+      'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
+      'token register does not say whom the token is about and its sign-on ' +
+      'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
@@ -17895,6 +17908,21 @@ const CODES = [
     summary: 'A SCIM credential was accepted, and the account it belongs to ' +
       'is disabled or could not be read.',
     spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0098',
+    summary: 'A SCIM write carried a credential a browser sends by itself ' +
+      '(a sign-on session, a client certificate, HTTP Basic or Digest) and ' +
+      'was made by a page on another site, so it was not taken.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0099',
+    summary: 'A HOBA key registration was refused: it carried a sign-on ' +
+      'session and was made by a page on another site.',
+    spec: 'HTTP 403 JSON on /.well-known/hoba/register' },
+  { code: 'STS-SCIM-0100',
+    summary: 'A HOBA key registration was refused because the sign-in of ' +
+      'the session it was made on is older than account.recentAuthMinutes. ' +
+      'The person signs in again and registers the key.',
+    spec: '' },
+
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -20764,6 +20792,12 @@ const CODES = [
       'registration of its client was withdrawn or its entry deleted, or by ' +
       'being rotated.',
     spec: 'HTTP 401 invalid_token' },
+  { code: 'STS-SSF-0179',
+    summary: 'A verified TLS client certificate or an HTTP Basic ' +
+      'credential was not taken as a Shared Signals receiver\'s on a write, ' +
+      'because a page on another site made the request in a browser. With a ' +
+      'certificate the request is judged as one without it.',
+    spec: 'HTTP 401 with a WWW-Authenticate challenge, for Basic' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -20825,8 +20859,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-RISK-0013',
     summary: 'A sign-in could not be assessed for risk (the store or a ' +
-      'dataset lookup failed part-way). The sign-in stands; only its ' +
-      'assessment is missing.',
+      'dataset lookup failed part-way). The sign-in stands; in product mode ' +
+      'what it would be issued is refused until its risk can be read ' +
+      '(STS-XACML-0363).',
     spec: '' },
   { code: 'STS-RISK-0014',
     summary: 'A dataset import was refused because nobody has accepted its ' +
@@ -23157,6 +23192,11 @@ const CODES = [
       'answer did not say what was shown. Nothing was recorded, and the page ' +
       'asks again.',
     spec: 'HTTP 409 on the approval page, 400 on the portal' },
+  { code: 'STS-GNAP-0914',
+    summary: 'A GNAP grant or token was not continued, rotated or derived ' +
+      'from, because its resource owner is nobody the directory holds now, ' +
+      'or could not be read.',
+    spec: 'HTTP 401, or 503 where they could not be read' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +

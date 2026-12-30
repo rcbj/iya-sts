@@ -41,9 +41,9 @@
 //
 // The door `via` is `verify()`'s own sentence ("an LDAP simple bind"), kept as
 // it is, because that is what an operator reading the page wants to see.
-// Kerberos is the one password door not here: a pre-authentication failure
-// is decided inside `kerberos/krb5_kdc.js`, which does not call `verify()`
-// (`kerberos/CLAUDE.md`).
+// The KDC verifies a password as a KEY and never calls `verify()`, so
+// `kerberos/krb5_kdc.js` calls `recordFailure()` itself (door "a Kerberos
+// AS-REQ"), for a person of the directory only.
 //
 // A LIBRARY (rule 3): no route. `credentials.ts` requires it lazily.
 // ===========================================================================

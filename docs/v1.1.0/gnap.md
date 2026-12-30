@@ -435,6 +435,12 @@ taken only from the client instance whose key it is: that key has to sign the
 grant request. It is not taken from any other request, and a request with no
 other assertion is refused `unknown_user` (`STS-GNAP-0074`).
 
+**An assertion names the person it was issued about**, by the name they have
+now. A `saml2` assertion says who that is through the sign-on session it was
+issued in (its `SessionIndex`), or through its own ID when it was issued in
+none. One whose session is over, or that says neither, is read as a hint: the
+person is asked, and nothing is skipped.
+
 A client that skips interaction **without** a user assertion acts for nobody:
 nothing is asked, and no subject information is released.
 

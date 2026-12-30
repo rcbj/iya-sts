@@ -1366,6 +1366,11 @@ function checkTransfer(request) {
 function riskFactsOf(asked, faults) {
   log.debug("Entering riskFactsOf().");
   if (Object.prototype.hasOwnProperty.call(asked, 'risk')) {
+    if (asked.risk && asked.risk.unread === true) {
+      noteFault(faults, 'the risk of this sign-in', null);
+      log.debug("Leaving riskFactsOf(). The caller could not read it.");
+      return null;
+    }
     log.debug("Leaving riskFactsOf(). The caller's.");
     return asked.risk || null;
   }
@@ -1373,6 +1378,10 @@ function riskFactsOf(asked, faults) {
   try {
     facts = require('../risk/risk_engine').factsForIssuance(Object.assign({
       realm: require('./realms').currentId() }, asked));
+    if (facts && facts.unread === true) {
+      facts = null;
+      noteFault(faults, 'the risk facts', null);
+    }
   } catch (e) {
     log.debug("Caught in riskFactsOf(): " + ((e && e.message) || e));
     noteFault(faults, 'the risk facts', e);
@@ -1469,8 +1478,8 @@ function deviceRequirementOf() {
 function noteFault(faults, what, e) {
   log.debug("Entering noteFault(). " + what);
   if (faults && !(e && e.code === 'MODULE_NOT_FOUND')) {
-    faults.push(what + ' could not be read (' + ((e && e.message) || e) +
-                ')');
+    faults.push(what + ' could not be read' +
+                (e ? ' (' + (e.message || e) + ')' : ''));
   }
   log.debug("Leaving noteFault().");
 }

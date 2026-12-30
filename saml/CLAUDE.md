@@ -2006,3 +2006,28 @@ Response, and keeps that row when it cannot.
 `tests/saml_signing_fail_closed.js` drives every row above with a signer that
 throws, handed to each instance through its deps, in development and in
 product.
+
+## Whose an assertion is, in its ID (`assertion_subject.ts`, 2026-12-29)
+
+A NameID is a name, and a name may be given to somebody else. An assertion
+issued on a sign-on session says whose it is through its `SessionIndex`; one
+of the token service's has none (its `SessionIndex` is its own ID). So an
+assertion's ID carries a digest of itself and of the subject its NameID named
+at the issue: `_<32 hex>.p<32 hex>`, before a cell's tag. The signature
+covers it, nothing is stored, and any process or cell can ask whether whoever
+has the name now is its person: `isAbout()` answers true, false, or null
+where the ID does not say (nobody the directory held, or an assertion from
+before this). WS-Trust, GNAP and `POST /xacml/pep/identity` ask it, and none
+takes one that neither says nor names a live session for a person of this
+directory. A directory that cannot be read issues no assertion. **An ID is
+opaque to everybody else**: a relying party compares it whole.
+`tests/renamed_person_sessions.js`.
+
+## Whom a query is answered about (`SamlCells.subjectNow()`, 2026-12-29)
+
+A query carries no cookie, so nothing before its handler asked a person's
+home cell or read their name again. `/saml2/aa` and `/saml11/responder` do
+both once the session is chosen, before the issuance policy is asked. An
+AuthenticationQuery reads only the sessions of that subject. The NameID
+answered with stays the one the party was given in SAML 2.0.
+`tests/renamed_person_sessions.js`, `tests/cell_home_unanswered.js`.

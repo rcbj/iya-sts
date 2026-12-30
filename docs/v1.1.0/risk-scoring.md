@@ -41,8 +41,9 @@ Every assessment is shown in the admin console at **Monitoring → Risk**
   sign-in is UNSCORED, because there is nothing yet to compare it with.
 - **A history of refused passwords** from every door that checks one: the
   sign-in screen, an LDAP bind, the OAuth password grant, WS-Trust, SCIM and
-  Shared Signals Basic authentication, and EST. Each is attributed to a
-  person, or to a digest of a name that matched nobody, and to a network.
+  Shared Signals Basic authentication, EST, and Kerberos pre-authentication.
+  Each is attributed to a person, or to a digest of a name that matched
+  nobody, and to a network. Kerberos records people only.
 - **External datasets** supply geolocation, the network an address belongs
   to, Tor exits, IP reputation and your own allow and deny lists. The
   deployment supplies them and imports them into its own database at install
@@ -234,6 +235,11 @@ the address whatever the model thinks of the person's habits, and what to do
 about it is a decision, so it is made in the policy.
 
 ## How a score decides
+
+**A sign-in whose risk could not be read** (the store or a dataset lookup
+failed, `STS-RISK-0013`) is not treated as one with no risk. In product mode
+what it would be issued, a Kerberos ticket included, is refused
+(`STS-XACML-0363`) until the risk can be read; development mode issues it and logs the failure.
 
 A score decides nothing by itself. The service's **issuance policy** — the
 XACML policy asked before anything is issued, whether a session, an access

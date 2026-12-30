@@ -163,6 +163,10 @@ class PortalAccessRequests {
         } },
       { method: 'POST', path: ctx.BASE + '/access-requests',
         operationId: 'decideAccessRequest', access: 'person', body: DECIDE_FORM,
+        // An approval gives access; a refusal or a revocation does not.
+        recentAuthFor: function (body): boolean {
+          return String((body || {}).action || '') === 'approve';
+        },
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           return self.decide(ctx, res, caller, input.body);
