@@ -87,7 +87,8 @@ async function ask(w, body, over) {
     clientId: CLIENT, issuer: ISSUER, algorithm: 'RS256',
     tokenKind: (token, claims) => server.ownTokenKind(token, claims),
     boundIdTokenRefusal: () => null,
-    sessionIsLive: () => w.live, homeRefusal: async () => w.home || '',
+    sessionIsLive: (sid, name) => w.live && sid === 's-1' &&
+      name === (w.signedIn || w.owner.name), homeRefusal: async () => w.home || '',
     personOf: (claims) => helpers.nameForSubject(claims.sub),
     emailOf: (name) => name + '@example.test' }, over || {}));
   log.debug('Leaving ask().');
@@ -146,9 +147,14 @@ async function authority(t, k) {
   log.debug('Entering authority().');
   const w = setting(k);
   const other = world.person(k, 'other-' + w.agent.id.slice(0, 6));
-  t.equal(code(await ask(w, { id_token: await idToken(w, {
-    sub: helpers.subjectForName(other.name) }) })), 'STS-KAIF-0006',
-  'B. a person who delegated nothing gets nothing');
+  const theirs = { id_token: await idToken(w, {
+    sub: helpers.subjectForName(other.name) }) };
+  t.equal(code(await ask(w, theirs)), 'STS-KAIF-0004',
+    'B. a session of somebody else is no sign-in');
+  w.signedIn = other.name;
+  t.equal(code(await ask(w, theirs)), 'STS-KAIF-0006',
+    'B. a person who delegated nothing gets nothing');
+  w.signedIn = '';
   t.equal(k.delegations.delegatesOf(other.dn).relationships.length, 0,
           'B. and no delegation is made for them');
   const second = world.agent(k, w.owner);
@@ -204,6 +210,7 @@ async function tokens(t, k) {
     'for another client': await idToken(w, { aud: 'x', azp: 'x' }),
     'of another issuer': await idToken(w, { iss: 'https://else.example' }),
     'an access token': await idToken(w, {}, 'at+jwt'),
+    'one that names no sign-in': await idToken(w, { sid: undefined }),
     'one from an exchange': await idToken(w, { sts_origin_clients:
       [{ client_id: 'another', at: now * 1000 }] }),
     'one whose origins are sealed': await idToken(w, { sts_oc: 'x' }),

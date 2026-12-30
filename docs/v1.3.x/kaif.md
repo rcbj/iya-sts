@@ -68,7 +68,8 @@ the same controls.
    ([Agent delegation](agent-delegation.md)). It lists the scopes, the
    audience and the operations. A scope may have `*` for a part, such as
    `vault:read:*`. A pattern never covers a scope that needs a role, or one
-   of the service's own protected scopes: list those by name. In product mode
+   of the service's own protected scopes: list those by name. An agent that
+   asks for a pattern with such a scope inside it is refused. In product mode
    the API has to declare each scope a person delegates, and a pattern is
    declared the same way, as a permission of its own. A declared permission is
    an operation, so give it a class that runs without an approval in
@@ -86,7 +87,9 @@ the same controls.
 ## Ask for a grant
 
 The web application sends the person's ID token. It must come from the person
-signing in to that application: an ID token from a token exchange is refused.
+signing in to that application, and the person must still be signed in. An ID
+token from a token exchange, or from a grant that uses another issuer's
+assertion, is refused.
 
 ```bash
 curl -X POST $STS/provision \
@@ -139,7 +142,9 @@ A pattern does not get around the realm's rules. When you ask for
 operation classes and the agent policy are asked about `vault:delete:keys`.
 When you ask for a pattern itself, they are also asked about every operation
 inside it that is on the never list, has a class, or is a permission of the
-API, and the pattern is refused if one of those is. A policy rule of your own
+API, and the pattern is refused if one of those is. An entry of the never list
+or of the classes may be a pattern too: `vault:delete:*` bars every scope
+inside it. A policy rule of your own
 about one scope is not applied to a pattern that covers it, so ask for scopes
 by name where you have such rules. An operation
 that needs a person's approval is always refused here, because a KAIF request

@@ -751,9 +751,10 @@ class TransactionToken {
     const scopes = this.spelled(TransactionToken.words(asked.body.scope),
                                 rests.audiences, facts);
     const within = rests.derivedFrom ? require('./agent_renewal').kaifWithin(
-      rests.relationshipId, scopes) : {};
+      rests.relationshipId, scopes, rests.audiences) : {};
     scopes.forEach(function (scope): void {
-      const under = within[scope] ? { under: within[scope] } : {};
+      const under = within[scope] !== undefined
+        ? { under: within[scope] } : {};
       (rests.audiences.length ? rests.audiences : [undefined])
         .forEach(function (target): void {
           questions.push(target === undefined ? { scope: scope, ...under }

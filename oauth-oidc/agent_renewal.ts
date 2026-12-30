@@ -197,7 +197,8 @@ class AgentRenewal {
       // are asked about that one, and the policies about the scope.
       const names = AgentRenewal.identifiers(scopes, audiences);
       const under: Record<string, string> = body.kaif
-        ? AgentRenewal.kaifWithin(relationshipId, scopes.concat(names)) : {};
+        ? AgentRenewal.kaifWithin(relationshipId, scopes.concat(names),
+                                  audiences) : {};
       // A GNAP token's `aud` is its resource servers' names, and what a
       // delegation lists is where its rights are.
       const targets = rights.targets.length ? rights.targets : audiences;
@@ -208,7 +209,7 @@ class AgentRenewal {
         relationshipId: relationshipId,
         sessionId: String(body.sessionId || ''), door: 'use',
         grant: relationshipId ? '' : 'client_credentials' },
-      [...new Set(scopes.concat(names))].map((one) => under[one]
+      [...new Set(scopes.concat(names))].map((one) => under[one] !== undefined
         ? { scope: one, under: under[one] } : { scope: one })
         .concat(targets.map((one) => ({ target: one })) as Json[],
           [].concat(body.operations || []).map((one) =>
@@ -260,21 +261,26 @@ class AgentRenewal {
   }
 
   /**
-   * The scope of the delegation that each of a KAIF token's is inside. One
-   * that none covers has no entry, and no link allows it.
+   * The scope of the delegation that each of a KAIF token's is inside, or ''
+   * for one that none covers, which no link allows.
    *
    * @param relationshipId - the delegation the token was issued on
    * @param scopes - the token's scopes
+   * @param audiences - the APIs it is for
    * @returns the delegation's scope, by each scope
    */
-  static kaifWithin(relationshipId: string, scopes: string[]):
-      Record<string, string> {
+  static kaifWithin(relationshipId: string, scopes: string[],
+      audiences: string[]): Record<string, string> {
     log.debug("Entering AgentRenewal.kaifWithin().");
     const read = require('../common/agent_delegations').read(relationshipId);
     const held: string[] = read && read.ok === true
       ? (read.relationship.scopes || []).map(String) : [];
+    const out = require('./kaif_exchange').within(held, scopes, audiences);
+    scopes.forEach(function (one) {
+      out[one] = out[one] || '';
+    });
     log.debug("Leaving AgentRenewal.kaifWithin().");
-    return require('./kaif_exchange').within(held, scopes);
+    return out;
   }
 
   /**

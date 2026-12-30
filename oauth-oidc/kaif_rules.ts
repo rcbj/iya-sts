@@ -144,6 +144,24 @@ class KaifRules {
   }
 
   /**
+   * Whether two scopes, either of which may be a pattern, have a scope in
+   * common. Without the case, as the realm's own lists are compared.
+   *
+   * @param one - a scope or a pattern
+   * @param other - a scope or a pattern
+   * @returns whether something is inside both
+   */
+  static meets(one: string, other: string): boolean {
+    log.debug("Entering KaifRules.meets().");
+    const a = KaifRules.segments(String(one).toLowerCase());
+    const b = KaifRules.segments(String(other).toLowerCase());
+    const out = !!a && !!b && a.length === b.length &&
+      a.every((part, i) => part === '*' || b[i] === '*' || part === b[i]);
+    log.debug("Leaving KaifRules.meets(). " + out);
+    return out;
+  }
+
+  /**
    * The scopes asked for that something held does not cover.
    *
    * @param held - the scopes held

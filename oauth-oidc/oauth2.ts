@@ -6234,8 +6234,10 @@ class OAuth2Server {
     // AND NATIVE SSO (#130) NEEDS IT WHATEVER THOSE SAY: the second app's
     // exchange checks that the ID Token's `sid` names the session the
     // device_secret is bound to (Native SSO section 3.4).
+    // AND KAIF (#3625): a delegation grant is issued on an ID Token whose
+    // `sid` names a live sign-in of the person, and on no other.
     if (opts.session_id && (frontchannel.enabled() || backchannel.enabled() ||
-                            opts.device_secret)) {
+                            opts.device_secret || KaifSettings.enabled())) {
       payload.sid = opts.session_id;
     }
     // OPENID CONNECT ENTERPRISE EXTENSIONS (#148), sections 2.1 to 2.3.
@@ -20919,11 +20921,18 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return self.oauthError(res, 401, fapiAuth.error, fapiAuth.description);
     }
+    // A KAIF EXCHANGE THAT NAMES NO CLIENT, where the realm takes the agent's
+    // JWT-SVID alone (#3625), has no client to authenticate: the SVID is what
+    // is proved, with the agent's own key. One that names a client is judged.
+    // Under FAPI, above, a client authenticates and there is no such request.
+    const clientlessKaif = !client.client_id && kaifPresented &&
+      KaifSettings.enabled() && !KaifSettings.clientAuthenticates();
     // ASVS 5.0.0 10.4.16 (#3477): a public-key method, beside FAPI rather
     // than inside it, so the setting holds with FAPI off. The four named
     // public clients are the exemption.
-    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
-      clientObservation.method, client.client_id);
+    const pkAuth = clientlessKaif ? null
+      : clientAuth.publicKeyAuthenticationRefusal(clientObservation.method,
+        client.client_id);
     if (pkAuth) {
       if (presented.basic) {
         res.set('WWW-Authenticate', self.basicChallenge());
@@ -21148,10 +21157,7 @@ class OAuth2Server {
     // (#158) in single-node. A wallet that NAMES a client is still judged.
     const clientlessPreAuthorized = !client.client_id &&
       grant === 'urn:ietf:params:oauth:grant-type:pre-authorized_code';
-    // Nor is a KAIF exchange that names none, where the realm takes the
-    // agent's JWT-SVID alone (#3625). One that names a client is judged.
-    const clientlessKaif = !client.client_id && kaifPresented &&
-      KaifSettings.enabled() && !KaifSettings.clientAuthenticates();
+    // Nor is a KAIF exchange that names none (`clientlessKaif`, above).
     if (mode.requiresConfidentialClientAuthentication() &&
         !clientlessAssertion && !clientlessPreAuthorized &&
         !clientlessKaif &&
@@ -28595,7 +28601,7 @@ class OAuth2Server {
   // delegate to the API (#186). What it presents was issued for the agent, so
   // that application is the source too: who may pass work on to whom is the
   // delegation register's to say. A request that names no client is judged by
-  // the agent's own, where it has one. Null where it is allowed, or where the
+  // the agent's own. Null where it is allowed, or where the
   // policy does not enforce it.
   private kaifPolicyRefusal(act: { username: string, clientId: string,
       agent: string, audience: string }): { target: boolean } | null {
@@ -28604,18 +28610,21 @@ class OAuth2Server {
     const own: string[] = act.clientId ? [act.clientId]
       : require('../common/agents').clientsOf(act.agent.replace(
         /^urn:uuid:/i, ''), Date.now(), { unread: 'throw' });
-    const actor = own.length === 1 ? own[0] : act.agent;
-    const said = delegationPolicy.decide({ protocol: 'OAuth 2.0',
-      presentsClientId: true, requested: 'delegation', actor: actor,
-      subject: act.username, source: [actor], targets: [act.audience],
-      targetKind: 'audience' });
-    if (!said.allowed) {
-      log.info('oauth2: the delegation policy ' + (said.enforced ? 'refused'
-        : 'would have refused') + ' a KAIF exchange: ' + said.why);
-    }
-    log.debug("Leaving OAuth2Server.kaifPolicyRefusal(). " + said.allowed);
-    return said.allowed || !said.enforced ? null
-      : { target: /target/.test(String(said.refusal)) };
+    // Which of several it is acting as is not said, so each has to be allowed.
+    const no = (own.length ? own : [act.agent]).map(function (actor) {
+      const said = delegationPolicy.decide({ protocol: 'OAuth 2.0',
+        presentsClientId: true, requested: 'delegation', actor: actor,
+        subject: act.username, source: [actor], targets: [act.audience],
+        targetKind: 'audience' });
+      if (!said.allowed) {
+        log.info('oauth2: the delegation policy ' + (said.enforced
+          ? 'refused' : 'would have refused') + ' a KAIF exchange: ' +
+          said.why);
+      }
+      return said;
+    }).filter((said: Json) => !said.allowed && said.enforced)[0];
+    log.debug("Leaving OAuth2Server.kaifPolicyRefusal(). " + !no);
+    return no ? { target: /target/.test(String(no.refusal)) } : null;
   }
 
   private kaifProvisionEndpoint(req: Req, res: Res): Json {
@@ -28704,7 +28713,8 @@ class OAuth2Server {
         self.ownTokenKind(token, claims),
       boundIdTokenRefusal: (claims: Json) =>
         self.boundIdTokenRefusal(claims, jkt),
-      sessionIsLive: (id: string) => self.sessionIsLive(id),
+      sessionIsLive: (id: string, username: string) =>
+        self.sessionIsLive(id, username),
       ...self.kaifPeople()
     });
     if (made.refused) {

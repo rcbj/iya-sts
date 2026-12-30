@@ -177,7 +177,8 @@ class KaifExchange {
    * delegation grant, or its subject an access token that says `kaif`.
    * Nothing is believed of it yet. Whose it is is not asked either: one of
    * another authorization server is refused here, and not exchanged as a
-   * token of another protocol.
+   * token of another protocol. Where KAIF is off, that claim means nothing
+   * on a token this realm did not sign.
    *
    * @param body - the Token Request
    * @returns true when `exchange()` answers it, on or off
@@ -200,9 +201,24 @@ class KaifExchange {
             ((e && (e as Error).message) || e));
         }
       }
-      yes = !!claims && !!claims.kaif;
+      yes = !!claims && !!claims.kaif && (KaifSettings.enabled() ||
+        subject.indexOf('.') < 0 || KaifExchange.isOurs(subject));
     }
     log.debug("Leaving KaifExchange.isPresented(). " + yes);
+    return yes;
+  }
+
+  // Whether this realm signed a token, ended or not.
+  private static isOurs(token: string): boolean {
+    log.debug("Entering KaifExchange.isOurs().");
+    let yes = false;
+    try {
+      yes = !!helpers.verifyOwnJws(token, { ignoreExpiration: true });
+    } catch (e) {
+      log.debug("Caught in KaifExchange.isOurs(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving KaifExchange.isOurs(). " + yes);
     return yes;
   }
 
@@ -210,18 +226,35 @@ class KaifExchange {
    * The delegation's scope that each scope is inside (`KaifRules.within()`).
    * A scope that a role or a declaration guards is inside no pattern: whoever
    * delegated was asked whether they hold what they listed, so it counts only
-   * where it is listed by its name.
+   * where it is listed by its name. A pattern asked for as one is good for
+   * all that is inside it, so it is covered only where none of that is
+   * guarded, and a short name is the permission of the API it is asked at.
    *
    * @param held - the delegation's scopes
    * @param asked - the scopes asked for, or on a token
+   * @param audiences - the APIs they are for
    * @returns the delegation's scope, by each scope one covers
    */
-  static within(held: string[], asked: string[]): Record<string, string> {
+  static within(held: string[], asked: string[], audiences: string[]):
+      Record<string, string> {
     log.debug("Entering KaifExchange.within().");
     const out = KaifRules.within(held, asked);
     const authority = require('../common/delegator_authority');
+    const applications = require('../common/applications');
+    // What else a scope may be the name of, by what guards it.
+    const known: string[][] = require('../common/scope_policy')
+      .protectedScopes().map((one: string) => [one]);
+    audiences.forEach(function (audience) {
+      const app = applications.forAudience(audience);
+      (app ? applications.permissionsOf(app) : []).forEach((one: Json) =>
+        known.push([String(one.id), String(one.name)]));
+    });
     Object.keys(out).forEach(function (one) {
-      if (out[one] !== one && authority.isGuarded(one)) {
+      const hidden = known.some((names) =>
+        names.some((name) => KaifRules.meets(one, name)) &&
+        !names.some((name) => held.indexOf(name) >= 0) &&
+        authority.isGuarded(names[0]));
+      if (hidden || (out[one] !== one && authority.isGuarded(one))) {
         delete out[one];
       }
     });
@@ -445,7 +478,7 @@ class KaifExchange {
     const scopes = Array.from(new Set(wanted.length ? wanted
       : subject.scopes));
     const under = KaifExchange.within((relationship.scopes || [])
-      .map(String), scopes);
+      .map(String), scopes, asked.audiences);
     if (!scopes.length || !scopes.every((one) => !!under[one]) ||
         KaifRules.uncovered(subject.scopes, scopes).length) {
       log.debug("Leaving KaifExchange.allowed(). The scope.");

@@ -71,7 +71,8 @@ interface Asked {
   tokenKind(token: string, claims: Json): string;
   /** Why a key-bound ID Token may not be used here, or null. */
   boundIdTokenRefusal(claims: Json): Json | null;
-  sessionIsLive(id: string): boolean;
+  /** Whether a sign-on session is live, and that person's. */
+  sessionIsLive(id: string, username: string): boolean;
   /** The username of a verified ID Token's subject, or ''. */
   personOf(claims: Json): string;
   /** Why the cell a person is homed in refuses them, or ''. */
@@ -266,15 +267,18 @@ class KaifGrant {
         .indexOf(asked.clientId) >= 0 &&
       typeof claims.exp === 'number' && !!claims.jti &&
       asked.tokenKind(token, claims) === 'id_token' &&
-      // One from an exchange says which clients' tokens it came from. Only a
-      // sign-in at this client is the person's own word.
+      // Only a sign-in at this client is the person's own word. One from an
+      // exchange says which clients' tokens it came from, and one issued on
+      // somebody else's assertion names no session of this service.
+      !!claims.sid &&
       !TokenOrigins.of(claims).length && claims.sts_oc === undefined &&
       !this.deps.isRevoked(String(claims.jti)) &&
       !this.deps.endedTokenCode(claims) &&
-      !asked.boundIdTokenRefusal(claims) &&
-      (!claims.sid || asked.sessionIsLive(String(claims.sid)));
+      !asked.boundIdTokenRefusal(claims);
     const username = good ? asked.personOf(claims) : '';
-    const dn = username ? this.deps.dnOf(username) : '';
+    const dn = username &&
+      asked.sessionIsLive(String(claims.sid), username)
+      ? this.deps.dnOf(username) : '';
     log.debug("Leaving KaifGrant.open(). " + !!dn);
     return dn ? { claims: claims, username: username, dn: dn } : null;
   }

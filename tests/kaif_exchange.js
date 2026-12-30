@@ -83,8 +83,8 @@ async function granted(w, body, agent) {
   log.debug('Entering granted().');
   const idToken = await helpers.signJwtAsOffLoop({ iss: ISSUER,
     sub: helpers.subjectForName(w.owner.name), aud: 'web', azp: 'web',
-    iat: now(), exp: now() + 300, jti: 'idt-' + Math.random() }, 'RS256',
-  undefined, { header: { typ: 'JWT' } });
+    iat: now(), exp: now() + 300, jti: 'idt-' + Math.random(), sid: 's-1' },
+  'RS256', undefined, { header: { typ: 'JWT' } });
   const out = await new KaifGrant().provision({
     body: Object.assign({ id_token: idToken,
       agent_id: (agent || w.agent).spiffe, scope: PATTERN,
@@ -406,6 +406,14 @@ async function kinds(t, k) {
     'H. an access token that says kaif');
   t.check(is({ subject_token: jwt({ iss: 'https://else', kaif: {} }) }),
     'H. another issuer\'s too, to be refused');
+  world.must(config.setOverride('oauth2.kaif', 'off'), 'off');
+  t.check(is({ subject_token: token }), 'H. a grant where KAIF is off');
+  const said = await helpers.signJwtAsOffLoop({ iss: ISSUER, kaif: {} },
+    'RS256', undefined, { header: { typ: 'at+jwt' } });
+  t.check(is({ subject_token: said }), 'H. and this realm\'s own token');
+  t.check(!is({ subject_token: jwt({ iss: 'https://else', kaif: {} }) }),
+    'H. but not another issuer\'s, which the claim says nothing of');
+  world.must(config.setOverride('oauth2.kaif', '00'), 'on');
   t.check(!is({ subject_token: jwt({ iss: ISSUER }) }),
     'H. nor any other token');
   t.check(!is({ subject_token: 'x' }) && !is({}), 'H. nor what is none');
@@ -446,13 +454,23 @@ async function patterns(t, k) {
   t.equal(code(await ask(w, await granted(w, { scope: DELETE }),
     { scope: '' })).split(' ')[1], 'invalid_grant',
   'I. a grant that names it alone buys nothing');
+  world.must(config.setOverride(NEVER, 'vault:delete:*'), 'a pattern');
+  await tried('all of a pattern no agent may do', 'no no no yes');
+  t.equal(renewal.scopeNow(both), KEY, 'I. and of a token\'s scopes');
   world.must(config.setOverride(NEVER, ''), 'none');
+  world.must(config.setOverride(CLASSES, [].concat(was).join(',') +
+    ',vault:delete:*=consequential'), 'a pattern\'s class');
+  await tried('all of a pattern that needs an approval', 'no no no yes');
+  world.must(config.setOverride(CLASSES, [].concat(was).join(',')), 'back');
   const any = setting(k, { scopes: ['*:*', 'report:use'] });
   const wide = await granted(any, { scope: 'account:manage report:use a:b' });
   t.equal(code(await ask(any, wide, { scope: 'a:b' })), 'issued',
     'I. a pattern is good for what nobody guards');
   t.equal(code(await ask(any, wide, { scope: 'account:manage' })),
     'STS-KAIF-0020 invalid_scope 400', 'I. and for nothing that is guarded');
+  t.equal(code(await ask(any, await granted(any, { scope: '*:*' }),
+    { scope: '*:*' })), 'STS-KAIF-0020 invalid_scope 400',
+  'I. so the pattern itself is not');
   await tried('and all again once it is not', 'yes yes yes yes');
   log.debug('Leaving patterns().');
 }

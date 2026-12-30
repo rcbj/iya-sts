@@ -59,7 +59,8 @@ interface Question {
   acts?: string;
   // The delegation's scope that `scope` is inside, where that is a pattern
   // (KAIF, #3625). The links are asked about this one. The never list, the
-  // classes and the realm's policy are asked about `scope` itself.
+  // classes and the realm's policy are asked about `scope` itself. '' is
+  // inside none, which no link allows.
   under?: string;
 }
 
@@ -348,7 +349,7 @@ class AgentVerdicts {
       facts.holders.forEach(function (holder) {
         if (AgentVerdicts.listed(holder, value[0])) {
           out.push(AgentVerdicts.text(holder.id, value[0],
-            value[0] === 'scope' && question.under
+            value[0] === 'scope' && question.under !== undefined
               ? question.under : value[1]) + END);
         }
       });
@@ -356,39 +357,54 @@ class AgentVerdicts {
     return out;
   }
 
-  // The operations a pattern scope is good for that somebody said anything
-  // about: those of the never list, those with a class, and the permissions
-  // of the APIs asked about. One question for each, about the same links.
+  // What a scope delegated through a pattern is good for that somebody said
+  // anything about: the entries of the never list and the classes it meets,
+  // which may be patterns too, and, where it is a pattern itself, the
+  // permissions of the APIs asked about. At an API with a base URI a scope
+  // is its short name as well. One question for each, about the same links.
   private static inside(action: string, facts: Facts, question: Question,
       all: Question[]): Question[] {
     helpers.log.debug("Entering AgentVerdicts.inside().");
-    const pattern = String(question.scope || '').toLowerCase();
-    if (!question.under || pattern.split(':').indexOf('*') < 0) {
-      helpers.log.debug("Leaving AgentVerdicts.inside(). Not a pattern.");
+    if (!question.under) {
+      helpers.log.debug("Leaving AgentVerdicts.inside(). Not a pattern's.");
       return [];
     }
     const rules = require('../oauth-oidc/kaif_rules');
     const applications = require('../common/applications');
+    const own = String(question.scope || '').toLowerCase();
+    const pattern = own.split(':').indexOf('*') >= 0;
     const named = new Map<string, string>();
+    const texts = [own];
     const note = function (scope: string, operation: string): void {
       const text = String(scope).trim();
-      if (rules.covers([pattern], text.toLowerCase())) {
+      if (text.toLowerCase() !== own &&
+          texts.some((one) => rules.meets(one, text))) {
         named.set(text + ' ' + operation, operation);
       }
     };
+    const apps = Array.from(new Set(all.map((one) =>
+      one.audience || one.target).concat([facts.audience]).filter(Boolean)
+      .map(String))).map((one) => applications.forAudience(one))
+      .filter(Boolean);
+    apps.forEach(function (app: Json): void {
+      const base = String(applications.permissionBaseOf(
+        (app.fields || {}).oauthPermissionBaseUri) || '').toLowerCase();
+      if (base && own.indexOf(base) === 0) {
+        texts.push(own.slice(base.length));
+      }
+    });
     facts.forbidden.operations.forEach((one) => note(one, one));
-    (facts.classes || []).forEach((one: Json) =>
-      note(one.operation, one.operation));
-    new Set(all.map((one) => one.audience || one.target)
-      .concat([facts.audience]).filter(Boolean).map(String))
-      .forEach(function (audience) {
-        const app = applications.forAudience(audience);
-        (app ? applications.permissionsOf(app) : []).forEach(
-          function (one: Json): void {
-            note(one.name, one.name);
-            note(one.id, one.name);
-          });
-      });
+    // A scope that is one operation is asked by that one's class already.
+    (facts.classes || []).filter((one: Json) => pattern ||
+      String(one.operation).split(':').indexOf('*') >= 0)
+      .forEach((one: Json) => note(one.operation, one.operation));
+    if (pattern) {
+      apps.forEach((app: Json) => applications.permissionsOf(app).forEach(
+        function (one: Json): void {
+          note(one.name, one.name);
+          note(one.id, one.name);
+        }));
+    }
     const out = Array.from(named).map((one): Question => Object.assign(
       { scope: one[0].slice(0, one[0].length - one[1].length - 1),
         under: question.under },

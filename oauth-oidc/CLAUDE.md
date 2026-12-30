@@ -7464,12 +7464,17 @@ names.
   is itself a pattern is kept only where every operation those lists name
   inside it is.
 * **An agent gets no ID Token from an exchange (`noIdToken`), and `/provision`
-  takes none that came from one**: `token_origins.ts`'s list says so. With one
-  an agent could renew its own grant, and outlive the one it was given.
+  takes only one from a sign-in**: it has to name a live session of its person
+  (`sid`, which every ID Token issued on a session carries while KAIF is on)
+  and no origin (`token_origins.ts`). An exchange of this realm's token leaves
+  origins; a grant on another issuer's assertion leaves neither. With any
+  other an agent could renew its own grant, and outlive the one it was given.
 * **The delegation policy is asked as the ordinary exchange asks it**
   (`kaifPolicyRefusal()`).
 * **A client that is named authenticates**, also where the realm takes the
-  SVID alone. The SPIFFE ID stands for a client only where none was named, so
+  SVID alone. A request that names none has no client to authenticate, so
+  the public-key rule passes over it too; FAPI's does not, and a FAPI realm
+  takes no such request. The SPIFFE ID stands for a client only where none was named, so
   product's rule about unregistered clients passes over it on a KAIF token
   alone.
 * **The clock skew is an expiry's** (`KaifRules.endFor()`), the JWT-SVID's too:

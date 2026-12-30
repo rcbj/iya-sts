@@ -100,12 +100,23 @@ function setting(k, proved, terms) {
   return w;
 }
 
+// The person's sign-on session, begun once.
+function signedIn(w) {
+  log.debug('Entering signedIn().');
+  w.sid = w.sid || require('../authn/authn').startSession(
+    { set: function () {}, req: null }, w.owner.name, ['pwd'], '1', 'Test',
+    {}).id;
+  log.debug('Leaving signedIn().');
+  return w.sid;
+}
+
 async function idToken(place, w, over) {
   log.debug('Entering idToken().');
   const out = await helpers.signJwtAsOffLoop(Object.assign({
     iss: place.base, sub: helpers.subjectForName(w.owner.name),
     aud: w.agent.client, azp: w.agent.client, iat: now(), exp: now() + 300,
-    jti: 'idt-' + Math.random() }, over || {}), 'RS256', undefined,
+    jti: 'idt-' + Math.random(), sid: signedIn(w) },
+  over || {}), 'RS256', undefined,
   { header: { typ: 'JWT' } });
   log.debug('Leaving idToken().');
   return out;
@@ -163,6 +174,9 @@ async function identity(t, k, place) {
     [{ client_id: 'elsewhere', at: Date.now() }] });
   t.equal(said(await provision(place, w, from, PATTERN)),
     '400 invalid_grant', 'A. an exchanged ID Token is not a sign-in');
+  t.equal(said(await provision(place, w, await idToken(place, w,
+    { sid: undefined }), PATTERN)), '400 invalid_grant',
+  'A. nor one issued on no session');
   log.debug('Leaving identity().');
 }
 
@@ -201,7 +215,8 @@ async function product(t, k, place) {
   field(k, API, 'oauthPermission', KEY + '|One key');
   field(k, API, 'oauthPermission', PATTERN + '|Everything in the vault');
   world.must(config.setOverride('agents.operationClasses',
-    'read=read,openid=read,' + KEY + '=read'), 'classes');
+    'read=read,openid=read,' + KEY + '=read,' + PATTERN + '=read'),
+  'classes');
   const ONE = DECLARED + 'vault:read:key';
   const w = setting(k, place.proved, { scopes: [DECLARED + PATTERN],
     audiences: [DECLARED], resources: [DECLARED] });
@@ -212,9 +227,17 @@ async function product(t, k, place) {
   world.must(config.setOverride('global.mode', 'product'), 'product');
   const there = { scope: ONE, audience: DECLARED };
   const none = { client_id: null, client_secret: null, ...there };
+  // As product has it, where nothing sets it: a client proves a key, and a
+  // request that names none has none to prove.
+  const STRICT = 'oauth2.requirePublicKeyClientAuthentication';
+  world.must(config.setOverride(STRICT, 'true'), 'public keys');
   const bare = await exchange(place, w, given, none);
   t.equal(said(bare), '200 issued', 'C. no client named, in product',
     JSON.stringify(bare.json));
+  const kept = await exchange(place, w, given, there);
+  t.equal(kept.json.error, 'invalid_client',
+    'C. a client that is named still proves one', said(kept));
+  world.must(config.setOverride(STRICT, 'false'), 'secrets');
   const told = bare.json.access_token ? await post(place,
     '/oauth2/introspect', { client_id: API, client_secret: 'api-s3cret',
       token: bare.json.access_token }) : { json: {} };
@@ -233,7 +256,31 @@ async function product(t, k, place) {
   field(k, API, 'oauthRoleGatedPermission', KEY);
   t.equal(said(await exchange(place, w, given, there)),
     '400 invalid_scope', 'D. a permission a role gates is in no pattern');
+  const wide = await granted(place, w, DECLARED + PATTERN);
+  const all = { scope: DECLARED + PATTERN, audience: DECLARED };
+  field(k, w.agent.client, 'oauthDelegatedPermission', all.scope);
+  t.equal(said(await exchange(place, w, wide, all)), '400 invalid_scope',
+    'D. nor is the pattern good while one inside it is gated');
   field(k, API, 'oauthRoleGatedPermission', KEY, 'remove');
+  const open = await exchange(place, w, wide, all);
+  t.equal(said(open), '200 issued', 'D. and it is once none is',
+    JSON.stringify(open.json));
+  const active = async function () {
+    return (await post(place, '/oauth2/introspect', { client_id: API,
+      client_secret: 'api-s3cret', token: open.json.access_token }))
+      .json.active;
+  };
+  t.equal(await active(), true, 'D. its token is active');
+  field(k, API, 'oauthRoleGatedPermission', KEY);
+  t.equal(await active(), false, 'D. until one is gated');
+  field(k, API, 'oauthRoleGatedPermission', KEY, 'remove');
+  const NEVER = 'agents.neverOperations';
+  world.must(config.setOverride(NEVER, KEY), 'never');
+  t.equal([said(await exchange(place, w, given, there)),
+    said(await exchange(place, w, wide, all))].join(),
+  '400 invalid_grant,400 invalid_grant',
+  'D. one barred by its short name is refused, and so is the pattern');
+  world.must(config.setOverride(NEVER, ''), 'none');
   field(k, w.agent.client, 'appAllowedToDelegateTo', API, 'remove');
   t.equal(said(await exchange(place, w, given, there)),
     '400 invalid_target',
