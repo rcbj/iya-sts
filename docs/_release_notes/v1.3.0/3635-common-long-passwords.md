@@ -1,6 +1,6 @@
 ---
 title: "More common passwords are refused without a network"
-kind: feature
+kind: changed
 issue: 3635
 ---
 A second bundled list holds the ten thousand most common passwords of 12
