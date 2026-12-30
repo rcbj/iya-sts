@@ -435,14 +435,27 @@ class GnapApproval {
     return Math.max(Number.isFinite(base) ? base : 5, stretched);
   }
 
+  // Whether a waiting grant is one person's: by the subject it was queued
+  // for, and by the name where it was queued with none.
+  private isFor(grant: Json, name: string, sub: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering GnapApproval.isFor().");
+    const kept = grant.ownerApproval;
+    const mine = kept.sub ? kept.sub === sub
+      : String(kept.username).toLowerCase() === name;
+    log.debug("Leaving GnapApproval.isFor(). " + mine);
+    return mine;
+  }
+
   // How many grants wait for one person.
   private pendingCount(username: string): number {
     const { log, store } = this.deps;
     const self = this;
     log.debug("Entering GnapApproval.pendingCount().");
+    const who = String(username || '').toLowerCase();
+    const sub = helpers.subjectForName(username);
     const n = store.listGrants().filter(function (grant: Json): boolean {
-      return self.waiting(grant) &&
-        String(grant.ownerApproval.username) === username;
+      return self.waiting(grant) && self.isFor(grant, who, sub);
     }).length;
     log.debug("Leaving GnapApproval.pendingCount(). " + n);
     return n;
@@ -519,6 +532,8 @@ class GnapApproval {
     const lifetime = this.lifetimeS();
     const now = nowSec();
     grant.ownerApproval = { id: store.handle(18), username: username,
+                            // Who that is, whatever they are called later.
+                            sub: helpers.subjectForName(username),
                             requestedAt: now, expiresAt: now + lifetime,
                             requestedBy: String(ctx.requestedBy || ''),
                             via: String(ctx.via || ''), answered: false };
@@ -564,9 +579,9 @@ class GnapApproval {
     const self = this;
     log.debug("Entering GnapApproval.pendingFor().");
     const who = String(username || '').toLowerCase();
+    const sub = helpers.subjectForName(who);
     const out = store.listGrants().filter(function (grant: Json): boolean {
-      return self.waiting(grant) &&
-        String(grant.ownerApproval.username).toLowerCase() === who;
+      return self.waiting(grant) && self.isFor(grant, who, sub);
     }).map(function (grant: Json): Json {
       const display = grant.client.display || {};
       const subject = grant.request.subject;
@@ -603,9 +618,10 @@ class GnapApproval {
     const self = this;
     log.debug("Entering GnapApproval.find().");
     const who = String(username || '').toLowerCase();
+    const sub = helpers.subjectForName(who);
     const found = id ? store.listGrants().filter(function (grant: Json) {
       return self.waiting(grant) && grant.ownerApproval.id === id &&
-        String(grant.ownerApproval.username).toLowerCase() === who;
+        self.isFor(grant, who, sub);
     })[0] : null;
     // The live record, not the listing's copy: the answer is written to it.
     const live = found ? store.getGrant(found.id) : null;

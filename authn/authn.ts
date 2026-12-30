@@ -2373,6 +2373,14 @@ class Authn {
                 "now and is kept.");
       return null;
     }
+    // NOR ONE WHOSE PERSON'S HOME CELL DID NOT CONFIRM THEM (#98 D6): kept,
+    // as above, and asked about again on the next request.
+    if (!toEnd && req && req.stsAwaitsHome &&
+        require('../common/cell_sessions').awaitsHome(req, session)) {
+      log.debug("Leaving Authn.honouredSession(). The person's home cell " +
+                "did not confirm them; the session is kept.");
+      return null;
+    }
     if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
@@ -2395,6 +2403,14 @@ class Authn {
       log.debug("Leaving Authn.honouredSession(). The account was " +
                 "deleted; the " +
                 "session was ended.");
+      return null;
+    }
+    // IT IS THE PERSON'S WHO SIGNED IN, BY WHAT THEY ARE CALLED NOW. Whatever
+    // reads the session's name decides or asserts by it, and somebody else
+    // may have been given the one they signed in with.
+    if (!this.namedAsNow(id, session) && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whose session it is could " +
+                "not be read; it is not honoured now and is kept.");
       return null;
     }
     // A SESSION BOUND TO A BROWSER KEY NEEDS ITS BOUND COOKIE (#725). Not
@@ -2420,6 +2436,35 @@ class Authn {
     log.debug("Leaving Authn.honouredSession(). Signed in as " +
               session.user.username + ".");
     return session;
+  }
+
+  // Puts the name a session's person has now on it, and what is made from the
+  // name, and stores it where it changed. False where it could not be read.
+  private namedAsNow(id, session): boolean {
+    const { log, helpers } = this.deps;
+    log.debug("Entering Authn.namedAsNow().");
+    const user = session.user || {};
+    const sub = String(user.sub || '');
+    if (session.authenticated === false || !/^urn:uuid:/i.test(sub) ||
+        !helpers.hasSubjectResolver()) {
+      log.debug("Leaving Authn.namedAsNow(). No subject to ask about.");
+      return true;
+    }
+    let now = '';
+    try {
+      now = String(helpers.nameForSubjectOrThrow(sub) || '');
+    } catch (e) {
+      log.debug("Caught in Authn.namedAsNow(): " + ((e && e.message) || e));
+      log.debug("Leaving Authn.namedAsNow(). Unread.");
+      return false;
+    }
+    if (now && now !== user.username) {
+      session.user = Object.assign({}, user, helpers.userFor(now),
+                                   { sub: user.sub });
+      sessions.realmMap().set(id, session);
+    }
+    log.debug("Leaving Authn.namedAsNow().");
+    return true;
   }
 
   // ===========================================================================
@@ -11231,13 +11276,20 @@ class Authn {
     const { log, realms } = this.deps;
     log.debug("Entering Authn.sessionById().");
     const key = String(id || '');
+    let found = null;
     if (this.windowOn()) {
       const read = sessionWindow.get(realms.currentId(), key);
-      log.debug("Leaving Authn.sessionById().");
-      return read.ok ? read.session : null;
+      found = read.ok ? read.session : null;
+    } else {
+      found = sessions.get(key) || null;
+    }
+    // Unread, the name on it stays: the session is not over for that, and
+    // whoever answers with the name asks again.
+    if (found) {
+      this.namedAsNow(key, found);
     }
     log.debug("Leaving Authn.sessionById().");
-    return sessions.get(key) || null;
+    return found;
   }
 
   /**

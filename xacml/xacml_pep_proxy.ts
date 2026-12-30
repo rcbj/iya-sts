@@ -1768,7 +1768,22 @@ class PepProxy {
                          '}: one non-empty string of at most 16384 ' +
                          'characters.' } };
     }
-    const read = this.deps.loadOauth2().introspectionFor(token) || {};
+    let read: any = {};
+    try {
+      read = this.deps.loadOauth2().introspectionFor(token) || {};
+    } catch (e) {
+      log.debug("Caught in PepProxy.introspect(): " + ((e && e.message) || e));
+      if (errorCodes.codeOf(e) !== 'STS-OAUTH-1130') {
+        log.debug("Leaving PepProxy.introspect(). It threw.");
+        throw e;
+      }
+      log.debug("Leaving PepProxy.introspect(). Unread.");
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-OAUTH-1130',
+               reason: 'unread',
+               body: { error: 'temporarily_unavailable',
+                       error_description: 'Whom the token is about could ' +
+                         'not be read just now. Try again shortly.' } };
+    }
     if (read.active !== true) {
       log.debug("Leaving PepProxy.introspect(). Inactive.");
       return { status: HttpStatus.OK, reason: 'inactive', body: { active:
@@ -2023,6 +2038,95 @@ class PepProxy {
              body: { error: error, error_description: why } };
   }
 
+  // The answer where something could not be read: not a refusal.
+  private notRead(what: string, actor?: string): DoorAnswer {
+    const { log } = this.deps;
+    log.debug("Entering PepProxy.notRead().");
+    log.debug("Leaving PepProxy.notRead().");
+    return this.identityRefusal(HttpStatus.SERVICE_UNAVAILABLE,
+      'STS-OAUTH-1130', 'temporarily_unavailable', what + ' could not be ' +
+      'read just now. Try again shortly.', actor);
+  }
+
+  // Whom a subject names now, or why nothing is answered about them. Their
+  // home cell confirms them first (#98 D6).
+  private async standingOf(subject: any): Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering PepProxy.standingOf().");
+    const sub = String(subject.sub || '');
+    const who = /^urn:uuid:/i.test(sub) ? sub : String(subject.username || '');
+    // Required here: this module is loaded before that one.
+    const home = who ? await require('../common/cell_sessions')
+      .confirmSubject(realms.currentId(), who, true) : { ok: true, why: '' };
+    if (!home.ok) {
+      log.debug("Leaving PepProxy.standingOf(). Home refused.");
+      return this.identityRefusal(home.unanswered
+        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN,
+        'STS-CELL-0056', home.unanswered ? 'temporarily_unavailable'
+          : 'access_denied', home.why, subject.username);
+    }
+    if (who !== sub || !helpers.hasSubjectResolver()) {
+      log.debug("Leaving PepProxy.standingOf(). No subject to ask about.");
+      return subject;
+    }
+    let now = '';
+    try {
+      now = String(helpers.nameForSubjectOrThrow(sub) || '');
+    } catch (e) {
+      log.debug("Caught in PepProxy.standingOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving PepProxy.standingOf(). Unread.");
+      return this.notRead('Whom the evidence is about', subject.username);
+    }
+    log.debug("Leaving PepProxy.standingOf(). " + !!now);
+    return now ? Object.assign({}, subject, { username: now })
+      : this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0231',
+                             'access_denied', 'The evidence is about nobody ' +
+                             'this service holds now.', subject.username);
+  }
+
+  // Whose an assertion of this realm's is: the person of the session it was
+  // issued on, or, where that is not held, whoever has its name now if its
+  // ID says it is theirs (`saml/assertion_subject.ts`). '' for nobody, and
+  // null where the directory cannot be read.
+  private async assertedSubject(evidence: string, body: any):
+      Promise<string | null> {
+    const { log } = this.deps;
+    log.debug("Entering PepProxy.assertedSubject().");
+    const authn = this.deps.loadAuthn();
+    const index = String(body.sessionIndex || '');
+    try {
+      await authn.warmSessionAsync(index);
+    } catch (e) {
+      // A warm that fails holds nothing; the synchronous read below answers.
+      log.debug("Caught in PepProxy.assertedSubject(): " +
+                ((e && e.message) || e));
+    }
+    const held = index ? authn.sessionById(index) : null;
+    if (held && held.user && held.user.sub) {
+      log.debug("Leaving PepProxy.assertedSubject(). Its session's.");
+      return String(held.user.sub);
+    }
+    const root = this.deps.parseXml(Buffer.from(evidence
+      .replace(/\s+/g, ''), 'base64').toString('utf8')).documentElement;
+    let sub = '';
+    try {
+      // The login name, which its ID was made from: the NameID may be
+      // another identifier of theirs.
+      sub = String(helpers.subjectForNameOrThrow(String(body.username || '')) ||
+                   '');
+    } catch (e) {
+      log.debug("Caught in PepProxy.assertedSubject(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving PepProxy.assertedSubject(). Unread.");
+      return null;
+    }
+    const about = sub && require('../saml/assertion_subject').isAbout(
+      String(root.getAttribute('ID') || ''), sub) === true;
+    log.debug("Leaving PepProxy.assertedSubject(). " + about);
+    return about ? sub : '';
+  }
+
   // WHO THE EVIDENCE IS ABOUT, validated again here (D11): an access token
   // this realm issued and addressed to the route's application, a SAML
   // assertion this realm issued for the application, or a Basic ticket
@@ -2061,8 +2165,19 @@ class PepProxy {
                amr: ['pwd'], acr: '', authTime: Number(row.at) || 0 };
     }
     if (evidence.kind === 'access_token') {
-      const read = this.deps.loadOauth2().introspectionFor(evidence.value) ||
-        {};
+      let read: any = {};
+      try {
+        read = this.deps.loadOauth2().introspectionFor(evidence.value) || {};
+      } catch (e) {
+        log.debug("Caught in PepProxy.subjectOf(): " +
+                  ((e && e.message) || e));
+        if (errorCodes.codeOf(e) !== 'STS-OAUTH-1130') {
+          log.debug("Leaving PepProxy.subjectOf(). It threw.");
+          throw e;
+        }
+        log.debug("Leaving PepProxy.subjectOf(). Unread.");
+        return this.notRead('Whom the access token is about');
+      }
       const audiences = values('oauthAudience')
         .concat(values('oauthPermissionBaseUri'));
       const aud = Array.isArray(read.aud) ? read.aud.map(String)
@@ -2122,10 +2237,20 @@ class PepProxy {
         'The SAML assertion does not validate: ' +
         String(checked.reason || 'refused') + '.');
     }
+    const theirs = await this.assertedSubject(evidence.value, checked.body);
+    if (theirs === null) {
+      log.debug("Leaving PepProxy.subjectOf(). Unread.");
+      return this.notRead('Whom the SAML assertion is about');
+    }
+    if (!theirs) {
+      log.debug("Leaving PepProxy.subjectOf(). Nobody's assertion.");
+      return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0231',
+                                  'access_denied',
+        'The SAML assertion does not say which person this service holds ' +
+        'it is about.');
+    }
     log.debug("Leaving PepProxy.subjectOf(). Assertion.");
-    return { username: String(checked.body.username || ''),
-             sub: this.deps.subjectForName(String(checked.body.username ||
-                                                  '')),
+    return { username: String(checked.body.username || ''), sub: theirs,
              mechanism: 'saml2', amr: [], acr: '',
              authTime: Math.floor(now() / 1000) };
   }
@@ -2253,8 +2378,11 @@ class PepProxy {
     }
     const entry = this.deps.loadApplications().get(route.application) || {};
     const fields = entry.fields || {};
-    const subject = await this.subjectOf(evidence, pep, route,
-                                         one.resolved, base, fields);
+    let subject = await this.subjectOf(evidence, pep, route,
+                                       one.resolved, base, fields);
+    if (subject && !subject.status) {
+      subject = await this.standingOf(subject);
+    }
     if (subject && subject.status) {
       log.debug("Leaving PepProxy.identity(). Evidence refused.");
       return subject as DoorAnswer;
@@ -2390,7 +2518,15 @@ class PepProxy {
         'No access token could be issued: ' + ((e && e.message) || e),
         subject.username);
     }
-    const read = oauth2.introspectionFor(token) || {};
+    let read: any = {};
+    try {
+      read = oauth2.introspectionFor(token) || {};
+    } catch (e) {
+      // It is issued: what it says of its end is enough where the directory
+      // cannot be read now.
+      log.debug("Caught in PepProxy.issueToken(): " + ((e && e.message) || e));
+      read = helpers.jsonFromB64u(token.split('.')[1] || '') || {};
+    }
     const nowS = Math.floor(this.deps.now() / 1000);
     log.debug("Leaving PepProxy.issueToken(). Issued.");
     return { status: HttpStatus.OK, actor: subject.username,
@@ -2433,6 +2569,38 @@ class PepProxy {
     const held = authn.sessionById(sid) || {};
     const user = held.user || {};
     const answer: Record<string, unknown> = { live: true };
+    let gone = false;
+    try {
+      // What they are called now is on the session already, where it could
+      // be read.
+      if (/^urn:uuid:/i.test(String(user.sub || '')) &&
+          helpers.hasSubjectResolver()) {
+        gone = !helpers.nameForSubjectOrThrow(String(user.sub));
+      }
+    } catch (e) {
+      log.debug("Caught in PepProxy.session(): " + ((e && e.message) || e));
+      log.debug("Leaving PepProxy.session(). Unread.");
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-OAUTH-1130',
+               reason: 'unread',
+               body: { error: 'temporarily_unavailable',
+                       error_description: 'Whose session it is could not ' +
+                         'be read just now. Try again shortly.' } };
+    }
+    const home = user.sub ? await require('../common/cell_sessions')
+      .confirmSubject(realms.currentId(), String(user.sub), false)
+      : { ok: true };
+    if (gone || (!home.ok && !home.unanswered)) {
+      log.debug("Leaving PepProxy.session(). About nobody now.");
+      return { status: HttpStatus.OK, reason: 'ended', body: { live: false } };
+    }
+    if (!home.ok) {
+      log.debug("Leaving PepProxy.session(). Home did not answer.");
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-CELL-0056',
+               reason: 'unread',
+               body: { error: 'temporarily_unavailable',
+                       error_description: 'The home cell of the session\'s ' +
+                         'person did not answer. Try again shortly.' } };
+    }
     if (user.sub) {
       answer.sub = String(user.sub);
     }

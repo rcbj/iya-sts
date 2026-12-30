@@ -117,6 +117,22 @@ class CellRouting {
     return found;
   }
 
+  // The entryUUID of somebody held here for another cell, by a name of
+  // theirs other than the login name, such as a pseudonym. '' for anybody
+  // else.
+  private copiedAs(realmId: string, name: string): string {
+    log.debug("Entering CellRouting.copiedAs().");
+    const realms = require('./realms');
+    const uuid = String(realms.run(realms.get(realmId) ||
+      realms.get(realms.DEFAULT_ID), function () {
+      return require('./helpers').subjectForName(name) || '';
+    })).replace(/^urn:uuid:/i, '');
+    const out = uuid && require('./cell_sessions')
+      .isProjected(realmId, 'uuid', uuid) ? uuid : '';
+    log.debug("Leaving CellRouting.copiedAs(). " + !!out);
+    return out;
+  }
+
   /**
    * Finds the cell a person is homed in.
    *
@@ -140,11 +156,22 @@ class CellRouting {
       return Promise.resolve('');
     }
     if (this.residentHere(realmId, kind, value)) {
-      log.debug("Leaving CellRouting.homeOf(). Resident here.");
-      return Promise.resolve(cells.id());
+      const copied = kind === 'name' ? this.copiedAs(realmId, value) : '';
+      log.debug("Leaving CellRouting.homeOf(). " +
+                (copied ? 'By their subject.' : 'Resident here.'));
+      return copied ? this.homeOf(realmId, 'uuid', copied, strict)
+        : Promise.resolve(cells.id());
     }
     const d = this.driver();
     const digest = CellRouting.digest(realmId, kind, value);
+    // Somebody held here for another cell came with where they are homed,
+    // which stands in for an index that cannot say.
+    const held = String(require('./cell_sessions')
+      .homeHeldFor(realmId, kind, value) || '');
+    if ((!d || !digest) && held) {
+      log.debug("Leaving CellRouting.homeOf(). As they were sent here.");
+      return Promise.resolve(held);
+    }
     if (!d || !digest) {
       log.debug("Leaving CellRouting.homeOf(). No index to ask.");
       return strict ? Promise.reject(new Error('there is no routing index ' +
@@ -154,6 +181,11 @@ class CellRouting {
     return d.routeLookup(realmId, kind, digest).then(function (cell: string) {
       return String(cell || '');
     }, function (err: any) {
+      if (held) {
+        log.debug("Caught in CellRouting.homeOf(): " +
+                  ((err && err.message) || err));
+        return held;
+      }
       if (strict) {
         log.debug("Caught in CellRouting.homeOf(): " +
                   ((err && err.message) || err));
